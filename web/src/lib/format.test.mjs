@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, countsText, errorMessage, formatDateTime, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -45,4 +45,21 @@ test("errorMessage chỉ tin message của lỗi có status (kiểu ApiError) �
   assert.equal(errorMessage(new TypeError("Cannot read properties of undefined"), "Lỗi mặc định."), "Lỗi mặc định.");
   assert.equal(errorMessage("chuỗi bất kỳ", "Lỗi mặc định."), "Lỗi mặc định.");
   assert.equal(errorMessage(undefined, "Lỗi mặc định."), "Lỗi mặc định.");
+});
+
+test("formatRelativeTime reads the age of a timestamp in Vietnamese and never goes negative", () => {
+  const now = new Date("2026-03-12T12:00:00");
+  assert.equal(formatRelativeTime("2026-03-12T11:59:40", now), "vừa xong");
+  assert.equal(formatRelativeTime("2026-03-12T11:15:00", now), "45 phút trước");
+  assert.equal(formatRelativeTime("2026-03-12T02:00:00", now), "10 giờ trước");
+  assert.equal(formatRelativeTime("2026-03-10T09:00:00", now), "2 ngày trước");
+  assert.equal(formatRelativeTime("2026-03-13T08:00:00", now), "vừa xong");
+  assert.equal(formatRelativeTime(null, now), "—");
+  assert.equal(formatRelativeTime("not-a-date", now), "not-a-date");
+});
+
+test("formatDay renders an ISO day as dd/mm/yyyy without a timezone shift", () => {
+  assert.equal(formatDay("2026-03-09"), "09/03/2026");
+  assert.equal(formatDay(null), "—");
+  assert.equal(formatDay("09/03/2026"), "09/03/2026");
 });
