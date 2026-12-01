@@ -95,7 +95,8 @@ test("imports zero-account state is safe and successful import keeps results plu
   await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeVisible();
   await expect(page.getByText("2 dòng mới", { exact: false })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Xem Dashboard" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem tổng quan" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem tổng quan" })).toHaveAttribute("href", "/?account=SHOP_A");
   await expect(page.getByRole("link", { name: "Đặt mục tiêu tháng" })).toBeVisible();
 });
 
