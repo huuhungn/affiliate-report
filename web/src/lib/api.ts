@@ -5,6 +5,7 @@ export type OverviewRow = {
   gmv: number;
   units_sold: number;
   cancelled_gmv: number;
+  cancelled_commission?: number;
   actual_gmv: number;
   actual_commission: number;
   final_received?: number;

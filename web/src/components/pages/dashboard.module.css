@@ -74,6 +74,51 @@
   color: var(--text-primary);
 }
 
+.headingAside {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 10px;
+  flex: 0 1 auto;
+}
+
+.copySummary {
+  display: contents;
+}
+
+.copyStatus {
+  flex-basis: 100%;
+  color: var(--status-success-text);
+  font-size: 0.78rem;
+  text-align: end;
+}
+
+/* Vùng role="status" phải luôn có trong DOM mới được đọc; lúc rỗng thì rút khỏi luồng để không thêm khoảng trống. */
+.copyStatus:empty {
+  position: absolute;
+}
+
+.copyStatus[data-tone="danger"] {
+  color: var(--status-danger-text);
+}
+
+.copyFallback {
+  flex-basis: 100%;
+  width: 100%;
+  min-width: min(100%, 320px);
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+
 .freshness {
   display: grid;
   grid-template-columns: auto auto;
@@ -723,6 +768,20 @@
 
   .freshness {
     width: fit-content;
+  }
+
+  .headingAside {
+    justify-content: flex-start;
+    gap: 8px 10px;
+  }
+
+  .copyStatus {
+    text-align: start;
+  }
+
+  /* Dưới 16px thì iOS tự phóng to trang khi chạm vào ô. */
+  .copyFallback {
+    font-size: 1rem;
   }
 
   .targetBody {
