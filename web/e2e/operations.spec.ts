@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
+import { findClippedElements } from "./clipping";
 
 // Fixture có ngày cố định trong 03/2026, nên mọi trang báo cáo đều mở kèm start/end tường minh
 // thay vì phụ thuộc tháng hiện tại.
@@ -30,6 +31,18 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await page.goto(`/${SCOPE}`);
     const commission = page.locator('[data-testid="dashboard-metric"]', { hasText: "Hoa hồng thực tế" });
     await expect(commission.locator("strong")).toContainText("40.000");
+  });
+
+  await test.step("sao chép tóm tắt dashboard để dán vào Zalo", async () => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toBeVisible();
+    // Clipboard của Windows đổi xuống dòng thành CRLF.
+    const lines = (await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/);
+    expect(lines.slice(0, 3)).toEqual(["Báo cáo TikTok Affiliate", `Tài khoản: ${ACCOUNT}`, "Thời gian: 01/03/2026 đến 31/03/2026"]);
+    expect(lines).toContainEqual(expect.stringMatching(/^Hoa hồng thực tế: 40\.000\s₫$/));
+    expect(lines.at(-1)).toMatch(/^Dữ liệu cập nhật: \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}$/);
+    expect(await findClippedElements(page), "thông báo đã sao chép không được bị cắt").toEqual([]);
   });
 
   await test.step("bảng đơn hàng có đúng 2 đơn", async () => {
