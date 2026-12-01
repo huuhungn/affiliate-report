@@ -514,6 +514,35 @@ def test_analytics_returns_finance_dimensions_settlement_quality_and_forecast():
     assert result["target"]["projected_month_end"] == 108500
 
 
+def test_order_search_by_product_or_shop_name_lists_exactly_that_ranked_row():
+    # Analytics product and shop rows link to /orders?search=<name>, so searching a row's name must
+    # return exactly the lines behind that row. Search always includes them, so equal counts mean
+    # nothing else slipped in.
+    e = engine()
+    create_account(e, "CHIISTORE")
+    import_rows(
+        e,
+        filename="march.xlsx",
+        file_bytes=b"march",
+        account="CHIISTORE",
+        rows=[
+            raw_row(order="O1", product="Áo thun cotton", product_id="P1", shop="Shop A", shop_id="SHOP1", content_id="7300000000000000001"),
+            raw_row(order="O2", sku="S2", product="Áo thun cotton", product_id="P1", shop="Shop B", shop_id="SHOP2", content_id="7300000000000000002"),
+            raw_row(order="O3", sku="S3", product="Quần jean 100%_slim", product_id="P2", shop="Shop B", shop_id="SHOP2", content_id="7300000000000000002"),
+        ],
+    )
+    scope = {"accounts": ["CHIISTORE"], "start": date(2026, 3, 1), "end": date(2026, 3, 31)}
+    result = analytics(e, **scope)
+
+    assert {row["label"] for row in result["products"]} == {"Áo thun cotton", "Quần jean 100%_slim"}
+    assert {row["label"] for row in result["shops"]} == {"Shop A", "Shop B"}
+    for row in result["products"] + result["shops"]:
+        assert count_orders(e, search=row["label"], **scope) == row["order_lines"], row["label"]
+    assert count_orders(e, search="áo THUN cotton", **scope) == 2
+    # Content rows stay unlinked in the UI: order search never looks at content_id.
+    assert all(count_orders(e, search=row["id"], **scope) == 0 for row in result["content"])
+
+
 def test_khong_luu_trung_chuoi_json_goc_o_order_line_versions():
     """Chuỗi JSON gốc chỉ nằm một chỗ: raw_import_rows.
 

@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.NEXT_PUBLIC_API_URL = "https://example.test/";
 
-const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadMeta, loadSyncHistory, periodOrdersHref, visibleRejectedRows } = await import("./api.ts");
+const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadMeta, loadSyncHistory, periodOrdersHref, rowOrdersHref, visibleRejectedRows } = await import("./api.ts");
 
 test("daily report export URL only keeps account status and date filters", () => {
   assert.equal(
@@ -91,4 +91,20 @@ test("trend period links open the orders page for exactly that day, week or mont
   );
   assert.equal(periodOrdersHref("2026-11-30", "week"), "/orders?month=2026-11&start=2026-11-30&end=2026-12-06");
   assert.equal(periodOrdersHref("2028-02", "month"), "/orders?month=2028-02&start=2028-02-01&end=2028-02-29");
+});
+
+test("ranked row links keep the date scope and narrow the orders to that account, status or name", () => {
+  const scope = { month: "2026-03", start: "2026-03-01", end: "2026-03-31", accounts: ["CHIISTORE", "EMLINH"], statuses: ["settled", "pending"] };
+  assert.equal(
+    rowOrdersHref(scope, { account: "EMLINH" }),
+    "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&account=EMLINH&status=settled&status=pending",
+  );
+  assert.equal(
+    rowOrdersHref(scope, { status: "pending" }),
+    "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&account=CHIISTORE&account=EMLINH&status=pending",
+  );
+  const name = "Set 2+1 & quà 100% #cotton";
+  const href = rowOrdersHref({ ...scope, accounts: [], statuses: [] }, { search: name });
+  assert.equal(href, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&search=Set+2%2B1+%26+qu%C3%A0+100%25+%23cotton");
+  assert.equal(new URLSearchParams(href.split("?")[1]).get("search"), name);
 });
