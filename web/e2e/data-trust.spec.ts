@@ -42,7 +42,7 @@ test.describe.serial("data trust states", () => {
 
     const target = page.locator("[data-widget-id='target_progress']");
     await expect(target.getByTestId("target-empty")).toContainText("Chưa có mục tiêu cho phạm vi này");
-    await expect(target.getByRole("link", { name: "Đặt mục tiêu" })).toHaveAttribute("href", /\/targets\/?$/);
+    await expect(target.getByRole("link", { name: "Đặt mục tiêu" })).toHaveAttribute("href", /\/targets\/\?month=\d{4}-\d{2}$/);
     await expect(target.getByRole("progressbar")).toHaveCount(0);
     await expect(target.getByText("0%")).toHaveCount(0);
 
@@ -51,7 +51,7 @@ test.describe.serial("data trust states", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await hint.getByRole("link", { name: RANGE_ACTION }).click();
-    await expect(page).toHaveURL(/start=2026-03-10&end=2026-03-10/);
+    await expect(page).toHaveURL(/start=2026-03-10&end=2026-03-10&month=2026-03/);
     await expect(hint).toHaveCount(0);
     const metrics = page.getByTestId("dashboard-metric");
     await expect(metrics.filter({ hasText: /^Đơn hàng/ }).locator("strong")).toHaveText("2");
@@ -83,6 +83,20 @@ test.describe.serial("data trust states", () => {
     await page.goto(`/analytics/?account=${ACCOUNT}&start=2026-03-10&end=2026-03-10&month=2026-03`);
     await expect(page.getByText("Chưa có kỳ so sánh").first()).toBeVisible();
     await expect(page.getByText(/so kỳ trước/)).toHaveCount(0);
+  });
+
+  test("a cross-month range like the imported-range jump keeps the filter form submittable", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Same shape the hint builds for multi-month data: month = the last order's month.
+    await page.goto(`/orders/?account=${ACCOUNT}&start=2026-02-15&end=2026-03-10&month=2026-03`);
+    await expect(page.getByRole("heading", { name: "2 đơn trong bộ lọc" })).toBeVisible();
+    await page.locator(".filter-toggle").click();
+    expect(await page.locator("#start-date").evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
+    expect(await page.locator("#end-date").evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
+    await page.getByLabel("Tìm đơn/SKU").fill("khong-co-don-nay");
+    await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
+    await expect(page).toHaveURL(/start=2026-02-15&end=2026-03-10.*search=khong-co-don-nay/);
+    await expect(page.getByRole("heading", { name: "0 đơn trong bộ lọc" })).toBeVisible();
   });
 
   test("viewers get plain no-target text without an edit link", async ({ page }) => {

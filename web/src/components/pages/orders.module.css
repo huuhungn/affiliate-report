@@ -30,6 +30,9 @@
   white-space: nowrap;
 }
 
+/* The global `.button-link:hover` would still darken the disabled export button. */
+.primaryAction:disabled:hover { background: var(--teal); }
+
 .dataRange { margin: 12px 12px 0; }
 
 .toolbar {

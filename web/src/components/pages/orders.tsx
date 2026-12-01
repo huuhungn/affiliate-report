@@ -103,7 +103,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading } = useApi<PageResponse<OrderRow> & { data_range: DataRange }>(
+  const { data, error, loading } = useApi<PageResponse<OrderRow> & { data_range: DataRange | null }>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -164,7 +164,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
             </a>
           ) : (
             // A link cannot be disabled; an empty workbook is never useful, so render a disabled button.
-            <button className={`${styles.primaryAction} button-link primary`} type="button" disabled>
+            <button className={`${styles.primaryAction} button-link`} type="button" disabled>
               <Download size={17} aria-hidden="true" />
               Xuất Excel
             </button>

@@ -49,7 +49,7 @@ type DashboardData = {
   analytics: AnalyticsResponse;
   history: ImportHistoryRow[];
   targets: TargetRow[];
-  dataRange: DataRange;
+  dataRange: DataRange | null;
 };
 
 type ActionAlert = {
@@ -180,7 +180,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                 {canWrite(user) ? (
                   <>
                     <span>Đặt mục tiêu tháng để theo dõi tiến độ và nhịp cần đạt.</span>
-                    <Link className={`button-link ${styles.targetAction}`} href="/targets">Đặt mục tiêu</Link>
+                    <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${filters.month}`}>Đặt mục tiêu</Link>
                   </>
                 ) : <span>Chủ sở hữu hoặc người vận hành sẽ đặt mục tiêu tháng.</span>}
               </div>
