@@ -54,6 +54,8 @@ test("formatRelativeTime reads the age of a timestamp in Vietnamese and never go
   assert.equal(formatRelativeTime("2026-03-12T02:00:00", now), "10 giờ trước");
   assert.equal(formatRelativeTime("2026-03-10T09:00:00", now), "2 ngày trước");
   assert.equal(formatRelativeTime("2026-03-13T08:00:00", now), "vừa xong");
+  // The API sends import times with a UTC offset; a UTC+7 viewer must not see them 7 hours old.
+  assert.equal(formatRelativeTime("2026-03-12T05:00:00+00:00", new Date("2026-03-12T12:00:00+07:00")), "vừa xong");
   assert.equal(formatRelativeTime(null, now), "—");
   assert.equal(formatRelativeTime("not-a-date", now), "not-a-date");
 });

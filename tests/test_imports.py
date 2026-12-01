@@ -603,10 +603,13 @@ def test_account_freshness_is_per_account_all_time_and_null_when_never_imported(
         for filename, created_at in import_times.items():
             conn.execute(update(import_batches).where(import_batches.c.filename == filename).values(created_at=created_at))
 
-    every_account = analytics(e, start=date(2026, 3, 1), end=date(2026, 3, 31))["data_quality"]["account_freshness"]
+    quality = analytics(e, start=date(2026, 3, 1), end=date(2026, 3, 31))["data_quality"]
+    every_account = quality["account_freshness"]
+    # Stored naive in UTC; the explicit offset keeps a UTC+7 browser from reading it 7 hours old.
+    assert quality["latest_import_at"] == "2026-03-12T09:30:00+00:00"
     assert every_account == [
-        {"account": "CHIISTORE", "last_import_at": "2026-03-12T09:30:00", "latest_order_date": "2026-03-09"},
-        {"account": "EMLINHNOIY", "last_import_at": "2026-03-01T07:15:00", "latest_order_date": "2026-03-02"},
+        {"account": "CHIISTORE", "last_import_at": "2026-03-12T09:30:00+00:00", "latest_order_date": "2026-03-09"},
+        {"account": "EMLINHNOIY", "last_import_at": "2026-03-01T07:15:00+00:00", "latest_order_date": "2026-03-02"},
         {"account": "THAOBRA", "last_import_at": None, "latest_order_date": None},
     ]
     # Freshness is about imports, not the order-date range on screen: a month with no orders
