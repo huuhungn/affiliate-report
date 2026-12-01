@@ -4,7 +4,7 @@ import json
 import sqlite3
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 from urllib.parse import quote
 
@@ -861,3 +861,15 @@ def test_bang_noi_dung_nhan_dien_tung_dong_thay_vi_lap_lai_loai_noi_dung(tmp_pat
     nhan = [row["label"] for row in content]
     assert len(set(nhan)) == len(nhan), f"nhãn trùng nhau, không phân biệt được dòng nào: {nhan}"
     assert set(nhan) == {"C-AAA", "C-BBB"}
+
+
+def test_import_history_times_carry_a_utc_offset(tmp_path):
+    """created_at is stored naive in UTC; without the offset a UTC+7 browser showed it 7 hours early."""
+    client, engine = api(tmp_path)
+    batch_id = import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])["batch_id"]
+    with engine.begin() as conn:
+        conn.execute(import_batches.update().where(import_batches.c.id == batch_id).values(created_at=datetime(2026, 3, 12, 9, 30)))
+
+    items = client.get("/api/v1/imports").json()["items"]
+
+    assert items[0]["created_at"] == "2026-03-12T09:30:00+00:00"

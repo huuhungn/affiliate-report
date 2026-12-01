@@ -5,6 +5,7 @@ export type OverviewRow = {
   gmv: number;
   units_sold: number;
   cancelled_gmv: number;
+  cancelled_commission?: number;
   actual_gmv: number;
   actual_commission: number;
   final_received?: number;
@@ -541,6 +542,15 @@ export type DataQuality = {
   import_unchanged: number;
   import_rejected: number;
   latest_import_at: string | null;
+  /** All-time per account in scope, in scope order; null means never imported, not zero. */
+  account_freshness: AccountFreshness[];
+};
+
+export type AccountFreshness = {
+  account: string;
+  last_import_at: string | null;
+  /** YYYY-MM-DD of the newest current order line. */
+  latest_order_date: string | null;
 };
 
 export const NETWORK_ERROR_MESSAGE =
@@ -689,6 +699,40 @@ export function queryString(params: Record<string, string | string[] | number | 
   });
   const text = query.toString();
   return text ? `?${text}` : "";
+}
+
+/** Orders page link for one trend period ("YYYY-MM-DD" day or week start, "YYYY-MM" month). */
+export function periodOrdersHref(
+  period: string,
+  groupBy: "day" | "week" | "month",
+  filters: { accounts?: string[]; statuses?: string[] } = {},
+) {
+  const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+  let start = period;
+  let end = period;
+  if (groupBy === "month") {
+    const [year, month] = period.split("-").map(Number);
+    start = `${period}-01`;
+    end = isoDay(new Date(Date.UTC(year, month, 0)));
+  } else if (groupBy === "week") {
+    end = isoDay(new Date(Date.parse(`${period}T00:00:00Z`) + 6 * 86_400_000));
+  }
+  return `/orders${queryString({ month: start.slice(0, 7), start, end, account: filters.accounts, status: filters.statuses })}`;
+}
+
+/** Orders page link for one ranked row: keeps the date, account and status scope, then narrows it to that row. */
+export function rowOrdersHref(
+  scope: { month: string; start: string; end: string; accounts: string[]; statuses: string[] },
+  row: { account?: string; status?: string; search?: string },
+) {
+  return `/orders${queryString({
+    month: scope.month,
+    start: scope.start,
+    end: scope.end,
+    account: row.account ? [row.account] : scope.accounts,
+    status: row.status ? [row.status] : scope.statuses,
+    search: row.search,
+  })}`;
 }
 
 export type ReportFilters = {

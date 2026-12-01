@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from affiliate_report.accounts import create_account
-from affiliate_report.db import get_engine, import_rows, init_db, monthly_targets, order_line_versions, raw_import_rows
+from affiliate_report.db import get_engine, import_batches, import_rows, init_db, monthly_targets, order_line_versions, raw_import_rows
 from affiliate_report.parser import EXPECTED_HEADERS, normalize_row
 from affiliate_report.reports import analytics, count_orders, daily_report, monthly_kpi, orders, overview, sheets_output
 
@@ -514,6 +515,35 @@ def test_analytics_returns_finance_dimensions_settlement_quality_and_forecast():
     assert result["target"]["projected_month_end"] == 108500
 
 
+def test_order_search_by_product_or_shop_name_lists_exactly_that_ranked_row():
+    # Analytics product and shop rows link to /orders?search=<name>, so searching a row's name must
+    # return exactly the lines behind that row. Search always includes them, so equal counts mean
+    # nothing else slipped in.
+    e = engine()
+    create_account(e, "CHIISTORE")
+    import_rows(
+        e,
+        filename="march.xlsx",
+        file_bytes=b"march",
+        account="CHIISTORE",
+        rows=[
+            raw_row(order="O1", product="Áo thun cotton", product_id="P1", shop="Shop A", shop_id="SHOP1", content_id="7300000000000000001"),
+            raw_row(order="O2", sku="S2", product="Áo thun cotton", product_id="P1", shop="Shop B", shop_id="SHOP2", content_id="7300000000000000002"),
+            raw_row(order="O3", sku="S3", product="Quần jean 100%_slim", product_id="P2", shop="Shop B", shop_id="SHOP2", content_id="7300000000000000002"),
+        ],
+    )
+    scope = {"accounts": ["CHIISTORE"], "start": date(2026, 3, 1), "end": date(2026, 3, 31)}
+    result = analytics(e, **scope)
+
+    assert {row["label"] for row in result["products"]} == {"Áo thun cotton", "Quần jean 100%_slim"}
+    assert {row["label"] for row in result["shops"]} == {"Shop A", "Shop B"}
+    for row in result["products"] + result["shops"]:
+        assert count_orders(e, search=row["label"], **scope) == row["order_lines"], row["label"]
+    assert count_orders(e, search="áo THUN cotton", **scope) == 2
+    # Content rows stay unlinked in the UI: order search never looks at content_id.
+    assert all(count_orders(e, search=row["id"], **scope) == 0 for row in result["content"])
+
+
 def test_khong_luu_trung_chuoi_json_goc_o_order_line_versions():
     """Chuỗi JSON gốc chỉ nằm một chỗ: raw_import_rows.
 
@@ -565,3 +595,65 @@ def test_dong_bi_tu_choi_khong_thuoc_ve_ky_nao():
     assert thang_nam["data_quality"]["import_rejected"] == 1
     # Còn chỉ số theo kỳ thì đúng là rỗng ở tháng không có đơn nào.
     assert thang_nam["summary"]["orders"] == 0
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def freshness_engine(request):
+    if request.param == "sqlite":
+        yield engine()
+        return
+    url = os.getenv("POSTGRES_TEST_URL")
+    if not url:
+        pytest.skip("POSTGRES_TEST_URL not set")
+    e = get_engine(url)
+    with e.begin() as conn:
+        conn.execute(text("drop schema public cascade; create schema public"))
+    init_db(e)
+    try:
+        yield e
+    finally:
+        # Leave the shared database empty for later PostgreSQL tests (e.g. the migration target check).
+        with e.begin() as conn:
+            conn.execute(text("drop schema public cascade; create schema public"))
+        e.dispose()
+
+
+def test_account_freshness_is_per_account_all_time_and_null_when_never_imported(freshness_engine):
+    """One stale account must not hide behind a fresh one, and "never imported" is not zero."""
+    e = freshness_engine
+    for code in ("CHIISTORE", "EMLINHNOIY", "THAOBRA"):
+        create_account(e, code, display_name=code)
+    import_rows(e, filename="a1.xlsx", file_bytes=b"a1", account="CHIISTORE", rows=[raw_row(order="O1", order_date="05/03/2026 08:00:00")])
+    import_rows(e, filename="a2.xlsx", file_bytes=b"a2", account="CHIISTORE", rows=[raw_row(order="O2", order_date="09/03/2026 21:00:00")])
+    import_rows(e, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[raw_row(order="O3", account="EMLINHNOIY", order_date="02/03/2026 08:00:00")])
+    # A newer export moves O2 back to 04/03: only the current version may count, so CHIISTORE's
+    # newest order becomes O1 on 05/03 instead of the superseded 09/03.
+    corrected = import_rows(e, filename="a3.xlsx", file_bytes=b"a3", account="CHIISTORE", rows=[raw_row(order="O2", order_date="04/03/2026 21:00:00")])
+    assert corrected["updated"] == 1
+    import_times = {
+        "a1.xlsx": datetime(2026, 3, 10, 8, 0),
+        "a2.xlsx": datetime(2026, 3, 12, 9, 30),
+        "a3.xlsx": datetime(2026, 3, 11, 9, 0),
+        "b.xlsx": datetime(2026, 3, 1, 7, 15),
+    }
+    with e.begin() as conn:
+        for filename, created_at in import_times.items():
+            conn.execute(update(import_batches).where(import_batches.c.filename == filename).values(created_at=created_at))
+
+    quality = analytics(e, start=date(2026, 3, 1), end=date(2026, 3, 31))["data_quality"]
+    every_account = quality["account_freshness"]
+    # Stored naive in UTC; the explicit offset keeps a UTC+7 browser from reading it 7 hours old.
+    assert quality["latest_import_at"] == "2026-03-12T09:30:00+00:00"
+    assert every_account == [
+        {"account": "CHIISTORE", "last_import_at": "2026-03-12T09:30:00+00:00", "latest_order_date": "2026-03-05"},
+        {"account": "EMLINHNOIY", "last_import_at": "2026-03-01T07:15:00+00:00", "latest_order_date": "2026-03-02"},
+        {"account": "THAOBRA", "last_import_at": None, "latest_order_date": None},
+    ]
+    # Freshness is about imports, not the order-date range on screen: a month with no orders
+    # must still report the same per-account values.
+    may = analytics(e, start=date(2026, 5, 1), end=date(2026, 5, 31))["data_quality"]["account_freshness"]
+    assert may == every_account
+
+    scoped = analytics(e, accounts=["EMLINHNOIY", "THAOBRA"])["data_quality"]["account_freshness"]
+    assert [row["account"] for row in scoped] == ["EMLINHNOIY", "THAOBRA"]
+    assert analytics(e, accounts=[])["data_quality"]["account_freshness"] == []

@@ -4,8 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import {
+  AccountFreshness,
   AnalyticsResponse,
   CurrentUser,
   DataRange,
@@ -18,18 +19,23 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadTargets,
+  periodOrdersHref,
   queryString,
+  rowOrdersHref,
   type DashboardWidget,
   type UiPreferences,
 } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
+import { Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
+import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatMoney, integer, percent } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, integer, percent, statusLabel } from "@/lib/format";
+import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -102,13 +108,15 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const { overview, kpi, analytics, history, targets, dataRange } = data;
   const summary = analytics.summary;
   const previous = analytics.previous_period?.summary;
+  const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
     : overview.find((row) => row.account === "ALL");
   const activeKpi = filters.accounts.length === 1
     ? kpi.find((row) => row.account === filters.accounts[0])
     : kpi.find((row) => row.account === "ALL");
-  const selectedLabel = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)).join(" + ") : directory.label("ALL");
+  const accountLabels = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)) : [directory.label("ALL")];
+  const selectedLabel = accountLabels.join(" + ");
   const wholeScope = filters.accounts.length === 0 || filters.accounts.length === accounts.length;
   const setup = { hasAccounts: accounts.length > 0, hasImports: history.length > 0, hasTarget: targets.length > 0 };
 
@@ -124,6 +132,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const alerts = buildAlerts(analytics, filters, targetAchievement);
   // "Không có gì để nói" = mọi con số của khối đều bằng 0, chứ không phải thiếu dữ liệu.
   const qualityIssues = qualityIssueCount(analytics.data_quality);
+  const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh").length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
@@ -145,11 +154,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span>So với kỳ trước cùng độ dài</span>
             </div>
           </div>
-          <span className={styles.freshness}>
-            <span className={styles.freshnessDot} aria-hidden="true" />
-            <span>Dữ liệu cập nhật</span>
-            <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
-          </span>
+          <div className={styles.headingAside}>
+            <span className={styles.freshness}>
+              <span className={styles.freshnessDot} aria-hidden="true" />
+              <span>Dữ liệu cập nhật</span>
+              <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
+            </span>
+            <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
+          </div>
         </div>
         <div className={styles.metricRail}>
           <PulseMetric primary label="Hoa hồng thực tế" value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
@@ -223,8 +235,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            {analytics.trend.length ? <CommissionTrendChart rows={analytics.trend} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng trong phạm vi này.</p>}
-            <TrendFallback rows={analytics.trend.slice(-7)} />
+            {analytics.trend.length ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng trong phạm vi này.</p>}
+            <TrendFallback rows={analytics.trend.slice(-7)} periodHref={periodHref} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -266,8 +278,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Độ tin cậy dữ liệu"
-        hint={qualitySummary(analytics)}
-        quiet={qualityIssues === 0}
+        hint={qualitySummary(analytics, importAttention)}
+        quiet={qualityIssues === 0 && importAttention === 0}
         style={widgetStyle("data_freshness")}
         widgetId="data_freshness"
       >
@@ -275,6 +287,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Sức khỏe dữ liệu</p><h2>Độ tin cậy dữ liệu</h2></div><Link className={styles.link} href="/imports">Kiểm tra import</Link></div>
             <QualityList analytics={analytics} filters={filters} />
+            <AccountFreshnessList rows={analytics.data_quality.account_freshness} directory={directory} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -284,7 +297,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       </DashboardDisclosure>
       <div className={styles.fixedFooter}>
         <DashboardDisclosure compact={compactDashboard} label="Hiệu suất chi tiết" hint={`${integer.format(overview.filter((row) => row.account !== "ALL").length)} tài khoản`}>
-          <AccountComparison rows={overview.filter((row) => row.account !== "ALL")} kpi={kpi} directory={directory} />
+          <AccountComparison rows={overview.filter((row) => row.account !== "ALL")} kpi={kpi} filters={filters} directory={directory} />
         </DashboardDisclosure>
       </div>
     </div>
@@ -415,6 +428,63 @@ function DashboardDisclosure({
   );
 }
 
+const SUMMARY_FORMAT = { formatDateTime, formatMoney, integer, percent, statusLabel };
+
+function CopySummary({ text }: { text: () => string }) {
+  const [result, setResult] = useState<{ copied: boolean; text: string } | null>(null);
+
+  async function copy(button: HTMLButtonElement) {
+    const value = text();
+    // Xoá trước để bấm lại cùng kết quả vẫn được trình đọc màn hình đọc lại.
+    setResult(null);
+    setResult({ copied: await copyText(value, button), text: value });
+  }
+
+  return (
+    <div className={styles.copySummary}>
+      <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
+      <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
+        {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
+      </span>
+      {result?.copied === false ? (
+        <textarea
+          className={styles.copyFallback}
+          readOnly
+          rows={result.text.split("\n").length}
+          value={result.text}
+          aria-label="Nội dung tóm tắt để tự sao chép"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+async function copyText(text: string, restoreFocus: HTMLElement) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // navigator.clipboard chỉ có trong secure context; mở app qua địa chỉ LAN (http) thì phải dùng cách cũ.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    // iOS chỉ chọn được chữ trong ô nằm trong khung nhìn, cỡ chữ từ 12pt (nhỏ hơn thì Safari phóng to trang).
+    Object.assign(area.style, { position: "fixed", top: "0", left: "0", opacity: "0", fontSize: "12pt" });
+    document.body.append(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      restoreFocus.focus();
+    }
+  }
+}
+
 function PulseMetric({ label, value, delta, tone = "neutral", primary = false }: { label: string; value: string; delta: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean }) {
   return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}</span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
@@ -465,18 +535,58 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
 }
 
-function TrendFallback({ rows }: { rows: AnalyticsResponse["trend"] }) {
-  return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.period}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+// Presentation hint, not a business rule: amber nudges a re-import once an account goes this long without one.
+const STALE_IMPORT_DAYS = 3;
+
+function freshnessState(row: AccountFreshness, now = Date.now()): "fresh" | "stale" | "never" {
+  if (!row.last_import_at) return "never";
+  const importedAt = new Date(row.last_import_at).getTime();
+  return now - importedAt > STALE_IMPORT_DAYS * 86_400_000 ? "stale" : "fresh";
 }
 
-function AccountComparison({ rows, kpi, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; directory: AccountDirectory }) {
+function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; directory: AccountDirectory }) {
+  if (!rows.length) return null;
+  return (
+    <section className={styles.freshnessBlock} aria-labelledby="account-freshness-title">
+      <h3 id="account-freshness-title" className={styles.sectionLabel}>Lần nhập theo tài khoản</h3>
+      <ul className={styles.freshnessList}>
+        {rows.map((row) => {
+          const state = freshnessState(row);
+          return (
+            <li key={row.account} data-testid="account-freshness" data-state={state}>
+              <AccountIdentity directory={directory} code={row.account} />
+              <span className={styles.freshnessFacts}>
+                {row.last_import_at ? (
+                  <span>
+                    <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time>
+                    <small>Đơn mới nhất {formatDay(row.latest_order_date)}</small>
+                  </span>
+                ) : null}
+                {state === "stale" ? <Badge tone="warning">Lâu chưa nhập</Badge> : null}
+                {state === "never" ? <Badge className={styles.neverBadge}>Chưa nhập</Badge> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function TrendFallback({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
+  // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
+  return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link></td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+}
+
+function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; filters: UrlFilters; directory: AccountDirectory }) {
   const kpiMap = new Map(kpi.map((row) => [row.account, row]));
+  const account = (code: string) => <RowLink href={rowOrdersHref(filters, { account: code })} label={`Xem đơn của ${directory.get(code).accessibleName}`}><AccountIdentity directory={directory} code={code} /></RowLink>;
   return (
     <section className={styles.accountComparison} id="accounts">
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Hiệu suất tài khoản</p><h2>Hiệu suất chi tiết</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
       {rows.length ? <>
-        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td><AccountIdentity directory={directory} code={row.account} /></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{percent(achievement)}</span></td></tr>; })}</tbody></table></div>
-        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={styles.mobileAccountCard} key={row.account}><div><AccountIdentity directory={directory} code={row.account} /><span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{percent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
+        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td className={rowLinkHost}>{account(row.account)}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{percent(achievement)}</span></td></tr>; })}</tbody></table></div>
+        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={clsx(styles.mobileAccountCard, rowLinkHost)} key={row.account}><div>{account(row.account)}<span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{percent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
       </> : <p className={styles.empty}>Chưa có dữ liệu tài khoản trong bộ lọc.</p>}
     </section>
   );
@@ -485,7 +595,11 @@ function AccountComparison({ rows, kpi, directory }: { rows: OverviewRow[]; kpi:
 function deltaMoney(value: number) { return `${value >= 0 ? "+" : "−"}${formatMoney(Math.abs(value))} so kỳ trước`; }
 function deltaCount(value: number) { return `${value >= 0 ? "+" : "−"}${integer.format(Math.abs(value))} đơn so kỳ trước`; }
 function agingLabel(rows: AnalyticsResponse["settlement"]["pending_aging"]) { return rows.length ? rows.map((row) => `${agingBucketLabel(row.bucket)}: ${integer.format(row.count)}`).join(" · ") : "Không có tồn đọng"; }
-function qualitySummary(analytics: AnalyticsResponse) {
+function qualitySummary(analytics: AnalyticsResponse, importAttention: number) {
   const issues = qualityIssueCount(analytics.data_quality);
-  return issues ? `${integer.format(issues)} điểm cần kiểm tra` : "Không có cảnh báo";
+  const parts = [
+    issues ? `${integer.format(issues)} điểm cần kiểm tra` : "",
+    importAttention ? `${integer.format(importAttention)} tài khoản cần nhập mới` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Không có cảnh báo";
 }

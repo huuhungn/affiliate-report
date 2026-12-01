@@ -73,6 +73,9 @@
 .stageHeading p { margin: 3px 0 0; color: var(--ink-soft); font-size: 0.84rem; line-height: 1.5; }
 .accountField { width: min(440px, 100%); }
 .accountField select { width: 100%; }
+.lastImport { margin: 8px 0 0; color: var(--ink-soft); font-size: 0.84rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.lastImport time { color: var(--ink); font-weight: 700; }
+.lastImport[data-state="never"] { font-style: italic; }
 
 .sourceGrid { display: grid; grid-template-columns: minmax(260px, 0.85fr) minmax(360px, 1.15fr); align-items: start; gap: 12px; }
 .localSource,
