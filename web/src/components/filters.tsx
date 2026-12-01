@@ -167,7 +167,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
           <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} max={monthBounds ? monthEnd : undefined} onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))} />
         </div>
         {showSearch ? (
-          <div className="field compact search-field">
+          <div className="field compact">
             <label htmlFor="order-search">Tìm đơn/SKU</label>
             <input id="order-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Mã đơn, SKU, sản phẩm" />
           </div>

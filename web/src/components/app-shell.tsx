@@ -225,7 +225,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
 
       <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="sheet-overlay command-overlay" />
+          <Dialog.Overlay className="sheet-overlay" />
           <Dialog.Content className={cn("command-palette", styles.commandPalette)} aria-describedby="command-description">
             <Dialog.Title><Command size={18} aria-hidden="true" />Đi đến nhanh</Dialog.Title>
             <Dialog.Description id="command-description">Tìm trang hoặc hành động bạn có quyền truy cập.</Dialog.Description>

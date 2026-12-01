@@ -460,7 +460,7 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
             <div className={`update-state-actions ${styles.updateStateActions}`}>
               {canInstall ? <button className={`primary`} type="button" onClick={() => setAskInstall(true)}><Download size={17} aria-hidden="true" />Tải và cài bản {presentation.availableVersion}</button> : null}
               {presentation.state === "manual" && status?.release_url ? <a className={`button-link ${styles.buttonLink}`} href={status.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" />Mở trang tải</a> : null}
-              {!presentation.showWorkflow && !showRetry ? <button className={`update-check-button`} type="button" onClick={() => void check()} disabled={busy || installing}>
+              {!presentation.showWorkflow && !showRetry ? <button type="button" onClick={() => void check()} disabled={busy || installing}>
                 <RefreshCw size={17} aria-hidden="true" />{busy ? "Đang kiểm tra…" : "Kiểm tra lại"}
               </button> : null}
               {showRetry ? <button className={`primary`} type="button" onClick={() => void check()} disabled={busy}><RefreshCw size={17} aria-hidden="true" />Thử lại</button> : null}
