@@ -116,6 +116,22 @@ def test_status_filter_keeps_a_real_zero_comparison_when_previous_range_was_impo
     assert result["previous_period"]["range"] == {"start": "2026-01-29", "end": "2026-02-28"}
 
 
+def test_status_filter_still_reports_no_comparison_when_previous_range_was_never_imported():
+    e = _march_engine()
+
+    result = analytics(
+        e,
+        accounts=["CHIISTORE"],
+        start=date(2026, 3, 1),
+        end=date(2026, 3, 31),
+        statuses=["settled"],
+        today=date(2026, 3, 10),
+    )
+
+    assert result["previous_period"] is None
+    assert result["summary"]["orders"] == 2
+
+
 def test_data_range_ignores_dates_and_is_null_without_rows():
     e = _march_engine()
 
@@ -151,21 +167,45 @@ def test_overview_and_orders_report_data_range_for_selected_accounts(tmp_path):
         "first_order_date": "2026-08-02",
         "last_order_date": "2026-08-02",
     }
+    # A scope that already has rows does not pay for the extra lookup.
+    march = {"start": "2026-03-01", "end": "2026-03-31"}
+    assert client.get("/api/v1/overview", params=march).json()["data_range"] is None
+    assert client.get("/api/v1/orders", params=march).json()["data_range"] is None
 
 
 def test_data_range_never_reveals_accounts_outside_the_callers_access(tmp_path):
     client, e, auth = oidc_api(tmp_path)
     import_rows(e, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized(**{ORDER_DATE: "10/03/2026 08:00:00"})])
-    import_rows(e, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[normalized("EMLINHNOIY", **{ORDER_DATE: "02/08/2026 08:00:00"})])
+    import_rows(e, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[
+        normalized("EMLINHNOIY", **{ORDER_DATE: "15/02/2026 08:00:00", "ID đơn hàng": "O-EM-1"}),
+    ])
     viewer, _ = login(client, auth, "viewer@example.test", "viewer")
     auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
     only_chii = {"first_order_date": "2026-03-10", "last_order_date": "2026-03-10"}
+    empty = {"first_order_date": None, "last_order_date": None}
+    december = {"start": "2026-12-01", "end": "2026-12-31"}
 
     for path in ("/api/v1/overview", "/api/v1/orders"):
-        assert client.get(path).json()["data_range"] == only_chii
-        assert client.get(path, params={"account": "ALL"}).json()["data_range"] == only_chii
-        assert client.get(path, params={"account": "EMLINHNOIY"}).status_code == 403
+        assert client.get(path, params=december).json()["data_range"] == only_chii
+        assert client.get(path, params={**december, "account": "ALL"}).json()["data_range"] == only_chii
+        assert client.get(path, params={**december, "account": "EMLINHNOIY"}).status_code == 403
+        assert client.get(path, params={**december, "account": ["chiistore", "EMLINHNOIY"]}).status_code == 403
+        assert client.get(path, params={**december, "account": ["ALL", "CHIISTORE"]}).status_code == 422
+    # Searching for another account's order id must not reveal when that order happened.
+    assert client.get("/api/v1/orders", params={"search": "O-EM-1"}).json()["data_range"] == empty
+
+    # Only EMLINHNOIY has rows in the previous range: the viewer gets "no comparison", not its existence.
+    march = {"start": "2026-03-01", "end": "2026-03-31"}
+    assert client.get("/api/v1/analytics", params=march).json()["previous_period"] is None
+    assert client.get("/api/v1/analytics", params={**march, "status": "ineligible"}).json()["previous_period"] is None
 
     auth.update_user(viewer.user_id or 0, accounts=[])
     for path in ("/api/v1/overview", "/api/v1/orders"):
-        assert client.get(path).json()["data_range"] == {"first_order_date": None, "last_order_date": None}
+        assert client.get(path, params=december).json()["data_range"] == empty
+
+    login(client, auth, "owner@example.test", "owner")
+    assert client.get("/api/v1/analytics", params=march).json()["previous_period"]["summary"]["orders"] == 1
+    assert client.get("/api/v1/orders", params={**december, "search": "O-EM-1"}).json()["data_range"] == {
+        "first_order_date": "2026-02-15",
+        "last_order_date": "2026-02-15",
+    }

@@ -859,7 +859,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         accounts = permitted_accounts(current, _list(account))
         statuses = _list(status)
         items = _items(overview(_engine(app), accounts, start, end, statuses))
-        return {"items": items, "count": len(items), "data_range": data_range(_engine(app), accounts, statuses)}
+        # Only an empty scope needs to say where the data is; skip the extra scan otherwise.
+        return {"items": items, "count": len(items), "data_range": None if items else data_range(_engine(app), accounts, statuses)}
 
     @app.get("/api/v1/daily")
     def daily_endpoint(
@@ -1081,7 +1082,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "total": total,
             "limit": limit,
             "offset": offset,
-            "data_range": data_range(engine, accounts, statuses, search),
+            # Only an empty scope needs to say where the data is; with a search this is another scan.
+            "data_range": None if total else data_range(engine, accounts, statuses, search),
         }
 
     @app.get("/api/v1/orders/export.xlsx")

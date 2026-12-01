@@ -81,10 +81,11 @@ def _has_current_rows(engine: Engine, accounts, start: date, end: date) -> bool:
         return conn.execute(stmt).first() is not None
 
 
-def data_range(engine: Engine, accounts=None, statuses=None, search=None) -> dict[str, str | None]:
+def data_range(engine: Engine, accounts: list[str], statuses=None, search=None) -> dict[str, str | None]:
     """First and last order day of the current rows for the scope, ignoring the date filter.
 
     Lets the UI point at where imported data lives when the viewed date range is empty.
+    `accounts` is required (no "all accounts" default): callers pass the authorized list.
     """
     order_date = order_line_versions.c.order_date
     stmt = select(func.min(order_date), func.max(order_date)).where(*_current_filters(accounts, statuses=statuses, search=search))
