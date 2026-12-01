@@ -158,3 +158,15 @@ def test_read_xlsx_rejects_excessive_row_count(monkeypatch):
 
     with pytest.raises(ValueError, match="50,000"):
         read_xlsx(BytesIO(), "CHIISTORE")
+
+
+def test_parser_import_loads_openpyxl_before_any_request():
+    # pandas imports openpyxl lazily inside read_excel; two uploads arriving together right after
+    # start-up then raced on that first import and one failed with "partially initialized module
+    # 'openpyxl'". Loading it with the parser (main thread, start-up) removes the lazy import.
+    import subprocess
+    import sys
+
+    probe = "import sys, affiliate_report.parser; print('openpyxl' in sys.modules)"
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "True"

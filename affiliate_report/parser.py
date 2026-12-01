@@ -7,6 +7,7 @@ import warnings
 from datetime import datetime
 from typing import Any
 
+import openpyxl  # noqa: F401  # loaded at start-up: pandas' lazy import raced between concurrent uploads
 import pandas as pd
 
 EXPECTED_HEADERS = [
