@@ -5,7 +5,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics } from "@/lib/api";
+import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, periodOrdersHref } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
@@ -42,6 +42,7 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
   const previous = data.previous_period?.summary;
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
+  const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
 
   return (
     <div className={styles.page}>
@@ -83,8 +84,8 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
                 <span data-series="commission">Hoa hồng thực tế</span>
                 <span data-series="received">Tiền đã nhận</span>
               </div>
-              {data.trend.length ? <CommissionTrendChart rows={data.trend} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng.</p>}
-              <ChartDataTable rows={data.trend} />
+              {data.trend.length ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng.</p>}
+              <ChartDataTable rows={data.trend} periodHref={periodHref} />
             </ChartEvidence>
           </section>
           <div className={styles.split}>
@@ -215,8 +216,8 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
   );
 }
 
-function ChartDataTable({ rows }: { rows: AnalyticsResponse["trend"] }) {
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">Dữ liệu hoa hồng và tiền đã nhận theo kỳ</caption><thead><tr><th>Kỳ</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.period}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+function ChartDataTable({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">Dữ liệu hoa hồng và tiền đã nhận theo kỳ</caption><thead><tr><th>Kỳ</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {

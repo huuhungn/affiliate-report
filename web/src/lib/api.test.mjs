@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.NEXT_PUBLIC_API_URL = "https://example.test/";
 
-const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadMeta, loadSyncHistory, visibleRejectedRows } = await import("./api.ts");
+const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadMeta, loadSyncHistory, periodOrdersHref, visibleRejectedRows } = await import("./api.ts");
 
 test("daily report export URL only keeps account status and date filters", () => {
   assert.equal(
@@ -81,4 +81,14 @@ test("sync history dùng package_id làm id ổn định khi backend không tr�
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("trend period links open the orders page for exactly that day, week or month", () => {
+  const filters = { accounts: ["CHIISTORE"], statuses: ["settled", "pending"] };
+  assert.equal(
+    periodOrdersHref("2026-12-01", "day", filters),
+    "/orders?month=2026-12&start=2026-12-01&end=2026-12-01&account=CHIISTORE&status=settled&status=pending",
+  );
+  assert.equal(periodOrdersHref("2026-11-30", "week"), "/orders?month=2026-11&start=2026-11-30&end=2026-12-06");
+  assert.equal(periodOrdersHref("2028-02", "month"), "/orders?month=2028-02&start=2028-02-01&end=2028-02-29");
 });
