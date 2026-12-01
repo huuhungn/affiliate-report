@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import {
   AnalyticsResponse,
   CurrentUser,
@@ -23,11 +23,13 @@ import {
 } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton } from "@/components/ui";
+import { Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatMoney, integer, percent } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
+import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -105,7 +107,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const activeKpi = filters.accounts.length === 1
     ? kpi.find((row) => row.account === filters.accounts[0])
     : kpi.find((row) => row.account === "ALL");
-  const selectedLabel = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)).join(" + ") : directory.label("ALL");
+  const accountLabels = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)) : [directory.label("ALL")];
+  const selectedLabel = accountLabels.join(" + ");
   const wholeScope = filters.accounts.length === 0 || filters.accounts.length === accounts.length;
   const setup = { hasAccounts: accounts.length > 0, hasImports: history.length > 0, hasTarget: targets.length > 0 };
 
@@ -138,11 +141,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span>So với kỳ trước cùng độ dài</span>
             </div>
           </div>
-          <span className={styles.freshness}>
-            <span className={styles.freshnessDot} aria-hidden="true" />
-            <span>Dữ liệu cập nhật</span>
-            <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
-          </span>
+          <div className={styles.headingAside}>
+            <span className={styles.freshness}>
+              <span className={styles.freshnessDot} aria-hidden="true" />
+              <span>Dữ liệu cập nhật</span>
+              <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
+            </span>
+            <CopySummary text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission }, SUMMARY_FORMAT)} />
+          </div>
         </div>
         <div className={styles.metricRail}>
           <PulseMetric primary label="Hoa hồng thực tế" value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
@@ -394,6 +400,51 @@ function DashboardDisclosure({
       <div className={styles.disclosureContent}>{children}</div>
     </details>
   );
+}
+
+const SUMMARY_FORMAT = { formatDateTime, formatMoney, integer, percent, statusLabel };
+
+function CopySummary({ text }: { text: () => string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+
+  async function copy(button: HTMLButtonElement) {
+    // Xoá trước để bấm lại cùng kết quả vẫn được trình đọc màn hình đọc lại.
+    setCopied(null);
+    setCopied(await copyText(text(), button));
+  }
+
+  return (
+    <div className={styles.copySummary}>
+      <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
+      <span className={styles.copyStatus} role="status" data-tone={copied === false ? "danger" : "success"}>
+        {copied == null ? "" : copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không sao chép được. Hãy thử lại."}
+      </span>
+    </div>
+  );
+}
+
+async function copyText(text: string, restoreFocus: HTMLElement) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // navigator.clipboard chỉ có trong secure context; mở app qua địa chỉ LAN (http) thì phải dùng cách cũ.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      restoreFocus.focus();
+    }
+  }
 }
 
 function PulseMetric({ label, value, delta, tone = "neutral", primary = false }: { label: string; value: string; delta: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean }) {

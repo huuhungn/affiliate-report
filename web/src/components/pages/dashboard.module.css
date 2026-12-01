@@ -74,6 +74,35 @@
   color: var(--text-primary);
 }
 
+.headingAside {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 10px;
+  flex: 0 1 auto;
+}
+
+.copySummary {
+  display: contents;
+}
+
+.copyStatus {
+  flex-basis: 100%;
+  color: var(--status-success-text);
+  font-size: 0.78rem;
+  text-align: end;
+}
+
+/* Vùng role="status" phải luôn có trong DOM mới được đọc; lúc rỗng thì rút khỏi luồng để không thêm khoảng trống. */
+.copyStatus:empty {
+  position: absolute;
+}
+
+.copyStatus[data-tone="danger"] {
+  color: var(--status-danger-text);
+}
+
 .freshness {
   display: grid;
   grid-template-columns: auto auto;
@@ -723,6 +752,15 @@
 
   .freshness {
     width: fit-content;
+  }
+
+  .headingAside {
+    justify-content: flex-start;
+    gap: 8px 10px;
+  }
+
+  .copyStatus {
+    text-align: start;
   }
 
   .targetBody {
