@@ -1,5 +1,53 @@
 # Changelog
 
+## v2.2.1 - 2026-12-02
+
+**Fresh TikTok exports import again.** TikTok's December 2026 export changed two things
+at once, and both blocked imports: downloads are now named with a random ID in front
+(`<uuid>_affiliate_orders_<id>.xlsx`), so the import queue skipped them, and the
+personal income tax estimate column (`PIT ước tính`) was renamed, so the server rejected
+the whole file as missing a column. Both formats are now accepted. Order lines that were
+already imported from an older export are recognised as unchanged, so re-importing an
+overlapping period does not create duplicate history.
+
+**Security updates.**
+
+- Android: `python-multipart` 0.0.32 and Capacitor 8.5.2.
+- Web: Next.js 16.4.5, covering the critical and moderate advisories raised against 16.3.x.
+- Patched transitive `glob`, `cross-spawn`, `minimatch`, `brace-expansion`,
+  `@xmldom/xmldom`, `undici`, `sharp` and `zod` advisories in the Android, web and pairing
+  relay toolchains.
+
+- Internal: `.affsync` files are now round-trip tested between Android and desktop.
+
+## v2.2.0 - 2026-08-17
+
+**Commerce OS interface.** The whole app was redesigned for desktop, tablet and phone:
+an adaptive app shell, a dashboard that leads with performance and target progress, and
+task-focused Orders, Imports, Targets, Accounts and Settings pages. KPI formulas,
+de-duplication, permissions and the API are unchanged. Pages load faster on phones thanks
+to lazy-loaded routes and charts and compressed responses.
+
+**Cross-account overlap warning.** When a file shares order and SKU lines with another
+affiliate account, the import result now warns about it, which usually means the wrong
+account was selected. The file is still imported so no data is lost.
+
+## v2.1.4 - 2026-08-15
+
+**The import page only accepts TikTok exports.** Files must be `.xlsx` and named
+`affiliate_orders*`, checked both in the browser and on the server, so a wrong file is
+caught with a clear reason instead of a confusing column error.
+
+- Consistent Vietnamese wording across the app, and technical error details are no longer
+  shown to users.
+- Touch targets raised to 44 px where they were still too small.
+- Targets no longer show "not set" right after saving.
+- Account creation shows the real error and accepts more characters in TikTok usernames.
+- Losing the connection is shown separately from needing to sign in again.
+- Caches are cleared after an update on both desktop and Android.
+- The experimental Android folder auto-sync was removed: choosing a folder and an
+  account was more trouble than picking files by hand.
+
 ## v2.1.3 - 2026-08-15
 
 **Biểu tượng ứng dụng mới, dùng chung cho cả máy tính và điện thoại.** Trước đây bản
