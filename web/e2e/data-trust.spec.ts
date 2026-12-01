@@ -13,7 +13,8 @@ const RANGE_ACTION = "Xem khoảng có dữ liệu";
 async function expectNoClipping(page: Page, label: string) {
   for (const { width, height } of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize({ width, height });
-    expect(await findClippedElements(page), `${label} @${width}`).toEqual([]);
+    // Poll: charts re-measure on ResizeObserver, so the first frame after a resize can still be wider than the page.
+    await expect.poll(() => findClippedElements(page), { message: `${label} @${width}` }).toEqual([]);
   }
 }
 
