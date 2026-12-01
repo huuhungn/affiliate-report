@@ -159,6 +159,9 @@ test("shared controls meet the 42px touch target on desktop", async ({ page }) =
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(42);
   }
+  for (const width of await page.locator(".sort-button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width))) {
+    expect(width).toBeGreaterThanOrEqual(42);
+  }
 });
 
 test("first-run step link is styled and its whole row is the hit area", async ({ page }) => {
@@ -207,6 +210,8 @@ test("import history success counts pass axe color contrast", async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/imports/");
   await expect(page.locator(".import-item")).toHaveCount(1);
+  // The dashboard reuses this list without undo buttons, so the scroll region must be focusable itself.
+  await expect(page.getByRole("region", { name: "Danh sách các lần nhập, có thể cuộn" })).toHaveAttribute("tabindex", "0");
   const axe = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
   expect(axe.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
 });

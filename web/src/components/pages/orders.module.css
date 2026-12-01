@@ -108,7 +108,7 @@
 .table tbody tr:hover td { background: color-mix(in srgb, var(--teal-soft) 35%, var(--surface)); }
 .table td:nth-child(2), .table td:nth-child(3) { font-family: var(--font-mono); font-size: 0.76rem; }
 
-.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--touch-target); padding: 0; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; }
 .numeric { display: block; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .productCell { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

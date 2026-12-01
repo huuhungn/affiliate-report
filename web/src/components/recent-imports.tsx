@@ -14,7 +14,8 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
         <div><p className="section-label">Lịch sử nhập dữ liệu</p><h2 id="recent-imports-title">Các lần nhập gần đây</h2></div>
         <span className={styles.historyCount}>{integer.format(rows.length)} lần</span>
       </div>
-      <div className={styles.historyList}>
+      {/* The list scrolls once it outgrows its max-height; on the dashboard it has no buttons, so it must take focus itself. */}
+      <div className={styles.historyList} role="region" aria-label="Danh sách các lần nhập, có thể cuộn" tabIndex={0}>
         {rows.length ? rows.map((item) => (
           <article className={`${styles.historyItem} import-item`} key={item.id}>
             <div className={styles.historyIcon}><FileClock size={18} aria-hidden="true" /></div>
