@@ -45,6 +45,34 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     expect(await findClippedElements(page), "thông báo đã sao chép không được bị cắt").toEqual([]);
   });
 
+  await test.step("không có Clipboard API (http qua LAN) vẫn sao chép bằng cách cũ", async () => {
+    await page.evaluate(() => navigator.clipboard.writeText("trước khi sao chép"));
+    const lan = await page.context().newPage();
+    await lan.addInitScript(() => Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => undefined }));
+    await lan.goto(`/${SCOPE}`);
+    const button = lan.getByRole("button", { name: "Sao chép tóm tắt" });
+    await button.click();
+    await expect(lan.getByRole("status").filter({ hasText: "Đã sao chép" })).toBeVisible();
+    await expect(button, "focus phải trở lại nút sau khi dùng ô tạm").toBeFocused();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Báo cáo TikTok Affiliate\r?\nTài khoản: E2ESHOP\r?\n/);
+    await lan.close();
+  });
+
+  await test.step("trình duyệt chặn hẳn việc sao chép thì hiện đoạn tóm tắt để tự chép", async () => {
+    const blocked = await page.context().newPage();
+    await blocked.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => undefined });
+      Document.prototype.execCommand = () => false;
+    });
+    await blocked.goto(`/${SCOPE}`);
+    await blocked.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+    await expect(blocked.getByRole("status").filter({ hasText: "Không tự sao chép được" })).toBeVisible();
+    const manual = blocked.getByRole("textbox", { name: "Nội dung tóm tắt để tự sao chép" });
+    await expect(manual).toHaveValue(/^Báo cáo TikTok Affiliate\nTài khoản: E2ESHOP\n[\s\S]*\nDữ liệu cập nhật: /);
+    expect(await findClippedElements(blocked), "ô tự sao chép không được bị cắt").toEqual([]);
+    await blocked.close();
+  });
+
   await test.step("bảng đơn hàng có đúng 2 đơn", async () => {
     await page.goto(`/orders/${SCOPE}`);
     await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
