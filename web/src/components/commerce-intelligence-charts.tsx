@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { useRouter } from "next/navigation";
 import {
   Area,
   AreaChart,
@@ -39,20 +40,27 @@ const tooltipStyle = {
   boxShadow: "var(--shadow-popover)",
 };
 
-export function CommissionTrendChart({ rows }: { rows: AnalyticsTrendRow[] }) {
+export function CommissionTrendChart({ rows, periodHref }: { rows: AnalyticsTrendRow[]; periodHref?: (period: string) => string }) {
   const data = rows.slice(-30);
   const titleId = useId();
   const descriptionId = useId();
+  const router = useRouter();
   return (
     <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId}>
       <figcaption id={titleId} className="sr-only">Xu hướng hoa hồng thực tế và tiền đã nhận</figcaption>
       <p id={descriptionId} className="sr-only">Biểu đồ vùng hiển thị tối đa 30 kỳ gần nhất. Bảng dữ liệu tương đương nằm ngay sau biểu đồ.</p>
       <ResponsiveContainer width="100%" height={286}>
-        <AreaChart data={data} margin={{ top: 12, right: 8, left: 0, bottom: 4 }} accessibilityLayer>
+        <AreaChart
+          data={data}
+          margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
+          accessibilityLayer
+          style={periodHref ? { cursor: "pointer" } : undefined}
+          onClick={periodHref ? (state) => { if (state?.activeLabel) router.push(periodHref(String(state.activeLabel))); } : undefined}
+        >
           <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
           <XAxis dataKey="period" tickLine={false} axisLine={false} minTickGap={28} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           <YAxis tickFormatter={(value) => compactMoneyTick(Number(value))} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
-          <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [formatMoney(Number(value)), name === "actual_commission" ? "Hoa hồng" : "Đã nhận"]} labelStyle={{ color: "var(--text-primary)" }} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [formatMoney(Number(value)), name === "actual_commission" ? "Hoa hồng" : "Đã nhận"]} labelFormatter={(label) => (periodHref ? `${label} · Bấm để xem đơn` : label)} labelStyle={{ color: "var(--text-primary)" }} />
           <Area type="monotone" dataKey="actual_commission" name="Hoa hồng thực tế" stroke="var(--chart-cyan)" fill="var(--chart-cyan-soft)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
           <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} dot={false} isAnimationActive={false} />
         </AreaChart>

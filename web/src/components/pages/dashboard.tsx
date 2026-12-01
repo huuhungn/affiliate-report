@@ -17,6 +17,7 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadTargets,
+  periodOrdersHref,
   queryString,
   type DashboardWidget,
   type UiPreferences,
@@ -99,6 +100,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const { overview, kpi, analytics, history, targets } = data;
   const summary = analytics.summary;
   const previous = analytics.previous_period?.summary;
+  const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
     : overview.find((row) => row.account === "ALL");
@@ -204,8 +206,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            {analytics.trend.length ? <CommissionTrendChart rows={analytics.trend} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng trong phạm vi này.</p>}
-            <TrendFallback rows={analytics.trend.slice(-7)} />
+            {analytics.trend.length ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng trong phạm vi này.</p>}
+            <TrendFallback rows={analytics.trend.slice(-7)} periodHref={periodHref} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -446,8 +448,9 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
 }
 
-function TrendFallback({ rows }: { rows: AnalyticsResponse["trend"] }) {
-  return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.period}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+function TrendFallback({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
+  // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
+  return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link></td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
 }
 
 function AccountComparison({ rows, kpi, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; directory: AccountDirectory }) {

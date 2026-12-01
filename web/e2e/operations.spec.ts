@@ -37,6 +37,23 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
   });
 
+  await test.step("bấm một ngày trong xu hướng mở đúng đơn của ngày đó", async () => {
+    await page.goto(`/analytics/${SCOPE}`);
+    await page.getByText("Xem bảng dữ liệu biểu đồ").click();
+    await page.getByRole("link", { name: "Xem đơn của kỳ 2026-03-10" }).click();
+    await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10&account=E2ESHOP/);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
+  });
+
+  await test.step("bấm thẳng lên biểu đồ xu hướng cũng mở đơn của ngày đó", async () => {
+    await page.goto(`/analytics/${SCOPE}`);
+    const chart = page.locator(".recharts-surface").first();
+    await chart.hover();
+    await expect(page.getByText("Bấm để xem đơn").first()).toBeVisible();
+    await chart.click();
+    await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10/);
+  });
+
   await test.step("hoàn tác lần nhập qua hộp xác nhận", async () => {
     await page.goto("/imports/");
     const importedBatch = page.locator("article.import-item", { hasText: ACCOUNT });

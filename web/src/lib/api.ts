@@ -684,6 +684,25 @@ export function queryString(params: Record<string, string | string[] | number | 
   return text ? `?${text}` : "";
 }
 
+/** Orders page link for one trend period ("YYYY-MM-DD" day or week start, "YYYY-MM" month). */
+export function periodOrdersHref(
+  period: string,
+  groupBy: "day" | "week" | "month",
+  filters: { accounts?: string[]; statuses?: string[] } = {},
+) {
+  const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+  let start = period;
+  let end = period;
+  if (groupBy === "month") {
+    const [year, month] = period.split("-").map(Number);
+    start = `${period}-01`;
+    end = isoDay(new Date(Date.UTC(year, month, 0)));
+  } else if (groupBy === "week") {
+    end = isoDay(new Date(Date.parse(`${period}T00:00:00Z`) + 6 * 86_400_000));
+  }
+  return `/orders${queryString({ month: start.slice(0, 7), start, end, account: filters.accounts, status: filters.statuses })}`;
+}
+
 export type ReportFilters = {
   accounts?: string[];
   statuses?: string[];
