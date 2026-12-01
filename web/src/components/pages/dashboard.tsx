@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import {
+  AccountFreshness,
   AnalyticsResponse,
   CurrentUser,
   ImportHistoryRow,
@@ -25,13 +26,13 @@ import {
 } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton } from "@/components/ui";
-import { Button } from "@/components/ui-system";
+import { Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, integer, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -125,6 +126,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const alerts = buildAlerts(analytics, filters, targetAchievement);
   // "Không có gì để nói" = mọi con số của khối đều bằng 0, chứ không phải thiếu dữ liệu.
   const qualityIssues = qualityIssueCount(analytics.data_quality);
+  const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh").length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
@@ -257,8 +259,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Độ tin cậy dữ liệu"
-        hint={qualitySummary(analytics)}
-        quiet={qualityIssues === 0}
+        hint={qualitySummary(analytics, importAttention)}
+        quiet={qualityIssues === 0 && importAttention === 0}
         style={widgetStyle("data_freshness")}
         widgetId="data_freshness"
       >
@@ -266,6 +268,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Sức khỏe dữ liệu</p><h2>Độ tin cậy dữ liệu</h2></div><Link className={styles.link} href="/imports">Kiểm tra import</Link></div>
             <QualityList analytics={analytics} filters={filters} />
+            <AccountFreshnessList rows={analytics.data_quality.account_freshness} directory={directory} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -513,6 +516,44 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
 }
 
+// Presentation hint, not a business rule: amber nudges a re-import once an account goes this long without one.
+const STALE_IMPORT_DAYS = 3;
+
+function freshnessState(row: AccountFreshness, now = Date.now()): "fresh" | "stale" | "never" {
+  if (!row.last_import_at) return "never";
+  const importedAt = new Date(row.last_import_at).getTime();
+  return now - importedAt > STALE_IMPORT_DAYS * 86_400_000 ? "stale" : "fresh";
+}
+
+function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; directory: AccountDirectory }) {
+  if (!rows.length) return null;
+  return (
+    <section className={styles.freshnessBlock} aria-labelledby="account-freshness-title">
+      <h3 id="account-freshness-title" className={styles.sectionLabel}>Lần nhập theo tài khoản</h3>
+      <ul className={styles.freshnessList}>
+        {rows.map((row) => {
+          const state = freshnessState(row);
+          return (
+            <li key={row.account} data-testid="account-freshness" data-state={state}>
+              <AccountIdentity directory={directory} code={row.account} />
+              <span className={styles.freshnessFacts}>
+                {row.last_import_at ? (
+                  <span>
+                    <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time>
+                    <small>Đơn mới nhất {formatDay(row.latest_order_date)}</small>
+                  </span>
+                ) : null}
+                {state === "stale" ? <Badge tone="warning">Lâu chưa nhập</Badge> : null}
+                {state === "never" ? <Badge className={styles.neverBadge}>Chưa nhập</Badge> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function TrendFallback({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
   // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
   return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link></td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
@@ -535,7 +576,11 @@ function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRo
 function deltaMoney(value: number) { return `${value >= 0 ? "+" : "−"}${formatMoney(Math.abs(value))} so kỳ trước`; }
 function deltaCount(value: number) { return `${value >= 0 ? "+" : "−"}${integer.format(Math.abs(value))} đơn so kỳ trước`; }
 function agingLabel(rows: AnalyticsResponse["settlement"]["pending_aging"]) { return rows.length ? rows.map((row) => `${agingBucketLabel(row.bucket)}: ${integer.format(row.count)}`).join(" · ") : "Không có tồn đọng"; }
-function qualitySummary(analytics: AnalyticsResponse) {
+function qualitySummary(analytics: AnalyticsResponse, importAttention: number) {
   const issues = qualityIssueCount(analytics.data_quality);
-  return issues ? `${integer.format(issues)} điểm cần kiểm tra` : "Không có cảnh báo";
+  const parts = [
+    issues ? `${integer.format(issues)} điểm cần kiểm tra` : "",
+    importAttention ? `${integer.format(importAttention)} tài khoản cần nhập mới` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Không có cảnh báo";
 }

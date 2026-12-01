@@ -542,6 +542,15 @@ export type DataQuality = {
   import_unchanged: number;
   import_rejected: number;
   latest_import_at: string | null;
+  /** All-time per account in scope, in scope order; null means never imported, not zero. */
+  account_freshness: AccountFreshness[];
+};
+
+export type AccountFreshness = {
+  account: string;
+  last_import_at: string | null;
+  /** YYYY-MM-DD of the newest current order line. */
+  latest_order_date: string | null;
 };
 
 export const NETWORK_ERROR_MESSAGE =
