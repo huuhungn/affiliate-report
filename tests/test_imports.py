@@ -583,6 +583,9 @@ def freshness_engine(request):
     try:
         yield e
     finally:
+        # Leave the shared database empty for later PostgreSQL tests (e.g. the migration target check).
+        with e.begin() as conn:
+            conn.execute(text("drop schema public cascade; create schema public"))
         e.dispose()
 
 
@@ -594,9 +597,14 @@ def test_account_freshness_is_per_account_all_time_and_null_when_never_imported(
     import_rows(e, filename="a1.xlsx", file_bytes=b"a1", account="CHIISTORE", rows=[raw_row(order="O1", order_date="05/03/2026 08:00:00")])
     import_rows(e, filename="a2.xlsx", file_bytes=b"a2", account="CHIISTORE", rows=[raw_row(order="O2", order_date="09/03/2026 21:00:00")])
     import_rows(e, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[raw_row(order="O3", account="EMLINHNOIY", order_date="02/03/2026 08:00:00")])
+    # A newer export moves O2 back to 04/03: only the current version may count, so CHIISTORE's
+    # newest order becomes O1 on 05/03 instead of the superseded 09/03.
+    corrected = import_rows(e, filename="a3.xlsx", file_bytes=b"a3", account="CHIISTORE", rows=[raw_row(order="O2", order_date="04/03/2026 21:00:00")])
+    assert corrected["updated"] == 1
     import_times = {
         "a1.xlsx": datetime(2026, 3, 10, 8, 0),
         "a2.xlsx": datetime(2026, 3, 12, 9, 30),
+        "a3.xlsx": datetime(2026, 3, 11, 9, 0),
         "b.xlsx": datetime(2026, 3, 1, 7, 15),
     }
     with e.begin() as conn:
@@ -608,7 +616,7 @@ def test_account_freshness_is_per_account_all_time_and_null_when_never_imported(
     # Stored naive in UTC; the explicit offset keeps a UTC+7 browser from reading it 7 hours old.
     assert quality["latest_import_at"] == "2026-03-12T09:30:00+00:00"
     assert every_account == [
-        {"account": "CHIISTORE", "last_import_at": "2026-03-12T09:30:00+00:00", "latest_order_date": "2026-03-09"},
+        {"account": "CHIISTORE", "last_import_at": "2026-03-12T09:30:00+00:00", "latest_order_date": "2026-03-05"},
         {"account": "EMLINHNOIY", "last_import_at": "2026-03-01T07:15:00+00:00", "latest_order_date": "2026-03-02"},
         {"account": "THAOBRA", "last_import_at": None, "latest_order_date": None},
     ]

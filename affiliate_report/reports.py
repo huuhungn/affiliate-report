@@ -657,12 +657,12 @@ def _data_quality(engine: Engine, df: pd.DataFrame, accounts: list[str] | None) 
         "import_updated": int(imports["updated"].sum()) if not imports.empty else 0,
         "import_unchanged": int(imports["unchanged"].sum()) if not imports.empty else 0,
         "import_rejected": int(imports["rejected"].sum()) if not imports.empty else 0,
-        "latest_import_at": _utc_iso(latest_import),
+        "latest_import_at": utc_isoformat(latest_import),
         "account_freshness": _account_freshness(engine, accounts),
     }
 
 
-def _utc_iso(value) -> str | None:
+def utc_isoformat(value) -> str | None:
     """import_batches.created_at is naive UTC (SQLite CURRENT_TIMESTAMP, sync_service._parse_datetime).
 
     Without the offset the browser reads it as local time, so a fresh import showed "7 giờ trước" in UTC+7.
@@ -697,7 +697,7 @@ def _account_freshness(engine: Engine, accounts: list[str] | None) -> list[dict[
     return [
         {
             "account": account,
-            "last_import_at": _utc_iso(imported.get(account)),
+            "last_import_at": utc_isoformat(imported.get(account)),
             "latest_order_date": None if ordered.get(account) is None else ordered[account].date().isoformat(),
         }
         for account in scope
