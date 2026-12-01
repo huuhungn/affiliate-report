@@ -7,6 +7,17 @@ export type FilterQuery = {
   search: string;
 };
 
+export const ORDER_PAGE_SIZES = [50, 100, 200];
+export const NARROW_VIEWPORT_QUERY = "(max-width: 760px)";
+
+// Order cards on a phone are several times taller than table rows: 100 per page made the page
+// over 30,000px tall, so narrow screens default to 50. An explicit valid `size` always wins.
+export function orderPageSize(sizeParam: string | null, narrowViewport: boolean) {
+  const size = Number(sizeParam);
+  if (ORDER_PAGE_SIZES.includes(size)) return size;
+  return narrowViewport ? 50 : 100;
+}
+
 export function buildFilterHref(pathname: string, filters: FilterQuery, accounts: string[], statuses: string[]) {
   const query = new URLSearchParams();
   query.set("month", filters.month);

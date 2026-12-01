@@ -57,7 +57,7 @@ export function ThemePreferences({ value, onChange }: { value: Theme; onChange: 
           <h2 id="appearance-heading">Chế độ màu</h2>
           <p>Tuỳ chọn được lưu theo người dùng và chỉ đặt tại Cài đặt để tránh đổi nhầm khi đang vận hành.</p>
         </div>
-        <span className={`preference-save-state`} aria-live="polite">{saving ? "Đang lưu…" : "Tự động lưu"}</span>
+        <span aria-live="polite">{saving ? "Đang lưu…" : "Tự động lưu"}</span>
       </div>
       <RadioGroup.Root className={`theme-preference-grid ${styles.themePreferenceGrid}`} value={value} onValueChange={(theme) => void select(theme as Theme)} aria-label="Chọn chế độ giao diện">
         {(Object.keys(LABELS) as Theme[]).map((item) => (

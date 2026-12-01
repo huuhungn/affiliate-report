@@ -157,11 +157,11 @@
 .pairingHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .pairingHead h2 { margin: 0 0 4px; font-size: 0.96rem; }
 .pairingHead p { margin: 0; font-size: 0.8rem; line-height: 1.48; }
-.stopPairing { min-height: 38px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); white-space: nowrap; }
+.stopPairing { min-height: var(--touch-target); padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); white-space: nowrap; }
 .pairingError,
 .pairingMessage { margin: 12px 0 0; padding: 10px 11px; border: 1px solid var(--danger-line); border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 0.8rem; line-height: 1.45; }
 .pairingMessage { border-color: var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
-.pairingSuccess { border-color: var(--success-line); background: var(--success-soft); color: var(--success); }
+.pairingSuccess { border-color: var(--success-line); background: var(--success-soft); color: var(--status-success-text); }
 
 .modePicker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
 .modePicker legend { grid-column: 1 / -1; margin-bottom: 2px; color: var(--ink-soft); font-size: 0.75rem; font-weight: 800; }
@@ -184,6 +184,8 @@
 .activeMode { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 999px; background: var(--teal-soft); color: var(--accent-strong); font-size: 0.76rem; }
 .expiry { margin: 10px 0 6px; font-size: 0.83rem; }
 .relayStatus { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--success); font-size: 0.76rem; font-weight: 750; }
+.pairingUrl { display: block; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-soft); font-family: var(--font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+.pairingProgress { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--accent-strong); font-weight: 700; }
 
 .transferSteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
 .transferSteps li { display: grid; justify-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.65rem; text-align: center; }
@@ -225,9 +227,9 @@
 .historyMetrics div { min-width: 0; padding: 5px 6px; border-radius: 7px; background: var(--surface-soft); }
 .historyMetrics dt { color: var(--ink-soft); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .historyMetrics dd { margin: 2px 0 0; font-size: 0.8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.historyMetrics div[data-tone="success"] dd { color: var(--success); }
+.historyMetrics div[data-tone="success"] dd { color: var(--status-success-text); }
 .historyMetrics div[data-tone="danger"] dd { color: var(--danger); }
-.undoButton { grid-column: 2; display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 6px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); font-size: 0.75rem; }
+.undoButton { grid-column: 2; display: inline-flex; min-height: var(--touch-target); align-items: center; justify-content: center; gap: 6px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); font-size: 0.75rem; }
 .historyEmpty { display: flex; align-items: center; gap: 10px; padding: 24px 18px; color: var(--ink-soft); }
 .historyEmpty p { margin: 0; font-size: 0.82rem; line-height: 1.5; }
 

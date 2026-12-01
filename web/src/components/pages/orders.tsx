@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Columns3, Download, FileDown, PackageSearch } from "lucide-react";
 import { DataRange, OrderRow, OrderVersionRow, PageResponse, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
-import { ORDER_PAGE_SIZES, UrlFilters } from "@/components/filters";
+import { UrlFilters } from "@/components/filters";
+import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
 import { DataRangeHint } from "@/components/data-range-hint";
 import { Notice, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
@@ -256,9 +257,10 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       </div>
 
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">
-        <button type="button" onClick={() => navigate({ page: String(Math.max(1, page - 1)) })} disabled={page <= 1}><ChevronLeft size={17} aria-hidden="true" /> Trang trước</button>
+        {/* Pin the effective size: the default depends on the viewport, and rotating a phone on page 2 must not change the offset. */}
+        <button type="button" onClick={() => navigate({ page: String(Math.max(1, page - 1)), size: String(filters.size) })} disabled={page <= 1}><ChevronLeft size={17} aria-hidden="true" /> Trang trước</button>
         <span>Trang {integer.format(page)} / {integer.format(totalPages)}</span>
-        <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={17} aria-hidden="true" /></button>
+        <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)), size: String(filters.size) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={17} aria-hidden="true" /></button>
       </nav>
     </section>
   );

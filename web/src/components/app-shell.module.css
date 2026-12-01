@@ -11,7 +11,7 @@
 .shell:global(.sidebar-collapsed) :global(.sidebar-actions button) { width: 44px; min-height: 44px; padding: 0; }
 
 .sidebarCollapse { display: inline-grid; place-items: center; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border-color: transparent; background: transparent; }
-.commandTrigger { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; margin-left: auto; padding: 6px 8px 6px 10px; color: var(--text-secondary); }
+.commandTrigger { display: inline-flex; align-items: center; gap: 7px; min-height: var(--touch-target); margin-left: auto; padding: 6px 8px 6px 10px; color: var(--text-secondary); }
 .commandTrigger kbd { padding: 3px 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-secondary); color: var(--text-secondary); font: 700 .7rem var(--font-mono); }
 .commandPalette { position: fixed; z-index: var(--z-modal); top: min(18vh, 150px); left: 50%; width: min(620px, calc(100vw - 28px)); transform: translateX(-50%); padding: 18px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-raised); color: var(--text-primary); }
 .commandPalette > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; }
@@ -29,7 +29,7 @@
 .settingsLabel { flex: 0 0 auto; color: var(--text-secondary); font-size: .78rem; font-weight: 700; }
 .settingsNav > div { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .settingsNav > div::-webkit-scrollbar { display: none; }
-.settingsNav a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 7px var(--space-3); border-radius: var(--radius-control); color: var(--text-secondary); text-decoration: none; white-space: nowrap; }
+.settingsNav a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch-target); padding: 7px var(--space-3); border-radius: var(--radius-control); color: var(--text-secondary); text-decoration: none; white-space: nowrap; }
 .settingsNav a:hover { background: var(--surface-hover); color: var(--text-primary); }
 .settingsNav a[aria-current="page"] { background: var(--interactive-primary-soft); color: var(--interactive-primary); }
 .settingsNav a span { display: inline-flex; }

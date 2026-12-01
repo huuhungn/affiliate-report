@@ -58,13 +58,13 @@
 
 .toolbarActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .pageSize { gap: 7px; }
-.pageSize select { min-height: 38px; }
-.secondaryAction { display: inline-flex; min-height: 40px; align-items: center; gap: 7px; padding: 0.45rem 0.72rem; white-space: nowrap; }
+.pageSize select { min-height: var(--touch-target); }
+.secondaryAction { display: inline-flex; min-height: var(--touch-target); align-items: center; gap: 7px; padding: 0.45rem 0.72rem; white-space: nowrap; }
 
 .columnControls { grid-column: 1 / -1; border-top: 1px solid var(--line); }
 .columnControls summary { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; padding-top: 8px; color: var(--ink-soft); cursor: pointer; font-size: 0.8rem; font-weight: 750; }
 .columnGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 12px; padding: 8px 0 4px; }
-.columnToggle { display: flex; min-height: 38px; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 0.8rem; font-weight: 650; }
+.columnToggle { display: flex; min-height: var(--touch-target); align-items: center; gap: 8px; color: var(--ink-soft); font-size: 0.8rem; font-weight: 650; }
 .columnToggle input { min-height: auto; }
 
 .tableWrap {
@@ -108,7 +108,7 @@
 .table tbody tr:hover td { background: color-mix(in srgb, var(--teal-soft) 35%, var(--surface)); }
 .table td:nth-child(2), .table td:nth-child(3) { font-family: var(--font-mono); font-size: 0.76rem; }
 
-.sortButton { min-height: 40px; padding: 0; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; }
 .numeric { display: block; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .productCell { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -151,7 +151,9 @@
   .tableWrap { display: none; }
   .mobileList { display: grid; gap: 10px; margin: 0 12px; }
   .mobileCard { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  .mobileCardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  /* Wrapping moves the status badge below a long order ID instead of squeezing the ID until it
+     breaks mid-number; overflow-wrap only applies when the ID is wider than the whole card. */
+  .mobileCardHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
   .mobileCardHead > div { display: grid; min-width: 0; gap: 2px; }
   .mobileCardHead strong { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.9rem; }
   .mobileEyebrow { color: var(--ink-soft); font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
@@ -160,6 +162,7 @@
   .mobileMetrics div { min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); }
   .mobileMetrics dt { color: var(--ink-soft); font-size: 0.71rem; font-weight: 700; }
   .mobileMetrics dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .mobileCard :is(.details, .history) > summary { min-height: var(--touch-target); padding-block: 10px; }
   .mobileEmpty { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 32px 16px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--ink-soft); text-align: center; }
 }
 

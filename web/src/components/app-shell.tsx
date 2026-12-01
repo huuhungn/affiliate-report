@@ -172,7 +172,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
-              <button className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Mở tìm kiếm nhanh">
+              <button className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
               {sharedDeployment ? (
@@ -225,7 +225,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
 
       <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="sheet-overlay command-overlay" />
+          <Dialog.Overlay className="sheet-overlay" />
           <Dialog.Content className={cn("command-palette", styles.commandPalette)} aria-describedby="command-description">
             <Dialog.Title><Command size={18} aria-hidden="true" />Đi đến nhanh</Dialog.Title>
             <Dialog.Description id="command-description">Tìm trang hoặc hành động bạn có quyền truy cập.</Dialog.Description>

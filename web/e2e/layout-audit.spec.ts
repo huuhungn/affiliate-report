@@ -75,7 +75,7 @@ test("các điều khiển mobile trọng yếu có vùng chạm tối thiểu 4
   expect(await mobileNav.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length)).toBe(4);
 
   for (const control of [
-    page.getByRole("button", { name: "Mở tìm kiếm nhanh" }),
+    page.getByRole("button", { name: "Tìm nhanh", exact: true }),
     page.getByRole("button", { name: "7 ngày" }),
     page.getByRole("tab", { name: "Tài chính" }),
   ]) {

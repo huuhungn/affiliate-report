@@ -124,7 +124,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                   <span className={styles.targetIcon}><Target size={16} aria-hidden="true" /></span>
                   <div>
                    <AccountIdentity directory={directory} code={account} />
-                    <span>{account === "ALL" ? "Mục tiêu tổng độc lập" : "Mục tiêu riêng theo tài khoản"}</span>
+                    <span className={styles.accountHint}>{account === "ALL" ? "Mục tiêu tổng độc lập" : "Mục tiêu riêng theo tài khoản"}</span>
                   </div>
                 </div>
               </div>

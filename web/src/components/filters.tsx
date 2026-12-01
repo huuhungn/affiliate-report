@@ -1,14 +1,22 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, ReactNode, useId, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { firstDayOfMonth, lastDayOfMonth, currentMonth, lastDays, previousMonth, statusLabel, wholeMonth } from "@/lib/format";
-import { buildFilterHref } from "@/lib/filter-query";
+import { buildFilterHref, NARROW_VIEWPORT_QUERY, orderPageSize } from "@/lib/filter-query";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
 
-export const ORDER_PAGE_SIZES = [50, 100, 200];
+function subscribeNarrowViewport(onChange: () => void) {
+  const query = window.matchMedia(NARROW_VIEWPORT_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function useNarrowViewport() {
+  return useSyncExternalStore(subscribeNarrowViewport, () => window.matchMedia(NARROW_VIEWPORT_QUERY).matches, () => false);
+}
 
 export type UrlFilters = {
   month: string;
@@ -25,6 +33,7 @@ export type UrlFilters = {
 
 export function useUrlFilters() {
   const params = useSearchParams();
+  const narrowViewport = useNarrowViewport();
   // Có phạm vi ngày mà không có month thì tháng KPI phải bám theo phạm vi đó, không phải
   // tháng hiện tại — nếu không trang Mục tiêu sẽ sửa KPI tháng 8 trong khi đang lọc tháng 3.
   const month = params.get("month") || params.get("start")?.slice(0, 7) || currentMonth();
@@ -36,10 +45,10 @@ export function useUrlFilters() {
     statuses: params.getAll("status"),
     search: params.get("search") || "",
     page: Math.max(1, Number(params.get("page") || "1") || 1),
-    size: ORDER_PAGE_SIZES.includes(Number(params.get("size"))) ? Number(params.get("size")) : 100,
+    size: orderPageSize(params.get("size"), narrowViewport),
     sort: params.get("sort") || "",
     direction: params.get("direction") === "asc" ? "asc" : "desc",
-  }), [month, params]);
+  }), [month, narrowViewport, params]);
 }
 
 export function FilterBar({ accounts, directory, statuses, showSearch = false, actions }: { accounts: string[]; directory: AccountDirectory; statuses: string[]; showSearch?: boolean; actions?: ReactNode }) {
@@ -49,7 +58,8 @@ export function FilterBar({ accounts, directory, statuses, showSearch = false, a
     accounts: filters.accounts.length ? filters.accounts : accounts,
     statuses: statuses.length ? (filters.statuses.length ? filters.statuses : statuses) : [],
   };
-  const filterKey = JSON.stringify({ filters, accounts, statuses });
+  // The default page size follows the viewport; crossing the breakpoint must not remount the form and drop an open draft.
+  const filterKey = JSON.stringify({ filters: { ...filters, size: null }, accounts, statuses });
   return <FilterForm key={filterKey} accounts={accounts} directory={directory} statuses={statuses} showSearch={showSearch} actions={actions} initialFilters={initialFilters} />;
 }
 
@@ -167,7 +177,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
           <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} max={monthBounds ? monthEnd : undefined} onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))} />
         </div>
         {showSearch ? (
-          <div className="field compact search-field">
+          <div className="field compact">
             <label htmlFor="order-search">Tìm đơn/SKU</label>
             <input id="order-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Mã đơn, SKU, sản phẩm" />
           </div>
