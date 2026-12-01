@@ -55,6 +55,7 @@ from .reports import (
     analytics,
     count_orders,
     daily_report,
+    data_range,
     collapse_kpi_to_scope,
     monthly_kpi,
     orders,
@@ -857,8 +858,10 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         accounts = permitted_accounts(current, _list(account))
-        items = _items(overview(_engine(app), accounts, start, end, _list(status)))
-        return {"items": items, "count": len(items)}
+        statuses = _list(status)
+        items = _items(overview(_engine(app), accounts, start, end, statuses))
+        # Only an empty scope needs to say where the data is; skip the extra scan otherwise.
+        return {"items": items, "count": len(items), "data_range": None if items else data_range(_engine(app), accounts, statuses)}
 
     @app.get("/api/v1/daily")
     def daily_endpoint(
@@ -1074,7 +1077,15 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         items = _items(page)
-        return {"items": items, "count": len(items), "total": total, "limit": limit, "offset": offset}
+        return {
+            "items": items,
+            "count": len(items),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            # Only an empty scope needs to say where the data is; with a search this is another scan.
+            "data_range": None if total else data_range(engine, accounts, statuses, search),
+        }
 
     @app.get("/api/v1/orders/export.xlsx")
     def orders_export_endpoint(

@@ -62,6 +62,9 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   const [filtersOpen, setFiltersOpen] = useState(false);
   const monthStart = draft.month ? firstDayOfMonth(draft.month) : "";
   const monthEnd = draft.month ? lastDayOfMonth(draft.month) : "";
+  // Cross-month ranges ("30 ngày", the jump to the imported range) must stay submittable, so the
+  // month only bounds the date inputs while the range sits inside it.
+  const monthBounds = Boolean(draft.month) && draft.start >= monthStart && draft.end <= monthEnd;
   const allAccountsSelected = accounts.length > 0 && draft.accounts.length === accounts.length;
   const allStatusesSelected = statuses.length > 0 && draft.statuses.length === statuses.length;
   const narrowedScopes = Number(!allAccountsSelected) + Number(Boolean(statuses.length) && !allStatusesSelected) + Number(Boolean(draft.search));
@@ -157,11 +160,11 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
         </div>
         <div className="field compact">
           <label htmlFor="start-date">Từ ngày</label>
-          <input id="start-date" type="date" value={draft.start} min={monthStart || undefined} max={draft.end || monthEnd || undefined} onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))} />
+          <input id="start-date" type="date" value={draft.start} min={monthBounds ? monthStart : undefined} max={draft.end || monthEnd || undefined} onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))} />
         </div>
         <div className="field compact">
           <label htmlFor="end-date">Đến ngày</label>
-          <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} max={monthEnd || undefined} onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))} />
+          <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} max={monthBounds ? monthEnd : undefined} onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))} />
         </div>
         {showSearch ? (
           <div className="field compact search-field">

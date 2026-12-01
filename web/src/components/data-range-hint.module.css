@@ -1,0 +1,5 @@
+/* `a.` outranks the global `.button-link` top margin whatever the stylesheet order. */
+a.action {
+  margin: 0;
+  white-space: nowrap;
+}

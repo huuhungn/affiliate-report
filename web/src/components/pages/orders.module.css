@@ -30,6 +30,11 @@
   white-space: nowrap;
 }
 
+/* The global `.button-link:hover` would still darken the disabled export button. */
+.primaryAction:disabled:hover { background: var(--teal); }
+
+.dataRange { margin: 12px 12px 0; }
+
 .toolbar {
   position: sticky;
   z-index: 5;
@@ -162,6 +167,7 @@
   .heading { align-items: stretch; flex-direction: column; padding: 16px; }
   .headingActions { width: 100%; }
   .primaryAction { width: 100%; justify-content: center; }
+  .dataRange { margin: 10px 10px 0; }
   .toolbar { margin: 10px; padding: 10px; }
   .filterSummary { align-items: flex-start; flex-direction: column; gap: 6px; }
   .toolbarActions { display: grid; grid-template-columns: 1fr; }

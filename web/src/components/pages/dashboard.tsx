@@ -9,6 +9,7 @@ import {
   AccountFreshness,
   AnalyticsResponse,
   CurrentUser,
+  DataRange,
   ImportHistoryRow,
   MonthlyKpiRow,
   OverviewRow,
@@ -25,7 +26,8 @@ import {
   type UiPreferences,
 } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
-import { Notice, Skeleton } from "@/components/ui";
+import { Notice, Skeleton, canWrite } from "@/components/ui";
+import { DataRangeHint } from "@/components/data-range-hint";
 import { Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
@@ -53,6 +55,7 @@ type DashboardData = {
   analytics: AnalyticsResponse;
   history: ImportHistoryRow[];
   targets: TargetRow[];
+  dataRange: DataRange | null;
 };
 
 type ActionAlert = {
@@ -93,7 +96,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         loadImportHistory(5, filters.accounts),
         loadTargets(onboardingMonth, filters.accounts.length ? filters.accounts : undefined),
       ]);
-      return { overview: dashboard.overview, kpi: monthly.items, analytics, history: imports.items, targets: targets.items };
+      return { overview: dashboard.overview, kpi: monthly.items, analytics, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
     },
     "Không thể tải trung tâm điều hành.",
   );
@@ -102,7 +105,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   if (error) return <Notice text={error} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
-  const { overview, kpi, analytics, history, targets } = data;
+  const { overview, kpi, analytics, history, targets, dataRange } = data;
   const summary = analytics.summary;
   const previous = analytics.previous_period?.summary;
   const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
@@ -121,6 +124,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
 
   const targetAchievement = analytics.target?.achievement ?? activeKpi?.target_achievement ?? null;
   const progress = Math.max(0, Math.min((targetAchievement ?? 0) * 100, 100));
+  const monthlyTarget = analytics.target?.monthly_target ?? activeKpi?.monthly_target ?? null;
+  // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
+  const hasTarget = Boolean(monthlyTarget);
   const orderDelta = previous ? summary.orders - previous.orders : null;
   const commissionDelta = previous ? summary.actual_commission - previous.actual_commission : null;
   const alerts = buildAlerts(analytics, filters, targetAchievement);
@@ -135,6 +141,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
 
   return (
     <div className={styles.page} data-testid="commerce-dashboard">
+      {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
       <DashboardCustomizer compact={compactDashboard} preferences={preferences} onPreferencesChange={onPreferencesChange} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
@@ -167,22 +174,34 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <section className={clsx(styles.surface, styles.targetPanel)} style={widgetStyle("target_progress")} data-widget-id="target_progress" aria-labelledby="target-progress-title">
           <div className={styles.panelHeading}>
             <div><p className={styles.sectionLabel}>Mục tiêu và dự báo</p><h2 id="target-progress-title">Khả năng cán đích tháng này</h2></div>
-            <Link className={styles.link} href="/targets">Điều chỉnh mục tiêu</Link>
+            {hasTarget ? <Link className={styles.link} href="/targets">Điều chỉnh mục tiêu</Link> : null}
           </div>
           <div className={styles.targetBody}>
-            <div className={styles.achievement}>
-              <ProgressRing value={progress} tone={achievementTone(targetAchievement)} />
-              <div className={styles.targetFigures}>
-                <strong>{formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
-                <span>trên {formatMoney(analytics.target?.monthly_target ?? activeKpi?.monthly_target)} mục tiêu</span>
-                <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(progress.toFixed(1))}><span style={{ width: `${progress}%` }} /></div>
+            {hasTarget ? (
+              <div className={styles.achievement}>
+                <ProgressRing value={progress} tone={achievementTone(targetAchievement)} />
+                <div className={styles.targetFigures}>
+                  <strong>{formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
+                  <span>trên {formatMoney(monthlyTarget)} mục tiêu</span>
+                  <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(progress.toFixed(1))}><span style={{ width: `${progress}%` }} /></div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className={clsx(styles.achievement, styles.noTarget)} data-testid="target-empty">
+                <strong>Chưa có mục tiêu cho phạm vi này</strong>
+                {canWrite(user) ? (
+                  <>
+                    <span>Đặt mục tiêu tháng để theo dõi tiến độ và nhịp cần đạt.</span>
+                    <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${filters.month}`}>Đặt mục tiêu</Link>
+                  </>
+                ) : <span>Chủ sở hữu hoặc người vận hành sẽ đặt mục tiêu tháng.</span>}
+              </div>
+            )}
             <div className={styles.pace}>
               <p className={styles.sectionLabel}>Nhịp cần duy trì</p>
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" value={formatMoney(analytics.target?.projected_month_end)} />
-                <PaceRow label="Còn thiếu" value={formatMoney(analytics.target?.remaining)} tone="warning" />
+                <PaceRow label="Còn thiếu" value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
                 <PaceRow label="Cần đạt mỗi ngày" value={formatMoney(analytics.target?.required_per_remaining_day)} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>

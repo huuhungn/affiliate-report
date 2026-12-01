@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Columns3, Download, FileDown, PackageSearch } from "lucide-react";
-import { OrderRow, OrderVersionRow, PageResponse, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
+import { DataRange, OrderRow, OrderVersionRow, PageResponse, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
 import { ORDER_PAGE_SIZES, UrlFilters } from "@/components/filters";
+import { DataRangeHint } from "@/components/data-range-hint";
 import { Notice, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
@@ -102,7 +103,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading } = useApi<PageResponse<OrderRow>>(
+  const { data, error, loading } = useApi<PageResponse<OrderRow> & { data_range: DataRange | null }>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -156,12 +157,22 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <p className="subtle">Dòng {integer.format(startRow)}–{integer.format(endRow)} · Trang {integer.format(page)}/{integer.format(totalPages)}</p>
         </div>
         <div className={styles.headingActions}>
-          <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search })}>
-            <Download size={17} aria-hidden="true" />
-            Xuất Excel
-          </a>
+          {total ? (
+            <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search })}>
+              <Download size={17} aria-hidden="true" />
+              Xuất Excel
+            </a>
+          ) : (
+            // A link cannot be disabled; an empty workbook is never useful, so render a disabled button.
+            <button className={`${styles.primaryAction} button-link`} type="button" disabled>
+              <Download size={17} aria-hidden="true" />
+              Xuất Excel
+            </button>
+          )}
         </div>
       </div>
+
+      {total ? null : <DataRangeHint range={data.data_range} className={styles.dataRange} />}
 
       <div className={`${styles.toolbar} orders-sticky-toolbar`} aria-label="Thanh thao tác đơn hàng">
         <div className={styles.filterSummary} aria-label="Bộ lọc đang áp dụng">

@@ -576,6 +576,13 @@ export type PageResponse<T> = ListResponse<T> & {
   offset: number;
 };
 
+// First/last imported order day for the selected accounts and statuses, ignoring the date range.
+// The API sends it only when the viewed scope has no rows (`null` otherwise).
+export type DataRange = {
+  first_order_date: string | null;
+  last_order_date: string | null;
+};
+
 function browserOrigin() {
   return typeof window === "undefined" ? "" : window.location.origin;
 }
@@ -835,10 +842,10 @@ export async function deleteAccount(code: string, confirmation: string) {
 export async function loadDashboard(filters: ReportFilters) {
   const query = reportQuery(filters);
   const [overview, daily] = await Promise.all([
-    request<ListResponse<OverviewRow>>(`/api/v1/overview${query}`),
+    request<ListResponse<OverviewRow> & { data_range: DataRange | null }>(`/api/v1/overview${query}`),
     request<ListResponse<DailyRow>>(`/api/v1/daily${query}`),
   ]);
-  return { overview: overview.items, daily: daily.items };
+  return { overview: overview.items, daily: daily.items, dataRange: overview.data_range };
 }
 
 export async function loadAnalytics(filters: ReportFilters) {
@@ -846,7 +853,7 @@ export async function loadAnalytics(filters: ReportFilters) {
 }
 
 export async function loadOrders(filters: ReportFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
-  return request<PageResponse<OrderRow>>(`/api/v1/orders${reportQuery(filters)}`);
+  return request<PageResponse<OrderRow> & { data_range: DataRange | null }>(`/api/v1/orders${reportQuery(filters)}`);
 }
 
 export function ordersExportUrl(filters: ReportFilters & { search?: string }) {
