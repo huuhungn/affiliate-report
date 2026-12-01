@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, FileCheck2, FileSpreadsheet, ShieldAlert, Upload } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { PairingPanel } from "@/components/pairing-panel";
@@ -23,6 +23,21 @@ type FileResult = {
   rejectedRows: RejectedRow[];
   warnings: ImportWarning[];
 };
+
+// undoBatch is set only when the run created exactly one new batch: a duplicate file maps to the
+// older batch, and undoing that would remove the earlier import instead.
+type ImportNotice = { account: string; rows: number; files: number; undoBatch: number | null };
+
+const GUIDE_PREF_KEY = "tiktok-affiliate-import-guide";
+
+function readGuidePref(): "open" | "closed" | null {
+  try {
+    const value = window.localStorage.getItem(GUIDE_PREF_KEY);
+    return value === "open" || value === "closed" ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 const OUTCOME_LABELS: Record<FileOutcome, string> = {
   imported: "Đã nhập",
@@ -53,19 +68,29 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const [currentFile, setCurrentFile] = useState("");
   const [processedFiles, setProcessedFiles] = useState(0);
   const [undo, setUndo] = useState<UndoImportPreview | null>(null);
+  const [notice, setNotice] = useState<ImportNotice | null>(null);
+  const [guidePref, setGuidePref] = useState<"open" | "closed" | null>(null);
+  // Snapshot taken once on load, so a fresh import does not collapse the guide and shift the page.
+  const [importedAccounts, setImportedAccounts] = useState<Set<string> | null>(null);
   const fileQueue = useMemo(() => Array.from(files ?? []), [files]);
   const selectedAccount = accounts.includes(account) ? account : accounts[0] ?? "";
   const refreshHistory = useCallback(async () => {
     const data = await loadImportHistory(20);
     setHistory(data.items);
+    return data.items;
   }, []);
   useEffect(() => {
     async function load() {
-      try { await refreshHistory(); }
+      let items: ImportHistoryRow[] = [];
+      try { items = await refreshHistory(); }
       catch (reason) { setMessage(errorMessage(reason, "Không thể tải lịch sử nhập.")); }
+      // shortcut: only the 20 latest batches are checked, so an account imported long ago may see the guide open once.
+      setImportedAccounts(new Set(items.map((item) => item.account)));
+      setGuidePref(readGuidePref());
     }
     void load();
   }, [refreshHistory]);
+  const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && !importedAccounts.has(selectedAccount);
   const hasSuccessfulResult = results.some((result) => result.outcome === "imported" || result.outcome === "duplicate");
   const invalidFiles = fileQueue.filter((file) => !EXPORT_FILENAME_RE.test(file.name)).length;
   const completedWithWarnings = results.some((result) => result.warnings.length || result.rejectedTotal || result.outcome === "failed" || result.outcome === "skipped");
@@ -76,9 +101,29 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     { label: "Nhập", state: results.length ? "done" : busy ? "active" : "pending" },
     { label: "Kết quả", state: results.length ? "active" : "pending" },
   ];
+  // Undo needs the operator/owner role; the API enforces it again in writable_batch.
+  const noticeUndo = notice && canWrite(user) ? notice.undoBatch : null;
+  const noticeDetail = !notice ? null
+    : !notice.files ? "Số liệu không bị cộng hai lần."
+    : notice.files > 1 ? "Muốn gỡ một tệp, dùng nút hoàn tác ở mục Các lần nhập gần đây."
+    : noticeUndo !== null ? "Nếu chọn nhầm tài khoản, bấm Hoàn tác: ứng dụng cho xem trước phần sẽ gỡ và hỏi xác nhận."
+    : null;
+
+  function toggleGuide(open: boolean) {
+    // `toggle` also fires when React sets `open`; only a user action differs from the rendered state.
+    if (open === guideOpen) return;
+    const value = open ? "open" : "closed";
+    setGuidePref(value);
+    try {
+      window.localStorage.setItem(GUIDE_PREF_KEY, value);
+    } catch {
+      // Storage unavailable: the guide falls back to its default next time.
+    }
+  }
 
   async function submit() {
     setResults([]);
+    setNotice(null);
     setProcessedFiles(0);
     setCurrentFile("");
     if (!canWrite(user)) return setMessage("Tài khoản chỉ xem không có quyền nhập dữ liệu.");
@@ -87,6 +132,9 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     setMessage("Đang chuẩn bị hàng đợi import…");
     const queued = Array.from(files);
     const collected: FileResult[] = [];
+    const newBatches: number[] = [];
+    let newFiles = 0;
+    let newRows = 0;
     for (const [index, file] of queued.entries()) {
       setCurrentFile(file.name);
       setMessage(`Đang xử lý file ${integer.format(index + 1)}/${integer.format(queued.length)}: ${file.name}`);
@@ -99,6 +147,11 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       try {
         const result = await uploadExport(selectedAccount, file);
         const imported = result.inserted + result.updated + result.unchanged;
+        if (!result.duplicate) {
+          newFiles += 1;
+          newRows += imported;
+          if (typeof result.batch_id === "number") newBatches.push(result.batch_id);
+        }
         collected.push({
           file: file.name,
           outcome: result.duplicate ? "duplicate" : "imported",
@@ -115,6 +168,9 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       setProcessedFiles(index + 1);
       setResults([...collected]);
     }
+    if (collected.some((result) => result.outcome === "imported" || result.outcome === "duplicate")) {
+      setNotice({ account: selectedAccount, rows: newRows, files: newFiles, undoBatch: newFiles === 1 && newBatches.length === 1 ? newBatches[0] : null });
+    }
     invalidateApiCache();
     try {
       await refreshHistory();
@@ -126,10 +182,10 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     setCurrentFile("");
   }
 
-  async function startUndo(row: ImportHistoryRow) {
+  async function startUndo(batchId: number) {
     setMessage("");
     try {
-      setUndo(await previewUndoImport(row.id));
+      setUndo(await previewUndoImport(batchId));
     } catch (reason) {
       setUndo(null);
       setMessage(errorMessage(reason, "Không xem trước được ảnh hưởng khi hoàn tác."));
@@ -144,6 +200,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       invalidateApiCache();
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
       setUndo(null);
+      setNotice((current) => (current?.undoBatch === result.batch_id ? null : current));
       await refreshHistory();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));
@@ -159,7 +216,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           <div>
             <p className="section-label">Nhập dữ liệu</p>
             <h2>Đưa file TikTok vào đúng tài khoản</h2>
-            <p>Từng bước rõ ràng, chống nhập trùng và cảnh báo khi order + SKU có dấu hiệu nằm nhầm account.</p>
+            <p>Từng bước rõ ràng, chống nhập trùng và cảnh báo khi mã đơn và SKU có vẻ thuộc nhầm tài khoản.</p>
           </div>
         </div>
 
@@ -187,7 +244,19 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           <section className={styles.stage} aria-labelledby="import-source-title">
             <div className={styles.stageIndex}>2</div>
             <div className={styles.stageBody}>
-              <div className={styles.stageHeading}><div><h3 id="import-source-title">Chọn nguồn tệp</h3><p>Dùng file trên máy hoặc nhận trực tiếp từ điện thoại qua LAN/Cloud Pairing.</p></div></div>
+              <div className={styles.stageHeading}><div><h3 id="import-source-title">Chọn nguồn tệp</h3><p>Dùng tệp có sẵn trên máy này, hoặc gửi thẳng từ điện thoại.</p></div></div>
+              <details className={`${styles.exportGuide} export-guide`} open={guideOpen} onToggle={(event) => toggleGuide(event.currentTarget.open)}>
+                <summary>Cách lấy tệp Excel từ TikTok<ChevronDown className={styles.guideChevron} size={18} aria-hidden="true" /></summary>
+                <div className={styles.guideBody}>
+                  <ol>
+                    <li>Trên TikTok Shop, mở danh sách đơn hàng affiliate rồi chọn khoảng ngày cần lấy.</li>
+                    <li>Bấm xuất dữ liệu và tải tệp Excel (.xlsx) về máy tính hoặc điện thoại.</li>
+                    <li>Quay lại trang này, kiểm tra tài khoản ở bước 1 rồi chọn tệp vừa tải.</li>
+                  </ol>
+                  <p><strong>Xuất trùng ngày với lần trước cũng không sao.</strong> Ứng dụng tự nhận ra đơn đã có và không cộng hai lần.</p>
+                  <p>Tên tệp có dạng <code>affiliate_orders_….xlsx</code>, có thể kèm một đoạn mã ở đầu. Không cần đổi tên.</p>
+                </div>
+              </details>
               <div className={styles.sourceGrid}>
                 <div className={styles.localSource}>
                   <span className={styles.sourceKicker}><FileSpreadsheet size={15} aria-hidden="true" /> Trên thiết bị này</span>
@@ -227,9 +296,9 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                     ))}
                   </ol>
                 </div>
-                <p className={styles.safetyNote}><ShieldAlert size={17} aria-hidden="true" /> Sau khi đọc file, hệ thống so order + SKU với các account khác và cảnh báo overlap bất thường. File vẫn được lưu để không làm mất dữ liệu.</p>
+                <p className={styles.safetyNote}><ShieldAlert size={17} aria-hidden="true" /> Sau khi đọc tệp, hệ thống so mã đơn và SKU với các tài khoản khác và cảnh báo nếu trùng bất thường. Tệp vẫn được lưu để không mất dữ liệu.</p>
                 <div className={styles.importActionBar}>
-                  <div><strong>Sẵn sàng nhập vào {directory.label(selectedAccount)}</strong><span>Kiểm tra lại account trước khi tiếp tục.</span></div>
+                  <div><strong>Sẵn sàng nhập vào {directory.label(selectedAccount)}</strong><span>Kiểm tra lại tài khoản trước khi tiếp tục.</span></div>
                   <button className="primary" type="button" onClick={() => void submit()} disabled={busy || !selectedAccount || !fileQueue.length}>{busy ? `Đang nhập ${integer.format(processedFiles + 1)}/${integer.format(fileQueue.length)}…` : "Nhập dữ liệu"}</button>
                 </div>
               </div>
@@ -242,6 +311,23 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
               <div className={styles.stageIndex}>4</div>
               <div className={styles.stageBody}>
                 <div className={styles.stageHeading}><div><h3 id="import-result-title">Kết quả nhập</h3><p>{completedWithWarnings ? "Đã hoàn tất, có mục cần kiểm tra." : "Tất cả tệp đã được xử lý thành công."}</p></div></div>
+                {/* The live region exists from the first file result, so the notice is announced when it is filled in. */}
+                <div role="status">
+                  {notice ? (
+                    <div className={`${styles.importNotice} import-notice`}>
+                      <CheckCircle2 size={19} aria-hidden="true" />
+                      <div className={styles.noticeText}>
+                        <strong>{notice.files ? `Đã nhập ${notice.files > 1 ? `${integer.format(notice.files)} tệp, ` : ""}${integer.format(notice.rows)} dòng vào ${directory.label(notice.account)}` : "Tệp đã được nhập trước đó"}</strong>
+                        {noticeDetail ? <span>{noticeDetail}</span> : null}
+                      </div>
+                      <div className={styles.noticeActions}>
+                        <Link className="button-link" href={`/?account=${encodeURIComponent(notice.account)}`}>Xem tổng quan</Link>
+                        {noticeUndo !== null ? <button type="button" onClick={() => void startUndo(noticeUndo)}><RotateCcw size={16} aria-hidden="true" /> Hoàn tác</button> : null}
+                      </div>
+                      <button type="button" className={styles.noticeClose} aria-label="Đóng thông báo" onClick={() => setNotice(null)}><X size={18} aria-hidden="true" /></button>
+                    </div>
+                  ) : null}
+                </div>
                 <ol className={`${styles.importResults} import-results`} aria-label="Kết quả nhập theo từng file">
                   {results.map((result) => (
                     <li key={result.file} className={`${styles.importResult} import-result`} data-outcome={result.outcome}>
@@ -257,13 +343,13 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                     </li>
                   ))}
                 </ol>
-                {hasSuccessfulResult ? <nav className={`${styles.postActions} post-import-actions`} aria-label="Bước tiếp theo sau khi nhập"><Link className="button-link" href="/">Xem Dashboard</Link><Link className="button-link secondary-link" href="/targets">Đặt mục tiêu tháng</Link></nav> : null}
+                {hasSuccessfulResult ? <nav className={`${styles.postActions} post-import-actions`} aria-label="Bước tiếp theo sau khi nhập"><Link className="button-link secondary-link" href="/targets">Đặt mục tiêu tháng</Link></nav> : null}
               </div>
             </section>
           ) : null}
         </div>}
       </section>
-      <RecentImports rows={history} directory={directory} onUndo={(row) => void startUndo(row)} />
+      <RecentImports rows={history} directory={directory} onUndo={(row) => void startUndo(row.id)} />
 
       <ConfirmDialog
         open={undo !== null}
