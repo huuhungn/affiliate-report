@@ -93,6 +93,9 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
 
   await test.step("hoàn tác lần nhập qua hộp xác nhận", async () => {
     await page.goto("/imports/");
+    await page.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
+    const freshness = page.getByTestId("import-account-freshness");
+    await expect(freshness).toHaveAttribute("data-state", "imported");
     const importedBatch = page.locator("article.import-item", { hasText: ACCOUNT });
     await expect(importedBatch).toHaveCount(1);
     await importedBatch.getByRole("button", { name: "Hoàn tác lần nhập này" }).click();
@@ -102,6 +105,8 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await dialog.getByLabel(/Nhập chính xác/).fill(phrase);
     await dialog.getByRole("button", { name: "Hoàn tác lần nhập" }).click();
     await expect(page.getByRole("status")).toContainText("Đã hoàn tác");
+    // The account's only import is gone, so the line must refetch without a page reload.
+    await expect(freshness).toHaveAttribute("data-state", "never");
   });
 
   await test.step("dữ liệu trở về rỗng", async () => {

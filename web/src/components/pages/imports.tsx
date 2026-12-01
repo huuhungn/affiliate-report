@@ -43,9 +43,9 @@ function fileSizeText(size: number) {
   return `${integer.format(Math.round((size / 1024 / 1024) * 10) / 10)} MB`;
 }
 
-function LastImportLine({ account, refreshKey }: { account: string; refreshKey: number }) {
+function LastImportLine({ account, revision }: { account: string; revision: number }) {
   const { data: row } = useApi(
-    `import-freshness:${account}:${refreshKey}`,
+    `import-freshness:${account}:${revision}`,
     async () => {
       // Freshness is all-time on the server; a one-day range only keeps the rest of the analytics payload small.
       const today = lastDays(1);
@@ -76,10 +76,17 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const [undo, setUndo] = useState<UndoImportPreview | null>(null);
   const fileQueue = useMemo(() => Array.from(files ?? []), [files]);
   const selectedAccount = accounts.includes(account) ? account : accounts[0] ?? "";
+  // Bumped after every import, undo or phone upload so the last-import line refetches even when
+  // the change did not touch the newest history row (e.g. undoing an older import of this account).
+  const [importRevision, setImportRevision] = useState(0);
   const refreshHistory = useCallback(async () => {
     const data = await loadImportHistory(20);
     setHistory(data.items);
   }, []);
+  const refreshAfterImportChange = useCallback(async () => {
+    setImportRevision((value) => value + 1);
+    await refreshHistory();
+  }, [refreshHistory]);
   useEffect(() => {
     async function load() {
       try { await refreshHistory(); }
@@ -138,7 +145,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     }
     invalidateApiCache();
     try {
-      await refreshHistory();
+      await refreshAfterImportChange();
       setMessage(`Hoàn tất ${integer.format(collected.length)}/${integer.format(queued.length)} file trong hàng đợi.`);
     } catch (reason) {
       setMessage(errorMessage(reason, "Không thể tải lịch sử nhập."));
@@ -165,7 +172,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       invalidateApiCache();
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
       setUndo(null);
-      await refreshHistory();
+      await refreshAfterImportChange();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));
     } finally {
@@ -202,7 +209,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                 <label htmlFor="import-account">Tài khoản TikTok</label>
                 <select id="import-account" value={selectedAccount} onChange={(event) => setAccount(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item} value={item}>{directory.label(item)}</option>)}</select>
               </div>
-              {selectedAccount ? <LastImportLine account={selectedAccount} refreshKey={history[0]?.id ?? 0} /> : null}
+              {selectedAccount ? <LastImportLine account={selectedAccount} revision={importRevision} /> : null}
             </div>
           </section>
 
@@ -224,7 +231,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   </div>
                   <p className={styles.filenameHint}>{EXPORT_FILENAME_HINT}</p>
                 </div>
-                {canWrite(user) ? <PairingPanel account={selectedAccount} onNhanTep={refreshHistory} /> : null}
+                {canWrite(user) ? <PairingPanel account={selectedAccount} onNhanTep={refreshAfterImportChange} /> : null}
               </div>
             </div>
           </section>
