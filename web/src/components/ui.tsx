@@ -3,6 +3,7 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { CurrentUser } from "@/lib/api";
 import { statusLabel } from "@/lib/format";
+import { Button } from "@/components/ui-system";
 
 export function canWrite(user: CurrentUser | null) {
   return user?.role === "operator" || user?.role === "owner";
@@ -93,7 +94,7 @@ export function ConfirmDialog({
       }}
     >
       <h2 id={`${id}-title`}>{title}</h2>
-      {children ? <div className="confirm-body">{children}</div> : null}
+      {children ? <div>{children}</div> : null}
       {confirmation ? (
         <div className="field">
           <label htmlFor={`${id}-phrase`}>Nhập chính xác <strong>{confirmation}</strong></label>
@@ -103,8 +104,8 @@ export function ConfirmDialog({
         </div>
       ) : null}
       <div className="row-actions">
-        <button type="button" onClick={onCancel} disabled={busy}>Huỷ</button>
-        <button type="button" className="danger-button" onClick={onConfirm} disabled={busy || !ready}>{confirmLabel}</button>
+        <Button type="button" onClick={onCancel} disabled={busy}>Huỷ</Button>
+        <Button type="button" tone="danger" onClick={onConfirm} disabled={busy || !ready}>{confirmLabel}</Button>
       </div>
     </dialog>
   );

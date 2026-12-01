@@ -4,13 +4,13 @@ import { lazy, Suspense, useMemo } from "react";
 import { AppShell, ConnectionErrorCard, SignInCard } from "@/components/app-shell";
 import { DashboardFirstRun } from "@/components/pages/dashboard-first-run";
 import { FilterBar, useUrlFilters } from "@/components/filters";
-import { PageHeader } from "@/components/ui-system";
+import { LoadingState, PageHeader } from "@/components/ui-system";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { dailyReportExportUrl } from "@/lib/api";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 
 function RouteLoading() {
-  return <section className="panel loading-state" aria-live="polite"><span className="skeleton-line short" /><span className="skeleton-line" /><span className="skeleton-line" /><span className="sr-only">Đang tải nội dung trang…</span></section>;
+  return <LoadingState label="Đang tải nội dung trang…" />;
 }
 
 const DashboardHome = lazy(() => import("@/components/pages/dashboard").then((module) => ({ default: module.DashboardHome })));

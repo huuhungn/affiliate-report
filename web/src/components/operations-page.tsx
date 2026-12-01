@@ -11,11 +11,11 @@ import { DashboardFirstRun } from "@/components/pages/dashboard-first-run";
 import { ThemePreferences, type Theme } from "@/components/theme-toggle";
 import { SavedViews } from "@/components/saved-views";
 import { createAccountDirectory } from "@/lib/account-directory";
-import { PageHeader } from "@/components/ui-system";
+import { LoadingState, PageHeader } from "@/components/ui-system";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 
 function RouteLoading() {
-  return <section className="panel loading-state" aria-live="polite"><span className="skeleton-line short" /><span className="skeleton-line" /><span className="skeleton-line" /><span className="sr-only">Đang tải nội dung trang…</span></section>;
+  return <LoadingState label="Đang tải nội dung trang…" />;
 }
 
 const AnalyticsPage = dynamic(() => import("@/components/pages/analytics").then((module) => module.AnalyticsPage), { loading: RouteLoading, ssr: false });
