@@ -6,3 +6,6 @@ overrides:
   # (libvips/librsvg). Even the latest wrangler still resolves that miniflare, so
   # Dependabot cannot raise it. Drop this once miniflare depends on sharp >= 0.35.5.
   "miniflare>sharp": 0.35.5
+  # Same story for undici: miniflare pins exactly 7.29.1, below the 7.30.1 fix for
+  # GHSA alerts #104-#107. Drop this once miniflare depends on undici >= 7.30.1.
+  "miniflare>undici": 7.30.1
