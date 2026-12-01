@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, FileCheck2, FileSpreadsheet, ShieldAlert, Upload } from "lucide-react";
-import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
+import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { PairingPanel } from "@/components/pairing-panel";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
-import { invalidateApiCache } from "@/lib/use-api";
-import { errorMessage, integer } from "@/lib/format";
+import { invalidateApiCache, useApi } from "@/lib/use-api";
+import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays } from "@/lib/format";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./imports.module.css";
 
@@ -41,6 +41,27 @@ const EXPORT_FILENAME_HINT = 'Chỉ nhận tệp .xlsx có tên bắt đầu b�
 function fileSizeText(size: number) {
   if (size < 1024 * 1024) return `${integer.format(Math.max(1, Math.round(size / 1024)))} KB`;
   return `${integer.format(Math.round((size / 1024 / 1024) * 10) / 10)} MB`;
+}
+
+function LastImportLine({ account, refreshKey }: { account: string; refreshKey: number }) {
+  const { data: row } = useApi(
+    `import-freshness:${account}:${refreshKey}`,
+    async () => {
+      // Freshness is all-time on the server; a one-day range only keeps the rest of the analytics payload small.
+      const today = lastDays(1);
+      const analytics = await loadAnalytics({ accounts: [account], start: today.start, end: today.end });
+      return analytics.data_quality.account_freshness.find((item) => item.account === account) ?? null;
+    },
+    "Không tải được lần nhập cuối.",
+  );
+  // The region stays mounted so screen readers hear the line that arrives after an account change.
+  return (
+    <p className={styles.lastImport} data-testid="import-account-freshness" data-state={row ? (row.last_import_at ? "imported" : "never") : undefined} aria-live="polite">
+      {!row ? null : row.last_import_at ? (
+        <>Lần nhập cuối <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time> · đơn mới nhất {formatDay(row.latest_order_date)}</>
+      ) : "Tài khoản này chưa nhập lần nào"}
+    </p>
+  );
 }
 
 export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory; maxUploadMb: number }) {
@@ -181,6 +202,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                 <label htmlFor="import-account">Tài khoản TikTok</label>
                 <select id="import-account" value={selectedAccount} onChange={(event) => setAccount(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item} value={item}>{directory.label(item)}</option>)}</select>
               </div>
+              {selectedAccount ? <LastImportLine account={selectedAccount} refreshKey={history[0]?.id ?? 0} /> : null}
             </div>
           </section>
 

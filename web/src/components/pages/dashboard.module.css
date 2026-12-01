@@ -418,6 +418,78 @@
   font-weight: 800;
 }
 
+.freshnessBlock {
+  margin-top: 18px;
+}
+
+.freshnessList {
+  display: grid;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.freshnessList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Scoped copy of the pre-v2.2.0 .account-identity rules, which no longer ship globally. */
+.freshnessList :global(.account-identity) {
+  display: inline-grid;
+  min-width: 0;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.freshnessList :global(.account-identity-name) {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.freshnessList :global(.account-identity-code) {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.freshnessFacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  margin-left: auto;
+}
+
+.freshnessFacts > span {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+}
+
+.freshnessFacts time {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.freshnessFacts small {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dashed outline keeps "never imported" visibly different from an account that imported zero rows. */
+.neverBadge {
+  border-style: dashed;
+}
+
 .disclosure {
   min-width: 0;
 }
