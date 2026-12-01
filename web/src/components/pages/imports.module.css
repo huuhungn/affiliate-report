@@ -157,7 +157,7 @@
 .pairingHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .pairingHead h2 { margin: 0 0 4px; font-size: 0.96rem; }
 .pairingHead p { margin: 0; font-size: 0.8rem; line-height: 1.48; }
-.stopPairing { min-height: 38px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); white-space: nowrap; }
+.stopPairing { min-height: var(--touch-target); padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); white-space: nowrap; }
 .pairingError,
 .pairingMessage { margin: 12px 0 0; padding: 10px 11px; border: 1px solid var(--danger-line); border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 0.8rem; line-height: 1.45; }
 .pairingMessage { border-color: var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
@@ -229,7 +229,7 @@
 .historyMetrics dd { margin: 2px 0 0; font-size: 0.8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .historyMetrics div[data-tone="success"] dd { color: var(--status-success-text); }
 .historyMetrics div[data-tone="danger"] dd { color: var(--danger); }
-.undoButton { grid-column: 2; display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 6px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); font-size: 0.75rem; }
+.undoButton { grid-column: 2; display: inline-flex; min-height: var(--touch-target); align-items: center; justify-content: center; gap: 6px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); font-size: 0.75rem; }
 .historyEmpty { display: flex; align-items: center; gap: 10px; padding: 24px 18px; color: var(--ink-soft); }
 .historyEmpty p { margin: 0; font-size: 0.82rem; line-height: 1.5; }
 

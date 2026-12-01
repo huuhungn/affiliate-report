@@ -153,6 +153,8 @@
   --motion-fast: 140ms; --motion-normal: 180ms; --motion-slow: 220ms; --ease-standard: cubic-bezier(.22, 1, .36, 1);
   --z-sticky: 20; --z-nav: 40; --z-overlay: 50; --z-modal: 60; --z-toast: 70; --z-tooltip: 80;
   --content-max: 1600px; --sidebar-expanded: 252px; --sidebar-collapsed: 76px;
+  /* Product rule (PRODUCT.md): every touch target is at least 42px. */
+  --touch-target: 42px;
 }
 
 @theme inline {
@@ -984,7 +986,7 @@ td, th, .metric strong {
 }
 
 .segmented button {
-  min-height: 30px;
+  min-height: var(--touch-target);
   padding: 0 11px;
   border: 0;
   border-radius: 7px;
@@ -1049,7 +1051,7 @@ td, th, .metric strong {
 .sheet-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
 .sheet-header h2 { margin: 0; font-size: 1.15rem; letter-spacing: -0.02em; }
 .sheet-header p { margin: 4px 0 0; color: var(--ink-soft); line-height: 1.45; }
-.sheet-close { display: inline-grid; place-items: center; width: 40px; min-height: 40px; padding: 0; border-radius: 999px; }
+.sheet-close { display: inline-grid; place-items: center; width: var(--touch-target); min-height: var(--touch-target); padding: 0; border-radius: 999px; }
 .more-sheet-list { display: grid; gap: 8px; }
 .more-sheet-list a, .more-sheet-action { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); text-align: left; text-decoration: none; }
 .more-sheet-list a[aria-current="page"] { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); }

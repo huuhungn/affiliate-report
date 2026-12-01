@@ -433,7 +433,7 @@
 .alertRow .link {
   grid-column: 2;
   width: fit-content;
-  min-height: 36px;
+  min-height: var(--touch-target);
 }
 
 .secondaryPanel,

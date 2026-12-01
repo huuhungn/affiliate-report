@@ -157,7 +157,7 @@
 .tooltip { z-index: var(--z-tooltip); max-width: 280px; padding: 7px 9px; border-radius: var(--radius-sm); background: var(--text-primary); color: var(--surface-primary); font-size: .76rem; line-height: 1.35; box-shadow: var(--shadow-popover); }
 .tooltipArrow { fill: var(--text-primary); }
 .menu { z-index: var(--z-modal); min-width: 210px; padding: var(--space-1); border: 0; border-radius: var(--radius-control); background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--shadow-popover); }
-.menuItem { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 7px var(--space-3); border-radius: var(--radius-sm); outline: 0; cursor: default; user-select: none; }
+.menuItem { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-target); padding: 7px var(--space-3); border-radius: var(--radius-sm); outline: 0; cursor: default; user-select: none; }
 .menuItem[data-highlighted] { background: var(--surface-hover); color: var(--text-primary); }
 .menuItem[data-disabled] { opacity: .5; }
 .toastViewport { position: fixed; z-index: var(--z-toast); right: max(var(--space-4), env(safe-area-inset-right)); bottom: max(var(--space-4), env(safe-area-inset-bottom)); display: grid; width: min(420px, calc(100vw - 2rem)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
