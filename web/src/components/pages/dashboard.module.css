@@ -269,6 +269,32 @@
   color: var(--text-secondary);
 }
 
+/* No target: a neutral note instead of a 0 % ring, in the same slot so the panel keeps its shape. */
+.noTarget {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+}
+
+.noTarget > strong {
+  font-size: 1.05rem;
+}
+
+.noTarget > span {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.noTarget > .targetAction {
+  margin-top: 6px;
+}
+
+.dataRange {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
 .progressTrack {
   height: 8px;
   overflow: hidden;
