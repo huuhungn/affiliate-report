@@ -559,7 +559,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 
 .account-identity-name {
   min-width: 0;
-  color: var(--ink);
+  color: inherit;
   font-weight: 750;
   overflow-wrap: anywhere;
 }
