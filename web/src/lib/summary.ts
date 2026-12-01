@@ -45,11 +45,12 @@ export function dashboardSummaryText({ accountLabels, analytics, cancelledCommis
   if (target && monthlyTarget != null) {
     const achievement = target.achievement ?? kpi?.target_achievement;
     const achieved = achievement == null ? "" : `, đã đạt ${format.percent(achievement)}`;
-    lines.push(`Mục tiêu tháng: ${format.formatMoney(monthlyTarget)}${achieved}`);
+    // Target và dự báo của API tính theo đúng khoảng ngày đang chọn (có thể chỉ một phần tháng), nên nhãn không gọi là "tháng".
+    lines.push(`Mục tiêu trong kỳ: ${format.formatMoney(monthlyTarget)}${achieved}`);
     if (target.required_per_remaining_day != null) {
       lines.push(`Cần đạt mỗi ngày: ${format.formatMoney(target.required_per_remaining_day)} (còn ${format.integer.format(target.remaining_days)} ngày)`);
     }
-    if (target.projected_month_end != null) lines.push(`Dự báo cuối tháng: ${format.formatMoney(target.projected_month_end)}`);
+    if (target.projected_month_end != null) lines.push(`Dự báo đến ${day(filters.end)}: ${format.formatMoney(target.projected_month_end)}`);
   }
   lines.push(`Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`);
   return lines.join("\n");
