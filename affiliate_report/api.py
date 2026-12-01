@@ -60,6 +60,7 @@ from .reports import (
     orders,
     overview,
     sheets_output,
+    utc_isoformat,
 )
 from .static_export import StaticExportFiles, service_worker_response
 from .reset_data import (
@@ -1291,7 +1292,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         )
         with _engine(app).connect() as conn:
             rows = conn.execute(stmt).mappings().all()
-        items = [{key: _clean(value) for key, value in row.items()} for row in rows]
+        items = [{**{key: _clean(value) for key, value in row.items()}, "created_at": utc_isoformat(row["created_at"])} for row in rows]
         return {"items": items, "count": len(items), "limit": limit}
 
     def writable_batch(current: Principal, batch_id: int) -> dict[str, Any]:

@@ -8,6 +8,9 @@ export const dateTime = new Intl.DateTimeFormat("vi-VN", {
   minute: "2-digit",
   hour12: false,
 });
+const relative = new Intl.RelativeTimeFormat("vi", { numeric: "always" });
+// UTC on both sides keeps a calendar day from shifting with the viewer's timezone.
+const day = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 
 const STATUS_LABELS: Record<string, string> = {
   settled: "Đã quyết toán",
@@ -45,6 +48,25 @@ export function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : dateTime.format(parsed);
+}
+
+/** "2 ngày trước" style age; parses the timestamp exactly like formatDateTime so both agree. */
+export function formatRelativeTime(value: string | null | undefined, now: Date = new Date()) {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const minutes = Math.max(0, Math.floor((now.getTime() - parsed.getTime()) / 60_000));
+  if (minutes < 1) return "vừa xong";
+  if (minutes < 60) return relative.format(-minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return relative.format(-hours, "hour");
+  return relative.format(-Math.floor(hours / 24), "day");
+}
+
+/** "2026-03-09" -> "09/03/2026" without timezone shifts. */
+export function formatDay(value: string | null | undefined) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "—";
+  return day.format(new Date(`${value}T00:00:00Z`));
 }
 
 export function statusLabel(value: string | null | undefined) {
