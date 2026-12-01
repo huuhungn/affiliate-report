@@ -45,8 +45,10 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
   const soVanDe = qualityIssueCount(data.data_quality);
   const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   // Order search matches product and shop names (reports.SEARCH_COLUMNS), so a name opens its own
-  // orders. shortcut: it is a case-insensitive substring match, so a name contained in a longer
-  // name also lists that one; add product_id/shop_id order filters if that ever matters.
+  // orders. shortcut: it is a case-insensitive substring match over order id, SKU id, product and
+  // shop name, so the list can also hold a longer name containing this one, a product named after
+  // this shop, or another product id with the same title; add exact product_id/shop_id order
+  // filters if those ever matter.
   // "unknown" is reports._dimension's placeholder for a missing name, which search cannot find.
   // Content rows get no link: order search does not look at content_id.
   const nameHref = (row: AnalyticsDimensionRow) => (row.label === "unknown" ? undefined : rowOrdersHref(filters, { search: row.label }));
