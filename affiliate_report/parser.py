@@ -23,6 +23,11 @@ EXPECTED_HEADERS = [
     "Tổng số tiền nhận được cuối cùng", "Ngày đặt hàng", "Ngày quyết toán hoa hồng",
 ]
 
+# Tên cột TikTok đổi theo thời gian; quy về tên chuẩn để hash dòng cũ/mới vẫn trùng nhau.
+HEADER_ALIASES = {
+    "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)": "PIT ước tính",
+}
+
 MAX_IMPORT_ROWS = 50_000
 ID_FIELDS = {"ID đơn hàng", "ID SKU", "ID sản phẩm", "Mã cửa hàng", "Id nội dung"}
 INT_FIELDS = {
@@ -69,7 +74,11 @@ STATUS_MAP = {
 # affiliate_orders_7674048855708600085.xlsx). Thư mục Download trên điện thoại lẫn cả tệp không
 # liên quan (ảnh, tệp app khác) — lọc theo tiền tố này ở MỌI điểm nhận tệp (upload tay, ghép cặp
 # điện thoại) để bắt sớm khi người dùng chọn nhầm tệp, báo rõ lý do thay vì im lặng bỏ qua.
-FILENAME_PATTERN = re.compile(r"^affiliate_orders.*\.xlsx$", re.IGNORECASE)
+# Từ 2026-12 TikTok thêm tiền tố UUID: "<uuid>_affiliate_orders_<id>.xlsx".
+FILENAME_PATTERN = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_)?affiliate_orders.*\.xlsx$",
+    re.IGNORECASE,
+)
 FILENAME_REJECT_MESSAGE = (
     'Chỉ nhận tệp export TikTok dạng .xlsx có tên bắt đầu bằng "affiliate_orders" '
     "(vd. affiliate_orders_1234567890.xlsx)."
@@ -165,6 +174,8 @@ def read_xlsx(path_or_buffer: Any, account: str) -> list[dict[str, Any]]:
     df = pd.read_excel(path_or_buffer, dtype=str, keep_default_na=False)
     if len(df) > MAX_IMPORT_ROWS:
         raise ValueError(f"File có {len(df):,} dòng, vượt giới hạn {MAX_IMPORT_ROWS:,} dòng")
+    # Chỉ đổi tên khi file chưa có cột chuẩn, tránh sinh hai cột trùng tên.
+    df = df.rename(columns={old: new for old, new in HEADER_ALIASES.items() if new not in df.columns})
     headers = list(df.columns)
     missing = [h for h in EXPECTED_HEADERS if h not in headers]
     if missing:

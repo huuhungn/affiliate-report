@@ -102,6 +102,28 @@ def test_read_xlsx_accepts_reordered_and_extra_columns():
     assert rows[0]["_raw"]["Cột TikTok mới thêm"] == "x"
 
 
+NEW_PIT_HEADER = "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)"
+
+
+def test_read_xlsx_accepts_late_2026_export_with_renamed_pit_column():
+    # TikTok export from 2026-12: "PIT ước tính" renamed and a new "Bài xoay vòng" column added.
+    source = raw_row(**{"PIT ước tính": "1.234"})
+    renamed = {(NEW_PIT_HEADER if header == "PIT ước tính" else header): value for header, value in source.items()}
+    renamed["Bài xoay vòng"] = "/"
+    buf = BytesIO()
+    pd.DataFrame([renamed]).to_excel(buf, index=False)
+    buf.seek(0)
+
+    with pytest.warns(UserWarning, match="cột lạ"):
+        rows = read_xlsx(buf, "CHIISTORE")
+
+    assert len(rows) == 1 and not rows[0].get("_rejected")
+    assert rows[0]["PIT ước tính"] == 1234
+    # Same row in the old 47-column layout must hash identically, or re-importing an overlapping
+    # export would create a spurious new version for every unchanged order line.
+    assert rows[0]["normalized_hash"] == normalize_row(source, "CHIISTORE")["normalized_hash"]
+
+
 def test_tiktok_pending_status_variants():
     assert normalize_status("AwaitingPayment") == "pending"
     assert normalize_status("Chờ xử lý") == "pending"
@@ -117,6 +139,10 @@ def test_final_received_keeps_missing_distinct_from_zero():
 def test_is_valid_export_filename_requires_affiliate_orders_prefix():
     assert is_valid_export_filename("affiliate_orders_7674048855708600085.xlsx")
     assert is_valid_export_filename("AFFILIATE_ORDERS_1.XLSX"), "TikTok/hệ điều hành có thể viết hoa tên tệp"
+    assert is_valid_export_filename(
+        "6f48a125-ec07-4ed6-b354-d0d1350e4f0b_affiliate_orders_7714141746334648084.xlsx"
+    ), "TikTok export from 2026-12 prefixes the name with a UUID"
+    assert not is_valid_export_filename("6f48a125_affiliate_orders_1.xlsx"), "only a full UUID prefix is allowed"
     assert not is_valid_export_filename("orders.xlsx")
     assert not is_valid_export_filename("affiliate_orders.csv")
     assert not is_valid_export_filename("bao-cao-affiliate_orders.xlsx"), "phải bắt đầu bằng tiền tố, không chỉ chứa nó"
