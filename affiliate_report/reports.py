@@ -75,6 +75,27 @@ def _current_rows(engine: Engine, accounts=None, start=None, end=None, statuses=
     return df
 
 
+def _has_current_rows(engine: Engine, accounts, start: date, end: date) -> bool:
+    stmt = select(order_line_versions.c.id).where(*_current_filters(accounts, start, end)).limit(1)
+    with engine.connect() as conn:
+        return conn.execute(stmt).first() is not None
+
+
+def data_range(engine: Engine, accounts=None, statuses=None, search=None) -> dict[str, str | None]:
+    """First and last order day of the current rows for the scope, ignoring the date filter.
+
+    Lets the UI point at where imported data lives when the viewed date range is empty.
+    """
+    order_date = order_line_versions.c.order_date
+    stmt = select(func.min(order_date), func.max(order_date)).where(*_current_filters(accounts, statuses=statuses, search=search))
+    with engine.connect() as conn:
+        first, last = conn.execute(stmt).one()
+    return {
+        "first_order_date": None if first is None else pd.Timestamp(first).date().isoformat(),
+        "last_order_date": None if last is None else pd.Timestamp(last).date().isoformat(),
+    }
+
+
 def _days_between(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
     if df.empty:
         return df
@@ -728,8 +749,12 @@ def analytics(
         # Một truy vấn phủ cả kỳ này lẫn kỳ trước, rồi cắt trong bộ nhớ.
         scope = _current_rows(engine, accounts, previous_start, end, statuses)
         current = _days_between(scope, start, end)
-        previous_summary = _summary(_days_between(scope, previous_start, previous_end))
-        previous_range = {"start": previous_start.isoformat(), "end": previous_end.isoformat()}
+        previous_rows = _days_between(scope, previous_start, previous_end)
+        # A previous range that was never imported is "no comparison", not zero (PRODUCT.md).
+        # With a status filter, rows of other statuses still prove the range was imported.
+        if not previous_rows.empty or (statuses and _has_current_rows(engine, accounts, previous_start, previous_end)):
+            previous_summary = _summary(previous_rows)
+            previous_range = {"start": previous_start.isoformat(), "end": previous_end.isoformat()}
     else:
         current = _current_rows(engine, accounts, start, end, statuses)
     summary = _summary(current)
