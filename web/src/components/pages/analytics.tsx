@@ -5,13 +5,14 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics } from "@/lib/api";
+import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, periodOrdersHref, rowOrdersHref } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
+import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./analytics.module.css";
 
@@ -42,6 +43,15 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
   const previous = data.previous_period?.summary;
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
+  const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
+  // Order search matches product and shop names (reports.SEARCH_COLUMNS), so a name opens its own
+  // orders. shortcut: it is a case-insensitive substring match over order id, SKU id, product and
+  // shop name, so the list can also hold a longer name containing this one, a product named after
+  // this shop, or another product id with the same title; add exact product_id/shop_id order
+  // filters if those ever matter.
+  // "unknown" is reports._dimension's placeholder for a missing name, which search cannot find.
+  // Content rows get no link: order search does not look at content_id.
+  const nameHref = (row: AnalyticsDimensionRow) => (row.label === "unknown" ? undefined : rowOrdersHref(filters, { search: row.label }));
 
   return (
     <div className={styles.page}>
@@ -83,8 +93,8 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
                 <span data-series="commission">Hoa hồng thực tế</span>
                 <span data-series="received">Tiền đã nhận</span>
               </div>
-              {data.trend.length ? <CommissionTrendChart rows={data.trend} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng.</p>}
-              <ChartDataTable rows={data.trend} />
+              {data.trend.length ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng.</p>}
+              <ChartDataTable rows={data.trend} periodHref={periodHref} />
             </ChartEvidence>
           </section>
           <div className={styles.split}>
@@ -95,7 +105,7 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
                 {data.status_breakdown.length ? <StatusMixChart rows={data.status_breakdown} /> : <p className={styles.empty}>Chưa có dữ liệu trạng thái.</p>}
               </ChartEvidence>
             </section>
-            <BreakdownList rows={data.status_breakdown} mode="status" />
+            <BreakdownList rows={data.status_breakdown} mode="status" filters={filters} />
           </div>
         </Tabs.Content>
 
@@ -108,14 +118,14 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
                 {data.account_breakdown.length ? <AccountContributionChart rows={data.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
               </ChartEvidence>
             </section>
-            <BreakdownList rows={data.account_breakdown} mode="account" directory={directory} />
+            <BreakdownList rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
           </div>
-          <BreakdownTable rows={data.account_breakdown} mode="account" directory={directory} />
+          <BreakdownTable rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
         </Tabs.Content>
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
-          <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} />
-          <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} />
+          <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={nameHref} />
+          <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={nameHref} />
           {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
               được; title cho phép xem đủ khi ô bị cắt; labelPrefix + footnote nói rõ đó là MÃ,
               không phải chọn nhầm hiển thị lỗi, và chỉ người dùng tra được ở đâu. */}
@@ -146,7 +156,16 @@ function InsightMetric({ label, value, note, tone = "neutral", primary = false, 
   return <article className={styles.metric} data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}</span><strong>{value}</strong><small>{signal ? <span className={styles.metricSignal} aria-hidden="true" /> : null}{note}</small></article>;
 }
 
-function BreakdownList({ rows, mode, directory }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; directory?: AccountDirectory }) {
+function breakdownOrdersHref(filters: UrlFilters, row: AnalyticsBreakdownRow, mode: "status" | "account") {
+  const value = row[mode];
+  return value ? rowOrdersHref(filters, { [mode]: value }) : undefined;
+}
+
+function breakdownLinkLabel(mode: "status" | "account", label: string) {
+  return mode === "status" ? `Xem đơn ${label.toLowerCase()}` : `Xem đơn của ${label}`;
+}
+
+function BreakdownList({ rows, mode, filters, directory }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; filters: UrlFilters; directory?: AccountDirectory }) {
   return (
     <section className={styles.surface}>
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Phân bổ</p><h2>{mode === "status" ? "Tín hiệu cần chú ý" : "Tỷ trọng tài khoản"}</h2></div></div>
@@ -155,18 +174,18 @@ function BreakdownList({ rows, mode, directory }: { rows: AnalyticsBreakdownRow[
           const label = mode === "status" ? statusLabel(row.status) : directory?.label(row.account) ?? row.account ?? "Chưa xác định";
           const share = row.commission_share ?? 0;
           const sharePercent = Math.max(0, Math.min(share * 100, 100));
-          return <li key={`${mode}-${label}`}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong>{label}</strong><small>{integer.format(row.orders)} đơn · {formatMoney(mode === "status" ? row.initial_commission : row.actual_commission)}</small><div className={styles.shareTrack} role="progressbar" aria-label={`${label}: tỷ trọng hoa hồng`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(sharePercent.toFixed(1))}><span style={{ width: `${sharePercent}%` }} /></div></div><b>{percent(share)}</b></li>;
+          return <li key={`${mode}-${label}`} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong><RowLink href={breakdownOrdersHref(filters, row, mode)} label={breakdownLinkLabel(mode, label)}>{label}</RowLink></strong><small>{integer.format(row.orders)} đơn · {formatMoney(mode === "status" ? row.initial_commission : row.actual_commission)}</small><div className={styles.shareTrack} role="progressbar" aria-label={`${label}: tỷ trọng hoa hồng`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(sharePercent.toFixed(1))}><span style={{ width: `${sharePercent}%` }} /></div></div><b>{percent(share)}</b></li>;
         })}
       </ol>
     </section>
   );
 }
 
-function BreakdownTable({ rows, mode, directory }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; directory?: AccountDirectory }) {
-  return <section className={clsx(styles.surface, styles.desktopOnly)}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Chi tiết</p><h2>Bảng đóng góp</h2></div></div><div className={styles.tableWrap} role="region" aria-label="Bảng đóng góp theo tài khoản" tabIndex={0}><table><caption className="sr-only">Đóng góp theo {mode === "status" ? "trạng thái" : "tài khoản"}</caption><thead><tr><th>{mode === "status" ? "Trạng thái" : "Tài khoản"}</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Tỷ trọng</th></tr></thead><tbody>{rows.map((row) => <tr key={row[mode === "status" ? "status" : "account"] ?? "unknown"}><td>{mode === "status" ? <StatusBadge status={row.status} /> : directory ? <AccountIdentity directory={directory} code={row.account} /> : row.account}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.commission_share)}</td></tr>)}</tbody></table></div></section>;
+function BreakdownTable({ rows, mode, filters, directory }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; filters: UrlFilters; directory?: AccountDirectory }) {
+  return <section className={clsx(styles.surface, styles.desktopOnly)}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Chi tiết</p><h2>Bảng đóng góp</h2></div></div><div className={styles.tableWrap} role="region" aria-label="Bảng đóng góp theo tài khoản" tabIndex={0}><table><caption className="sr-only">Đóng góp theo {mode === "status" ? "trạng thái" : "tài khoản"}</caption><thead><tr><th>{mode === "status" ? "Trạng thái" : "Tài khoản"}</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Tỷ trọng</th></tr></thead><tbody>{rows.map((row) => <tr key={row[mode === "status" ? "status" : "account"] ?? "unknown"}><td className={rowLinkHost}><RowLink href={breakdownOrdersHref(filters, row, mode)} label={breakdownLinkLabel(mode, mode === "status" ? statusLabel(row.status) : directory?.get(row.account).accessibleName ?? row.account ?? "")}>{mode === "status" ? <StatusBadge status={row.status} /> : directory ? <AccountIdentity directory={directory} code={row.account} /> : row.account}</RowLink></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.commission_share)}</td></tr>)}</tbody></table></div></section>;
 }
 
-function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, labelPrefix, footnote }: { title: string; eyebrow: string; rows: AnalyticsDimensionRow[]; total: number; mono?: boolean; labelPrefix?: string; footnote?: string }) {
+function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, labelPrefix, footnote, orderHref }: { title: string; eyebrow: string; rows: AnalyticsDimensionRow[]; total: number; mono?: boolean; labelPrefix?: string; footnote?: string; orderHref?: (row: AnalyticsDimensionRow) => string | undefined }) {
   // Đo trên dữ liệu thật: 3 dòng đầu chiếm 56% hoa hồng ở cả sản phẩm lẫn cửa hàng. Mức tập
   // trung đó mới là điều cần thấy, chứ không phải một danh sách phẳng — nên mỗi dòng hiện
   // phần trăm đóng góp, và phần đầu bảng nói thẳng nhóm dẫn đầu chiếm bao nhiêu.
@@ -178,8 +197,8 @@ function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, label
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>{eyebrow}</p><h2>{title}</h2></div><span>Top {rows.length}</span></div>
       {rows.length ? <>
         {total > 0 ? <p className={styles.dimensionConcentration}>3 dòng đầu chiếm <strong>{percent(ty_trong(dan_dau))}</strong> hoa hồng trong phạm vi</p> : null}
-        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}>{label(row.label)}</strong><small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
-        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th><th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={styles.dimensionCell} data-mono={mono ? "true" : undefined} title={row.label}>{label(row.label)}</td><td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
+        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></strong><small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
+        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th><th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={clsx(styles.dimensionCell, rowLinkHost)} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></td><td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
         {footnote ? <p className={styles.footnote}>{footnote}</p> : null}
       </> : <p className={styles.empty}>Chưa có dữ liệu trong phạm vi này.</p>}
     </section>
@@ -215,8 +234,8 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
   );
 }
 
-function ChartDataTable({ rows }: { rows: AnalyticsResponse["trend"] }) {
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">Dữ liệu hoa hồng và tiền đã nhận theo kỳ</caption><thead><tr><th>Kỳ</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.period}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+function ChartDataTable({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">Dữ liệu hoa hồng và tiền đã nhận theo kỳ</caption><thead><tr><th>Kỳ</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {
