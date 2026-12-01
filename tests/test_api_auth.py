@@ -646,3 +646,24 @@ def test_restore_backup_rolls_back_business_tables_on_failure(tmp_path, monkeypa
     with engine.connect() as conn:
         assert conn.execute(select(import_batches.c.filename).order_by(import_batches.c.id)).scalars().all() == ["a.xlsx", "b.xlsx"]
         assert conn.execute(select(order_line_versions.c.order_id).order_by(order_line_versions.c.id)).scalars().all() == ["O1", "O2"]
+
+
+def test_account_freshness_only_lists_accounts_the_caller_may_see(tmp_path):
+    client, engine, auth = oidc_api(tmp_path)
+    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
+    import_rows(engine, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[normalized("EMLINHNOIY")])
+
+    login(client, auth, "owner@example.test", "owner")
+    owner_view = client.get("/api/v1/analytics").json()["data_quality"]["account_freshness"]
+    assert [row["account"] for row in owner_view] == ["CHIISTORE", "EMLINHNOIY", "THAOBRA"]
+    assert owner_view[2] == {"account": "THAOBRA", "last_import_at": None, "latest_order_date": None}
+
+    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
+    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE", "THAOBRA"])
+    whole_scope = client.get("/api/v1/analytics").json()["data_quality"]["account_freshness"]
+    selected = client.get("/api/v1/analytics", params={"account": "THAOBRA"}).json()["data_quality"]["account_freshness"]
+
+    assert [row["account"] for row in whole_scope] == ["CHIISTORE", "THAOBRA"]
+    assert whole_scope[0]["last_import_at"] and whole_scope[0]["latest_order_date"]
+    assert selected == [{"account": "THAOBRA", "last_import_at": None, "latest_order_date": None}]
+    assert client.get("/api/v1/analytics", params={"account": "EMLINHNOIY"}).status_code == 403

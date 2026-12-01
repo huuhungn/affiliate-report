@@ -658,7 +658,40 @@ def _data_quality(engine: Engine, df: pd.DataFrame, accounts: list[str] | None) 
         "import_unchanged": int(imports["unchanged"].sum()) if not imports.empty else 0,
         "import_rejected": int(imports["rejected"].sum()) if not imports.empty else 0,
         "latest_import_at": None if pd.isna(latest_import) else latest_import.isoformat(),
+        "account_freshness": _account_freshness(engine, accounts),
     }
+
+
+def _account_freshness(engine: Engine, accounts: list[str] | None) -> list[dict[str, object]]:
+    """Độ mới dữ liệu theo từng account, để một account lâu chưa nhập không nấp sau account khác.
+
+    Giống các số import_* ở trên, đây là số toàn thời gian: không lọc theo khoảng ngày hay
+    trạng thái đang xem. Account chưa từng nhập trả None, không phải 0 hay mốc epoch.
+    """
+    scope = _active_account_codes(engine) if accounts is None else list(accounts)
+    if not scope:
+        return []
+    last_imports = (
+        select(import_batches.c.account, func.max(import_batches.c.created_at))
+        .where(import_batches.c.account.in_(scope))
+        .group_by(import_batches.c.account)
+    )
+    latest_orders = (
+        select(order_line_versions.c.account, func.max(order_line_versions.c.order_date))
+        .where(order_line_versions.c.is_current.is_(True), order_line_versions.c.account.in_(scope))
+        .group_by(order_line_versions.c.account)
+    )
+    with engine.connect() as conn:
+        imported = dict(conn.execute(last_imports).all())
+        ordered = dict(conn.execute(latest_orders).all())
+    return [
+        {
+            "account": account,
+            "last_import_at": None if imported.get(account) is None else imported[account].isoformat(),
+            "latest_order_date": None if ordered.get(account) is None else ordered[account].date().isoformat(),
+        }
+        for account in scope
+    ]
 
 
 def _target_snapshot(
