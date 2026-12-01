@@ -32,6 +32,11 @@
 
 .link:focus-visible::after {
   outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Table cells clip their overflow for the ellipsis, so the ring stays inside the cell. */
+td.host .link:focus-visible::after {
   outline-offset: -3px;
 }
 
