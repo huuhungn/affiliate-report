@@ -30,14 +30,17 @@ async function mockShell(page: Page, accounts: Array<typeof MINH_TECH> = [MINH_T
   await page.route("**/api/v1/ui/saved-views**", (route) => route.fulfill({ json: { items: [], count: 0 } }));
 }
 
-/** Mocks the orders list and returns the `limit` of every list request the page makes. */
-async function mockOrders(page: Page) {
+/** Mocks the orders list and records the `limit` and `offset` of every list request the page makes. */
+async function mockOrders(page: Page, total = 1) {
   const limits: number[] = [];
+  const offsets: number[] = [];
   await page.route("**/api/v1/orders**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname !== "/api/v1/orders") return route.fulfill({ json: { items: [], count: 0 } });
     const limit = Number(url.searchParams.get("limit"));
+    const offset = Number(url.searchParams.get("offset"));
     limits.push(limit);
+    offsets.push(offset);
     return route.fulfill({
       json: {
         items: [{
@@ -47,11 +50,11 @@ async function mockOrders(page: Page) {
           settlement_date: null, gmv: 250000, actual_gmv: 250000, units_sold: 1, units_refunded: 0,
           estimated_commission: 20000, actual_commission: 20000, final_received: 20000, version: 1, created_at: null,
         }],
-        count: 1, total: 1, limit, offset: 0,
+        count: 1, total, limit, offset,
       },
     });
   });
-  return limits;
+  return { limits, offsets };
 }
 
 test("account identity renders the display name and a muted code as separate lines", async ({ page }) => {
@@ -96,7 +99,7 @@ test("open filter sheet styles account options as 44px pills without clipping", 
 
 test("orders default to 50 rows on a phone, 100 on desktop, and an explicit size wins", async ({ page }) => {
   await mockShell(page);
-  const limits = await mockOrders(page);
+  const { limits } = await mockOrders(page);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/orders/${SCOPE}`);
@@ -113,6 +116,27 @@ test("orders default to 50 rows on a phone, 100 on desktop, and an explicit size
   await page.goto(`/orders/${SCOPE}`);
   await expect(page.locator(".page-size select")).toHaveValue("100");
   expect(new Set(limits.splice(0))).toEqual(new Set([100]));
+});
+
+test("paging on a phone pins the page size so rotating keeps the same rows", async ({ page }) => {
+  await mockShell(page);
+  const { limits, offsets } = await mockOrders(page, 80);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/orders/${SCOPE}`);
+  await expect(page.locator(".page-size select")).toHaveValue("50");
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+  await expect(page).toHaveURL(/[?&]size=50(&|$)/);
+  await expect.poll(() => offsets.at(-1)).toBe(50);
+
+  limits.splice(0);
+  offsets.splice(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator(".page-size select")).toHaveValue("50");
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  // Any refetch after rotating must keep the same window of rows.
+  expect(limits.every((limit) => limit === 50) && offsets.every((offset) => offset === 50)).toBe(true);
 });
 
 test("order IDs stay on one line on phone cards and sort glyphs keep a gap", async ({ page }) => {
