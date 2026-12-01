@@ -184,6 +184,8 @@
 .activeMode { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 999px; background: var(--teal-soft); color: var(--accent-strong); font-size: 0.76rem; }
 .expiry { margin: 10px 0 6px; font-size: 0.83rem; }
 .relayStatus { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--success); font-size: 0.76rem; font-weight: 750; }
+.pairingUrl { display: block; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-soft); font-family: var(--font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+.pairingProgress { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--accent-strong); font-weight: 700; }
 
 .transferSteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
 .transferSteps li { display: grid; justify-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.65rem; text-align: center; }

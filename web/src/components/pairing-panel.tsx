@@ -166,9 +166,9 @@ export function PairingPanel({ account, onNhanTep }: { account: string; onNhanTe
             {cloud ? (
               <p className={`${styles.relayStatus} pairing-relay`}><ShieldCheck aria-hidden="true" size={17} /> Đường truyền: đã mã hóa qua máy chủ trung chuyển</p>
             ) : status.url ? (
-              <p className="hint">Không quét được mã? Mở địa chỉ này trên trình duyệt điện thoại: <code className="pairing-url">{status.url}</code></p>
+              <p className="hint">Không quét được mã? Mở địa chỉ này trên trình duyệt điện thoại: <code className={`${styles.pairingUrl} pairing-url`}>{status.url}</code></p>
             ) : null}
-            {status.message ? <p className="pairing-progress" role="status" aria-live="polite">{status.message}</p> : null}
+            {status.message ? <p className={`${styles.pairingProgress} pairing-progress`} role="status" aria-live="polite">{status.message}</p> : null}
           </div>
         </div>
       ) : null}
