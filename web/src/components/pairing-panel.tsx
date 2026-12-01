@@ -102,7 +102,7 @@ export function PairingPanel({ account, onNhanTep }: { account: string; onNhanTe
           <span className={styles.sourceKicker}><Smartphone size={15} aria-hidden="true" /> Điện thoại</span>
           <h2 id="pairing-title">Gửi tệp từ điện thoại</h2>
           <p className="subtle">
-            Quét mã dùng một lần rồi chọn file Excel vừa xuất từ TikTok. Dữ liệu được nhập vào
+            Quét mã dùng một lần rồi chọn tệp Excel vừa xuất từ TikTok. Dữ liệu được nhập vào
             {account ? ` tài khoản ${account}` : " tài khoản đang chọn"} bằng cùng quy trình chống trùng trên máy tính.
           </p>
         </div>
@@ -129,7 +129,7 @@ export function PairingPanel({ account, onNhanTep }: { account: string; onNhanTe
             <Wifi aria-hidden="true" size={21} strokeWidth={1.8} />
             <span>
               <span className={styles.modeTitle}><strong>Cùng Wi-Fi</strong><em>Khuyên dùng</em></span>
-              <small>Nhanh nhất · tệp đi thẳng tới máy tính, không qua Internet</small>
+              <small>Điện thoại và máy tính dùng chung một Wi-Fi (mạng LAN). Nhanh nhất, tệp không đi qua Internet.</small>
             </span>
             <span className={`${styles.modeAction} pairing-choice-action`}>{busy === "lan" ? "Đang tạo…" : "Tạo mã QR"}</span>
           </button>
@@ -137,7 +137,7 @@ export function PairingPanel({ account, onNhanTep }: { account: string; onNhanTe
             <Cloud aria-hidden="true" size={21} strokeWidth={1.8} />
             <span>
               <strong>Khác mạng</strong>
-              <small>Dùng Cloud Relay khi điện thoại đang ở 4G/5G hoặc mạng khác</small>
+              <small>Khi điện thoại dùng 4G/5G hoặc Wi-Fi khác. Tệp được mã hóa rồi đi qua một máy chủ trung chuyển (Cloud Relay).</small>
             </span>
             <span className={`${styles.modeAction} pairing-choice-action`}>{busy === "cloud" ? "Đang kết nối…" : "Tạo mã QR"}</span>
           </button>
