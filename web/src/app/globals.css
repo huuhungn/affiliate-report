@@ -549,12 +549,12 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   color: var(--teal);
 }
 
+/* Block-level so a wrapping row link's underline reaches the name and code; it never sits inline in text. */
 .account-identity {
-  display: inline-grid;
+  display: grid;
   min-width: 0;
   gap: 1px;
   line-height: 1.25;
-  vertical-align: middle;
 }
 
 .account-identity-name {
