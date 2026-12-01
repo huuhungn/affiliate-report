@@ -19,6 +19,7 @@ import {
   loadTargets,
   periodOrdersHref,
   queryString,
+  rowOrdersHref,
   type DashboardWidget,
   type UiPreferences,
 } from "@/lib/api";
@@ -26,6 +27,7 @@ import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton } from "@/components/ui";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
+import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatMoney, integer, percent } from "@/lib/format";
@@ -267,7 +269,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       </DashboardDisclosure>
       <div className={styles.fixedFooter}>
         <DashboardDisclosure compact={compactDashboard} label="Hiệu suất chi tiết" hint={`${integer.format(overview.filter((row) => row.account !== "ALL").length)} tài khoản`}>
-          <AccountComparison rows={overview.filter((row) => row.account !== "ALL")} kpi={kpi} directory={directory} />
+          <AccountComparison rows={overview.filter((row) => row.account !== "ALL")} kpi={kpi} filters={filters} directory={directory} />
         </DashboardDisclosure>
       </div>
     </div>
@@ -453,14 +455,15 @@ function TrendFallback({ rows, periodHref }: { rows: AnalyticsResponse["trend"];
   return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link></td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
 }
 
-function AccountComparison({ rows, kpi, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; directory: AccountDirectory }) {
+function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; filters: UrlFilters; directory: AccountDirectory }) {
   const kpiMap = new Map(kpi.map((row) => [row.account, row]));
+  const account = (code: string) => <RowLink href={rowOrdersHref(filters, { account: code })} label={`Xem đơn của ${directory.get(code).accessibleName}`}><AccountIdentity directory={directory} code={code} /></RowLink>;
   return (
     <section className={styles.accountComparison} id="accounts">
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Hiệu suất tài khoản</p><h2>Hiệu suất chi tiết</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
       {rows.length ? <>
-        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td><AccountIdentity directory={directory} code={row.account} /></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{percent(achievement)}</span></td></tr>; })}</tbody></table></div>
-        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={styles.mobileAccountCard} key={row.account}><div><AccountIdentity directory={directory} code={row.account} /><span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{percent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
+        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td className={rowLinkHost}>{account(row.account)}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{percent(achievement)}</span></td></tr>; })}</tbody></table></div>
+        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={clsx(styles.mobileAccountCard, rowLinkHost)} key={row.account}><div>{account(row.account)}<span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{percent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
       </> : <p className={styles.empty}>Chưa có dữ liệu tài khoản trong bộ lọc.</p>}
     </section>
   );

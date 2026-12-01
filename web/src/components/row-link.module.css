@@ -1,0 +1,42 @@
+/* The row or table cell a RowLink stretches over: the whole row is the hit area. */
+.host {
+  position: relative;
+}
+
+/* Quiet link: keeps the label's own colour, a faint underline says it opens something. */
+.link {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 150ms ease-out, text-decoration-color 150ms ease-out;
+}
+
+.link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+
+.link:hover {
+  color: var(--interactive-primary);
+  text-decoration-color: currentColor;
+}
+
+/* The label may sit inside an overflow-hidden ellipsis box, so the ring goes on the stretched area. */
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible::after {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link {
+    transition: none;
+  }
+}
