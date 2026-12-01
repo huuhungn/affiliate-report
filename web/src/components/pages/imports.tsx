@@ -44,7 +44,7 @@ function fileSizeText(size: number) {
 }
 
 function LastImportLine({ account, revision }: { account: string; revision: number }) {
-  const { data: row } = useApi(
+  const { data: row, error } = useApi(
     `import-freshness:${account}:${revision}`,
     async () => {
       // Freshness is all-time on the server; a one-day range only keeps the rest of the analytics payload small.
@@ -56,8 +56,8 @@ function LastImportLine({ account, revision }: { account: string; revision: numb
   );
   // The region stays mounted so screen readers hear the line that arrives after an account change.
   return (
-    <p className={styles.lastImport} data-testid="import-account-freshness" data-state={row ? (row.last_import_at ? "imported" : "never") : undefined} aria-live="polite">
-      {!row ? null : row.last_import_at ? (
+    <p className={styles.lastImport} data-testid="import-account-freshness" data-state={error ? "error" : row ? (row.last_import_at ? "imported" : "never") : undefined} aria-live="polite">
+      {error ? error : !row ? null : row.last_import_at ? (
         <>Lần nhập cuối <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time> · đơn mới nhất {formatDay(row.latest_order_date)}</>
       ) : "Tài khoản này chưa nhập lần nào"}
     </p>

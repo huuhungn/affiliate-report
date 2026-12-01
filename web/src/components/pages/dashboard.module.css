@@ -486,7 +486,7 @@
 }
 
 /* Dashed outline keeps "never imported" visibly different from an account that imported zero rows. */
-.neverBadge {
+.freshnessList .neverBadge {
   border-style: dashed;
 }
 

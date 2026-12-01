@@ -70,7 +70,12 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
       await page.setViewportSize(viewport);
       await page.goto(`/${SCOPE}`);
       const widget = page.locator('details[data-widget-id="data_freshness"]');
-      await expect(widget.locator(":scope > summary")).toContainText("2 tài khoản cần nhập mới");
+      const summary = widget.locator(":scope > summary");
+      await expect(summary).toContainText("2 tài khoản cần nhập mới");
+      // Phones always collapse the widget behind its hint; on desktop an account needing an import
+      // must keep it open instead of folding it away as "quiet".
+      if (viewport.width <= 760) await expect(summary).toBeVisible();
+      else await expect(summary).toBeHidden();
       await openDisclosure(widget);
       const rows = widget.getByTestId("account-freshness");
       await expect(rows.filter({ hasText: "E2ESTALE" })).toHaveAttribute("data-state", "stale");
