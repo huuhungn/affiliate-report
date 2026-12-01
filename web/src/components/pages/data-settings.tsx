@@ -104,14 +104,14 @@ export function DataSettingsPage({ capability, backend }: { capability: Capabili
         <div className={`section-heading ${styles.sectionHeading}`}><div><p className={`section-label ${styles.sectionLabel}`}>Bước 1</p><h2>Chọn bản sao lưu để khôi phục</h2><p>Xem trước thời gian, dung lượng và số lượng dữ liệu trước khi khôi phục.</p></div></div>
         <div className={`reset-form ${styles.resetForm}`}>
           <div className={`backup-list ${styles.backupList}`} role="radiogroup" aria-label="Chọn bản sao lưu">{backups.map((backup) => <label className={`backup-item ${styles.backupItem}`} data-invalid={backup.valid ? undefined : "true"} key={backup.id}><input type="radio" checked={selected === backup.id} onChange={() => setSelected(backup.id)} disabled={!backup.valid || busy} /><span><strong>{backup.filename}</strong><small>{formatDateTime(backup.created_at)} · {formatBytes(backup.size_bytes)} · {backup.valid ? "Hợp lệ" : backup.error}</small><small>Dữ liệu báo cáo: {countsText(backup.counts.business)}</small><small>Tài khoản trong bản sao lưu: {countsText(backup.counts.auth)}</small></span></label>)}{!backups.length ? <p className={`empty`}>Chưa có bản sao lưu. Hệ thống sẽ tự tạo trước lần xóa dữ liệu đầu tiên.</p> : null}</div>
-          <button className={`danger-button ${styles.dangerButton}`} type="button" onClick={() => setAsking("restore")} disabled={busy || !selectedBackup?.valid}>Khôi phục bản sao lưu</button>
+          <button className={styles.dangerButton} type="button" onClick={() => setAsking("restore")} disabled={busy || !selectedBackup?.valid}>Khôi phục bản sao lưu</button>
         </div>
       </section>
       <section className={`section ${styles.section} danger-zone ${styles.dangerZone} panel`}>
         <div className={`section-heading ${styles.sectionHeading}`}><div><p className={`section-label ${styles.sectionLabel} danger-label ${styles.dangerLabel}`}>Bước 2 · Thao tác nguy hiểm</p><h2>Xóa lịch sử báo cáo</h2><p>Tài khoản, mục tiêu và cấu hình đăng nhập vẫn được giữ lại.</p></div></div>
         <div className={`reset-form ${styles.resetForm}`}>
           <p className={`hint ${styles.hint}`}>Chỉ dùng khi cần làm sạch dữ liệu đơn hàng và lịch sử nhập. Hệ thống sẽ tạo và kiểm tra bản sao lưu trước khi xóa.</p>
-          <button className={`danger-button ${styles.dangerButton}`} type="button" onClick={() => setAsking("reset")} disabled={busy}>Xóa dữ liệu báo cáo</button>
+          <button className={styles.dangerButton} type="button" onClick={() => setAsking("reset")} disabled={busy}>Xóa dữ liệu báo cáo</button>
           {message ? <p className={`reset-result ${styles.resetResult}`} role="status">{message}</p> : null}
         </div>
       </section>

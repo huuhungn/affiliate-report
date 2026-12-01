@@ -161,7 +161,7 @@
 .pairingError,
 .pairingMessage { margin: 12px 0 0; padding: 10px 11px; border: 1px solid var(--danger-line); border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 0.8rem; line-height: 1.45; }
 .pairingMessage { border-color: var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
-.pairingSuccess { border-color: var(--success-line); background: var(--success-soft); color: var(--success); }
+.pairingSuccess { border-color: var(--success-line); background: var(--success-soft); color: var(--status-success-text); }
 
 .modePicker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
 .modePicker legend { grid-column: 1 / -1; margin-bottom: 2px; color: var(--ink-soft); font-size: 0.75rem; font-weight: 800; }

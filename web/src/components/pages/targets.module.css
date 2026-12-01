@@ -24,7 +24,7 @@
 
 .accountIdentity { display: flex; align-items: center; gap: 10px; }
 .accountIdentity > div { display: grid; min-width: 0; gap: 3px; }
-.accountIdentity > div > span { color: var(--ink-soft); font-size: 0.7rem; line-height: 1.35; }
+.accountHint { color: var(--ink-soft); font-size: 0.7rem; line-height: 1.35; }
 .targetIcon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--teal-soft); color: var(--accent-strong); }
 .metricCell { display: grid; gap: 4px; }
 .metricCell > span, .progressCell > div > span, .targetField label { display: none; color: var(--ink-soft); font-size: 0.68rem; font-weight: 700; }

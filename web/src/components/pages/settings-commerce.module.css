@@ -334,7 +334,7 @@
 .androidUpdateProgress, .androidUpdateResult, .androidUpdateError { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 11px 12px; border-radius: 12px; line-height: 1.5; }
 .androidUpdateProgress { border: 1px solid var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
 .androidUpdateProgress progress { width: min(180px, 34vw); accent-color: var(--teal); }
-.androidUpdateResult { border: 1px solid var(--success-line); background: var(--success-soft); color: var(--success); }
+.androidUpdateResult { border: 1px solid var(--success-line); background: var(--success-soft); color: var(--status-success-text); }
 .androidUpdateResult svg { flex: 0 0 auto; }
 .androidUpdateError { border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); }
 
