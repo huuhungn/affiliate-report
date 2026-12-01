@@ -65,6 +65,19 @@ test("a past month target shows achievement but no pace the API did not send", (
   assert.doesNotMatch(result, /Cần đạt|Dự báo/);
 });
 
+test("a single-account target comes from the KPI row like the dashboard target panel", () => {
+  const target = { monthly_target: null, achievement: null, remaining_days: 11, required_per_remaining_day: null, projected_month_end: 1913579 };
+  const result = text({ analytics: analytics({ target }), kpi: { monthly_target: 62000, target_achievement: 0.645 } });
+  assert.match(result, /\nMục tiêu tháng: .+, đã đạt 64\.5%\n/);
+  assert.match(result, /^Dự báo cuối tháng: /m);
+  assert.doesNotMatch(result, /Cần đạt/);
+});
+
+test("a KPI row alone does not add a target when the API sent no month target scope", () => {
+  const result = text({ kpi: { monthly_target: 62000, target_achievement: 0.645 } });
+  assert.doesNotMatch(result, /Mục tiêu/);
+});
+
 test("summary for several accounts names each account and the status filter", () => {
   const result = dashboardSummaryText({
     accountLabels: ["Gian hàng chính — SHOP_A", "SHOP_B"],

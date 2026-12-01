@@ -147,7 +147,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span>Dữ liệu cập nhật</span>
               <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
             </span>
-            <CopySummary text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission }, SUMMARY_FORMAT)} />
+            <CopySummary text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
           </div>
         </div>
         <div className={styles.metricRail}>

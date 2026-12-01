@@ -1,4 +1,4 @@
-import type { AnalyticsResponse } from "@/lib/api";
+import type { AnalyticsResponse, MonthlyKpiRow } from "@/lib/api";
 import type * as Format from "@/lib/format";
 
 /**
@@ -14,9 +14,11 @@ export type SummaryInput = {
   accountLabels: readonly string[];
   analytics: Pick<AnalyticsResponse, "filters" | "summary" | "target" | "data_quality">;
   cancelledCommission?: number | null;
+  /** Dòng KPI tháng của phạm vi đang xem; target của một tài khoản nằm ở đây, không ở `analytics.target`. */
+  kpi?: Pick<MonthlyKpiRow, "monthly_target" | "target_achievement"> | null;
 };
 
-export function dashboardSummaryText({ accountLabels, analytics, cancelledCommission }: SummaryInput, format: SummaryFormat) {
+export function dashboardSummaryText({ accountLabels, analytics, cancelledCommission, kpi }: SummaryInput, format: SummaryFormat) {
   const { filters, summary, target, data_quality: quality } = analytics;
   const lines = [
     "Báo cáo TikTok Affiliate",
@@ -37,9 +39,13 @@ export function dashboardSummaryText({ accountLabels, analytics, cancelledCommis
     `Đơn hàng: ${format.integer.format(summary.orders)}`,
   );
   if (cancelledCommission) lines.push(`Hoa hồng bị hủy: ${format.formatMoney(cancelledCommission)}`);
-  if (target?.monthly_target != null) {
-    const achieved = target.achievement == null ? "" : `, đã đạt ${format.percent(target.achievement)}`;
-    lines.push(`Mục tiêu tháng: ${format.formatMoney(target.monthly_target)}${achieved}`);
+  // API chỉ trả `target` khi phạm vi nằm gọn trong một tháng, nên dòng KPI lúc đó cũng đúng tháng ấy.
+  // Cùng thứ tự ưu tiên với khối Mục tiêu trên trang để bản sao không lệch với cái người dùng đang thấy.
+  const monthlyTarget = target ? target.monthly_target ?? kpi?.monthly_target : null;
+  if (target && monthlyTarget != null) {
+    const achievement = target.achievement ?? kpi?.target_achievement;
+    const achieved = achievement == null ? "" : `, đã đạt ${format.percent(achievement)}`;
+    lines.push(`Mục tiêu tháng: ${format.formatMoney(monthlyTarget)}${achieved}`);
     if (target.required_per_remaining_day != null) {
       lines.push(`Cần đạt mỗi ngày: ${format.formatMoney(target.required_per_remaining_day)} (còn ${format.integer.format(target.remaining_days)} ngày)`);
     }
