@@ -58,7 +58,8 @@ export function FilterBar({ accounts, directory, statuses, showSearch = false, a
     accounts: filters.accounts.length ? filters.accounts : accounts,
     statuses: statuses.length ? (filters.statuses.length ? filters.statuses : statuses) : [],
   };
-  const filterKey = JSON.stringify({ filters, accounts, statuses });
+  // The default page size follows the viewport; crossing the breakpoint must not remount the form and drop an open draft.
+  const filterKey = JSON.stringify({ filters: { ...filters, size: null }, accounts, statuses });
   return <FilterForm key={filterKey} accounts={accounts} directory={directory} statuses={statuses} showSearch={showSearch} actions={actions} initialFilters={initialFilters} />;
 }
 

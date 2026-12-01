@@ -97,6 +97,21 @@ test("open filter sheet styles account options as 44px pills without clipping", 
   }
 });
 
+test("rotating across the page-size breakpoint keeps an open filter sheet and its draft", async ({ page }) => {
+  await mockShell(page);
+  await mockOrders(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/orders/${SCOPE}`);
+  await page.locator(".filter-toggle").click();
+  const option = page.locator(".account-option", { hasText: "Minh Tech" }).getByRole("checkbox");
+  await option.uncheck();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator(".page-size select")).toHaveValue("100");
+  await expect(page.locator(".filter-body.is-open")).toHaveCount(1);
+  await expect(option).not.toBeChecked();
+});
+
 test("orders default to 50 rows on a phone, 100 on desktop, and an explicit size wins", async ({ page }) => {
   await mockShell(page);
   const { limits } = await mockOrders(page);
