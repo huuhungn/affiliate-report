@@ -172,7 +172,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
-              <button className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Mở tìm kiếm nhanh">
+              <button className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
               {sharedDeployment ? (
