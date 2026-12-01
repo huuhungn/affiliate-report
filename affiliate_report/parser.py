@@ -7,6 +7,9 @@ import warnings
 from datetime import datetime
 from typing import Any
 
+# Imported up front: pandas' first read_excel looks openpyxl up in sys.modules without the import
+# lock, so two concurrent first imports could see a half-initialized module and answer 500.
+import openpyxl  # noqa: F401
 import pandas as pd
 
 EXPECTED_HEADERS = [
