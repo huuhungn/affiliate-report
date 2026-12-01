@@ -147,7 +147,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span>Dữ liệu cập nhật</span>
               <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
             </span>
-            <CopySummary text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
+            <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
           </div>
         </div>
         <div className={styles.metricRail}>
@@ -405,20 +405,31 @@ function DashboardDisclosure({
 const SUMMARY_FORMAT = { formatDateTime, formatMoney, integer, percent, statusLabel };
 
 function CopySummary({ text }: { text: () => string }) {
-  const [copied, setCopied] = useState<boolean | null>(null);
+  const [result, setResult] = useState<{ copied: boolean; text: string } | null>(null);
 
   async function copy(button: HTMLButtonElement) {
+    const value = text();
     // Xoá trước để bấm lại cùng kết quả vẫn được trình đọc màn hình đọc lại.
-    setCopied(null);
-    setCopied(await copyText(text(), button));
+    setResult(null);
+    setResult({ copied: await copyText(value, button), text: value });
   }
 
   return (
     <div className={styles.copySummary}>
       <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
-      <span className={styles.copyStatus} role="status" data-tone={copied === false ? "danger" : "success"}>
-        {copied == null ? "" : copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không sao chép được. Hãy thử lại."}
+      <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
+        {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
       </span>
+      {result?.copied === false ? (
+        <textarea
+          className={styles.copyFallback}
+          readOnly
+          rows={result.text.split("\n").length}
+          value={result.text}
+          aria-label="Nội dung tóm tắt để tự sao chép"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      ) : null}
     </div>
   );
 }
@@ -432,10 +443,11 @@ async function copyText(text: string, restoreFocus: HTMLElement) {
     const area = document.createElement("textarea");
     area.value = text;
     area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
+    // iOS chỉ chọn được chữ trong ô nằm trong khung nhìn, cỡ chữ từ 12pt (nhỏ hơn thì Safari phóng to trang).
+    Object.assign(area.style, { position: "fixed", top: "0", left: "0", opacity: "0", fontSize: "12pt" });
     document.body.append(area);
     area.select();
+    area.setSelectionRange(0, text.length);
     try {
       return document.execCommand("copy");
     } catch {

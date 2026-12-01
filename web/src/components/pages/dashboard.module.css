@@ -103,6 +103,22 @@
   color: var(--status-danger-text);
 }
 
+.copyFallback {
+  flex-basis: 100%;
+  width: 100%;
+  min-width: min(100%, 320px);
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+
 .freshness {
   display: grid;
   grid-template-columns: auto auto;
@@ -761,6 +777,11 @@
 
   .copyStatus {
     text-align: start;
+  }
+
+  /* Dưới 16px thì iOS tự phóng to trang khi chạm vào ô. */
+  .copyFallback {
+    font-size: 1rem;
   }
 
   .targetBody {
