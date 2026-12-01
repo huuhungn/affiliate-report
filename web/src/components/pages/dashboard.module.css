@@ -850,7 +850,8 @@
     gap: 12px;
   }
 
-  .mobileAccountCard > div > span {
+  .mobileAccountCard > div > span,
+  .mobileAccountCard > div > a {
     color: var(--text-secondary);
     font-size: 0.8rem;
   }

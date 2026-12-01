@@ -704,6 +704,21 @@ export function periodOrdersHref(
   return `/orders${queryString({ month: start.slice(0, 7), start, end, account: filters.accounts, status: filters.statuses })}`;
 }
 
+/** Orders page link for one ranked row: keeps the date, account and status scope, then narrows it to that row. */
+export function rowOrdersHref(
+  scope: { month: string; start: string; end: string; accounts: string[]; statuses: string[] },
+  row: { account?: string; status?: string; search?: string },
+) {
+  return `/orders${queryString({
+    month: scope.month,
+    start: scope.start,
+    end: scope.end,
+    account: row.account ? [row.account] : scope.accounts,
+    status: row.status ? [row.status] : scope.statuses,
+    search: row.search,
+  })}`;
+}
+
 export type ReportFilters = {
   accounts?: string[];
   statuses?: string[];

@@ -95,6 +95,28 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10/);
   });
 
+  await test.step("bấm một trạng thái trong phân bổ mở đơn của trạng thái đó", async () => {
+    await page.goto(`/analytics/${SCOPE}`);
+    await page.getByRole("link", { name: "Xem đơn đã quyết toán" }).click();
+    await expect(page).toHaveURL(/\/orders\/?\?month=2026-03&start=2026-03-01&end=2026-03-31&account=E2ESHOP&status=settled$/);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
+  });
+
+  await test.step("bấm một cửa hàng trong bảng xếp hạng mở đúng đơn của cửa hàng đó", async () => {
+    await page.goto(`/analytics/${SCOPE}`);
+    await page.getByRole("tab", { name: "Sản phẩm & nội dung" }).click();
+    await page.getByRole("link", { name: "Xem đơn của Shop E2E" }).first().click();
+    await expect(page).toHaveURL(/\/orders\/?\?month=2026-03&start=2026-03-01&end=2026-03-31&account=E2ESHOP&search=Shop\+E2E$/);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
+  });
+
+  await test.step("bấm một tài khoản ở dashboard mở đơn của tài khoản đó", async () => {
+    await page.goto(`/${SCOPE}`);
+    await page.getByRole("link", { name: `Xem đơn của ${ACCOUNT}` }).first().click();
+    await expect(page).toHaveURL(/\/orders\/?\?month=2026-03&start=2026-03-01&end=2026-03-31&account=E2ESHOP$/);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
+  });
+
   await test.step("hoàn tác lần nhập qua hộp xác nhận", async () => {
     await page.goto("/imports/");
     const importedBatch = page.locator("article.import-item", { hasText: ACCOUNT });
