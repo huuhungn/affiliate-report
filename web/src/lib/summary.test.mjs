@@ -36,7 +36,8 @@ test("summary of a current month with a target lists the API pace figures", () =
     projected_month_end: 1913579,
     projected_achievement: 0.6378,
   };
-  assert.equal(text({ analytics: analytics({ target }), cancelledCommission: 25000 }), [
+  const summary = { actual_commission: 1234567, actual_gmv: 12345678, orders: 42, latest_order_date: "2026-03-20T08:30:00" };
+  assert.equal(text({ analytics: analytics({ target, summary }), cancelledCommission: 25000 }), [
     "Báo cáo TikTok Affiliate",
     "Tài khoản: Gian hàng chính — SHOP_A",
     "Thời gian: 01/03/2026 đến 31/03/2026",
@@ -47,8 +48,26 @@ test("summary of a current month with a target lists the API pace figures", () =
     `Mục tiêu trong kỳ: ${money(3000000)}, đã đạt 41.2%`,
     `Cần đạt mỗi ngày: ${money(160494)} (còn 11 ngày)`,
     `Dự báo đến 31/03/2026: ${money(1913579)}`,
+    `Đơn mới nhất trong kỳ: ${format.formatDateTime("2026-03-20T08:30:00")}`,
     asOf,
   ].join("\n"));
+});
+
+test("a partial-month range labels the API target and forecast by that range, not the month", () => {
+  const target = { monthly_target: 700000, achievement: 0.5, remaining_days: 3, required_per_remaining_day: 116667, projected_month_end: 612500 };
+  const filters = { ...analytics().filters, start: "2026-03-14", end: "2026-03-20" };
+  const result = text({ analytics: analytics({ target, filters }) });
+  assert.match(result, /^Thời gian: 14\/03\/2026 đến 20\/03\/2026$/m);
+  assert.match(result, /^Mục tiêu trong kỳ: .+, đã đạt 50\.0%$/m);
+  assert.match(result, /^Dự báo đến 20\/03\/2026: /m);
+  assert.doesNotMatch(result, /tháng/);
+});
+
+test("a reached target hides the zero required-per-day line the API sends", () => {
+  const target = { monthly_target: 1000000, achievement: 1.1, remaining_days: 5, required_per_remaining_day: 0, projected_month_end: 1400000 };
+  const result = text({ analytics: analytics({ target }) });
+  assert.match(result, /đã đạt 110\.0%/);
+  assert.doesNotMatch(result, /Cần đạt/);
 });
 
 test("summary without a target skips target lines and zero cancelled commission", () => {
@@ -110,4 +129,10 @@ test("imported data with no orders in range keeps the real zeros", () => {
 test("summary without a date range says it covers everything", () => {
   const result = text({ analytics: analytics({ filters: { ...analytics().filters, start: null, end: null } }) });
   assert.match(result, /^Thời gian: toàn bộ$/m);
+});
+
+test("a one-sided date range reads naturally", () => {
+  const filters = analytics().filters;
+  assert.match(text({ analytics: analytics({ filters: { ...filters, end: null } }) }), /^Thời gian: từ 01\/03\/2026$/m);
+  assert.match(text({ analytics: analytics({ filters: { ...filters, start: null } }) }), /^Thời gian: đến 31\/03\/2026$/m);
 });

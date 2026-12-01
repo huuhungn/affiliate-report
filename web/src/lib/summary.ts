@@ -23,7 +23,7 @@ export function dashboardSummaryText({ accountLabels, analytics, cancelledCommis
   const lines = [
     "Báo cáo TikTok Affiliate",
     `Tài khoản: ${accountLabels.join(" + ")}`,
-    `Thời gian: ${filters.start || filters.end ? `${day(filters.start)} đến ${day(filters.end)}` : "toàn bộ"}`,
+    `Thời gian: ${range(filters.start, filters.end)}`,
   ];
   if (filters.statuses.length) lines.push(`Trạng thái: ${filters.statuses.map(format.statusLabel).join(", ")}`);
 
@@ -47,16 +47,25 @@ export function dashboardSummaryText({ accountLabels, analytics, cancelledCommis
     const achieved = achievement == null ? "" : `, đã đạt ${format.percent(achievement)}`;
     // Target và dự báo của API tính theo đúng khoảng ngày đang chọn (có thể chỉ một phần tháng), nên nhãn không gọi là "tháng".
     lines.push(`Mục tiêu trong kỳ: ${format.formatMoney(monthlyTarget)}${achieved}`);
-    if (target.required_per_remaining_day != null) {
+    // API trả 0 khi đã đủ mục tiêu; "cần 0 ₫ mỗi ngày" chỉ làm người đọc khó hiểu.
+    if (target.required_per_remaining_day) {
       lines.push(`Cần đạt mỗi ngày: ${format.formatMoney(target.required_per_remaining_day)} (còn ${format.integer.format(target.remaining_days)} ngày)`);
     }
-    if (target.projected_month_end != null) lines.push(`Dự báo đến ${day(filters.end)}: ${format.formatMoney(target.projected_month_end)}`);
+    if (target.projected_month_end != null) lines.push(`Dự báo ${range(null, filters.end)}: ${format.formatMoney(target.projected_month_end)}`);
   }
+  // latest_import_at là lần nhập gần nhất của mọi kỳ, nên kèm đơn mới nhất trong kỳ để thấy kỳ đang xem đã có dữ liệu tới đâu.
+  if (summary.latest_order_date) lines.push(`Đơn mới nhất trong kỳ: ${format.formatDateTime(summary.latest_order_date)}`);
   lines.push(`Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`);
   return lines.join("\n");
 }
 
-function day(value: string | null) {
-  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "...";
+function range(start: string | null, end: string | null) {
+  if (start && end) return `${day(start)} đến ${day(end)}`;
+  if (start) return `từ ${day(start)}`;
+  return end ? `đến ${day(end)}` : "toàn bộ";
+}
+
+function day(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
