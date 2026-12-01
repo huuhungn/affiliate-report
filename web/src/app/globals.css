@@ -15,6 +15,7 @@
   --success: #587c19;
   --success-soft: #eef7dc;
   --success-line: #b7d77b;
+  --success-text: #4d6d14;
   --warning: #8a5a12;
   --warning-soft: #fff3cf;
   --warning-line: #d6a84f;
@@ -62,6 +63,7 @@
     --success: #b5df66;
     --success-soft: #26351b;
     --success-line: #577a2d;
+    --success-text: #b5df66;
     --warning: #e2b341;
     --warning-soft: #33290f;
     --warning-line: #7a6220;
@@ -107,6 +109,7 @@
   --success: #b5df66;
   --success-soft: #26351b;
   --success-line: #577a2d;
+  --success-text: #b5df66;
   --warning: #e2b341;
   --warning-soft: #33290f;
   --warning-line: #7a6220;
@@ -142,7 +145,7 @@
   --interactive-primary: var(--teal); --interactive-primary-hover: var(--accent-strong); --interactive-primary-soft: var(--teal-soft);
   --control-bg: var(--surface); --control-hover: var(--surface-hover); --control-active: var(--surface-soft); --control-border: var(--line);
   --status-info-bg: var(--teal-soft); --status-info-border: var(--accent-line); --status-info-text: var(--accent-strong);
-  --status-success-bg: var(--success-soft); --status-success-border: var(--success-line); --status-success-text: var(--success);
+  --status-success-bg: var(--success-soft); --status-success-border: var(--success-line); --status-success-text: var(--success-text);
   --status-warning-bg: var(--warning-soft); --status-warning-border: var(--warning-line); --status-warning-text: var(--warning-text);
   --status-danger-bg: var(--danger-soft); --status-danger-bg-strong: var(--danger-wash); --status-danger-border: var(--danger-line); --status-danger-text: var(--danger-strong);
   --overlay-bg: var(--scrim); --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem; --space-7: 3rem;

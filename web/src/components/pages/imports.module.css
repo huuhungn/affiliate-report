@@ -227,7 +227,7 @@
 .historyMetrics div { min-width: 0; padding: 5px 6px; border-radius: 7px; background: var(--surface-soft); }
 .historyMetrics dt { color: var(--ink-soft); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .historyMetrics dd { margin: 2px 0 0; font-size: 0.8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.historyMetrics div[data-tone="success"] dd { color: var(--success); }
+.historyMetrics div[data-tone="success"] dd { color: var(--status-success-text); }
 .historyMetrics div[data-tone="danger"] dd { color: var(--danger); }
 .undoButton { grid-column: 2; display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 6px; padding: 0.4rem 0.65rem; border-color: var(--danger-line); color: var(--danger); font-size: 0.75rem; }
 .historyEmpty { display: flex; align-items: center; gap: 10px; padding: 24px 18px; color: var(--ink-soft); }
