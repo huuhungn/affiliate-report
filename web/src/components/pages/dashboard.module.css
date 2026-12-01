@@ -744,6 +744,11 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.stepList li:has(a) { position: relative; }
+.stepList a { color: var(--interactive-primary); text-decoration: none; }
+.stepList a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Stretch the hit area over the whole step row (>= 42px) without making the row taller. */
+.stepList a::after { content: ""; position: absolute; inset: 0; }
 .stepList p { margin: 2px 0 0; }
 .stepState { color: var(--text-secondary); font-size: 0.8rem; font-weight: 700; }
 .guidance { margin-bottom: 0; }
