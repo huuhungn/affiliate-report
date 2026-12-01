@@ -3,9 +3,10 @@
 ## v2.3.0 - 2026-12-02
 
 **Click a number to see the orders behind it.** Every period on the commission trend chart
-(click the chart or the period link in its data table), every row of the analytics rankings
-(products, shops, content), every status in the status breakdown and every account row on the
-dashboard now opens the Orders page filtered to exactly those orders.
+(click the chart or the period link in its data table), every product and shop row of the
+analytics rankings, every status in the status breakdown and every account row on the
+dashboard and in analytics now opens the Orders page filtered to those orders. Product and
+shop rows search by name, so a name contained in another name can bring extra orders.
 
 **Copy summary.** A dashboard button copies a short plain-text report of the current scope
 (accounts, date range, the main KPIs and when the data was last updated), ready to paste into
@@ -28,18 +29,20 @@ three days or never at all. The Imports page shows the same line for the selecte
 
 **Import guidance.** The Imports page explains in three steps how to export the order file
 from TikTok (open by default for an account that has never been imported), and after an
-import shows a notice with a link to that account's overview and an undo button that still
-asks for confirmation. Pairing options are explained in plain words.
+import shows a notice with a link to that account's overview. When a single new file was
+imported, owners and operators also get an undo button there, which still asks for
+confirmation. Pairing options are explained in plain words.
 
 **Accessibility and polish.** Account names and codes are shown on separate lines again,
-touch targets are at least 42 px, text contrast and accessible names meet WCAG AA, the Orders
-page loads 50 orders per page on phones, and the confirm button of destructive dialogs is
-styled as a danger action.
+touch targets are at least 42 px, success text and the quick search button meet WCAG AA
+contrast and label rules, the Orders page loads 50 orders per page on phones, and the confirm
+button of destructive dialogs is styled as a danger action.
 
 **Fixes.**
 
 - Two imports started at the same moment no longer fail with a server error the first time
   the app reads an Excel file.
+- Import times are shown in local time instead of UTC (they read seven hours early in Vietnam).
 
 ## v2.2.1 - 2026-12-02
 
