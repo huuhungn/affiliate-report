@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
@@ -24,16 +24,16 @@ type FileResult = {
   warnings: ImportWarning[];
 };
 
-// undoBatch is set only when the run created exactly one new batch: a duplicate file maps to the
-// older batch, and undoing that would remove the earlier import instead.
-type ImportNotice = { account: string; rows: number; files: number; undoBatch: number | null };
+// `batches` holds only new batches: a duplicate file maps to the older batch, and undoing that
+// would remove the earlier import instead.
+type ImportNotice = { account: string; rows: number; files: number; batches: number[] };
 
+// Only "closed" is stored; expanding clears it so the per-account default applies again next visit.
 const GUIDE_PREF_KEY = "tiktok-affiliate-import-guide";
 
-function readGuidePref(): "open" | "closed" | null {
+function readGuidePref(): "closed" | null {
   try {
-    const value = window.localStorage.getItem(GUIDE_PREF_KEY);
-    return value === "open" || value === "closed" ? value : null;
+    return window.localStorage.getItem(GUIDE_PREF_KEY) === "closed" ? "closed" : null;
   } catch {
     return null;
   }
@@ -72,6 +72,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const [guidePref, setGuidePref] = useState<"open" | "closed" | null>(null);
   // Snapshot taken once on load, so a fresh import does not collapse the guide and shift the page.
   const [importedAccounts, setImportedAccounts] = useState<Set<string> | null>(null);
+  const resultTitleRef = useRef<HTMLHeadingElement>(null);
   const fileQueue = useMemo(() => Array.from(files ?? []), [files]);
   const selectedAccount = accounts.includes(account) ? account : accounts[0] ?? "";
   const refreshHistory = useCallback(async () => {
@@ -91,6 +92,12 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     void load();
   }, [refreshHistory]);
   const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && !importedAccounts.has(selectedAccount);
+  useEffect(() => {
+    // Closing the notice removes the focused button (or the one the undo dialog returns focus to),
+    // which drops focus to <body>; keep keyboard users in the results instead. Runs after the
+    // dialog's own close effect, since child effects run first.
+    if (!notice && document.activeElement === document.body) resultTitleRef.current?.focus();
+  }, [notice]);
   const hasSuccessfulResult = results.some((result) => result.outcome === "imported" || result.outcome === "duplicate");
   const invalidFiles = fileQueue.filter((file) => !EXPORT_FILENAME_RE.test(file.name)).length;
   const completedWithWarnings = results.some((result) => result.warnings.length || result.rejectedTotal || result.outcome === "failed" || result.outcome === "skipped");
@@ -102,7 +109,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     { label: "Kết quả", state: results.length ? "active" : "pending" },
   ];
   // Undo needs the operator/owner role; the API enforces it again in writable_batch.
-  const noticeUndo = notice && canWrite(user) ? notice.undoBatch : null;
+  const noticeUndo = notice && canWrite(user) && notice.files === 1 && notice.batches.length === 1 ? notice.batches[0] : null;
   const noticeDetail = !notice ? null
     : !notice.files ? "Số liệu không bị cộng hai lần."
     : notice.files > 1 ? "Muốn gỡ một tệp, dùng nút hoàn tác ở mục Các lần nhập gần đây."
@@ -112,14 +119,15 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   function toggleGuide(open: boolean) {
     // `toggle` also fires when React sets `open`; only a user action differs from the rendered state.
     if (open === guideOpen) return;
-    const value = open ? "open" : "closed";
-    setGuidePref(value);
+    setGuidePref(open ? "open" : "closed");
     try {
-      window.localStorage.setItem(GUIDE_PREF_KEY, value);
+      if (open) window.localStorage.removeItem(GUIDE_PREF_KEY);
+      else window.localStorage.setItem(GUIDE_PREF_KEY, "closed");
     } catch {
       // Storage unavailable: the guide falls back to its default next time.
     }
   }
+
 
   async function submit() {
     setResults([]);
@@ -168,15 +176,15 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       setProcessedFiles(index + 1);
       setResults([...collected]);
     }
-    if (collected.some((result) => result.outcome === "imported" || result.outcome === "duplicate")) {
-      setNotice({ account: selectedAccount, rows: newRows, files: newFiles, undoBatch: newFiles === 1 && newBatches.length === 1 ? newBatches[0] : null });
-    }
     invalidateApiCache();
     try {
       await refreshHistory();
       setMessage(`Hoàn tất ${integer.format(collected.length)}/${integer.format(queued.length)} file trong hàng đợi.`);
     } catch (reason) {
       setMessage(errorMessage(reason, "Không thể tải lịch sử nhập."));
+    }
+    if (collected.some((result) => result.outcome === "imported" || result.outcome === "duplicate")) {
+      setNotice({ account: selectedAccount, rows: newRows, files: newFiles, batches: newBatches });
     }
     setBusy(false);
     setCurrentFile("");
@@ -200,7 +208,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       invalidateApiCache();
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
       setUndo(null);
-      setNotice((current) => (current?.undoBatch === result.batch_id ? null : current));
+      if (notice?.batches.includes(result.batch_id)) setNotice(null);
       await refreshHistory();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));
@@ -254,7 +262,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                     <li>Quay lại trang này, kiểm tra tài khoản ở bước 1 rồi chọn tệp vừa tải.</li>
                   </ol>
                   <p><strong>Xuất trùng ngày với lần trước cũng không sao.</strong> Ứng dụng tự nhận ra đơn đã có và không cộng hai lần.</p>
-                  <p>Tên tệp có dạng <code>affiliate_orders_….xlsx</code>, có thể kèm một đoạn mã ở đầu. Không cần đổi tên.</p>
+                  <p>Tên tệp có dạng <code translate="no">affiliate_orders_….xlsx</code>, có thể kèm một đoạn mã ở đầu. Không cần đổi tên.</p>
                 </div>
               </details>
               <div className={styles.sourceGrid}>
@@ -310,8 +318,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
             <section className={styles.stage} aria-labelledby="import-result-title">
               <div className={styles.stageIndex}>4</div>
               <div className={styles.stageBody}>
-                <div className={styles.stageHeading}><div><h3 id="import-result-title">Kết quả nhập</h3><p>{completedWithWarnings ? "Đã hoàn tất, có mục cần kiểm tra." : "Tất cả tệp đã được xử lý thành công."}</p></div></div>
-                {/* The live region exists from the first file result, so the notice is announced when it is filled in. */}
+                <div className={styles.stageHeading}><div><h3 id="import-result-title" ref={resultTitleRef} tabIndex={-1}>Kết quả nhập</h3><p>{completedWithWarnings ? "Đã hoàn tất, có mục cần kiểm tra." : "Tất cả tệp đã được xử lý thành công."}</p></div></div>
+                {/* This live region renders with the first file result; submit() fills it only after an awaited history refresh, so the notice is announced. */}
                 <div role="status">
                   {notice ? (
                     <div className={`${styles.importNotice} import-notice`}>

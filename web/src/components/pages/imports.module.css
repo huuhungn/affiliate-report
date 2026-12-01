@@ -87,6 +87,7 @@
 .exportGuide { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .exportGuide summary { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; border-radius: 11px; cursor: pointer; font-size: 0.86rem; font-weight: 750; list-style: none; }
 .exportGuide summary::-webkit-details-marker { display: none; }
+.exportGuide summary:hover { color: var(--accent-strong); }
 .guideChevron { flex: 0 0 auto; color: var(--ink-soft); transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1); }
 .exportGuide[open] .guideChevron { transform: rotate(180deg); }
 .guideBody { display: grid; gap: 10px; padding: 0 14px 14px; }
@@ -132,12 +133,12 @@
 .postActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .postActions a { margin-top: 0; }
 
-.importNotice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px 12px; margin-bottom: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--success-line); border-radius: 12px; background: var(--success-soft); }
+.importNotice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px 12px; margin-bottom: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--success-line); border-radius: 12px; background: var(--success-soft); }
 .importNotice > svg { align-self: start; margin-top: 3px; color: var(--success); }
 .noticeText { display: grid; gap: 3px; min-width: 0; }
 .noticeText strong { overflow-wrap: anywhere; }
 .noticeText span { color: var(--ink-soft); font-size: 0.82rem; line-height: 1.45; }
-.noticeActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.noticeActions { display: flex; flex-wrap: wrap; grid-column: 2 / -1; grid-row: 2; align-items: center; gap: 8px; }
 .noticeActions a { margin-top: 0; }
 .noticeActions button { display: inline-flex; align-items: center; gap: 6px; }
 .noticeClose { display: inline-grid; width: 44px; padding: 0; place-items: center; border-color: transparent; background: transparent; color: var(--ink-soft); }
@@ -254,8 +255,6 @@
   .historyList { grid-template-columns: 1fr; }
   .historyItem:nth-child(2) { border-top: 1px solid var(--line); }
   .historyItem:nth-child(even) { border-left: 0; }
-  .importNotice { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .noticeActions { grid-column: 1 / -1; grid-row: 2; }
 }
 
 @media (max-width: 520px) {
@@ -274,6 +273,7 @@
   .resultHeading { align-items: stretch; flex-direction: column; }
   .postActions { display: grid; }
   .postActions a { justify-content: center; }
+  .noticeActions { grid-column: 1 / -1; }
   .noticeActions > * { flex: 1 1 auto; justify-content: center; }
   .historyMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .transferSteps { overflow-x: auto; grid-template-columns: repeat(5, minmax(62px, 1fr)); }
