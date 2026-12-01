@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import * as format from "./format.ts";
+import { dashboardSummaryText } from "./summary.ts";
+
+const IMPORTED_AT = "2026-03-20T09:05:00";
+
+function analytics(overrides = {}) {
+  return {
+    filters: { accounts: ["SHOP_A"], start: "2026-03-01", end: "2026-03-31", statuses: [], group_by: "day", top: 10 },
+    summary: { actual_commission: 1234567, actual_gmv: 12345678, orders: 42 },
+    target: null,
+    data_quality: { latest_import_at: IMPORTED_AT },
+    ...overrides,
+  };
+}
+
+function text(input) {
+  return dashboardSummaryText({ accountLabels: ["Gian hàng chính — SHOP_A"], analytics: analytics(), ...input }, format);
+}
+
+const money = (value) => format.formatMoney(value);
+const asOf = `Dữ liệu cập nhật: ${format.formatDateTime(IMPORTED_AT)}`;
+
+test("summary of a current month with a target lists the API pace figures", () => {
+  const target = {
+    monthly_target: 3000000,
+    actual_commission: 1234567,
+    remaining: 1765433,
+    achievement: 0.4122,
+    elapsed_days: 20,
+    scope_days: 31,
+    remaining_days: 11,
+    required_per_remaining_day: 160494,
+    projected_month_end: 1913579,
+    projected_achievement: 0.6378,
+  };
+  assert.equal(text({ analytics: analytics({ target }), cancelledCommission: 25000 }), [
+    "Báo cáo TikTok Affiliate",
+    "Tài khoản: Gian hàng chính — SHOP_A",
+    "Thời gian: 01/03/2026 đến 31/03/2026",
+    `Hoa hồng thực tế: ${money(1234567)}`,
+    `GMV thực tế: ${money(12345678)}`,
+    "Đơn hàng: 42",
+    `Hoa hồng bị hủy: ${money(25000)}`,
+    `Mục tiêu tháng: ${money(3000000)}, đã đạt 41.2%`,
+    `Cần đạt mỗi ngày: ${money(160494)} (còn 11 ngày)`,
+    `Dự báo cuối tháng: ${money(1913579)}`,
+    asOf,
+  ].join("\n"));
+});
+
+test("summary without a target skips target lines and zero cancelled commission", () => {
+  const result = text({ cancelledCommission: 0 });
+  assert.equal(result.split("\n").length, 7);
+  assert.doesNotMatch(result, /Mục tiêu|Cần đạt|Dự báo|bị hủy/);
+  assert.equal(result.split("\n").at(-1), asOf);
+});
+
+test("a past month target shows achievement but no pace the API did not send", () => {
+  const target = { monthly_target: 1000000, achievement: 1.25, remaining_days: 0, required_per_remaining_day: null, projected_month_end: null };
+  const result = text({ analytics: analytics({ target }) });
+  assert.match(result, /\nMục tiêu tháng: .+, đã đạt 125\.0%\n/);
+  assert.doesNotMatch(result, /Cần đạt|Dự báo/);
+});
+
+test("summary for several accounts names each account and the status filter", () => {
+  const result = dashboardSummaryText({
+    accountLabels: ["Gian hàng chính — SHOP_A", "SHOP_B"],
+    analytics: analytics({ filters: { ...analytics().filters, accounts: ["SHOP_A", "SHOP_B"], statuses: ["settled", "pending"] } }),
+  }, format);
+  assert.match(result, /^Tài khoản: Gian hàng chính — SHOP_A \+ SHOP_B$/m);
+  assert.match(result, /^Trạng thái: Đã quyết toán, Đang chờ quyết toán$/m);
+});
+
+test("summary with nothing imported says so instead of printing zeros", () => {
+  const result = text({
+    analytics: analytics({ summary: { actual_commission: 0, actual_gmv: 0, orders: 0 }, data_quality: { latest_import_at: null } }),
+  });
+  assert.equal(result, [
+    "Báo cáo TikTok Affiliate",
+    "Tài khoản: Gian hàng chính — SHOP_A",
+    "Thời gian: 01/03/2026 đến 31/03/2026",
+    "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.",
+    "Dữ liệu cập nhật: chưa có lần nhập nào",
+  ].join("\n"));
+  assert.doesNotMatch(result, /0 ₫|Đơn hàng/);
+});
+
+test("imported data with no orders in range keeps the real zeros", () => {
+  const result = text({ analytics: analytics({ summary: { actual_commission: 0, actual_gmv: 0, orders: 0 } }) });
+  assert.match(result, /^Đơn hàng: 0$/m);
+  assert.equal(result.split("\n").at(-1), asOf);
+});
+
+test("summary without a date range says it covers everything", () => {
+  const result = text({ analytics: analytics({ filters: { ...analytics().filters, start: null, end: null } }) });
+  assert.match(result, /^Thời gian: toàn bộ$/m);
+});

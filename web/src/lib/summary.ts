@@ -1,0 +1,55 @@
+import type { AnalyticsResponse } from "@/lib/api";
+import type * as Format from "@/lib/format";
+
+/**
+ * Bản tóm tắt dạng chữ thường để dán vào Zalo từ trang Tổng quan.
+ *
+ * Chỉ trình bày lại số API đã trả về, không tự tính KPI nào. Formatter được truyền vào thay vì
+ * import từ format.ts: file này chạy thẳng qua `node --test` (xem AGENTS.md), nơi không specifier
+ * nào vừa chạy được ở Node vừa qua được `tsc --noEmit`.
+ */
+export type SummaryFormat = Pick<typeof Format, "formatDateTime" | "formatMoney" | "integer" | "percent" | "statusLabel">;
+
+export type SummaryInput = {
+  accountLabels: readonly string[];
+  analytics: Pick<AnalyticsResponse, "filters" | "summary" | "target" | "data_quality">;
+  cancelledCommission?: number | null;
+};
+
+export function dashboardSummaryText({ accountLabels, analytics, cancelledCommission }: SummaryInput, format: SummaryFormat) {
+  const { filters, summary, target, data_quality: quality } = analytics;
+  const lines = [
+    "Báo cáo TikTok Affiliate",
+    `Tài khoản: ${accountLabels.join(" + ")}`,
+    `Thời gian: ${filters.start || filters.end ? `${day(filters.start)} đến ${day(filters.end)}` : "toàn bộ"}`,
+  ];
+  if (filters.statuses.length) lines.push(`Trạng thái: ${filters.statuses.map(format.statusLabel).join(", ")}`);
+
+  // Số chưa import phải khác số bằng không: chưa có lần nhập nào thì không in một loạt số 0.
+  if (!quality.latest_import_at) {
+    lines.push("Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.", "Dữ liệu cập nhật: chưa có lần nhập nào");
+    return lines.join("\n");
+  }
+
+  lines.push(
+    `Hoa hồng thực tế: ${format.formatMoney(summary.actual_commission)}`,
+    `GMV thực tế: ${format.formatMoney(summary.actual_gmv)}`,
+    `Đơn hàng: ${format.integer.format(summary.orders)}`,
+  );
+  if (cancelledCommission) lines.push(`Hoa hồng bị hủy: ${format.formatMoney(cancelledCommission)}`);
+  if (target?.monthly_target != null) {
+    const achieved = target.achievement == null ? "" : `, đã đạt ${format.percent(target.achievement)}`;
+    lines.push(`Mục tiêu tháng: ${format.formatMoney(target.monthly_target)}${achieved}`);
+    if (target.required_per_remaining_day != null) {
+      lines.push(`Cần đạt mỗi ngày: ${format.formatMoney(target.required_per_remaining_day)} (còn ${format.integer.format(target.remaining_days)} ngày)`);
+    }
+    if (target.projected_month_end != null) lines.push(`Dự báo cuối tháng: ${format.formatMoney(target.projected_month_end)}`);
+  }
+  lines.push(`Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`);
+  return lines.join("\n");
+}
+
+function day(value: string | null) {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "...";
+}
