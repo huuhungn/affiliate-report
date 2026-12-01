@@ -1,5 +1,46 @@
 # Changelog
 
+## v2.3.0 - 2026-12-02
+
+**Click a number to see the orders behind it.** Every period on the commission trend chart
+(click the chart or the period link in its data table), every row of the analytics rankings
+(products, shops, content), every status in the status breakdown and every account row on the
+dashboard now opens the Orders page filtered to exactly those orders.
+
+**Copy summary.** A dashboard button copies a short plain-text report of the current scope
+(accounts, date range, the main KPIs and when the data was last updated), ready to paste into
+Zalo or any chat. When the browser blocks the clipboard, the text is shown so it can be copied
+by hand.
+
+**Data freshness per account.** The dashboard lists when each account was last imported and
+the newest order date it holds, and flags accounts that have not been imported for more than
+three days or never at all. The Imports page shows the same line for the selected account.
+
+**Honest empty states.** Numbers that were never imported no longer look like zero:
+
+- No "vs previous period" change is shown when the previous range was never imported.
+- Without a target, the target block shows a neutral line (with a link to set one for owners
+  and operators) instead of a 0 % ring.
+- When the viewed range has no orders, the dashboard and Orders page show the range that does
+  have imported orders, with one click to switch to it; Excel export is disabled at 0 rows.
+- Date ranges that span several months, including the 30-day quick range, can now be applied
+  from the filter form.
+
+**Import guidance.** The Imports page explains in three steps how to export the order file
+from TikTok (open by default for an account that has never been imported), and after an
+import shows a notice with a link to that account's overview and an undo button that still
+asks for confirmation. Pairing options are explained in plain words.
+
+**Accessibility and polish.** Account names and codes are shown on separate lines again,
+touch targets are at least 42 px, text contrast and accessible names meet WCAG AA, the Orders
+page loads 50 orders per page on phones, and the confirm button of destructive dialogs is
+styled as a danger action.
+
+**Fixes.**
+
+- Two imports started at the same moment no longer fail with a server error the first time
+  the app reads an Excel file.
+
 ## v2.2.1 - 2026-12-02
 
 **Fresh TikTok exports import again.** TikTok's December 2026 export changed two things
