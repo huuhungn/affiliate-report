@@ -102,16 +102,17 @@ test("orders default to 50 rows on a phone, 100 on desktop, and an explicit size
   await page.goto(`/orders/${SCOPE}`);
   await expect(page.locator(".order-card")).toHaveCount(1);
   await expect(page.locator(".page-size select")).toHaveValue("50");
-  expect(limits.at(-1)).toBe(50);
+  // No desktop-sized request may slip out before the viewport is known.
+  expect(new Set(limits.splice(0))).toEqual(new Set([50]));
 
   await page.goto(`/orders/${SCOPE}&size=200`);
   await expect(page.locator(".page-size select")).toHaveValue("200");
-  expect(limits.at(-1)).toBe(200);
+  expect(new Set(limits.splice(0))).toEqual(new Set([200]));
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/orders/${SCOPE}`);
   await expect(page.locator(".page-size select")).toHaveValue("100");
-  expect(limits.at(-1)).toBe(100);
+  expect(new Set(limits.splice(0))).toEqual(new Set([100]));
 });
 
 test("order IDs stay on one line on phone cards and sort glyphs keep a gap", async ({ page }) => {
