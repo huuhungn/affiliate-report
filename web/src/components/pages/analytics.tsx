@@ -40,7 +40,8 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
   if (loading) return <Skeleton rows={4} tall label="Đang tải Phân tích" />;
   if (!data) return <StateCard text="Chưa có dữ liệu phân tích." />;
 
-  const previous = data.previous_period?.summary;
+  const previousPartial = data.previous_period?.partial ?? false;
+  const previous = previousPartial ? undefined : data.previous_period?.summary;
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
   const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
@@ -68,7 +69,7 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
           </span>
         </div>
         <div className={styles.metricRail}>
-          <InsightMetric primary signal label="Hoa hồng thực tế" value={formatMoney(data.summary.actual_commission)} note={commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <InsightMetric primary signal label="Hoa hồng thực tế" value={formatMoney(data.summary.actual_commission)} note={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
           <InsightMetric signal label="Tỷ lệ hoa hồng" value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
           <InsightMetric signal label="Đã nhận cuối cùng" value={formatMoney(data.summary.final_received)} note={`Chênh ${formatMoney(data.summary.final_received_variance)}`} />
           <InsightMetric signal label="Chất lượng dữ liệu" value={soVanDe ? `${integer.format(soVanDe)} vấn đề` : "Sạch"} note={soVanDe ? "Có dòng cần kiểm tra" : "Không có ngoại lệ trong phạm vi"} tone={soVanDe ? "warning" : "success"} />

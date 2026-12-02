@@ -89,7 +89,124 @@ def test_previous_period_summary_is_unchanged_when_previous_range_has_rows():
             "final_received_variance": -11000,
             "latest_order_date": "2026-02-10T08:00:00",
         },
+        # The only February batch spans one day, so the rest of the range was never imported.
+        "partial": True,
+        "missing": [
+            {"account": "CHIISTORE", "start": "2026-01-29", "end": "2026-02-09"},
+            {"account": "CHIISTORE", "start": "2026-02-11", "end": "2026-02-28"},
+        ],
     }
+
+
+FEBRUARY = {"start": "2026-02-01", "end": "2026-02-28"}
+
+
+def _march_1_to_28(e, accounts: list[str], statuses: list[str] | None = None) -> dict:
+    # March 1-28 has the same length as February, so the previous range is exactly February.
+    return analytics(e, accounts=accounts, statuses=statuses, start=date(2026, 3, 1), end=date(2026, 3, 28), today=date(2026, 3, 10))
+
+
+def _import_february(e, name: str, days: list[str], account: str = "CHIISTORE"):
+    rows = [raw_row(order=f"{account}-{day}", sku="S1", account=account, order_date=f"{day}/02/2026 08:00:00") for day in days]
+    import_rows(e, filename=f"{name}.xlsx", file_bytes=name.encode(), account=account, rows=rows)
+
+
+def test_previous_period_imported_only_from_day_25_is_partial():
+    e = _march_engine()
+    _import_february(e, "late-february", ["25", "28"])
+
+    result = _march_1_to_28(e, ["CHIISTORE"])
+
+    assert result["summary"] == MARCH_SUMMARY
+    previous = result["previous_period"]
+    assert previous["range"] == FEBRUARY
+    assert previous["summary"]["orders"] == 2
+    assert previous["partial"] is True
+    assert previous["missing"] == [{"account": "CHIISTORE", "start": "2026-02-01", "end": "2026-02-24"}]
+
+
+def test_previous_period_lists_every_scope_account_without_previous_data():
+    e = _march_engine()
+    _import_february(e, "february", ["01", "28"])
+    # EMLINHNOIY has March rows only; THAOBRA never imported anything.
+    import_rows(e, filename="em-march.xlsx", file_bytes=b"em-march", account="EMLINHNOIY", rows=[
+        raw_row(order="E1", sku="S1", account="EMLINHNOIY", order_date="03/03/2026 08:00:00"),
+    ])
+    create_account(e, "THAOBRA")
+
+    result = _march_1_to_28(e, ["CHIISTORE", "EMLINHNOIY", "THAOBRA"])
+
+    assert result["previous_period"]["partial"] is True
+    assert result["previous_period"]["missing"] == [
+        {"account": "EMLINHNOIY", **FEBRUARY},
+        {"account": "THAOBRA", **FEBRUARY},
+    ]
+
+
+def test_a_day_without_orders_inside_an_imported_batch_counts_as_covered():
+    e = _march_engine()
+    # One export from Feb 1 to Feb 28: the 26 days in between had no orders but were imported.
+    _import_february(e, "february", ["01", "28"])
+
+    result = _march_1_to_28(e, ["CHIISTORE"])
+
+    assert result["previous_period"]["partial"] is False
+    assert result["previous_period"]["missing"] == []
+    assert result["previous_period"]["summary"]["orders"] == 2
+    assert result["summary"] == MARCH_SUMMARY
+
+
+def test_status_filters_do_not_change_previous_period_coverage():
+    e = _march_engine()
+    _import_february(e, "february", ["01", "28"])
+
+    result = _march_1_to_28(e, ["CHIISTORE"], statuses=["ineligible"])
+
+    assert result["previous_period"]["partial"] is False
+    assert result["previous_period"]["summary"]["orders"] == 0
+
+
+# Captured from origin/main (f3702b6) for the same rows: coverage must not move any KPI value.
+GOLDEN_PREVIOUS_SUMMARY = {
+    "orders": 4,
+    "order_lines": 4,
+    "gross_gmv": 230000,
+    "actual_gmv": 190000,
+    "initial_commission": 66000,
+    "actual_commission": 52000,
+    "final_received": 28000,
+    "units_sold": 8,
+    "units_refunded": 4,
+    "effective_commission_rate": 0.2736842105263158,
+    "refund_rate": 0.5,
+    "ineligible_rate": 0.25,
+    "final_received_variance": -24000,
+    "latest_order_date": "2026-02-20T10:00:00",
+}
+
+
+def test_summary_and_previous_summary_match_main_across_overlapping_batches():
+    e = _march_engine()
+    ineligible = {"status": "Không đủ điều kiện", "settlement_date": "/"}
+    f2 = raw_row(order="F2", sku="S2", gmv="40.000", commission="4.000", order_date="10/02/2026 09:00:00", **ineligible)
+    import_rows(e, filename="feb-a.xlsx", file_bytes=b"feb-a", account="CHIISTORE", rows=[
+        raw_row(order="F1", sku="S1", order_date="01/02/2026 08:00:00"),
+        f2,
+    ])
+    import_rows(e, filename="feb-b.xlsx", file_bytes=b"feb-b", account="CHIISTORE", rows=[
+        f2,
+        raw_row(order="F3", sku="S3", gmv="70.000", commission="9.000", status="Chưa thanh toán", order_date="20/02/2026 10:00:00", settlement_date="/"),
+        raw_row(order="F1", sku="S1", gmv="90.000", order_date="01/02/2026 08:00:00"),
+    ])
+    import_rows(e, filename="feb-em.xlsx", file_bytes=b"feb-em", account="EMLINHNOIY", rows=[
+        raw_row(order="E1", sku="S1", account="EMLINHNOIY", gmv="30.000", commission="3.000", order_date="14/02/2026 08:00:00"),
+    ])
+
+    result = _march_1_to_28(e, ["CHIISTORE", "EMLINHNOIY"])
+
+    assert result["summary"] == MARCH_SUMMARY
+    assert result["previous_period"]["range"] == FEBRUARY
+    assert result["previous_period"]["summary"] == GOLDEN_PREVIOUS_SUMMARY
 
 
 def test_status_filter_keeps_a_real_zero_comparison_when_previous_range_was_imported():
@@ -209,3 +326,28 @@ def test_data_range_never_reveals_accounts_outside_the_callers_access(tmp_path):
         "first_order_date": "2026-02-15",
         "last_order_date": "2026-02-15",
     }
+
+
+def test_previous_period_missing_list_never_names_accounts_outside_the_callers_access(tmp_path):
+    client, e, auth = oidc_api(tmp_path)
+    _import_february(e, "chii-late-february", ["25", "28"])
+    _import_february(e, "em-mid-february", ["10"], account="EMLINHNOIY")
+    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
+    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
+    march = {"start": "2026-03-01", "end": "2026-03-28"}
+    chii_gap = {"account": "CHIISTORE", "start": "2026-02-01", "end": "2026-02-24"}
+
+    for params in (march, {**march, "account": "ALL"}, {**march, "account": "CHIISTORE"}):
+        response = client.get("/api/v1/analytics", params=params)
+        previous = response.json()["previous_period"]
+        assert previous["partial"] is True
+        assert previous["missing"] == [chii_gap]
+        assert "EMLINHNOIY" not in response.text and "THAOBRA" not in response.text
+
+    login(client, auth, "owner@example.test", "owner")
+    assert client.get("/api/v1/analytics", params=march).json()["previous_period"]["missing"] == [
+        chii_gap,
+        {"account": "EMLINHNOIY", "start": "2026-02-01", "end": "2026-02-09"},
+        {"account": "EMLINHNOIY", "start": "2026-02-11", "end": "2026-02-28"},
+        {"account": "THAOBRA", **FEBRUARY},
+    ]
