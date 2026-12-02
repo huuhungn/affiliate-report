@@ -114,7 +114,7 @@ try {
 
   step = "wait-for-real-reconnect";
   const connectionEvidence = await observeUpdaterTransition();
-  // The previous page reloads itself after success, so a page without the marker is the installed version's.
+  // The previous page reloads itself after success; losing the marker shows that reload happened.
   await page.locator(`html:not([data-updater-smoke]), ${failureUi}`).first().waitFor({ state: "attached", timeout: 90_000 });
   await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).or(page.locator(failureUi)).first().waitFor({
     state: "visible",

@@ -475,6 +475,8 @@ def test_updater_ui_smoke_sees_a_failure_on_every_page_version():
     # From v2.0.29 to the current page, the failed state is a danger .update-state and every updater problem is an
     # alert, whatever its tone (an installed update with an error is only a warning).
     assert "\".update-state[data-tone='danger'], .update-message[role='alert']\"" in browser_smoke
+    assert "const problems = await page.locator(failureUi).allInnerTexts();" in browser_smoke
+    assert "if (problems.length) throw new Error(" in browser_smoke
     assert ".update-message[data-tone='danger']" not in browser_smoke
     assert 'failed: { tone: "danger"' in update_settings
     assert re.search(r"`update-state [^>]*data-tone=\{stateCopy\.tone\}", update_settings)
@@ -488,11 +490,12 @@ def test_updater_ui_smoke_sees_a_failure_on_every_page_version():
     assert browser_smoke.index("dataset.updaterSmoke") < install_click < reloaded
     assert reloaded < browser_smoke.index("Updater UI exposed a public error after reconnect.")
 
-    # Once the target version answers, the progress API hides an error the bootstrap recorded; the raw file keeps it,
-    # and it is final only after the bootstrap has exited.
+    # Once the target version answers, the progress API hides an error the bootstrap recorded in a phase other than
+    # failed; the raw file keeps it, and it is final only after the bootstrap has exited.
     raw_status = updater_smoke.index("Get-Content -LiteralPath (Join-Path $dataDir 'update-status.json')")
     assert updater_smoke.index("Updater bootstrap process was not cleaned up") < raw_status
     assert "$status.phase -ne 'installed' -or $status.error" in updater_smoke
+    assert 'throw "Updater status file did not record a clean install' in updater_smoke
 
 
 def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
