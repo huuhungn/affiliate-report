@@ -66,12 +66,25 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 5px 12px;
+  /* Lets the one-line missing-accounts text shrink instead of widening the heading grid. */
+  min-width: 0;
   color: var(--text-secondary);
   font-size: 0.84rem;
 }
 
 .context strong {
+  /* Long account codes have no break points and would widen the page at 320 px. */
+  overflow-wrap: anywhere;
   color: var(--text-primary);
+}
+
+/* One line however many accounts are missing; the tooltip carries the full list. */
+.missingPrevious {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .headingAside {

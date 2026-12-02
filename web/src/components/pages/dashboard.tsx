@@ -28,13 +28,13 @@ import {
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
-import { Badge, Button } from "@/components/ui-system";
+import { AppTooltip, Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -111,6 +111,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const previousPartial = analytics.previous_period?.partial ?? false;
   const previous = previousPartial ? undefined : analytics.previous_period?.summary;
   const missingPrevious = [...new Set(analytics.previous_period?.missing.map((gap) => directory.label(gap.account)))].join(", ");
+  // One click to a like-for-like comparison: the API's scope minus the accounts with a previous-range gap.
+  const comparableAccounts = previousPartial ? fullyImportedAccounts(analytics.filters.accounts, analytics.previous_period?.missing ?? []) : [];
+  const comparableHref = `/${queryString({ account: comparableAccounts, status: filters.statuses, start: filters.start, end: filters.end, month: filters.month })}`;
   const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
@@ -158,7 +161,15 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
             <h2 id="today-pulse-title">Kết quả trong phạm vi đang xem</h2>
             <div className={styles.context} aria-label="Phạm vi so sánh">
               <strong>{selectedLabel}</strong>
-              <span>{previousPartial ? `Kỳ trước chưa nhập đủ: ${missingPrevious}` : "So với kỳ trước cùng độ dài"}</span>
+              {previousPartial ? (
+                <>
+                  <AppTooltip label={`Kỳ trước chưa nhập đủ: ${missingPrevious}`}>
+                    {/* Focusable so keyboard users can open the full list too. */}
+                    <span className={styles.missingPrevious} tabIndex={0} data-testid="previous-missing">Kỳ trước chưa nhập đủ: {missingPrevious}</span>
+                  </AppTooltip>
+                  {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
+                </>
+              ) : <span>So với kỳ trước cùng độ dài</span>}
             </div>
           </div>
           <div className={styles.headingAside}>
