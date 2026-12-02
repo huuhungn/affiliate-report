@@ -157,7 +157,22 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert r'--bootstrap-url "https://github.com/$repo/releases/download/$tag/TikTokAffiliateUpdater-v1.0.0.ps1"' in workflow
     # Một repo duy nhất từ v2.0.13: asset, feed và mã nguồn cùng chỗ. Vẫn canh để không ai
     # vô tình trỏ ngược về repo cũ.
-    assert '$repo = "anhtahaylove/affiliate-report"' in workflow
+    assert '$repo = "huuhungn/affiliate-report"' in workflow
+    assert "repository: huuhungn/affiliate-report" in workflow
+    # The old owner appears exactly once: as the legacy address the release must still serve,
+    # because builds up to v2.3.0 read the feed there through GitHub's transfer redirect.
+    from affiliate_report.updater import FALLBACK_UPDATE_FEED_URLS
+
+    assert workflow.count("anhtahaylove") == 1
+    assert '$legacyRepo = "anhtahaylove/affiliate-report"' in workflow
+    assert FALLBACK_UPDATE_FEED_URLS[0] == "https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json"
+    assert '"https://github.com/$legacyRepo/releases/download/$tag/$asset"' in workflow
+    assert '"https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
+    assert "$localHash -ne $publicHash -or $localHash -ne $legacyHash" in workflow
+    for smoke in ("windows-installer-smoke.yml", "windows-updater-ui-smoke.yml"):
+        smoke_text = Path(".github/workflows", smoke).read_text(encoding="utf-8")
+        assert "PUBLIC_UPDATE_REPO: huuhungn/affiliate-report" in smoke_text
+        assert "anhtahaylove" not in smoke_text
     assert "tiktok-affiliate-report-updates" not in workflow
     assert "stable.json.sig" in workflow
     assert "-m scripts.ci.verify_release_bundle" in workflow

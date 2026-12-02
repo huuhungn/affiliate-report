@@ -167,7 +167,7 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $version = $tag.TrimStart("v")
-          $repo = "anhtahaylove/affiliate-report"
+          $repo = "huuhungn/affiliate-report"
           $keyId = "tiktok-report-updates-2026-08"
           $publicKey = .\.venv\Scripts\python.exe -m scripts.sign_update_feed --version $version --installer "artifacts\installer\AffiliateReportSetup-v$version.exe" --bootstrap "artifacts\installer\TikTokAffiliateUpdater-v1.0.0.ps1" --android-apk "artifacts\installer\AffiliateReport-v$version-arm64.apk" --asset-url "https://github.com/$repo/releases/download/$tag/AffiliateReportSetup-v$version.exe" --bootstrap-url "https://github.com/$repo/releases/download/$tag/TikTokAffiliateUpdater-v1.0.0.ps1" --android-url "https://github.com/$repo/releases/download/$tag/AffiliateReport-v$version-arm64.apk" --android-min-sdk 24 --android-abi arm64-v8a --release-url "https://github.com/$repo/releases/tag/$tag" --key-id $keyId --output-dir "artifacts\installer" --print-public-key | Select-Object -First 1
           $pinned = .\.venv\Scripts\python.exe -c "from affiliate_report.updater import TRUSTED_UPDATE_KEYS; print(TRUSTED_UPDATE_KEYS['$keyId'])"
@@ -204,7 +204,7 @@ jobs:
           New-Item -ItemType Directory -Path $verify -Force | Out-Null
           gh release download $tag --dir $verify
           if ($LASTEXITCODE -ne 0) { throw "Could not download private draft release" }
-          .\.venv\Scripts\python.exe -m scripts.ci.verify_release_bundle --directory $verify --version $version --repository anhtahaylove/affiliate-report
+          .\.venv\Scripts\python.exe -m scripts.ci.verify_release_bundle --directory $verify --version $version --repository huuhungn/affiliate-report
           if ($LASTEXITCODE -ne 0) { throw "Private release bundle verification failed" }
           $draft = gh release view $tag --json isDraft,isPrerelease,tagName | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or !$draft.isDraft -or $draft.isPrerelease -or $draft.tagName -ne $tag) { throw "Private release verification failed" }
@@ -216,7 +216,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $version = $tag.TrimStart("v")
-          $repo = "anhtahaylove/affiliate-report"
+          $repo = "huuhungn/affiliate-report"
           $assets = @("artifacts\installer\AffiliateReportSetup-v$version.exe", "artifacts\installer\AffiliateReport-v$version-arm64.apk", "artifacts\installer\TikTokAffiliateUpdater-v1.0.0.ps1", "artifacts\installer\SHA256SUMS.txt", "artifacts\installer\stable.json", "artifacts\installer\stable.json.sig")
           # Một repo duy nhất: bản nháp ở đây CHÍNH LÀ bản vừa tạo và xác minh ở bước trước, mang
           # đúng năm asset đó. Ở mô hình hai repo, bước này tạo một release mới tinh bên kho kia
@@ -245,7 +245,7 @@ jobs:
       # release ở repo nguồn chỉ được công bố ở bước cuối cùng.
       - uses: actions/checkout@v7
         with:
-          repository: anhtahaylove/affiliate-report
+          repository: huuhungn/affiliate-report
           # Workflow này chạy do push TAG, nên actions/checkout mặc định lấy refs/tags/<tag> và
           # để lại detached HEAD — git push sau đó chết với "You are not currently on a branch".
           # Mô hình hai kho không gặp vì checkout là kho khác nên tag không áp dụng, nó tự lấy
@@ -262,8 +262,11 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $version = $tag.TrimStart("v")
-          $repo = "anhtahaylove/affiliate-report"
+          $repo = "huuhungn/affiliate-report"
           $feedRepo = $repo
+          # Builds up to v2.3.0 pin this old owner for the feed. It only works through GitHub's transfer
+          # redirect, so prove before promotion that the redirect still serves the same bytes.
+          $legacyRepo = "anhtahaylove/affiliate-report"
           $assetNames = @("SHA256SUMS.txt", "AffiliateReportSetup-v$version.exe", "AffiliateReport-v$version-arm64.apk", "TikTokAffiliateUpdater-v1.0.0.ps1", "stable.json", "stable.json.sig")
           $stableCommitted = $false
           $stableCommit = ""
@@ -307,14 +310,18 @@ jobs:
             for ($attempt = 1; $attempt -le 12 -and !$releaseReady; $attempt++) {
               try {
                 Remove-Item (Join-Path $releaseVerify "*") -Force -ErrorAction SilentlyContinue
+                $legacyAssets = Join-Path $env:RUNNER_TEMP "anonymous-legacy-release-verify"
+                New-Item -ItemType Directory -Path $legacyAssets -Force | Out-Null
                 foreach ($asset in $assetNames) {
                   Invoke-WebRequest -UseBasicParsing "https://github.com/$repo/releases/download/$tag/$asset" -OutFile (Join-Path $releaseVerify $asset)
+                  Invoke-WebRequest -UseBasicParsing "https://github.com/$legacyRepo/releases/download/$tag/$asset" -OutFile (Join-Path $legacyAssets $asset)
                 }
                 $releaseReady = $true
                 foreach ($asset in $assetNames) {
                   $localHash = (Get-FileHash -Algorithm SHA256 (Join-Path "artifacts\installer" $asset)).Hash
                   $publicHash = (Get-FileHash -Algorithm SHA256 (Join-Path $releaseVerify $asset)).Hash
-                  if ($localHash -ne $publicHash) { $releaseReady = $false }
+                  $legacyHash = (Get-FileHash -Algorithm SHA256 (Join-Path $legacyAssets $asset)).Hash
+                  if ($localHash -ne $publicHash -or $localHash -ne $legacyHash) { $releaseReady = $false }
                 }
               } catch {
                 $releaseReady = $false
@@ -356,6 +363,12 @@ jobs:
                 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$feedRepo/main/stable.json?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $verify "stable.json")
                 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$feedRepo/main/stable.json.sig?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $verify "stable.json.sig")
                 $rawReady = ((Get-FileHash -Algorithm SHA256 (Join-Path $verify "stable.json")).Hash -eq (Get-FileHash -Algorithm SHA256 "artifacts\installer\stable.json").Hash) -and ((Get-FileHash -Algorithm SHA256 (Join-Path $verify "stable.json.sig")).Hash -eq (Get-FileHash -Algorithm SHA256 "artifacts\installer\stable.json.sig").Hash)
+                $legacyFeed = Join-Path $env:RUNNER_TEMP "live-legacy-update-verify"
+                New-Item -ItemType Directory -Path $legacyFeed -Force | Out-Null
+                foreach ($feedFile in @("stable.json", "stable.json.sig")) {
+                  Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $legacyFeed $feedFile)
+                  if ((Get-FileHash -Algorithm SHA256 (Join-Path $legacyFeed $feedFile)).Hash -ne (Get-FileHash -Algorithm SHA256 "artifacts\installer\$feedFile").Hash) { $rawReady = $false }
+                }
               } catch {
                 $rawReady = $false
               }

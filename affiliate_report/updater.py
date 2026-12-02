@@ -23,15 +23,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .version import APP_VERSION
 
-# Feed chuyển về chính repo nguồn (nay đã public) để bỏ bớt một repo phải trông.
-# Bản 2.0.10 trở về trước ghim URL cũ, nên repo cũ phải sống tới khi mọi máy đã lên >= 2.0.11.
-DEFAULT_UPDATE_FEED_URL = "https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json"
-DEFAULT_UPDATE_REPO = "anhtahaylove/affiliate-report"
-# Địa chỉ cũ, giữ lại làm dự phòng sau khi repo đã đổi tên thành affiliate-report. Máy nào còn
-# ở bản trước v2.0.25 vẫn đọc địa chỉ này, và bản v2.0.25 biết cả hai — nên dù chuyển hướng của
-# GitHub cho raw.githubusercontent.com có hoạt động hay không thì vẫn tìm được feed. Xoá được
-# khi chắc chắn không còn máy nào chạy bản cũ hơn v2.0.26.
+# The repo was transferred to huuhungn/affiliate-report. Builds up to v2.3.0 pin the old owner's
+# URL below and only reach the feed through GitHub's transfer redirect, which dies the moment
+# anyone creates a repo named anhtahaylove/affiliate-report (see AGENTS.md "Update channel").
+DEFAULT_UPDATE_FEED_URL = "https://raw.githubusercontent.com/huuhungn/affiliate-report/main/stable.json"
+DEFAULT_UPDATE_REPO = "huuhungn/affiliate-report"
+# Older addresses of the same signed feed, tried in order when the canonical URL fails. The
+# Ed25519 signature is checked the same way for every source, so a fallback never relaxes trust.
 FALLBACK_UPDATE_FEED_URLS = (
+    "https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json",
     "https://raw.githubusercontent.com/anhtahaylove/tiktok-affiliate-report/main/stable.json",
 )
 UPDATE_SCHEMA = "tiktok-affiliate-report.update.v1"
@@ -104,7 +104,7 @@ def _latest_release_with_fallback(*, read_timeout: float | None = None) -> dict[
     năng tự cập nhật, là canh bạc không đáng.
 
     Chữ ký Ed25519 vẫn được kiểm y hệt ở cả hai nguồn, nên nguồn dự phòng không nới lỏng bảo mật
-    — nó chỉ là địa chỉ thứ hai để tìm cùng một tệp đã ký. Xoá được sau khi đổi tên xong xuôi.
+    — nó chỉ là địa chỉ thứ hai để tìm cùng một tệp đã ký.
     """
     urls = [configured_feed_url()]
     if not os.getenv("TIKTOK_REPORT_UPDATE_FEED_URL", "").strip():
@@ -180,7 +180,7 @@ def download_latest_android(
     current_version: str = APP_VERSION,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
-    manifest = _latest_release(configured_feed_url())
+    manifest = _latest_release_with_fallback()
     latest = _parse_version(str(manifest["version"]))
     if latest <= _parse_version(current_version):
         raise UpdateError("Ứng dụng đang ở phiên bản mới nhất.")
@@ -215,7 +215,7 @@ def download_latest_update(
     token: str | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
-    manifest = _latest_release(configured_feed_url())
+    manifest = _latest_release_with_fallback()
     latest = _parse_version(str(manifest["version"]))
     if latest <= _parse_version(current_version):
         raise UpdateError("Ứng dụng đang ở phiên bản mới nhất.")

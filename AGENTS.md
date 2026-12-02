@@ -57,6 +57,23 @@ trong filter của nó. Sửa mình `android-candidate.yml` sẽ **không** kíc
 release sẽ bị chặn vì thiếu gate trên SHA mới. Khi vá gate Android, hãy chạm thêm một path
 nằm trong filter (ví dụ `tests/test_packaging_contract.py`).
 
+## Update channel: canonical repo and legacy owner
+
+The repo was transferred from `anhtahaylove/affiliate-report` to `huuhungn/affiliate-report`.
+Since v2.4.0 `updater.py` reads the signed feed from `huuhungn` first and keeps
+`anhtahaylove/affiliate-report` and `anhtahaylove/tiktok-affiliate-report` as fallbacks
+(`FALLBACK_UPDATE_FEED_URLS`). The Ed25519 check is identical for every source.
+
+- **Never create, fork or rename any repo to `anhtahaylove/affiliate-report` (or
+  `anhtahaylove/tiktok-affiliate-report`).** Builds up to v2.3.0 hard-code that feed URL and only
+  reach the feed through GitHub's transfer redirect. A repo with that name ends the redirect and
+  cuts every old client off auto-update for good; there is no remote fix.
+- `release.yml` writes canonical `huuhungn` asset URLs into `stable.json` and, before promotion,
+  checks that the legacy owner URLs (raw feed and release assets) serve byte-identical files.
+  `tests/test_packaging_contract.py` and `tests/test_updater.py` pin these URLs.
+- The pinned bootstrap `packaging/TikTokAffiliateUpdater-v1.0.0.ps1` contains no repo URL, so a
+  repo move never needs to touch it.
+
 ## Đóng gói Windows
 
 - `packaging/build_installer.ps1` gọi `BUILD_EXE.bat` (PyInstaller onedir) rồi Inno Setup.
