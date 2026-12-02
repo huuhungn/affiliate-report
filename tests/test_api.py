@@ -488,9 +488,11 @@ def test_import_requires_account_and_imports_xlsx(tmp_path):
     assert wrong_name.status_code == 415
     assert wrong_name.json()["detail"] == FILENAME_REJECT_MESSAGE
     assert created.status_code == 200
+    assert created.json()["created_at"].endswith("+00:00")
     assert created.json() | {"batch_id": created.json()["batch_id"]} == {
         "batch_id": created.json()["batch_id"],
         "duplicate": False,
+        "created_at": created.json()["created_at"],
         "inserted": 1,
         "updated": 0,
         "unchanged": 0,

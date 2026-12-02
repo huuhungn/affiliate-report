@@ -13,6 +13,7 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.engine import Engine
 
 from .db import import_batches, order_line_versions, raw_import_rows, record_sync_tombstone
+from .reports import utc_isoformat
 from .reset_data import backup_sqlite_before_change
 
 UNDO_CONFIRMATION_PREFIX = "HOAN TAC"
@@ -82,7 +83,7 @@ def undo_preview(engine: Engine, batch_id: int) -> dict[str, Any]:
         "batch_id": batch_id,
         "account": batch["account"],
         "filename": batch["filename"],
-        "created_at": batch["created_at"],
+        "created_at": utc_isoformat(batch["created_at"]),
         "uploaded_by_label": batch["uploaded_by_label"],
         "is_latest": newer_batches == 0,
         "newer_batches": newer_batches,
@@ -166,6 +167,7 @@ def undo_import(engine: Engine, batch_id: int, confirmation: str) -> dict[str, A
         "batch_id": batch_id,
         "account": preview["account"],
         "filename": preview["filename"],
+        "created_at": preview["created_at"],
         "removed_versions": removed_versions,
         "removed_raw_rows": removed_raw_rows,
         "removed_lines": removed_lines,

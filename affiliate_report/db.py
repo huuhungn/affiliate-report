@@ -5,6 +5,7 @@ import os
 import platform
 import re
 import socket
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
@@ -553,7 +554,7 @@ def import_rows(
             )
         ).mappings().first()
         if old_batch:
-            return {"batch_id": old_batch["id"], "duplicate": True, "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0}
+            return {"batch_id": old_batch["id"], "duplicate": True, "created_at": old_batch["created_at"], "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0}
 
         overlap_warnings = _cross_account_overlap_warnings(conn, account, rows)
 
@@ -561,8 +562,12 @@ def import_rows(
             sync_tombstones.c.entity_type == "import_batch",
             sync_tombstones.c.entity_key == import_batch_sync_id(account, sha),
         ))
+        # Naive UTC taken in Python: the column has no time zone, and func.now() follows the
+        # PostgreSQL session time zone instead of UTC. reports.utc_isoformat adds the offset on read.
+        created_at = datetime.now(timezone.utc).replace(tzinfo=None)
         batch_id = conn.execute(import_batches.insert().values(
             file_sha=sha,
+            created_at=created_at,
             filename=filename,
             account=account,
             uploaded_by_label=uploaded_by_label,
@@ -575,6 +580,7 @@ def import_rows(
         summary = {
             "batch_id": batch_id,
             "duplicate": False,
+            "created_at": created_at,
             "inserted": 0,
             "updated": 0,
             "unchanged": 0,
