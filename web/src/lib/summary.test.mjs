@@ -203,3 +203,16 @@ test("no in-scope account imported keeps the single no-data line", () => {
     "Dữ liệu cập nhật: chưa có lần nhập nào",
   ].join("\n"));
 });
+
+test("a cross-month range prints the scope target the dashboard ring shows, without month pace", () => {
+  // Python sums each month's target over the range (collapse_kpi_to_scope) and sends no month target.
+  const crossMonth = analytics({ filters: { accounts: ["SHOP_A"], start: "2026-02-01", end: "2026-03-31", statuses: [], group_by: "day", top: 10 } });
+  const result = text({ analytics: crossMonth, kpi: { monthly_target: 4350000, target_achievement: 0.0092 } });
+  assert.match(result, new RegExp(`\nMục tiêu cả phạm vi: ${money(4350000)}, đã đạt 0\\.9%\n`));
+  assert.doesNotMatch(result, /Cần đạt|Dự báo|Mục tiêu trong kỳ/);
+});
+
+test("a cross-month range with a month missing its target prints no target line", () => {
+  const crossMonth = analytics({ filters: { accounts: ["SHOP_A"], start: "2026-02-01", end: "2026-03-31", statuses: [], group_by: "day", top: 10 } });
+  assert.doesNotMatch(text({ analytics: crossMonth, kpi: { monthly_target: null, target_achievement: null } }), /Mục tiêu/);
+});

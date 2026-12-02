@@ -335,6 +335,19 @@
   margin-top: 6px;
 }
 
+/* Cross-month range without a full target: one link per month of the range. */
+.targetMonths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* The global .button-link margin would push these links 20px down. */
+.targetMonths > a {
+  margin-top: 0;
+}
+
 .dataRange {
   grid-column: 1 / -1;
   order: -1;
@@ -374,6 +387,14 @@
 .paceList > div:nth-child(even) {
   padding-inline: 12px 0;
   border-inline-start: 1px solid var(--border-subtle);
+}
+
+.paceNote {
+  margin: 9px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 
 .paceList dd {
