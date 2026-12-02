@@ -143,6 +143,12 @@ export function monthsInRange(start: string, end: string) {
   return months;
 }
 
+/** Scope accounts with no gap in the previous range (API `previous_period.missing`), in scope order. */
+export function fullyImportedAccounts(scope: readonly string[], missing: readonly { account: string }[]) {
+  const gaps = new Set(missing.map((gap) => gap.account));
+  return scope.filter((account) => !gaps.has(account));
+}
+
 // Khoá là tên bảng SQL thật (xem accounts._dependency_counts, reset_data._table_counts) — thiếu
 // khoá nào thì countsText() rơi xuống in thẳng tên bảng đó (vd. "raw_import_rows: 15000") thay vì
 // nhãn tiếng Việt, đúng lúc người dùng cần đọc rõ nhất (xem trước khi xoá tài khoản/dữ liệu).

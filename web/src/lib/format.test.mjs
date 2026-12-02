@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, monthsInRange, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, fullyImportedAccounts, monthsInRange, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -75,4 +75,15 @@ test("monthsInRange lists every month a date range touches, across a year end", 
   // A malformed day from the URL must not spin the loop forever.
   assert.deepEqual(monthsInRange("0", "2026-04-30"), []);
   assert.deepEqual(monthsInRange("2026-13-01", "2027-01-31"), []);
+});
+
+test("fullyImportedAccounts keeps the scope accounts with no previous-range gap, in scope order", () => {
+  const missing = [
+    { account: "SHOP_B", start: "2026-03-01", end: "2026-03-04" },
+    { account: "SHOP_B", start: "2026-03-09", end: "2026-03-09" },
+    { account: "SHOP_D", start: "2026-03-01", end: "2026-03-10" },
+  ];
+  assert.deepEqual(fullyImportedAccounts(["SHOP_C", "SHOP_A", "SHOP_B", "SHOP_D"], missing), ["SHOP_C", "SHOP_A"]);
+  assert.deepEqual(fullyImportedAccounts(["SHOP_B", "SHOP_D"], missing), []);
+  assert.deepEqual(fullyImportedAccounts(["SHOP_A"], []), ["SHOP_A"]);
 });

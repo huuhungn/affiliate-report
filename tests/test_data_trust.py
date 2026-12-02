@@ -351,3 +351,21 @@ def test_previous_period_missing_list_never_names_accounts_outside_the_callers_a
         {"account": "EMLINHNOIY", "start": "2026-02-11", "end": "2026-02-28"},
         {"account": "THAOBRA", **FEBRUARY},
     ]
+
+
+def test_the_whole_scope_lists_every_permitted_account_for_the_compare_link(tmp_path):
+    """The dashboard's "compare the fully imported accounts" link is filters.accounts minus previous_period.missing.
+
+    With no account in the URL, filters.accounts must still list the permitted scope, or the link disappears.
+    """
+    client, e = api(tmp_path)
+    import_rows(e, filename="march-10.xlsx", file_bytes=b"march-10", account="CHIISTORE", rows=[
+        normalized(**{"ID đơn hàng": "O1", ORDER_DATE: "10/03/2026 10:00:00"}),
+    ])
+
+    body = client.get("/api/v1/analytics", params={"start": "2026-03-11", "end": "2026-03-11"}).json()
+
+    assert sorted(body["filters"]["accounts"]) == ["CHIISTORE", "EMLINHNOIY", "THAOBRA"]
+    missing = {gap["account"] for gap in body["previous_period"]["missing"]}
+    assert missing == {"EMLINHNOIY", "THAOBRA"}
+    assert [account for account in body["filters"]["accounts"] if account not in missing] == ["CHIISTORE"]
