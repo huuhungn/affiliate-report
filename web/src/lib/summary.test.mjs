@@ -202,7 +202,7 @@ test("no in-scope account imported keeps the single no-data line", () => {
     "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.",
     "Dữ liệu cập nhật: chưa có lần nhập nào",
   ].join("\n"));
-||||||| parent of 2c695ef (Add failing tests for the whole-range target on cross-month dashboard ranges.)
+});
 
 test("a cross-month range prints the scope target the dashboard ring shows, without month pace", () => {
   // Python sums each month's target over the range (collapse_kpi_to_scope) and sends no month target.

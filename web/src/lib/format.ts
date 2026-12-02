@@ -131,6 +131,18 @@ export function wholeMonth(month: string) {
   return { start: firstDayOfMonth(month), end: lastDayOfMonth(month), month };
 }
 
+/** Mọi tháng (YYYY-MM) mà khoảng ngày chạm tới, theo thứ tự; rỗng khi khoảng không hợp lệ. */
+export function monthsInRange(start: string, end: string) {
+  const months: string[] = [];
+  if (!start || !end || start > end) return months;
+  let [year, month] = start.slice(0, 7).split("-").map(Number);
+  for (let current = start.slice(0, 7); current <= end.slice(0, 7); current = `${year}-${String(month).padStart(2, "0")}`) {
+    months.push(current);
+    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+  }
+  return months;
+}
+
 // Khoá là tên bảng SQL thật (xem accounts._dependency_counts, reset_data._table_counts) — thiếu
 // khoá nào thì countsText() rơi xuống in thẳng tên bảng đó (vd. "raw_import_rows: 15000") thay vì
 // nhãn tiếng Việt, đúng lúc người dùng cần đọc rõ nhất (xem trước khi xoá tài khoản/dữ liệu).

@@ -34,7 +34,7 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, integer, percent, statusLabel } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -130,6 +130,10 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const monthlyTarget = analytics.target?.monthly_target ?? activeKpi?.monthly_target ?? null;
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
+  // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
+  // while month-end pace only exists inside one month.
+  const rangeMonths = monthsInRange(filters.start, filters.end);
+  const crossMonth = rangeMonths.length > 1;
   const orderDelta = previous ? summary.orders - previous.orders : null;
   const commissionDelta = previous ? summary.actual_commission - previous.actual_commission : null;
   const alerts = buildAlerts(analytics, filters, targetAchievement);
@@ -176,7 +180,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
 
       <section className={clsx(styles.surface, styles.targetPanel)} style={widgetStyle("target_progress")} data-widget-id="target_progress" aria-labelledby="target-progress-title">
           <div className={styles.panelHeading}>
-            <div><p className={styles.sectionLabel}>Mục tiêu và dự báo</p><h2 id="target-progress-title">Khả năng cán đích tháng này</h2></div>
+            <div><p className={styles.sectionLabel}>Mục tiêu và dự báo</p><h2 id="target-progress-title">{crossMonth ? "Tiến độ mục tiêu cả phạm vi" : "Khả năng cán đích tháng này"}</h2></div>
             {hasTarget ? <Link className={styles.link} href="/targets">Điều chỉnh mục tiêu</Link> : null}
           </div>
           <div className={styles.targetBody}>
@@ -185,7 +189,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                 <ProgressRing value={progress} tone={achievementTone(targetAchievement)} />
                 <div className={styles.targetFigures}>
                   <strong>{formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
-                  <span>trên {formatMoney(monthlyTarget)} mục tiêu</span>
+                  <span>trên {formatMoney(monthlyTarget)} mục tiêu{crossMonth ? ` của ${rangeMonths.length} tháng` : ""}</span>
                   <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(progress.toFixed(1))}><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
@@ -194,20 +198,28 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                 <strong>Chưa có mục tiêu cho phạm vi này</strong>
                 {canWrite(user) ? (
                   <>
-                    <span>Đặt mục tiêu tháng để theo dõi tiến độ và nhịp cần đạt.</span>
-                    <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${filters.month}`}>Đặt mục tiêu</Link>
+                    <span>{crossMonth ? "Phạm vi gồm nhiều tháng: cần mục tiêu của từng tháng để tính tiến độ." : "Đặt mục tiêu tháng để theo dõi tiến độ và nhịp cần đạt."}</span>
+                    {crossMonth && rangeMonths.length <= 3 ? (
+                      <div className={styles.targetMonths}>
+                        {rangeMonths.map((month) => (
+                          <Link key={month} className="button-link" href={`/targets/?month=${month}`}>Đặt mục tiêu {month.slice(5)}/{month.slice(0, 4)}</Link>
+                        ))}
+                      </div>
+                    ) : <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${rangeMonths[0] ?? filters.month}`}>Đặt mục tiêu</Link>}
                   </>
                 ) : <span>Chủ sở hữu hoặc người vận hành sẽ đặt mục tiêu tháng.</span>}
               </div>
             )}
             <div className={styles.pace}>
               <p className={styles.sectionLabel}>Nhịp cần duy trì</p>
+              {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" value={formatMoney(analytics.target?.projected_month_end)} />
                 <PaceRow label="Còn thiếu" value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
                 <PaceRow label="Cần đạt mỗi ngày" value={formatMoney(analytics.target?.required_per_remaining_day)} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
+              )}
             </div>
           </div>
       </section>

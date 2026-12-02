@@ -54,6 +54,11 @@ export function dashboardSummaryText({ accountLabels, accountLabel, analytics, c
       lines.push(`Cần đạt mỗi ngày: ${format.formatMoney(target.required_per_remaining_day)} (còn ${format.integer.format(target.remaining_days)} ngày)`);
     }
     if (target.projected_month_end != null) lines.push(`Dự báo ${range(null, filters.end)}: ${format.formatMoney(target.projected_month_end)}`);
+  } else if (!target && kpi?.monthly_target && filters.start && filters.end && filters.start.slice(0, 7) !== filters.end.slice(0, 7)) {
+    // Cross-month: Python sums each month's target over the range (collapse_kpi_to_scope), the figure the
+    // dashboard ring shows. Month-end pace does not exist for such a range, so none is printed.
+    const achieved = kpi.target_achievement == null ? "" : `, đã đạt ${format.percent(kpi.target_achievement)}`;
+    lines.push(`Mục tiêu cả phạm vi: ${format.formatMoney(kpi.monthly_target)}${achieved}`);
   }
   // latest_import_at là lần nhập gần nhất của mọi kỳ, nên kèm đơn mới nhất trong kỳ để thấy kỳ đang xem đã có dữ liệu tới đâu.
   if (summary.latest_order_date) lines.push(`Đơn mới nhất trong kỳ: ${format.formatDateTime(summary.latest_order_date)}`);
