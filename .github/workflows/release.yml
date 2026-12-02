@@ -294,6 +294,7 @@ jobs:
           $previousVersion = $previousLatestTag.TrimStart("v")
           .\.venv\Scripts\python.exe -c "from pathlib import Path; from affiliate_report import updater; m=updater.verify_update_manifest_bytes(Path(r'$previousManifest').read_bytes(), Path(r'$previousSignature').read_bytes()); assert m['version'] == '$previousVersion'"
           if ($LASTEXITCODE -ne 0) { throw "Previous latest release does not contain a valid signed rollback feed" }
+          if ([version]$previousVersion -ge [version]$version) { throw "Previous latest $previousVersion is not older than $version, so the updater smoke cannot start from it" }
           # Fail before any public state changes when the old owner no longer redirects here (for
           # example because someone created a repo with that name): v2.3.0 and older would be cut off.
           foreach ($legacyFeedRepo in $legacyFeedRepos) {

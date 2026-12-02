@@ -67,6 +67,11 @@ clients each that really press Update Now, and both must pass 5/5:
 If the previous Latest is 2.0.29, the smoke is dispatched once. A smoke that fails, cannot be found
 or does not finish within 35 minutes fails the release.
 
+If the previous Latest cannot update itself, no new release can repair it: its own updater runs
+before anything is installed, so every later release is rolled back. Confirm it with a manual smoke,
+then change the start in a reviewed PR and tell users of that version to install by hand. Do not just
+move the Latest flag: that release is also the source of the rollback feed.
+
 **Bẫy path filter:** `windows-installer-smoke.yml` chỉ chạy khi commit chạm đúng các path
 trong filter của nó. Sửa mình `android-candidate.yml` sẽ **không** kích hoạt lại nó, và
 release sẽ bị chặn vì thiếu gate trên SHA mới. Khi vá gate Android, hãy chạm thêm một path
