@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, monthsInRange, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -64,4 +64,12 @@ test("formatDay renders an ISO day as dd/mm/yyyy without a timezone shift", () =
   assert.equal(formatDay("2026-03-09"), "09/03/2026");
   assert.equal(formatDay(null), "—");
   assert.equal(formatDay("09/03/2026"), "09/03/2026");
+});
+
+test("monthsInRange lists every month a date range touches, across a year end", () => {
+  assert.deepEqual(monthsInRange("2026-03-05", "2026-03-20"), ["2026-03"]);
+  assert.deepEqual(monthsInRange("2026-02-01", "2026-03-31"), ["2026-02", "2026-03"]);
+  assert.deepEqual(monthsInRange("2026-11-20", "2027-01-05"), ["2026-11", "2026-12", "2027-01"]);
+  assert.deepEqual(monthsInRange("", "2026-03-31"), []);
+  assert.deepEqual(monthsInRange("2026-04-01", "2026-03-31"), []);
 });
