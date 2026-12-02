@@ -328,6 +328,28 @@ def test_monthly_kpi_with_a_month_that_has_no_row_in_scope_reports_no_target(tmp
     assert month[0]["monthly_target"] == 19_000
 
 
+def test_monthly_kpi_for_some_accounts_counts_a_month_with_targets_but_no_orders(tmp_path):
+    """Selecting some (not all) accounts builds the combined row from their own targets.
+
+    A month where every selected account has a target but none has an order must still count
+    toward the range total, as it does for the full scope's ALL target.
+    """
+    client, engine = api(tmp_path)
+    july = [normalized(**{"ID đơn hàng": "O1", "Ngày đặt hàng": "20/07/2026 10:00:00"})]
+    import_rows(engine, filename="july.xlsx", file_bytes=b"july", account="CHIISTORE", rows=july)
+    with engine.begin() as conn:
+        for account in ("CHIISTORE", "EMLINHNOIY"):
+            for month in (date(2026, 7, 1), date(2026, 8, 1)):
+                conn.execute(monthly_targets.insert().values(account=account, month=month, daily_target_commission=1000))
+
+    scope = {"account": ["CHIISTORE", "EMLINHNOIY"], "start": "2026-07-13", "end": "2026-08-11"}
+    by_account = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"]}
+    # Two accounts x 1.000/day x 30 days (19 in July, 11 in August).
+    assert by_account["ALL"]["days_in_scope"] == 30
+    assert by_account["ALL"]["monthly_target"] == 60_000
+    assert by_account["EMLINHNOIY"]["monthly_target"] == 30_000
+
+
 def test_monthly_kpi_without_target_for_every_month_in_scope_reports_no_target(tmp_path):
     """Thiếu KPI một tháng thì tổng mục tiêu là chưa xác định, không phải tổng mấy tháng có đặt."""
     client, engine = api(tmp_path)
