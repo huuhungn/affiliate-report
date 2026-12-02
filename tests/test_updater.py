@@ -287,7 +287,7 @@ def test_check_and_download_update_with_verified_signed_public_feed(tmp_path, mo
     assert set(json.loads(manifest)) == {"schema", "app_id", "channel", "version", "published_at", "release_url", "installer", "bootstrap"}
     assert checked["available"] is True
     assert checked["installable"] is True
-    assert checked["source_repo"] == "anhtahaylove/affiliate-report"
+    assert checked["source_repo"] == "huuhungn/affiliate-report"
     assert checked["installer_size"] == len(installer)
     assert downloaded["sha256"] == hashlib.sha256(installer).hexdigest().upper()
     assert Path(downloaded["installer_path"]).read_bytes() == installer
@@ -1463,7 +1463,7 @@ def test_feed_hong_o_nguon_chinh_thi_thu_nguon_du_phong(monkeypatch):
 
     def gia_lap(url: str, token: str | None = None) -> dict[str, object]:
         da_goi.append(url)
-        if url == updater.DEFAULT_UPDATE_FEED_URL:
+        if url != updater.FALLBACK_UPDATE_FEED_URLS[-1]:
             raise updater.UpdateError("404 Not Found")
         return {"version": "9.9.9"}
 
@@ -1485,6 +1485,43 @@ def test_ca_hai_nguon_hong_thi_bao_loi_chu_khong_im_lang(monkeypatch):
         updater._latest_release_with_fallback()
 
 
+def test_update_feed_canonical_url_is_the_current_repo_with_old_owners_as_fallbacks():
+    """Contract: new builds read the transferred repo first; every older address stays reachable.
+
+    Builds up to v2.3.0 only know the anhtahaylove URLs, so those must stay in the list (and the
+    repo name must never be re-created, see AGENTS.md) for as long as such clients exist.
+    """
+    raw = "https://raw.githubusercontent.com/{}/main/stable.json"
+    assert updater.DEFAULT_UPDATE_REPO == "huuhungn/affiliate-report"
+    assert updater.DEFAULT_UPDATE_FEED_URL == raw.format("huuhungn/affiliate-report")
+    assert updater.configured_repo() == updater.DEFAULT_UPDATE_REPO
+    assert updater.FALLBACK_UPDATE_FEED_URLS == (
+        raw.format("anhtahaylove/affiliate-report"),
+        raw.format("anhtahaylove/tiktok-affiliate-report"),
+    )
+    assert updater.DEFAULT_UPDATE_FEED_URL not in updater.FALLBACK_UPDATE_FEED_URLS
+
+
+@pytest.mark.parametrize("download", ["windows", "android"])
+def test_downloads_also_fall_back_when_the_canonical_feed_fails(monkeypatch, tmp_path, download):
+    monkeypatch.delenv("TIKTOK_REPORT_UPDATE_FEED_URL", raising=False)
+    called: list[str] = []
+
+    def fake_latest_release(url: str, token: str | None = None) -> dict[str, object]:
+        called.append(url)
+        if url == updater.DEFAULT_UPDATE_FEED_URL:
+            raise updater.UpdateError("404 Not Found")
+        return {"version": "1.0.0"}
+
+    monkeypatch.setattr(updater, "_latest_release", fake_latest_release)
+    run = updater.download_latest_update if download == "windows" else updater.download_latest_android
+
+    # The fallback manifest is not newer, so reaching this message proves the fallback was read.
+    with pytest.raises(updater.UpdateError, match="phiên bản mới nhất"):
+        run(tmp_path, current_version="1.0.0")
+    assert called == [updater.DEFAULT_UPDATE_FEED_URL, updater.FALLBACK_UPDATE_FEED_URLS[0]]
+
+
 def test_ten_installer_chi_khai_o_dung_mot_cho():
     """Sự cố khi đổi tên: có HAI chỗ kiểm tên installer, nới một chỗ mà quên chỗ kia.
 
@@ -1501,3 +1538,15 @@ def test_ten_installer_chi_khai_o_dung_mot_cho():
     so_lan = nguon.count("AffiliateReportSetup")
     assert so_lan == 1, f"tên installer phải khai đúng một lần trong INSTALLER_RE, đang có {so_lan}"
     assert "INSTALLER_RE.fullmatch(installer_path.name)" in nguon, "chỗ kiểm trước khi chạy phải dùng chung INSTALLER_RE"
+
+
+def test_download_refuses_a_version_other_than_the_one_the_owner_confirmed(monkeypatch, tmp_path):
+    manifest, signature, installer = stable_feed()
+    install_feed(monkeypatch, manifest, signature, installer)
+
+    with pytest.raises(updater.UpdateError, match="vừa thay đổi"):
+        updater.download_latest_update(tmp_path, current_version="1.1.1", expected_version="1.2.2")
+    assert not (tmp_path / "updates").exists()
+
+    downloaded = updater.download_latest_update(tmp_path, current_version="1.1.1", expected_version="1.2.1")
+    assert downloaded["version"] == "1.2.1"

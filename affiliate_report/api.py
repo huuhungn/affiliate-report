@@ -1698,7 +1698,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
                             bytes_total=total_bytes,
                         )
 
-                    downloaded = download_latest_update(data_dir, progress_callback=report_download)
+                    downloaded = download_latest_update(data_dir, expected_version=version, progress_callback=report_download)
                     downloaded_version = str(downloaded["version"])
                     installer_path = Path(downloaded["installer_path"])
                     write_update_status(

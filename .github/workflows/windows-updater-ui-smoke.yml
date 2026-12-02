@@ -37,7 +37,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     env:
-      PUBLIC_UPDATE_REPO: anhtahaylove/affiliate-report
+      PUBLIC_UPDATE_REPO: huuhungn/affiliate-report
       PREVIOUS_VERSION: ${{ inputs.previous_version }}
       CURRENT_VERSION: ${{ inputs.current_version }}
       RELEASE_SHA: ${{ inputs.release_sha }}

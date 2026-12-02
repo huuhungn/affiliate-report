@@ -126,8 +126,8 @@ def test_local_owner_can_check_and_schedule_verified_update(tmp_path, monkeypatc
     monkeypatch.setattr(
         api_module,
         "download_latest_update",
-        lambda _data_dir, progress_callback=None: {
-            "version": "1.2.1",
+        lambda _data_dir, expected_version, progress_callback=None: {
+            "version": expected_version,
             "installer_path": str(installer),
             "sha256": "A" * 64,
             "bootstrap_path": str(bootstrap),
