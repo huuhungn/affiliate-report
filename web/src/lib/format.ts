@@ -181,3 +181,12 @@ export function countsText(counts: Record<string, number> | undefined) {
 export function errorMessage(reason: unknown, fallback: string) {
   return reason instanceof Error && "status" in reason && typeof reason.status === "number" ? reason.message : fallback;
 }
+
+// Presentation hint, not a business rule: amber nudges a re-import once an account goes this long without one.
+const STALE_IMPORT_DAYS = 3;
+
+export function freshnessState(row: { last_import_at: string | null }, now = Date.now()): "fresh" | "stale" | "never" {
+  if (!row.last_import_at) return "never";
+  const importedAt = new Date(row.last_import_at).getTime();
+  return now - importedAt > STALE_IMPORT_DAYS * 86_400_000 ? "stale" : "fresh";
+}

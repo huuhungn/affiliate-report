@@ -11,13 +11,13 @@ function analytics(overrides = {}) {
     filters: { accounts: ["SHOP_A"], start: "2026-03-01", end: "2026-03-31", statuses: [], group_by: "day", top: 10 },
     summary: { actual_commission: 1234567, actual_gmv: 12345678, orders: 42 },
     target: null,
-    data_quality: { latest_import_at: IMPORTED_AT },
+    data_quality: { latest_import_at: IMPORTED_AT, account_freshness: [] },
     ...overrides,
   };
 }
 
 function text(input) {
-  return dashboardSummaryText({ accountLabels: ["Gian hàng chính — SHOP_A"], analytics: analytics(), ...input }, format);
+  return dashboardSummaryText({ accountLabels: ["Gian hàng chính — SHOP_A"], accountLabel: (code) => code, analytics: analytics(), ...input }, format);
 }
 
 const money = (value) => format.formatMoney(value);
@@ -135,4 +135,71 @@ test("a one-sided date range reads naturally", () => {
   const filters = analytics().filters;
   assert.match(text({ analytics: analytics({ filters: { ...filters, end: null } }) }), /^Thời gian: từ 01\/03\/2026$/m);
   assert.match(text({ analytics: analytics({ filters: { ...filters, start: null } }) }), /^Thời gian: đến 31\/03\/2026$/m);
+});
+
+const HOUR = 3_600_000;
+const ago = (ms) => new Date(Date.now() - ms).toISOString();
+const shop = (code) => `Shop ${code}`;
+const freshness = (...rows) => ({ latest_import_at: IMPORTED_AT, account_freshness: rows });
+
+test("an in-scope account that was never imported is named after the totals", () => {
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: freshness({ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: null }) }),
+  });
+  assert.match(result, /^Hoa hồng thực tế: /m);
+  assert.deepEqual(result.split("\n").slice(-2), [asOf, "Chưa nhập file TikTok: Shop SHOP_B"]);
+});
+
+test("a stale in-scope account is named with its last import time", () => {
+  const stale = ago(5 * 24 * HOUR);
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: freshness({ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: stale }) }),
+  });
+  assert.deepEqual(result.split("\n").slice(-2), [asOf, `Lâu chưa nhập: Shop SHOP_B (lần cuối ${format.formatDateTime(stale)})`]);
+  assert.doesNotMatch(result, /Chưa nhập file/);
+});
+
+test("never-imported and stale accounts each get their own line", () => {
+  const stale = ago(4 * 24 * HOUR);
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: freshness(
+      { account: "SHOP_A", last_import_at: stale },
+      { account: "SHOP_B", last_import_at: null },
+      { account: "SHOP_C", last_import_at: null },
+    ) }),
+  });
+  assert.deepEqual(result.split("\n").slice(-3), [
+    asOf,
+    "Chưa nhập file TikTok: Shop SHOP_B, Shop SHOP_C",
+    `Lâu chưa nhập: Shop SHOP_A (lần cuối ${format.formatDateTime(stale)})`,
+  ]);
+});
+
+test("fresh in-scope accounts add no freshness lines", () => {
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: freshness({ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: ago(2 * 24 * HOUR) }) }),
+  });
+  assert.equal(result.split("\n").at(-1), asOf);
+  assert.doesNotMatch(result, /Chưa nhập file TikTok:|Lâu chưa nhập/);
+});
+
+test("no in-scope account imported keeps the single no-data line", () => {
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({
+      summary: { actual_commission: 0, actual_gmv: 0, orders: 0 },
+      data_quality: { latest_import_at: null, account_freshness: [{ account: "SHOP_A", last_import_at: null }, { account: "SHOP_B", last_import_at: null }] },
+    }),
+  });
+  assert.equal(result, [
+    "Báo cáo TikTok Affiliate",
+    "Tài khoản: Gian hàng chính — SHOP_A",
+    "Thời gian: 01/03/2026 đến 31/03/2026",
+    "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.",
+    "Dữ liệu cập nhật: chưa có lần nhập nào",
+  ].join("\n"));
 });
