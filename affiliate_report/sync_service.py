@@ -1187,12 +1187,14 @@ class SyncService:
                     code=row["account"], sync_id=account_sync_id(row["account"]), display_name=row["account"], active=True, display_order=0,
                     source_device_id=row.get("source_device_id"), sync_updated_at=func.now(), updated_at=func.now(),
                 ))
+            source_created_at = _parse_datetime(row.get("source_created_at"))
             batch_id = conn.execute(import_batches.insert().values(
                 file_sha=row["file_sha"], filename=str(row["filename"])[:255], account=row["account"],
                 inserted=0, updated=0, unchanged=0, rejected=int(row.get("rejected") or 0),
                 sync_id=row["sync_id"], source_device_id=row.get("source_device_id"),
-                source_created_at=_parse_datetime(row.get("source_created_at")),
-                created_at=_parse_datetime(row.get("source_created_at")) or func.now(),
+                source_created_at=source_created_at,
+                # Naive UTC like db.import_rows: PostgreSQL shifts an aware value to the session time zone.
+                created_at=(source_created_at or _utcnow()).replace(tzinfo=None),
             )).inserted_primary_key[0]
             raw_values = [{
                 "batch_id": batch_id,

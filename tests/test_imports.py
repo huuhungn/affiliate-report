@@ -94,7 +94,7 @@ def test_duplicate_file_sha_is_noop():
     second = import_rows(e, filename="a-copy.xlsx", file_bytes=b"same", account="CHIISTORE", rows=rows)
 
     assert first["inserted"] == 1
-    assert second == {"batch_id": first["batch_id"], "duplicate": True, "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0}
+    assert second == {"batch_id": first["batch_id"], "duplicate": True, "created_at": first["created_at"], "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0}
 
 
 def test_file_hash_is_scoped_to_affiliate_account():

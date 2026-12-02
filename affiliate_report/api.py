@@ -1152,6 +1152,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         return {
             "batch_id": result.get("batch_id"),
             "duplicate": bool(result.get("duplicate")),
+            "created_at": utc_isoformat(result.get("created_at")),
             "inserted": int(result.get("inserted", 0)),
             "updated": int(result.get("updated", 0)),
             "unchanged": int(result.get("unchanged", 0)),
@@ -1174,7 +1175,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             # thành lỗi hiện lên điện thoại, nên raise thẳng ValueError là đủ.
             if not is_valid_export_filename(filename):
                 raise ValueError(FILENAME_REJECT_MESSAGE)
-            return import_rows(
+            result = import_rows(
                 _engine(app),
                 filename=filename,
                 file_bytes=data,
@@ -1184,6 +1185,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
                 auth_method="pairing",
                 auth_subject=account,
             )
+            # Phone results are serialized as JSON too; send the same UTC string as the upload API.
+            return {**result, "created_at": utc_isoformat(result.get("created_at"))}
 
         return nhan_tep
 
