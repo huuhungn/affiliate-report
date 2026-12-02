@@ -1333,9 +1333,12 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             raise HTTPException(status_code=404, detail="Không tìm thấy lần nhập.")
         permitted_accounts(current, [str(account)])
         try:
-            return _clean_nested(import_changes(_engine(app), batch_id))
+            changes = import_changes(_engine(app), batch_id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # SQLite can hand an undone batch's id to a new import between the two reads; check again.
+        permitted_accounts(current, [str(changes["account"])])
+        return _clean_nested(changes)
 
     @app.delete("/api/v1/imports/{batch_id}")
     def undo_import_endpoint(

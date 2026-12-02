@@ -179,3 +179,14 @@ def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_pat
     # A missing or undone batch answers 404 before the account check (owner decision Q4).
     assert client.get(f"/api/v1/imports/{undone}/changes").status_code == 404
     assert client.get("/api/v1/imports/999999/changes").status_code == 404
+
+
+def test_changes_recheck_the_account_of_the_computed_batch(tmp_path, monkeypatch):
+    # Undo then a new import can reuse the id between the account check and the read (SQLite).
+    client, engine, auth = oidc_api(tmp_path)
+    mine = batch(engine, "a", [line("O1")])
+    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
+    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
+    monkeypatch.setattr("affiliate_report.api.import_changes", lambda _engine, batch_id: {"batch_id": batch_id, "account": "EMLINHNOIY"})
+
+    assert client.get(f"/api/v1/imports/{mine}/changes").status_code == 403
