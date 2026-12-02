@@ -87,6 +87,14 @@
   text-overflow: ellipsis;
 }
 
+/* Touch screens cannot open the tooltip, so they get the whole list. */
+@media (hover: none) {
+  .missingPrevious {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .headingAside {
   display: flex;
   flex-wrap: wrap;
