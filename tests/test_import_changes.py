@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import os
 
-from sqlalchemy import create_engine, func, select
+import pytest
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.exc import OperationalError
 
 import affiliate_report.imports as imports_module
-from affiliate_report.db import import_batches, import_rows, order_line_versions, raw_import_rows
+from affiliate_report.accounts import create_account
+from affiliate_report.db import get_engine, import_batches, import_rows, init_db, order_line_versions, raw_import_rows
 from affiliate_report.imports import import_changes, undo_import
 from affiliate_report.reports import analytics
 from tests.test_api import api, normalized
@@ -202,12 +205,36 @@ def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_pat
     assert client.get("/api/v1/imports/999999/changes").status_code == 404
 
 
-def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(tmp_path, monkeypatch):
+@pytest.fixture(params=["sqlite", "postgresql"])
+def backend_engine(request, tmp_path):
+    if request.param == "sqlite":
+        yield api(tmp_path)[1]
+        return
+    url = os.getenv("POSTGRES_TEST_URL")
+    if not url:
+        pytest.skip("POSTGRES_TEST_URL not set")
+    e = get_engine(url)
+    with e.begin() as conn:
+        conn.execute(text("drop schema public cascade; create schema public"))
+    init_db(e)
+    for code in ("CHIISTORE", "EMLINHNOIY"):
+        create_account(e, code, display_name=code)
+    try:
+        yield e
+    finally:
+        # Leave the shared database empty for later PostgreSQL tests (e.g. the migration target check).
+        with e.begin() as conn:
+            conn.execute(text("drop schema public cascade; create schema public"))
+        e.dispose()
+
+
+def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(backend_engine, monkeypatch):
     # Undo plus a new import for another account between the batch read and the version reads
-    # reuses the id on SQLite; the answer must still describe only the batch it started with.
-    _, engine = api(tmp_path)
+    # (SQLite even reuses the id); the answer must still describe only the batch it started with.
+    engine = backend_engine
     target = batch(engine, "a", [line("O1")])
-    writer = create_engine(engine.url, connect_args={"timeout": 0.2})
+    # A short lock wait on SQLite; PostgreSQL readers never block this writer.
+    writer = create_engine(engine.url, connect_args={"timeout": 0.2}) if engine.dialect.name == "sqlite" else engine
     read_sql = imports_module.pd.read_sql
     swaps = []
 
