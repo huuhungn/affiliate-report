@@ -8,17 +8,19 @@ import type * as Format from "@/lib/format";
  * import từ format.ts: file này chạy thẳng qua `node --test` (xem AGENTS.md), nơi không specifier
  * nào vừa chạy được ở Node vừa qua được `tsc --noEmit`.
  */
-export type SummaryFormat = Pick<typeof Format, "formatDateTime" | "formatMoney" | "integer" | "percent" | "statusLabel">;
+export type SummaryFormat = Pick<typeof Format, "formatDateTime" | "formatMoney" | "freshnessState" | "integer" | "percent" | "statusLabel">;
 
 export type SummaryInput = {
   accountLabels: readonly string[];
+  /** Label for one account code, used to name in-scope accounts whose data is missing or old. */
+  accountLabel: (account: string) => string;
   analytics: Pick<AnalyticsResponse, "filters" | "summary" | "target" | "data_quality">;
   cancelledCommission?: number | null;
   /** Dòng KPI tháng của phạm vi đang xem; target của một tài khoản nằm ở đây, không ở `analytics.target`. */
   kpi?: Pick<MonthlyKpiRow, "monthly_target" | "target_achievement"> | null;
 };
 
-export function dashboardSummaryText({ accountLabels, analytics, cancelledCommission, kpi }: SummaryInput, format: SummaryFormat) {
+export function dashboardSummaryText({ accountLabels, accountLabel, analytics, cancelledCommission, kpi }: SummaryInput, format: SummaryFormat) {
   const { filters, summary, target, data_quality: quality } = analytics;
   const lines = [
     "Báo cáo TikTok Affiliate",
@@ -56,6 +58,11 @@ export function dashboardSummaryText({ accountLabels, analytics, cancelledCommis
   // latest_import_at là lần nhập gần nhất của mọi kỳ, nên kèm đơn mới nhất trong kỳ để thấy kỳ đang xem đã có dữ liệu tới đâu.
   if (summary.latest_order_date) lines.push(`Đơn mới nhất trong kỳ: ${format.formatDateTime(summary.latest_order_date)}`);
   lines.push(`Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`);
+  // The totals above silently miss whatever an in-scope account never imported or imported long ago, so name those accounts.
+  const never = quality.account_freshness.filter((row) => format.freshnessState(row) === "never");
+  const stale = quality.account_freshness.filter((row) => format.freshnessState(row) === "stale");
+  if (never.length) lines.push(`Chưa nhập file TikTok: ${never.map((row) => accountLabel(row.account)).join(", ")}`);
+  if (stale.length) lines.push(`Lâu chưa nhập: ${stale.map((row) => `${accountLabel(row.account)} (lần cuối ${format.formatDateTime(row.last_import_at)})`).join(", ")}`);
   return lines.join("\n");
 }
 

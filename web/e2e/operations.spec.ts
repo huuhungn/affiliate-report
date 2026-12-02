@@ -127,6 +127,15 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
       expect(overflowX, `${viewport.width}px không được tràn ngang`).toBeLessThanOrEqual(1);
       expect(await findClippedElements(page), `${viewport.width}px có phần tử bị cắt`).toEqual([]);
     }
+    // The copied summary must name the same accounts the widget flags, after the totals it would otherwise leave unqualified.
+    await page.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toBeVisible();
+    const lines = (await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/);
+    expect(lines.slice(-3)).toEqual([
+      expect.stringMatching(/^Dữ liệu cập nhật: /),
+      "Chưa nhập file TikTok: E2ENEVER",
+      expect.stringMatching(/^Lâu chưa nhập: E2ESTALE \(lần cuối \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}\)$/),
+    ]);
     await page.unroute("**/api/v1/analytics?**");
     await page.setViewportSize({ width: 1280, height: 720 });
   });

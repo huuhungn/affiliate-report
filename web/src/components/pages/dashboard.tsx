@@ -34,7 +34,7 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, integer, percent, statusLabel } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, integer, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -160,7 +160,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span>Dữ liệu cập nhật</span>
               <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
             </span>
-            <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
+            <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
           </div>
         </div>
         <div className={styles.metricRail}>
@@ -428,7 +428,7 @@ function DashboardDisclosure({
   );
 }
 
-const SUMMARY_FORMAT = { formatDateTime, formatMoney, integer, percent, statusLabel };
+const SUMMARY_FORMAT = { formatDateTime, formatMoney, freshnessState, integer, percent, statusLabel };
 
 function CopySummary({ text }: { text: () => string }) {
   const [result, setResult] = useState<{ copied: boolean; text: string } | null>(null);
@@ -533,15 +533,6 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
     { label: "Dòng import bị từ chối", value: quality.import_rejected, href: "/imports" },
   ];
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
-}
-
-// Presentation hint, not a business rule: amber nudges a re-import once an account goes this long without one.
-const STALE_IMPORT_DAYS = 3;
-
-function freshnessState(row: AccountFreshness, now = Date.now()): "fresh" | "stale" | "never" {
-  if (!row.last_import_at) return "never";
-  const importedAt = new Date(row.last_import_at).getTime();
-  return now - importedAt > STALE_IMPORT_DAYS * 86_400_000 ? "stale" : "fresh";
 }
 
 function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; directory: AccountDirectory }) {
