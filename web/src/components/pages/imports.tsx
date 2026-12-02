@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
+import { LoadedImportChanges } from "@/components/import-change-summary";
 import { PairingPanel } from "@/components/pairing-panel";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
@@ -22,6 +23,8 @@ type FileResult = {
   rejectedTotal: number;
   rejectedRows: RejectedRow[];
   warnings: ImportWarning[];
+  // Set only for a new batch: a duplicate maps to an older import whose changes are not this upload's.
+  batchId?: number;
 };
 
 // `batches` holds only new batches: a duplicate file maps to the older batch, and undoing that
@@ -196,6 +199,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           rejectedTotal: result.rejected,
           rejectedRows: visibleRejectedRows(result.rejected_rows ?? []),
           warnings: result.warnings ?? [],
+          batchId: !result.duplicate && typeof result.batch_id === "number" ? result.batch_id : undefined,
         });
       } catch (reason) {
         collected.push({ file: file.name, outcome: "failed", detail: errorMessage(reason, "Nhập dữ liệu thất bại."), rejectedTotal: 0, rejectedRows: [], warnings: [] });
@@ -236,6 +240,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
       setUndo(null);
       if (notice?.batches.includes(result.batch_id)) setNotice(null);
+      // The undone batch no longer exists, so its result row stops showing a change summary.
+      setResults((items) => items.map((item) => (item.batchId === result.batch_id ? { ...item, batchId: undefined } : item)));
       await refreshAfterImportChange();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));
@@ -369,6 +375,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                     <li key={result.file} className={`${styles.importResult} import-result`} data-outcome={result.outcome}>
                       <div className={styles.resultHeading}><strong>{result.file}</strong><span className="status-badge" data-outcome={result.outcome}>{OUTCOME_LABELS[result.outcome]}</span></div>
                       <span>{result.detail}</span>
+                      {/* Fetched once the whole queue is done, so later files cannot change an earlier summary mid-run. */}
+                      {result.batchId !== undefined && !busy ? <LoadedImportChanges batchId={result.batchId} /> : null}
                       <ImportOverlapWarning warnings={result.warnings} />
                       {result.rejectedTotal ? (
                         <details className={styles.rejectedDetails}>

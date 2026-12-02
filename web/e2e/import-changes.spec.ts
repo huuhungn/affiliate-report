@@ -175,7 +175,8 @@ test("change summaries keep long, empty, failed and after-undo states readable",
   await expect(items.nth(0)).toContainText("123.456 dòng mới");
   await expect(items.nth(0)).toContainText("12.345 dòng chuyển từ Đang chờ quyết toán sang Không đủ điều kiện");
   await expect(items.nth(1)).toContainText("Không có dòng nào thay đổi");
-  await expect(items.nth(2)).toContainText("Không tải được thay đổi của lần nhập này.");
+  // errorMessage() shows the API's own detail for HTTP errors, as everywhere else in the app.
+  await expect(items.nth(2).getByRole("alert")).toHaveText("Lỗi máy chủ");
   await expect(items.nth(3)).toContainText("so với dữ liệu còn lại sau lần hoàn tác");
   await expectNoClipping(page);
   await expectAxeClean(page, "#recent-imports");
