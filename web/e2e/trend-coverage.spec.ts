@@ -1,0 +1,195 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { findClippedElements } from "./clipping";
+
+// PR-A of the v2.4.0 plan: a day without an imported file is "not imported", never zero.
+const ROOT = resolve(__dirname, "..", "..");
+// The sample's two orders are on 2026-03-10.
+const SAMPLE = join(ROOT, "tests", "fixtures", "affiliate_orders_e2e-sample.xlsx");
+const VENV_PYTHON = join(ROOT, ".venv", "Scripts", "python.exe");
+// Same interpreter as the API server in playwright.config.ts.
+const PYTHON = process.env.E2E_PYTHON ?? (existsSync(VENV_PYTHON) ? VENV_PYTHON : "python");
+// Unique codes: the e2e database is shared by every spec in the run. COVA imports the sample,
+// COVB only a file dated 2026-04-20 (outside the range below), COVC never imports anything.
+const RANGE = "account=COVA&account=COVB&account=COVC&start=2026-03-08&end=2026-03-12&month=2026-03";
+const ESTIMATE = "ước tính theo ngày đặt đơn trong các tệp đã nhập";
+const WIDTHS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 768, height: 1024 },
+  { width: 390, height: 844 },
+  { width: 320, height: 720 },
+];
+
+// Opens a <details> by its summary text when it is shown collapsed (phones, compact widgets).
+async function openSummary(page: Page, text: string) {
+  const summary = page.locator("summary", { hasText: text });
+  if (!(await summary.count()) || !(await summary.isVisible())) return;
+  if (!(await summary.evaluate((element) => (element.parentElement as HTMLDetailsElement).open))) await summary.click();
+}
+
+async function expectNoClipping(page: Page, state: string, prepare: () => Promise<void> = async () => {}) {
+  for (const size of WIDTHS) {
+    await page.setViewportSize(size);
+    await prepare();
+    // Poll: charts re-measure on ResizeObserver, so the first frame after a resize can still be wider than the page.
+    await expect.poll(() => findClippedElements(page), { message: `${state} @${size.width}` }).toEqual([]);
+  }
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((violation) => violation.id), state).toEqual([]);
+}
+
+async function expectNotImportedRow(row: Locator) {
+  await expect(row).toContainText("Chưa nhập");
+  await expect(row.getByRole("link")).toHaveCount(0);
+  for (const cell of await row.getByRole("cell").all()) expect((await cell.textContent())?.trim()).not.toMatch(/^0/);
+}
+
+const tooltip = (scope: Page | Locator) => scope.locator(".recharts-tooltip-wrapper").first();
+
+// The first plotted day sits on the left edge of the plot area.
+async function hoverFirstDay(page: Page, scope: Locator) {
+  const box = await scope.locator(".recharts-cartesian-grid").first().boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + 2, box!.y + box!.height / 2);
+}
+
+test.describe.serial("per-day import coverage", () => {
+  test("set up three accounts: imported, imported elsewhere, never imported", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const account of ["COVA", "COVB", "COVC"]) {
+      await page.goto("/accounts/");
+      await page.getByLabel("Mã tài khoản").fill(account);
+      await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+      await expect(page.getByText(`Đã tạo tài khoản ${account}.`)).toBeVisible();
+    }
+    const shifted = testInfo.outputPath("affiliate_orders_shifted.xlsx");
+    execFileSync(PYTHON, [join(ROOT, "tests", "fixtures", "make_shifted_export.py"), shifted, "20/04/2026"]);
+    for (const [account, file] of [["COVA", SAMPLE], ["COVB", shifted]]) {
+      await page.goto("/imports/");
+      await page.getByLabel("Tài khoản TikTok").selectOption(account);
+      await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(file);
+      await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+      await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+    }
+  });
+
+  test("dashboard trend shows gaps, the partial day and the never-imported account", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/?${RANGE}`);
+    const panel = page.locator('details[data-widget-id="trend"]');
+    await expect(panel.locator("p", { hasText: ESTIMATE })).toBeVisible();
+    await expect(panel.getByText("Chưa từng nhập: COVC")).toBeVisible();
+
+    // The 10th has both neighbours missing, so it is drawn as a dot instead of vanishing.
+    const tenth = panel.locator('[data-period="2026-03-10"]').first();
+    await expect(tenth).toBeVisible();
+
+    const table = panel.locator("table", { has: page.locator("caption", { hasText: ESTIMATE }) });
+    await expect(table.getByRole("row").filter({ hasText: "2026-03-10" })).toContainText("Một phần (thiếu: COVB)");
+    for (const day of ["2026-03-08", "2026-03-09", "2026-03-11", "2026-03-12"]) {
+      await expectNotImportedRow(table.getByRole("row").filter({ hasText: day }));
+    }
+
+    await expectNoClipping(page, "dashboard trend with gaps", () => openSummary(page, "Xu hướng hoa hồng"));
+
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      await openSummary(page, "Xu hướng hoa hồng");
+      await tenth.hover();
+      await expect(tooltip(panel)).toContainText("Thiếu dữ liệu: COVB");
+      await expect.poll(() => findClippedElements(page), { message: `partial-day tooltip @${size.width}` }).toEqual([]);
+      await hoverFirstDay(page, panel);
+      await expect(tooltip(panel)).toContainText("Chưa nhập");
+      await expect(tooltip(panel)).not.toContainText("Bấm để xem đơn");
+      await expect.poll(() => findClippedElements(page), { message: `not-imported tooltip @${size.width}` }).toEqual([]);
+    }
+  });
+
+  test("a click on a not-imported day opens nothing; the partial day still opens its orders", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/?${RANGE}`);
+    const visited: string[] = [];
+    page.on("framenavigated", (frame) => visited.push(frame.url()));
+    const panel = page.locator('details[data-widget-id="trend"]');
+    await hoverFirstDay(page, panel);
+    await expect(tooltip(panel)).toContainText("Chưa nhập");
+    await page.mouse.down();
+    await page.mouse.up();
+    await panel.locator('[data-period="2026-03-10"]').first().click();
+    await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10/);
+    expect(visited.filter((url) => url.includes("2026-03-08"))).toEqual([]);
+  });
+
+  test("analytics table names the missing account and never shows 0 for a missing day", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/analytics/?${RANGE}`);
+    const openTable = async () => {
+      await openSummary(page, "Mở biểu đồ và bảng dữ liệu theo thời gian");
+      await openSummary(page, "Xem bảng dữ liệu biểu đồ");
+    };
+    await openTable();
+    const table = page.getByRole("region", { name: "Bảng dữ liệu xu hướng" });
+    await expect(table.locator("caption")).toContainText(ESTIMATE);
+    const partial = table.getByRole("row").filter({ hasText: "2026-03-10" });
+    await expect(partial).toContainText("Một phần (thiếu: COVB)");
+    await expect(partial.getByRole("link", { name: "Xem đơn của kỳ 2026-03-10" })).toBeVisible();
+    for (const day of ["2026-03-08", "2026-03-09", "2026-03-11", "2026-03-12"]) {
+      await expectNotImportedRow(table.getByRole("row").filter({ hasText: day }));
+    }
+    await expect(page.getByText("Chưa từng nhập: COVC")).toBeVisible();
+
+    await expectNoClipping(page, "analytics table with a partial day", openTable);
+  });
+
+  test("a long range whose imports end early says so instead of 'not imported'", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/?account=COVB&start=2026-04-01&end=2026-06-30&month=2026-04");
+    const message = "30 ngày cuối của khoảng này chưa có dữ liệu nhập; xem bảng để thấy các ngày trước";
+    await expect(page.getByText(message)).toBeVisible();
+    await expectNoClipping(page, "window_empty message", () => openSummary(page, "Xu hướng hoa hồng"));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/analytics/?account=COVB&start=2026-04-01&end=2026-06-30&month=2026-04");
+    await expect(page.getByText(message)).toBeVisible();
+  });
+
+  test("a range with no imported day says it was not imported", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/?account=COVA&start=2026-01-01&end=2026-01-05&month=2026-01");
+    await expect(page.getByText("Chưa nhập dữ liệu cho khoảng ngày này")).toBeVisible();
+    await expectNoClipping(page, "all not imported", () => openSummary(page, "Xu hướng hoa hồng"));
+  });
+
+  test("not-imported days break the line instead of dropping to zero", async ({ page }) => {
+    await page.route("**/api/v1/analytics?**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.trend = [12000, 15000, null, null, 9000, 11000].map((value, index) => ({
+        period: `2026-03-0${index + 1}`,
+        coverage: value == null ? "not_imported" : "covered",
+        missing_accounts: value == null ? ["COVA"] : [],
+        orders: value == null ? null : 1,
+        order_lines: value == null ? null : 1,
+        gross_gmv: value == null ? null : value * 10,
+        actual_gmv: value == null ? null : value * 10,
+        actual_commission: value,
+        final_received: value == null ? null : value / 2,
+      }));
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/analytics/?account=COVA&start=2026-03-01&end=2026-03-06&month=2026-03");
+    const curve = page.locator(".recharts-area").first().locator(".recharts-area-curve");
+    await expect.poll(async () => (await curve.getAttribute("d"))?.match(/M/g)?.length ?? 0).toBe(2);
+
+    const box = await page.locator(".recharts-cartesian-grid").first().boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await expect(tooltip(page)).toContainText("Chưa nhập");
+    await expect(tooltip(page)).not.toContainText("0 ₫");
+  });
+});

@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { TREND_WINDOW, trendWindowState, visibleTrend } from "./trend.ts";
+
+const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
+
+test("the chart window is the last 30 periods", () => {
+  const rows = Array.from({ length: 45 }, (_, index) => day(index, index));
+  assert.equal(TREND_WINDOW, 30);
+  assert.deepEqual(visibleTrend(rows).map((row) => row.period), rows.slice(15).map((row) => row.period));
+});
+
+test("trend window state follows the rows the chart renders", () => {
+  // A long range whose imports end early: only rows before the last 30 carry values.
+  const early = Array.from({ length: 40 }, (_, index) => day(index, index < 10 ? 5000 : null));
+  assert.equal(trendWindowState(early), "window_empty");
+
+  const notImported = Array.from({ length: 12 }, (_, index) => day(index, null));
+  assert.equal(trendWindowState(notImported), "none");
+  assert.equal(trendWindowState([]), "none");
+
+  // A covered day without orders is a real zero, so the chart has a flat line to draw.
+  assert.equal(trendWindowState([day(0, null), day(1, 0)]), "plottable");
+  assert.equal(trendWindowState(Array.from({ length: 40 }, (_, index) => day(index, index === 39 ? 1 : null))), "plottable");
+});
