@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import hashlib
+
+from sqlalchemy import func, select
+
+from affiliate_report.db import import_batches, import_rows, order_line_versions, raw_import_rows
+from affiliate_report.imports import undo_import
+from affiliate_report.reports import analytics
+from tests.test_api import api, normalized
+from tests.test_api_auth import login, oidc_api
+
+MONEY_KEYS = ("actual_commission", "actual_gmv", "gross_gmv", "initial_commission", "final_received")
+STATUS_TEXT = {"pending": "Đang chờ", "ineligible": "Không đủ điều kiện", "settled": "Đã quyết toán"}
+
+
+def line(order, status="settled", gmv="100.000", final="7.000", account="CHIISTORE"):
+    return normalized(account, **{
+        "ID đơn hàng": order,
+        "Trạng thái quyết toán đơn hàng": STATUS_TEXT[status],
+        "GMV": gmv,
+        "Tổng số tiền nhận được cuối cùng": final,
+    })
+
+
+def batch(engine, name, rows, account="CHIISTORE", **extra):
+    return import_rows(engine, filename=f"affiliate_orders_{name}.xlsx", file_bytes=name.encode(), account=account, rows=rows, **extra)["batch_id"]
+
+
+def changes(client, batch_id):
+    response = client.get(f"/api/v1/imports/{batch_id}/changes")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_changes_split_new_lines_updated_money_and_status_transitions(tmp_path):
+    client, engine = api(tmp_path)
+    batch(engine, "1", [line("O1", "pending"), line("O2")])
+    second = batch(engine, "2", [line("O1", "ineligible"), line("O2"), line("O3", gmv="50.000")])
+
+    body = changes(client, second)
+
+    assert body["batch_id"] == second
+    assert body["account"] == "CHIISTORE"
+    assert body["filename"] == "affiliate_orders_2.xlsx"
+    assert body["created_at"].endswith("+00:00")
+    assert body["inserted"] == {
+        "lines": 1,
+        "actual_commission": 20000,
+        "actual_gmv": 50000,
+        "gross_gmv": 50000,
+        "initial_commission": 20000,
+        "final_received": 7000,
+    }
+    assert body["updated"] == {
+        "lines": 1,
+        "delta": {"actual_commission": -20000, "actual_gmv": -100000, "gross_gmv": 0, "initial_commission": 0, "final_received": 0},
+    }
+    assert body["status_transitions"] == [{"from": "pending", "to": "ineligible", "lines": 1}]
+    assert body["unchanged_lines"] == 1
+    assert body["still_current_lines"] == 2
+    assert body["lines_with_undone_predecessor"] == 0
+
+
+def test_changes_of_the_latest_import_add_up_to_the_kpi_difference(tmp_path):
+    client, engine = api(tmp_path)
+    batch(engine, "1", [line("O1", "pending"), line("O2", final="/"), line("O3", "ineligible"), line("O4")])
+    before = analytics(engine)["summary"]
+    latest = batch(engine, "2", [
+        line("O1", "ineligible"),
+        line("O2", final="9.000"),
+        line("O3", "settled", gmv="80.000"),
+        line("O4"),
+        line("O5", "pending", gmv="40.000"),
+    ])
+    after = analytics(engine)["summary"]
+
+    body = changes(client, latest)
+
+    assert body["inserted"]["lines"] == 1
+    assert body["updated"]["lines"] == 3
+    for key in MONEY_KEYS:
+        assert after[key] - before[key] == body["inserted"][key] + body["updated"]["delta"][key], key
+    assert sorted((item["from"], item["to"], item["lines"]) for item in body["status_transitions"]) == [
+        ("ineligible", "settled", 1),
+        ("pending", "ineligible", 1),
+    ]
+
+
+def test_undone_middle_import_compares_against_the_version_still_on_record(tmp_path):
+    client, engine = api(tmp_path)
+    batch(engine, "1", [line("O1", "pending")])
+    middle = batch(engine, "2", [line("O1", "ineligible")])
+    last = batch(engine, "3", [line("O1", "settled")])
+    undo_import(engine, middle, f"HOAN TAC {middle}")
+
+    body = changes(client, last)
+
+    assert body["inserted"]["lines"] == 0
+    assert body["updated"]["lines"] == 1
+    assert body["status_transitions"] == [{"from": "pending", "to": "settled", "lines": 1}]
+    assert body["updated"]["delta"] == dict.fromkeys(MONEY_KEYS, 0)
+    assert body["lines_with_undone_predecessor"] == 1
+
+
+def test_undone_older_import_turns_the_line_into_an_insert(tmp_path):
+    client, engine = api(tmp_path)
+    first = batch(engine, "1", [line("O1", "pending")])
+    second = batch(engine, "2", [line("O1", "settled")])
+    undo_import(engine, first, f"HOAN TAC {first}")
+
+    body = changes(client, second)
+
+    assert body["inserted"]["lines"] == 1
+    assert body["inserted"]["actual_commission"] == 20000
+    assert body["updated"]["lines"] == 0
+    assert body["status_transitions"] == []
+    assert body["lines_with_undone_predecessor"] == 1
+    assert body["still_current_lines"] == 1
+
+
+def test_changes_report_superseded_lines_and_an_import_without_changes(tmp_path):
+    client, engine = api(tmp_path)
+    first = batch(engine, "1", [line("O1", "pending"), line("O2")])
+    batch(engine, "2", [line("O1", "settled"), line("O2")])
+    same = batch(engine, "3", [line("O1", "settled"), line("O2")])
+
+    older = changes(client, first)
+    unchanged = changes(client, same)
+
+    assert older["inserted"]["lines"] == 2
+    assert older["still_current_lines"] == 1
+    assert unchanged["inserted"] == {"lines": 0, **dict.fromkeys(MONEY_KEYS, 0)}
+    assert unchanged["updated"] == {"lines": 0, "delta": dict.fromkeys(MONEY_KEYS, 0)}
+    assert unchanged["unchanged_lines"] == 2
+    assert unchanged["still_current_lines"] == 0
+
+
+def _state(engine):
+    with engine.connect() as conn:
+        counts = tuple(
+            conn.execute(select(func.count()).select_from(table)).scalar_one()
+            for table in (import_batches, order_line_versions, raw_import_rows)
+        )
+        rows = conn.execute(select(order_line_versions).order_by(order_line_versions.c.id)).all()
+    return counts, hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def test_reading_changes_writes_nothing(tmp_path):
+    client, engine = api(tmp_path)
+    batch(engine, "1", [line("O1", "pending")])
+    second = batch(engine, "2", [line("O1", "settled"), line("O2")])
+    before = _state(engine)
+
+    changes(client, second)
+
+    assert _state(engine) == before
+
+
+def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_path):
+    client, engine, auth = oidc_api(tmp_path)
+    mine = batch(engine, "a", [line("O1")], auth_subject="subject-secret", auth_method="oidc")
+    other = batch(engine, "b", [line("O1", account="EMLINHNOIY")], account="EMLINHNOIY")
+    undone = batch(engine, "c", [line("O9")])
+    undo_import(engine, undone, f"HOAN TAC {undone}")
+
+    assert client.get(f"/api/v1/imports/{mine}/changes").status_code == 401
+
+    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
+    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
+    allowed = client.get(f"/api/v1/imports/{mine}/changes")
+
+    assert viewer.role == "viewer"
+    assert allowed.status_code == 200
+    assert allowed.json()["inserted"]["lines"] == 1
+    assert "auth_subject" not in allowed.json()
+    assert "subject-secret" not in allowed.text
+    assert client.get(f"/api/v1/imports/{other}/changes").status_code == 403
+    # A missing or undone batch answers 404 before the account check (owner decision Q4).
+    assert client.get(f"/api/v1/imports/{undone}/changes").status_code == 404
+    assert client.get("/api/v1/imports/999999/changes").status_code == 404

@@ -250,8 +250,8 @@ test("import history success counts pass axe color contrast", async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/imports/");
   await expect(page.locator(".import-item")).toHaveCount(1);
-  // The dashboard reuses this list without undo buttons, so the scroll region must be focusable itself.
-  await expect(page.getByRole("region", { name: "Danh sách các lần nhập, có thể cuộn" })).toHaveAttribute("tabindex", "0");
+  // One import does not scroll, so the list adds no tab stop of its own (#69; import-changes.spec.ts covers the scrolling case).
+  await expect(page.getByTestId("import-history-list")).not.toHaveAttribute("tabindex");
   const axe = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
   expect(axe.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
 });

@@ -1,0 +1,190 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { resolve } from "node:path";
+import { findClippedElements } from "./clipping";
+
+const SAMPLE = resolve(__dirname, "..", "..", "tests", "fixtures", "affiliate_orders_e2e-sample.xlsx");
+const ACCOUNT = "CHGA";
+const MOCK_ACCOUNT = { code: "MOCK_SHOP", display_name: "Mock Shop", active: true, display_order: 1 };
+const VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 768, height: 1024 },
+  { width: 390, height: 844 },
+  { width: 320, height: 720 },
+];
+const MONEY_ZERO = { actual_commission: 0, actual_gmv: 0, gross_gmv: 0, initial_commission: 0, final_received: 0 };
+const LONG_CHANGES = {
+  account: MOCK_ACCOUNT.code,
+  filename: `affiliate_orders_${"7674048855708600085".repeat(3)}.xlsx`,
+  created_at: "2026-12-01T03:10:00+00:00",
+  inserted: { lines: 123456, actual_commission: 98765432100, actual_gmv: 987654321000, gross_gmv: 987654321000, initial_commission: 98765432100, final_received: 0 },
+  updated: { lines: 34567, delta: { actual_commission: -1234567890, actual_gmv: -9876543210, gross_gmv: 0, initial_commission: 0, final_received: 85000000 } },
+  status_transitions: [
+    { from: "pending", to: "ineligible", lines: 12345 },
+    { from: "pending", to: "settled", lines: 9999 },
+    { from: "settled", to: "ineligible", lines: 77 },
+    { from: "unknown", to: "pending", lines: 5 },
+  ],
+  unchanged_lines: 3100000,
+  still_current_lines: 157000,
+  lines_with_undone_predecessor: 0,
+};
+const NO_CHANGES = { ...LONG_CHANGES, inserted: { lines: 0, ...MONEY_ZERO }, updated: { lines: 0, delta: MONEY_ZERO }, status_transitions: [], unchanged_lines: 2, still_current_lines: 0 };
+const UNDONE_CHANGES = { ...LONG_CHANGES, lines_with_undone_predecessor: 4321 };
+
+const historyList = (page: Page) => page.getByTestId("import-history-list");
+const changeToggles = (scope: Page | Locator) => scope.locator("summary", { hasText: "Xem thay đổi" });
+
+async function expectNoClipping(page: Page) {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => findClippedElements(page), { message: `${viewport.width}px` }).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function expectAxeClean(page: Page, selector: string) {
+  const axe = await new AxeBuilder({ page }).include(selector).analyze();
+  expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+}
+
+async function expectTouchTargets(toggles: Locator) {
+  const count = await toggles.count();
+  expect(count).toBeGreaterThan(0);
+  for (let index = 0; index < count; index += 1) {
+    expect((await toggles.nth(index).boundingBox())!.height).toBeGreaterThanOrEqual(42);
+  }
+}
+
+function historyRow(id: number) {
+  return {
+    id,
+    filename: `affiliate_orders_${id}_${"1234567890".repeat(4)}.xlsx`,
+    account: MOCK_ACCOUNT.code,
+    uploaded_by_label: null,
+    inserted: 120,
+    updated: 17,
+    unchanged: 3100,
+    rejected: 0,
+    created_at: "2026-12-01T03:10:00+00:00",
+  };
+}
+
+/** Mocks the signed-in shell, the history list and the per-batch changes; the rest stays on the real API. */
+async function mockImports(page: Page, ids: number[], changesFor: (id: number) => object | null) {
+  await page.route("**/auth/me", (route) => route.fulfill({ json: { email: "owner@example.test", role: "owner", accounts: [MOCK_ACCOUNT.code], auth_method: "local", desktop_app: false } }));
+  await page.route("**/api/v1/meta", (route) => route.fulfill({
+    json: {
+      accounts: [MOCK_ACCOUNT.code],
+      account_items: [MOCK_ACCOUNT],
+      statuses: ["settled", "pending", "ineligible", "unknown"],
+      max_upload_mb: 50,
+      app_version: "2.3.0",
+      capabilities: {
+        database_backend: "sqlite",
+        auth_mode: "local",
+        data_admin: { available: true, reason: null },
+        update_check: { available: true, reason: null },
+        update_install: { available: true, reason: null },
+      },
+      identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" },
+    },
+  }));
+  await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "light", sidebar_collapsed: false, dashboard_layout: null, updated_at: null } }));
+  await page.route("**/api/v1/ui/saved-views**", (route) => route.fulfill({ json: { items: [], count: 0 } }));
+  await page.route(/\/api\/v1\/imports(\?.*)?$/, (route) => {
+    if (route.request().method() === "POST") {
+      return route.fulfill({ json: { batch_id: 9001, duplicate: false, inserted: 123456, updated: 34567, unchanged: 3100000, rejected: 0, rejected_rows: [], warnings: [] } });
+    }
+    return route.fulfill({ json: { items: ids.map(historyRow), count: ids.length, limit: 20 } });
+  });
+  await page.route(/\/api\/v1\/imports\/\d+\/changes$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split("/")[4]);
+    const body = changesFor(id);
+    return body ? route.fulfill({ json: { batch_id: id, ...body } }) : route.fulfill({ status: 500, json: { detail: "Lỗi máy chủ" } });
+  });
+}
+
+test("a real import shows what changed in the result, the history and on the dashboard", async ({ page }) => {
+  await page.goto("/accounts/");
+  await page.getByLabel("Mã tài khoản").fill(ACCOUNT);
+  await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+  await expect(page.getByText(`Đã tạo tài khoản ${ACCOUNT}.`)).toBeVisible();
+
+  await page.goto("/imports/");
+  await page.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
+  await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(SAMPLE);
+  await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+  const result = page.locator(".import-result");
+  await expect(result).toHaveAttribute("data-outcome", "imported");
+  const resultSummary = result.getByTestId("import-change-summary");
+  await expect(resultSummary).toContainText("2 dòng mới");
+  const sentence = await resultSummary.innerText();
+
+  const row = page.locator(".import-item").filter({ hasText: ACCOUNT }).first();
+  await changeToggles(row).click();
+  await expect(row.getByTestId("import-change-summary")).toHaveText(sentence);
+  await expectTouchTargets(changeToggles(page));
+  await expectNoClipping(page);
+  await expectAxeClean(page, "#recent-imports");
+  await expectAxeClean(page, '[aria-labelledby="import-result-title"]');
+
+  await page.goto(`/?account=${ACCOUNT}`);
+  const list = historyList(page);
+  await expect(list.locator(".import-item")).toHaveCount(1);
+  // One import fits without scrolling, so the list adds no extra tab stop (#69).
+  await expect(list).not.toHaveAttribute("tabindex");
+  await expect(list).not.toHaveAttribute("role");
+  await changeToggles(list).click();
+  await expect(list.getByTestId("import-change-summary")).toHaveText(sentence);
+  await expectTouchTargets(changeToggles(list));
+  await expectNoClipping(page);
+  await expectAxeClean(page, "#recent-imports");
+});
+
+test("the history list takes a tab stop only while it scrolls", async ({ page }) => {
+  await mockImports(page, Array.from({ length: 20 }, (_, index) => 500 + index), () => NO_CHANGES);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/imports/");
+  const list = historyList(page);
+  await expect(list.locator(".import-item")).toHaveCount(20);
+  await expect(list).toHaveAttribute("tabindex", "0");
+  await expect(list).toHaveAttribute("role", "region");
+  await expect(list).toHaveAttribute("aria-label", "Danh sách các lần nhập, có thể cuộn");
+  await expectTouchTargets(changeToggles(list));
+
+  // Below 1280 px the list grows with the page instead of scrolling, so the stop goes away.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(list).not.toHaveAttribute("tabindex");
+  await expect(list).not.toHaveAttribute("role");
+  await expectTouchTargets(changeToggles(list));
+});
+
+test("change summaries keep long, empty, failed and after-undo states readable", async ({ page }) => {
+  // 9001 is the batch the mocked upload returns.
+  const states: Record<number, object | null> = { 101: LONG_CHANGES, 102: NO_CHANGES, 103: null, 104: UNDONE_CHANGES, 9001: LONG_CHANGES };
+  await mockImports(page, [101, 102, 103, 104], (id) => states[id] ?? null);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/imports/");
+  const list = historyList(page);
+  await expect(list.locator(".import-item")).toHaveCount(4);
+  for (let index = 0; index < 4; index += 1) await changeToggles(list).nth(index).click();
+
+  const items = list.locator(".import-item");
+  await expect(items.nth(0)).toContainText("123.456 dòng mới");
+  await expect(items.nth(0)).toContainText("12.345 dòng chuyển từ Đang chờ quyết toán sang Không đủ điều kiện");
+  await expect(items.nth(1)).toContainText("Không có dòng nào thay đổi");
+  await expect(items.nth(2)).toContainText("Không tải được thay đổi của lần nhập này.");
+  await expect(items.nth(3)).toContainText("so với dữ liệu còn lại sau lần hoàn tác");
+  await expectNoClipping(page);
+  await expectAxeClean(page, "#recent-imports");
+
+  await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(SAMPLE);
+  await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+  const resultSummary = page.locator(".import-result").getByTestId("import-change-summary");
+  await expect(resultSummary).toContainText("123.456 dòng mới");
+  await expect(resultSummary).toContainText("34.567 dòng cập nhật");
+  await expectNoClipping(page);
+  await expectAxeClean(page, '[aria-labelledby="import-result-title"]');
+});
