@@ -161,11 +161,12 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert "repository: huuhungn/affiliate-report" in workflow
     # The old owner appears exactly once: as the legacy address the release must still serve,
     # because builds up to v2.3.0 read the feed there through GitHub's transfer redirect.
-    from affiliate_report.updater import FALLBACK_UPDATE_FEED_URLS
+    # Read the source instead of importing updater: the CI contract job has no cryptography.
+    updater_source = Path("affiliate_report/updater.py").read_text(encoding="utf-8")
 
     assert workflow.count("anhtahaylove") == 1
     assert '$legacyRepo = "anhtahaylove/affiliate-report"' in workflow
-    assert FALLBACK_UPDATE_FEED_URLS[0] == "https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json"
+    assert '"https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json",' in updater_source
     assert '"https://github.com/$legacyRepo/releases/download/$tag/$asset"' in workflow
     assert '"https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
     # Pin the consequence, not just the comparison: a mismatch must fail the readiness check.
