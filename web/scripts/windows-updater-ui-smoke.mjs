@@ -109,7 +109,7 @@ try {
 
   step = "wait-for-real-reconnect";
   const connectionEvidence = await observeUpdaterTransition();
-  await page.getByText(`Đã cài xong bản ${currentVersion}.`, { exact: false }).first().waitFor({
+  await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).first().waitFor({
     state: "visible",
     timeout: 90_000,
   });
