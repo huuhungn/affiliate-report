@@ -1,8 +1,12 @@
 import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
+
+import pytest
 
 from affiliate_report.version import APP_VERSION
 from scripts.sync_version import CODE, NEXT, NEXT_CODE, version_code
@@ -415,11 +419,14 @@ def test_v207_release_candidate_and_public_updater_ui_workflows_are_fail_closed(
     assert "Release-gated runs require a unique 32-character hexadecimal nonce" in updater_ui
     assert "ref: ${{ inputs.release_sha || github.sha }}" in updater_ui
     assert "Workflow source SHA" in updater_ui
-    # release.yml từng chép cứng previous_version=2.0.6 và trôi lại đó khi lane smoke đã chuyển
-    # sang 2.0.7, nên smoke sau phát hành đi qua helper legacy thay vì bootstrap độc lập — không
-    # có gì canh nên không ai thấy. Giờ nó phải đọc từ đúng một nguồn.
+    # release.yml once hard-coded previous_version=2.0.6 and silently kept smoking the legacy helper. It now starts
+    # from the previous Latest release, resolved at run time, and from 2.0.29, the oldest release that can still update
+    # itself; the workflow default must stay that same oldest start.
     release_workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "-f previous_version=$previousVersion" in release_workflow
+    assert '$previousVersion = $previousLatestTag.TrimStart("v")' in release_workflow
+    assert 'foreach ($startVersion in @($previousVersion, "2.0.29") | Select-Object -Unique) {' in release_workflow
+    assert "-f previous_version=$startVersion" in release_workflow
+    assert "previous_version:.*?default" not in release_workflow
     assert "-f smoke_run_count=5" in release_workflow
     assert "$legacyVersion" not in release_workflow
     assert "Legacy public updater UI gate" not in release_workflow
@@ -496,6 +503,76 @@ def test_updater_ui_smoke_sees_a_failure_on_every_page_version():
     assert updater_smoke.index("Updater bootstrap process was not cleaned up") < raw_status
     assert "$status.phase -ne 'installed' -or $status.error" in updater_smoke
     assert 'throw "Updater status file did not record a clean install' in updater_smoke
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="requires PowerShell 7")
+@pytest.mark.parametrize(
+    ("previous", "stub", "starts", "error"),
+    [
+        ("2.4.0", "", ["2.4.0", "2.0.29"], None),
+        ("2.0.29", "", ["2.0.29"], None),
+        ("2.4.0", "fail=2.4.0", ["2.4.0", "2.0.29"], "did not pass 5/5 from 2.4.0"),
+        ("2.4.0", "fail=2.0.29", ["2.4.0", "2.0.29"], "did not pass 5/5 from 2.0.29"),
+        ("2.4.0", "undispatched=2.0.29", ["2.4.0", "2.0.29"], "Could not dispatch"),
+        ("2.4.0", "missing=2.0.29", ["2.4.0", "2.0.29"], "Could not locate"),
+        ("2.4.0", "unreadable=2.0.29", ["2.4.0", "2.0.29"], "Could not monitor"),
+    ],
+)
+def test_release_gate_smokes_the_previous_latest_and_the_oldest_start(tmp_path, previous, stub, starts, error):
+    """Run the real dispatch and wait block of release.yml against a stub gh."""
+    release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    block = release[release.index("            # The feed is live and the public release"):release.index("            # v2.0.25 validates the renamed installer")]
+    block = textwrap.dedent(block).replace("${{ github.sha }}", "release-sha")
+    stub_gh = r"""
+$ErrorActionPreference = "Stop"
+$version = "9.9.9"
+$tag = "v9.9.9"
+$stubRuns = [System.Collections.Generic.List[object]]::new()
+function Start-Sleep {}
+function gh {
+  $line = $args -join " "
+  $global:LASTEXITCODE = 0
+  if ($line -match "^workflow run .*previous_version=(\S+) .*release_nonce=(\S+)") {
+    Write-Host "DISPATCH $line"
+    $start = $Matches[1]
+    if ($stub -eq "undispatched=$start") { $global:LASTEXITCODE = 1; return }
+    $title = "Public updater UI smoke $start -> $version (release-sha) [$($Matches[2])]"
+    # An older run of the same versions must never be taken for this one.
+    $stubRuns.Insert(0, @{ databaseId = 100 + $stubRuns.Count; displayTitle = ($title -replace "\[.*", "[older]"); headSha = "release-sha"; start = "older"; polls = 9 })
+    if ($stub -ne "missing=$start") { $stubRuns.Add(@{ databaseId = 100 + $stubRuns.Count; displayTitle = $title; headSha = "release-sha"; start = $start; polls = 0 }) }
+  } elseif ($line -match "^run list ") {
+    ConvertTo-Json -InputObject @($stubRuns)
+  } elseif ($line -match "^run view (\d+) ") {
+    $run = $stubRuns | Where-Object databaseId -eq ([int]$Matches[1])
+    if ($stub -eq "unreadable=$($run.start)") { $global:LASTEXITCODE = 1; return }
+    $run.polls++
+    $status = if ($run.polls -ge 2) { "completed" } else { "in_progress" }
+    @{ databaseId = $run.databaseId; status = $status; conclusion = $(if ($status -ne "completed") { "" } elseif ($stub -eq "fail=$($run.start)") { "failure" } else { "success" }); url = "run-$($run.start)" } | ConvertTo-Json
+  } else {
+    throw "Unexpected gh call: $line"
+  }
+}
+"""
+    script = tmp_path / "gate.ps1"
+    script.write_text(f'$previousVersion = "{previous}"\n$stub = "{stub}"\n{stub_gh}\n{block}\nWrite-Host "PROMOTE"\n', encoding="utf-8")
+    result = subprocess.run(
+        ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script)],
+        env={**os.environ, "PRIVATE_GH_TOKEN": "", "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"), "NO_COLOR": "1"},
+        capture_output=True, text=True, encoding="utf-8", timeout=120, check=False,
+    )
+    output = result.stdout + result.stderr
+    dispatches = re.findall(r"^DISPATCH (.*)$", result.stdout, re.M)
+
+    assert [re.search(r"previous_version=(\S+)", line).group(1) for line in dispatches] == starts, output
+    assert all("--ref v9.9.9 " in line and "current_version=9.9.9 " in line and line.endswith("smoke_run_count=5") for line in dispatches)
+    assert len({re.search(r"release_nonce=([0-9a-f]{32}) ", line).group(1) for line in dispatches}) == len(starts)
+    assert ("PROMOTE" in result.stdout) is (error is None), output
+    assert (result.returncode == 0) is (error is None), output
+    if error:
+        assert error in " ".join(re.sub(r"[|\s]+", " ", output).split()), output
+    else:
+        summary = (tmp_path / "summary.md").read_text(encoding="utf-8-sig")
+        assert re.findall(r"Five independent (\S+) -> 9\.9\.9 Update Now runs passed: run-(\S+)", summary) == [(start, start) for start in starts]
 
 
 def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
