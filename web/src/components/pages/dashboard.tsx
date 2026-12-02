@@ -38,6 +38,7 @@ import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -264,8 +265,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            {analytics.trend.length ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng trong phạm vi này.</p>}
-            <TrendFallback rows={analytics.trend.slice(-7)} periodHref={periodHref} />
+            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -593,9 +593,23 @@ function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; d
   );
 }
 
-function TrendFallback({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
+function TrendBody({ analytics, periodHref, directory }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory }) {
+  const state = trendWindowState(analytics.trend);
+  const neverImported = (analytics.coverage?.never_imported ?? []).map(directory.label).join(", ");
+  return (
+    <>
+      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}
+      {hasCoverageGaps(analytics.trend) ? <p className={styles.trendNote}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
+      {neverImported ? <p className={styles.trendNote}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
+      <TrendFallback rows={analytics.trend.slice(-7)} periodHref={periodHref} label={directory.label} />
+    </>
+  );
+}
+
+function TrendFallback({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
   // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
-  return <div className={styles.srTable}><table><caption>Dữ liệu xu hướng bảy kỳ gần nhất</caption><thead><tr><th>Kỳ</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link></td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+  // A not-imported day has no orders to open, so it gets no link.
+  return <div className={styles.srTable}><table><caption>{`Dữ liệu xu hướng bảy kỳ gần nhất; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link>}</td><td>{coverageText(row, label)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
 }
 
 function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; filters: UrlFilters; directory: AccountDirectory }) {

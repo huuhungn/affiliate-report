@@ -31,6 +31,11 @@ async function openSummary(page: Page, text: string) {
   if (!(await summary.evaluate((element) => (element.parentElement as HTMLDetailsElement).open))) await summary.click();
 }
 
+async function expectNoAxeViolations(page: Page, state: string) {
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), state).toEqual([]);
+}
+
 async function expectNoClipping(page: Page, state: string, prepare: () => Promise<void> = async () => {}) {
   for (const size of WIDTHS) {
     await page.setViewportSize(size);
@@ -38,8 +43,18 @@ async function expectNoClipping(page: Page, state: string, prepare: () => Promis
     // Poll: charts re-measure on ResizeObserver, so the first frame after a resize can still be wider than the page.
     await expect.poll(() => findClippedElements(page), { message: `${state} @${size.width}` }).toEqual([]);
   }
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  expect(axe.violations.map((violation) => violation.id), state).toEqual([]);
+  await expectNoAxeViolations(page, state);
+}
+
+// The dot's own position, as a user's pointer would reach it: both series can put a dot on the
+// same spot, and recharts draws its active dot on top once the chart is hovered. The highest value
+// sits on the plot's top edge, where a pointer rounded to whole pixels can land just outside the
+// plot, so aim 2px below the centre (still inside the 4px dot).
+async function dotCenter(dot: Locator) {
+  await dot.scrollIntoViewIfNeeded();
+  const box = await dot.boundingBox();
+  expect(box).not.toBeNull();
+  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 + 2 };
 }
 
 async function expectNotImportedRow(row: Locator) {
@@ -52,7 +67,9 @@ const tooltip = (scope: Page | Locator) => scope.locator(".recharts-tooltip-wrap
 
 // The first plotted day sits on the left edge of the plot area.
 async function hoverFirstDay(page: Page, scope: Locator) {
-  const box = await scope.locator(".recharts-cartesian-grid").first().boundingBox();
+  const grid = scope.locator(".recharts-cartesian-grid").first();
+  await grid.scrollIntoViewIfNeeded();
+  const box = await grid.boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.move(box!.x + 2, box!.y + box!.height / 2);
 }
@@ -99,13 +116,21 @@ test.describe.serial("per-day import coverage", () => {
     for (const size of WIDTHS) {
       await page.setViewportSize(size);
       await openSummary(page, "Xu hướng hoa hồng");
-      await tenth.hover();
-      await expect(tooltip(panel)).toContainText("Thiếu dữ liệu: COVB");
+      // Retried: the chart re-measures after a resize, so the dot can still move under the pointer.
+      await expect(async () => {
+        const { x, y } = await dotCenter(tenth);
+        await page.mouse.move(x, y);
+        await expect(tooltip(panel)).toContainText("Thiếu dữ liệu: COVB", { timeout: 1_000 });
+      }, `partial-day tooltip @${size.width}`).toPass();
       await expect.poll(() => findClippedElements(page), { message: `partial-day tooltip @${size.width}` }).toEqual([]);
-      await hoverFirstDay(page, panel);
-      await expect(tooltip(panel)).toContainText("Chưa nhập");
+      if (size.width === 1440) await expectNoAxeViolations(page, "partial-day tooltip");
+      await expect(async () => {
+        await hoverFirstDay(page, panel);
+        await expect(tooltip(panel)).toContainText("Chưa nhập", { timeout: 1_000 });
+      }, `not-imported tooltip @${size.width}`).toPass();
       await expect(tooltip(panel)).not.toContainText("Bấm để xem đơn");
       await expect.poll(() => findClippedElements(page), { message: `not-imported tooltip @${size.width}` }).toEqual([]);
+      if (size.width === 1440) await expectNoAxeViolations(page, "not-imported tooltip");
     }
   });
 
@@ -119,7 +144,11 @@ test.describe.serial("per-day import coverage", () => {
     await expect(tooltip(panel)).toContainText("Chưa nhập");
     await page.mouse.down();
     await page.mouse.up();
-    await panel.locator('[data-period="2026-03-10"]').first().click();
+    const { x, y } = await dotCenter(panel.locator('[data-period="2026-03-10"]').first());
+    // The click opens the tooltip's day, so wait for it to move off the not-imported day first.
+    await page.mouse.move(x, y);
+    await expect(tooltip(panel)).toContainText("Thiếu dữ liệu: COVB");
+    await page.mouse.click(x, y);
     await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10/);
     expect(visited.filter((url) => url.includes("2026-03-08"))).toEqual([]);
   });
@@ -131,6 +160,8 @@ test.describe.serial("per-day import coverage", () => {
       await openSummary(page, "Mở biểu đồ và bảng dữ liệu theo thời gian");
       await openSummary(page, "Xem bảng dữ liệu biểu đồ");
     };
+    // openSummary skips a summary that is not there yet, so wait for the data to render first.
+    await expect(page.getByText("Chưa từng nhập: COVC")).toBeVisible();
     await openTable();
     const table = page.getByRole("region", { name: "Bảng dữ liệu xu hướng" });
     await expect(table.locator("caption")).toContainText(ESTIMATE);
@@ -140,7 +171,6 @@ test.describe.serial("per-day import coverage", () => {
     for (const day of ["2026-03-08", "2026-03-09", "2026-03-11", "2026-03-12"]) {
       await expectNotImportedRow(table.getByRole("row").filter({ hasText: day }));
     }
-    await expect(page.getByText("Chưa từng nhập: COVC")).toBeVisible();
 
     await expectNoClipping(page, "analytics table with a partial day", openTable);
   });
@@ -186,7 +216,9 @@ test.describe.serial("per-day import coverage", () => {
     const curve = page.locator(".recharts-area").first().locator(".recharts-area-curve");
     await expect.poll(async () => (await curve.getAttribute("d"))?.match(/M/g)?.length ?? 0).toBe(2);
 
-    const box = await page.locator(".recharts-cartesian-grid").first().boundingBox();
+    const grid = page.locator(".recharts-cartesian-grid").first();
+    await grid.scrollIntoViewIfNeeded();
+    const box = await grid.boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await expect(tooltip(page)).toContainText("Chưa nhập");

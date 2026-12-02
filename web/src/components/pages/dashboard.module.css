@@ -857,6 +857,13 @@
   color: var(--status-danger-text);
 }
 
+.trendNote {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
 .empty {
   margin: 14px 0 0;
   color: var(--text-secondary);

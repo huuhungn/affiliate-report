@@ -190,6 +190,10 @@ Tab **Google Sheets output** tạo một dòng cho mỗi `Ngày`, sắp xếp t�
 
 Cuối dòng là `Tổng DT thực tế`, `Tổng HH thực tế`, `KPI/ngày`, `% đạt KPI`. Account không có dữ liệu trong ngày được điền `0`; KPI không có cấu hình được giữ trống. CSV dùng UTF-8 BOM để mở/import thuận tiện trong Excel và Google Sheets.
 
+### Per-day import coverage of the trend
+
+`GET /api/v1/analytics` with a day trend and both `start` and `end` returns one `trend` row per day, each with a `coverage` state, and a `coverage` block (`reports._dense_day_trend`). The state is an estimate: an import file is taken to cover every day from its first to its last order date (`reports.import_coverage`), because the date range the export was requested for is not stored. A day before today is `covered` when every scope account that was ever imported covers it (a day without orders is then a real `0`), `partial` when only some do (`missing_accounts` names the rest; the values are the covered accounts'), and `not_imported` when none do: its values are `null`, never `0`, and the UI shows "not imported" with no orders link. Accounts that never imported a file are left out of the state and listed in `coverage.never_imported`. Today and later days are not over, so they are never counted: only their real rows are returned, as `open`. Week and month trends, and ranges without both dates, keep the sparse rows and `coverage: null`. Exception (owner decision Q1, v2.4.0): the daily xlsx export above still writes `0` for an account and day without rows, whether or not that day was imported.
+
 ## 6. Quy tắc import
 
 1. Xác nhận đủ và đúng 47 headers.
