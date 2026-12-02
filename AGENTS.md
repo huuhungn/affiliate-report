@@ -72,10 +72,21 @@ nằm trong filter (ví dụ `tests/test_packaging_contract.py`).
 
 ## Giao diện
 
-`web/src/app/globals.css` là một file phẳng hơn 2.300 dòng, hơn 700 class, **không có scope**
-và không dùng CSS module. Va tên class giữa hai component không liên quan là rủi ro thường
-trực: ở v2.1.2, `.download-progress` của trang cập nhật trúng luật `.target-track` của
-dashboard và bị cắt còn 8px — lỗi lọt tới bản phát hành.
+Styling is split in two (measured 2026-12-02):
+
+- `web/src/app/globals.css` (~1,130 lines, ~80 global classes): design tokens, theme, base
+  element rules and the remaining shared global classes. These names are **unscoped**, and the
+  element selectors (`button, input, select` and friends near the top of the file) still style
+  every component, including the ones that use CSS modules.
+- 14 CSS modules (~3,600 lines) next to the pages and components: `app-shell`, `ui-system/styles`,
+  each `pages/*`, the charts, `row-link`, `saved-views`, `update-banner`, `data-range-hint`.
+  New UI goes into a module.
+
+Risks that remain: a global class can still collide with another one (at v2.1.2 the update
+page's `.download-progress` matched the dashboard's `.target-track` rule and was clipped to 8 px,
+and that bug shipped), and a component can reference a global class that no longer exists (the
+module migration left 14 such names unstyled until #69). Grep for a class before you rename or
+delete it, and check that a literal `className` you add actually has a rule.
 
 `web/e2e/clipping.ts` dò phần tử bị chính `overflow: hidden` cắt mất nội dung. Đang dùng ở:
 
