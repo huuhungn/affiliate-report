@@ -212,6 +212,23 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert 'git reset --hard origin/main' in workflow
     assert 'Rollback stable feed from $tag to $previousLatestTag' in workflow
     assert 'Live raw feed rollback verification failed' in workflow
+    # The rollback check must wait out the same 300 s raw cache as the forward check, and the legacy
+    # addresses that v2.0.26 - v2.3.0 read must serve the restored feed too.
+    rollback_check = workflow[workflow.index('$rollbackVerify = Join-Path'):workflow.index('Live raw feed rollback verification failed')]
+    assert '$attempt -le 32 -and !$rollbackReady' in rollback_check
+    assert 'if (!$rollbackReady) { Start-Sleep -Seconds 10 }' in rollback_check
+    assert 'foreach ($rollbackFeedRepo in @($feedRepo) + $legacyFeedRepos)' in rollback_check
+    assert 'https://raw.githubusercontent.com/$rollbackFeedRepo/main/stable.json?' in rollback_check
+    assert 'https://raw.githubusercontent.com/$rollbackFeedRepo/main/stable.json.sig?' in rollback_check
+    assert '-ne $previousManifestHash -or' in rollback_check
+    assert '-ne $previousSignatureHash) { $rollbackReady = $false }' in rollback_check
+    # Every attempt starts optimistic, then any mismatch or error on any address makes it fail, and
+    # a final failure is reported as a rollback error rather than swallowed.
+    attempt_catch = rollback_check.index('} catch {')
+    assert rollback_check.index('$rollbackReady = $true') < rollback_check.index('foreach ($rollbackFeedRepo') < attempt_catch
+    assert rollback_check.index('$rollbackReady = $false', attempt_catch) < rollback_check.index('Start-Sleep -Seconds 10')
+    assert 'if (!$rollbackReady) { throw "Live raw feed rollback verification failed" }' in workflow
+    assert '$rollbackErrors.Add("live feed verification: $($_.Exception.Message)")' in workflow
     assert 'Private release rollback verification failed' in workflow
     assert 'Public release rollback verification failed' in workflow
     assert 'gh release edit $previousLatestTag --repo $repo --latest' in workflow
