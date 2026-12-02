@@ -7,12 +7,12 @@
 # Each entry groups its security updates, so a batch of advisories gives one job and one pull
 # request per directory instead of one per package. On 2026-12-01 five security update jobs
 # started in the same second (two for /android, two for /infra/cloudflare/pairing-relay, one
-# for /web), and all five failed.
+# for /web); four of them failed, and a later job for tar in /android failed the same way.
 #
-# Why there are no ignore rules: the failed "Dependabot Updates" runs of 2026-12-01 all ended in
-# security_update_not_possible, because a parent package pins the vulnerable transitive package
-# below the fix (@capacitor/cli requires tar ^7.5.3, rimraf requires glob ^13, miniflare pins
-# undici 7.29.1, vitest 4.1.11 pins @vitest/mocker 4.1.11). Dependabot does not write
+# Why there are no ignore rules: those failed runs all ended in security_update_not_possible,
+# because a parent package pinned the vulnerable transitive package below the fix at the time
+# (@capacitor/cli required tar ^7.5.3, rimraf required glob ^13, miniflare pinned undici 7.29.1,
+# vitest 4.1.11 pinned @vitest/mocker 4.1.11). Dependabot does not write
 # package manager overrides, so the fix is an override next to the lockfile
 # (android/package.json and android/pnpm-workspace.yaml, web/pnpm-workspace.yaml,
 # infra/cloudflare/pairing-relay/pnpm-workspace.yaml) or a bump of the parent. When that lands,
