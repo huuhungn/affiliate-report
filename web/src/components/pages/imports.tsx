@@ -376,7 +376,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                       <div className={styles.resultHeading}><strong>{result.file}</strong><span className="status-badge" data-outcome={result.outcome}>{OUTCOME_LABELS[result.outcome]}</span></div>
                       <span>{result.detail}</span>
                       {/* Fetched once the whole queue is done, so later files cannot change an earlier summary mid-run. */}
-                      {result.batchId !== undefined && !busy ? <LoadedImportChanges batchId={result.batchId} /> : null}
+                      {result.batchId !== undefined && !busy ? <LoadedImportChanges batchId={result.batchId} revision={importRevision} /> : null}
                       <ImportOverlapWarning warnings={result.warnings} />
                       {result.rejectedTotal ? (
                         <details className={styles.rejectedDetails}>

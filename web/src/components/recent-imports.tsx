@@ -9,13 +9,13 @@ import { LoadedImportChanges } from "@/components/import-change-summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "@/components/pages/imports.module.css";
 
-function HistoryChanges({ batchId }: { batchId: number }) {
+function HistoryChanges({ batchId, filename, revision }: { batchId: number; filename: string; revision: string }) {
   // Mounted on first open only, so collapsed rows never call the API.
   const [opened, setOpened] = useState(false);
   return (
     <details className={styles.changeDetails} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-      <summary>Xem thay đổi<ChevronDown className={styles.guideChevron} size={16} aria-hidden="true" /></summary>
-      {opened ? <LoadedImportChanges batchId={batchId} /> : null}
+      <summary>Xem thay đổi<span className="sr-only"> của {filename}</span><ChevronDown className={styles.guideChevron} size={16} aria-hidden="true" /></summary>
+      {opened ? <LoadedImportChanges batchId={batchId} revision={revision} /> : null}
     </details>
   );
 }
@@ -28,7 +28,8 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
     const list = listRef.current;
     if (!list) return;
     // Rows and expanded change summaries resize the children, not the capped list, so watch both.
-    const observer = new ResizeObserver(() => setScrollable(list.scrollHeight > list.clientHeight));
+    // 1 px of slack: fractional zoom can round scrollHeight up on a list that does not scroll.
+    const observer = new ResizeObserver(() => setScrollable(list.scrollHeight > list.clientHeight + 1));
     observer.observe(list);
     for (const child of Array.from(list.children)) observer.observe(child);
     return () => observer.disconnect();
@@ -61,8 +62,8 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
                 <div><dt>Trùng</dt><dd>{integer.format(item.unchanged)}</dd></div>
                 <div data-tone={item.rejected ? "danger" : undefined}><dt>Lỗi</dt><dd>{integer.format(item.rejected)}</dd></div>
               </dl>
-              {/* An import or undo changes the list and can change these answers, so rows start closed and refetch. */}
-              <HistoryChanges key={batchList} batchId={item.id} />
+              {/* An import or undo changes the list and can change these answers, so open rows refetch. */}
+              <HistoryChanges batchId={item.id} filename={item.filename} revision={batchList} />
             </div>
             {onUndo ? <button type="button" className={styles.undoButton} onClick={() => onUndo(item)}><RotateCcw size={16} aria-hidden="true" /> Hoàn tác lần nhập này</button> : null}
           </article>

@@ -86,6 +86,7 @@ Base path: `/api/v1`. Date dùng `YYYY-MM-DD`; tiền là integer VND; null đư
 | GET | `/api/v1/imports` | Lịch sử import mới nhất theo account scope |
 | POST | `/api/v1/imports` | Multipart `.xlsx` + account bắt buộc |
 | GET | `/api/v1/imports/{id}/undo-preview` | Ảnh hưởng khi hoàn tác một lần nhập |
+| GET | `/api/v1/imports/{id}/changes` | Read-only summary of what one import changed against the versions still on record; every role, account-scoped |
 | DELETE | `/api/v1/imports/{id}` | Hoàn tác một lần nhập; cần cụm xác nhận `HOAN TAC <id>` |
 | GET | `/auth/login`, `/auth/callback`, `/auth/me` | OIDC/session lifecycle |
 | POST | `/auth/logout` | Revoke session; yêu cầu CSRF trong OIDC mode |

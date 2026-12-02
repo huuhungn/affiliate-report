@@ -973,6 +973,7 @@ export type ImportChanges = {
   status_transitions: Array<{ from: string; to: string; lines: number }>;
   unchanged_lines: number;
   still_current_lines: number;
+  superseded_lines: number;
   lines_with_undone_predecessor: number;
 };
 

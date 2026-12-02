@@ -28,9 +28,10 @@ const LONG_CHANGES = {
   ],
   unchanged_lines: 3100000,
   still_current_lines: 157000,
+  superseded_lines: 1023,
   lines_with_undone_predecessor: 0,
 };
-const NO_CHANGES = { ...LONG_CHANGES, inserted: { lines: 0, ...MONEY_ZERO }, updated: { lines: 0, delta: MONEY_ZERO }, status_transitions: [], unchanged_lines: 2, still_current_lines: 0 };
+const NO_CHANGES = { ...LONG_CHANGES, inserted: { lines: 0, ...MONEY_ZERO }, updated: { lines: 0, delta: MONEY_ZERO }, status_transitions: [], unchanged_lines: 2, still_current_lines: 0, superseded_lines: 0 };
 const UNDONE_CHANGES = { ...LONG_CHANGES, lines_with_undone_predecessor: 4321 };
 
 const historyList = (page: Page) => page.getByTestId("import-history-list");
@@ -71,8 +72,13 @@ function historyRow(id: number) {
   };
 }
 
-/** Mocks the signed-in shell, the history list and the per-batch changes; the rest stays on the real API. */
+/**
+ * Mocks the signed-in shell, the history list and the per-batch changes; the rest stays on the real API.
+ * A mocked upload adds batch 9001 to the list. Returns the number of changes requests per batch.
+ */
 async function mockImports(page: Page, ids: number[], changesFor: (id: number) => object | null) {
+  const calls: Record<number, number> = {};
+  let listed = ids;
   await page.route("**/auth/me", (route) => route.fulfill({ json: { email: "owner@example.test", role: "owner", accounts: [MOCK_ACCOUNT.code], auth_method: "local", desktop_app: false } }));
   await page.route("**/api/v1/meta", (route) => route.fulfill({
     json: {
@@ -95,15 +101,18 @@ async function mockImports(page: Page, ids: number[], changesFor: (id: number) =
   await page.route("**/api/v1/ui/saved-views**", (route) => route.fulfill({ json: { items: [], count: 0 } }));
   await page.route(/\/api\/v1\/imports(\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
+      listed = [9001, ...ids];
       return route.fulfill({ json: { batch_id: 9001, duplicate: false, inserted: 123456, updated: 34567, unchanged: 3100000, rejected: 0, rejected_rows: [], warnings: [] } });
     }
-    return route.fulfill({ json: { items: ids.map(historyRow), count: ids.length, limit: 20 } });
+    return route.fulfill({ json: { items: listed.map(historyRow), count: listed.length, limit: 20 } });
   });
   await page.route(/\/api\/v1\/imports\/\d+\/changes$/, (route) => {
     const id = Number(new URL(route.request().url()).pathname.split("/")[4]);
+    calls[id] = (calls[id] ?? 0) + 1;
     const body = changesFor(id);
     return body ? route.fulfill({ json: { batch_id: id, ...body } }) : route.fulfill({ status: 500, json: { detail: "Lỗi máy chủ" } });
   });
+  return calls;
 }
 
 test("a real import shows what changed in the result, the history and on the dashboard", async ({ page }) => {
@@ -164,7 +173,7 @@ test("the history list takes a tab stop only while it scrolls", async ({ page })
 test("change summaries keep long, empty, failed and after-undo states readable", async ({ page }) => {
   // 9001 is the batch the mocked upload returns.
   const states: Record<number, object | null> = { 101: LONG_CHANGES, 102: NO_CHANGES, 103: null, 104: UNDONE_CHANGES, 9001: LONG_CHANGES };
-  await mockImports(page, [101, 102, 103, 104], (id) => states[id] ?? null);
+  const calls = await mockImports(page, [101, 102, 103, 104], (id) => states[id] ?? null);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/imports/");
   const list = historyList(page);
@@ -174,6 +183,9 @@ test("change summaries keep long, empty, failed and after-undo states readable",
   const items = list.locator(".import-item");
   await expect(items.nth(0)).toContainText("123.456 dòng mới");
   await expect(items.nth(0)).toContainText("12.345 dòng chuyển từ Đang chờ quyết toán sang Không đủ điều kiện");
+  await expect(items.nth(0)).toContainText("Lần nhập sau đã thay 1.023 dòng; 157.000 dòng vẫn là số liệu hiện tại.");
+  // Each toggle names its file for screen readers, since every row shows the same visible label.
+  await expect(changeToggles(items.nth(0))).toHaveAccessibleName(/^Xem thay đổi của affiliate_orders_101_/);
   await expect(items.nth(1)).toContainText("Không có dòng nào thay đổi");
   // errorMessage() shows the API's own detail for HTTP errors, as everywhere else in the app.
   await expect(items.nth(2).getByRole("alert")).toHaveText("Lỗi máy chủ");
@@ -186,6 +198,9 @@ test("change summaries keep long, empty, failed and after-undo states readable",
   const resultSummary = page.locator(".import-result").getByTestId("import-change-summary");
   await expect(resultSummary).toContainText("123.456 dòng mới");
   await expect(resultSummary).toContainText("34.567 dòng cập nhật");
+  // The new batch can change older answers: open rows refetch in place and stay open.
+  await expect.poll(() => calls[101]).toBe(2);
+  await expect(list.locator("details").filter({ hasText: "123.456 dòng mới" }).first()).toHaveJSProperty("open", true);
   await expectNoClipping(page);
   await expectAxeClean(page, '[aria-labelledby="import-result-title"]');
 });

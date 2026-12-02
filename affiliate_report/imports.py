@@ -146,6 +146,7 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
     # A version gap, or a first remaining version above 1, means an earlier batch was undone.
     undone_predecessor = int((pairs["version"] - pairs["version_prev"] > 1).sum()) + int((inserted["version"] > 1).sum())
     inserted_money, updated_money, prev_money = _summary(inserted), _summary(updated), _summary(prev_rows)
+    still_current = int(new_rows["is_current"].astype(bool).sum())
 
     return {
         "batch_id": batch_id,
@@ -159,7 +160,9 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
         },
         "status_transitions": transitions,
         "unchanged_lines": int(batch["unchanged"] or 0),
-        "still_current_lines": int(new_rows["is_current"].astype(bool).sum()),
+        "still_current_lines": still_current,
+        # Lines of this batch that a later import has replaced since.
+        "superseded_lines": len(new_rows) - still_current,
         "lines_with_undone_predecessor": undone_predecessor,
     }
 

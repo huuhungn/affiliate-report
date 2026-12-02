@@ -59,6 +59,7 @@ def test_changes_split_new_lines_updated_money_and_status_transitions(tmp_path):
     assert body["status_transitions"] == [{"from": "pending", "to": "ineligible", "lines": 1}]
     assert body["unchanged_lines"] == 1
     assert body["still_current_lines"] == 2
+    assert body["superseded_lines"] == 0
     assert body["lines_with_undone_predecessor"] == 0
 
 
@@ -103,6 +104,23 @@ def test_undone_middle_import_compares_against_the_version_still_on_record(tmp_p
     assert body["lines_with_undone_predecessor"] == 1
 
 
+def test_two_undone_versions_in_a_row_skip_back_to_the_oldest_on_record(tmp_path):
+    client, engine = api(tmp_path)
+    batch(engine, "1", [line("O1", "pending")])
+    second = batch(engine, "2", [line("O1", "ineligible")])
+    third = batch(engine, "3", [line("O1", "settled", gmv="90.000")])
+    last = batch(engine, "4", [line("O1", "settled", gmv="80.000")])
+    undo_import(engine, second, f"HOAN TAC {second}")
+    undo_import(engine, third, f"HOAN TAC {third}")
+
+    body = changes(client, last)
+
+    assert body["updated"]["lines"] == 1
+    assert body["status_transitions"] == [{"from": "pending", "to": "settled", "lines": 1}]
+    assert body["updated"]["delta"]["gross_gmv"] == -20000
+    assert body["lines_with_undone_predecessor"] == 1
+
+
 def test_undone_older_import_turns_the_line_into_an_insert(tmp_path):
     client, engine = api(tmp_path)
     first = batch(engine, "1", [line("O1", "pending")])
@@ -130,6 +148,7 @@ def test_changes_report_superseded_lines_and_an_import_without_changes(tmp_path)
 
     assert older["inserted"]["lines"] == 2
     assert older["still_current_lines"] == 1
+    assert older["superseded_lines"] == 1
     assert unchanged["inserted"] == {"lines": 0, **dict.fromkeys(MONEY_KEYS, 0)}
     assert unchanged["updated"] == {"lines": 0, "delta": dict.fromkeys(MONEY_KEYS, 0)}
     assert unchanged["unchanged_lines"] == 2
