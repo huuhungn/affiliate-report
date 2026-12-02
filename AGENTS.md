@@ -60,17 +60,24 @@ nằm trong filter (ví dụ `tests/test_packaging_contract.py`).
 ## Update channel: canonical repo and legacy owner
 
 The repo was transferred from `anhtahaylove/affiliate-report` to `huuhungn/affiliate-report`.
-Since v2.4.0 `updater.py` reads the signed feed from `huuhungn` first and keeps
+Builds after v2.3.0 read the signed feed from `huuhungn` first and keep
 `anhtahaylove/affiliate-report` and `anhtahaylove/tiktok-affiliate-report` as fallbacks
 (`FALLBACK_UPDATE_FEED_URLS`). The Ed25519 check is identical for every source.
 
 - **Never create, fork or rename any repo to `anhtahaylove/affiliate-report` (or
   `anhtahaylove/tiktok-affiliate-report`).** Builds up to v2.3.0 hard-code that feed URL and only
   reach the feed through GitHub's transfer redirect. A repo with that name ends the redirect and
-  cuts every old client off auto-update for good; there is no remote fix.
+  cuts every old client off auto-update for good; there is no remote fix. The easiest way to do
+  it by accident is GitHub's Fork button or a fork prompt from `gh pr create`/`gh repo fork`,
+  which default to exactly that name: keep `anhtahaylove`'s write access to the repo and never
+  accept such a prompt.
 - `release.yml` writes canonical `huuhungn` asset URLs into `stable.json` and, before promotion,
   checks that the legacy owner URLs (raw feed and release assets) serve byte-identical files.
-  `tests/test_packaging_contract.py` and `tests/test_updater.py` pin these URLs.
+  `tests/test_packaging_contract.py` and `tests/test_updater.py` pin these URLs. A release
+  fails before any public change if `gh api repos/anhtahaylove/affiliate-report` stops resolving
+  to this repo. If the redirect is ever lost for good, old clients are already cut off: only then
+  remove `$legacyRepo` and its checks from `release.yml` (and the matching contract asserts) so
+  releases for current clients can continue, and record the decision here.
 - The pinned bootstrap `packaging/TikTokAffiliateUpdater-v1.0.0.ps1` contains no repo URL, so a
   repo move never needs to touch it.
 

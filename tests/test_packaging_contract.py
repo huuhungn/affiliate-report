@@ -168,7 +168,9 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert FALLBACK_UPDATE_FEED_URLS[0] == "https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json"
     assert '"https://github.com/$legacyRepo/releases/download/$tag/$asset"' in workflow
     assert '"https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
-    assert "$localHash -ne $publicHash -or $localHash -ne $legacyHash" in workflow
+    # Pin the consequence, not just the comparison: a mismatch must fail the readiness check.
+    assert "$localHash -ne $publicHash -or $localHash -ne $legacyHash) { $releaseReady = $false }" in workflow
+    assert '(Get-FileHash -Algorithm SHA256 "artifacts\\installer\\$feedFile").Hash) { $rawReady = $false }' in workflow
     # The redirect probe must run before the first public mutation, not after the feed push.
     probe = workflow.index('$legacyTarget = gh api "repos/$legacyRepo" --jq .full_name')
     assert probe < workflow.index("gh release edit $tag --repo $repo --draft=false --prerelease")

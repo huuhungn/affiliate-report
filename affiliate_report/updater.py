@@ -24,8 +24,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from .version import APP_VERSION
 
 # The repo was transferred to huuhungn/affiliate-report. Builds up to v2.3.0 pin the old owner's
-# URL below and only reach the feed through GitHub's transfer redirect, which dies the moment
-# anyone creates a repo named anhtahaylove/affiliate-report (see AGENTS.md "Update channel").
+# URL (first fallback below) and only reach the feed through GitHub's transfer redirect, which
+# dies the moment anyone creates a repo named anhtahaylove/affiliate-report (see AGENTS.md
+# "Update channel").
 DEFAULT_UPDATE_FEED_URL = "https://raw.githubusercontent.com/huuhungn/affiliate-report/main/stable.json"
 DEFAULT_UPDATE_REPO = "huuhungn/affiliate-report"
 # Older addresses of the same signed feed, tried in order when the canonical URL fails. The
@@ -103,8 +104,8 @@ def _latest_release_with_fallback(*, read_timeout: float | None = None) -> dict[
     feed. Đặt cược vào một chuyển hướng không được ghi nhận, để đổi lấy nguy cơ mọi máy mất khả
     năng tự cập nhật, là canh bạc không đáng.
 
-    Chữ ký Ed25519 vẫn được kiểm y hệt ở cả hai nguồn, nên nguồn dự phòng không nới lỏng bảo mật
-    — nó chỉ là địa chỉ thứ hai để tìm cùng một tệp đã ký.
+    Chữ ký Ed25519 vẫn được kiểm y hệt ở mọi nguồn, nên nguồn dự phòng không nới lỏng bảo mật
+    — nó chỉ là địa chỉ khác để tìm cùng một tệp đã ký.
     """
     urls = [configured_feed_url()]
     if not os.getenv("TIKTOK_REPORT_UPDATE_FEED_URL", "").strip():

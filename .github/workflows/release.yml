@@ -240,9 +240,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Public draft manifest verification failed" }
           $draft = gh release view $tag --repo $repo --json isDraft,isPrerelease,tagName | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or !$draft.isDraft -or $draft.isPrerelease -or $draft.tagName -ne $tag) { throw "Public release verification failed" }
-      # Feed đã chuyển về repo nguồn từ v2.0.11 (updater.py đọc URL này). Asset vẫn nằm ở repo
-      # cũ vì mô hình phát hành hai tầng cần một nơi công bố sớm để gate tải xuống được, còn
-      # release ở repo nguồn chỉ được công bố ở bước cuối cùng.
+      # Feed, assets and source live in one repo (huuhungn/affiliate-report). Builds up to v2.3.0
+      # read the feed under the old owner name through GitHub's transfer redirect; the step below
+      # checks that address too.
       - uses: actions/checkout@v7
         with:
           repository: huuhungn/affiliate-report
@@ -361,7 +361,9 @@ jobs:
             $verify = Join-Path $env:RUNNER_TEMP "live-update-verify"
             New-Item -ItemType Directory -Path $verify -Force | Out-Null
             $rawReady = $false
-            for ($attempt = 1; $attempt -le 12 -and !$rawReady; $attempt++) {
+            # raw.githubusercontent.com caches for up to 300 s and ignores the query string, so keep
+            # retrying for at least that long before treating a stale copy as a failed release.
+            for ($attempt = 1; $attempt -le 32 -and !$rawReady; $attempt++) {
               try {
                 $cacheBust = if ($stableCommit) { $stableCommit } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
                 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$feedRepo/main/stable.json?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $verify "stable.json")
@@ -376,7 +378,7 @@ jobs:
               } catch {
                 $rawReady = $false
               }
-              if (!$rawReady) { Start-Sleep -Seconds 5 }
+              if (!$rawReady) { Start-Sleep -Seconds 10 }
             }
             if (!$rawReady) { throw "Live raw feed does not match signed build artifacts" }
             .\.venv\Scripts\python.exe -m scripts.ci.verify_release_bundle --directory $releaseVerify --manifest-directory $verify --version $version --repository $repo
