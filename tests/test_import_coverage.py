@@ -100,3 +100,17 @@ def test_import_coverage_memo_notices_a_reused_batch_id():
     assert _import(e, "third", ["20", "22"]) == undone
 
     assert import_coverage(e, ["CHIISTORE"], feb(1), feb(28)) == {"CHIISTORE": [(feb(1), feb(3)), (feb(20), feb(22))]}
+
+
+def test_import_coverage_memo_notices_the_same_file_moved_to_another_account():
+    e = engine()
+    rows = [raw_row(order="O1", sku="S1", order_date="01/02/2026 08:00:00"), raw_row(order="O2", sku="S1", order_date="28/02/2026 08:00:00")]
+    wrong = import_rows(e, filename="feb.xlsx", file_bytes=b"feb", account="CHIISTORE", rows=rows)["batch_id"]
+    assert import_coverage(e, ["CHIISTORE", "EMLINHNOIY"], feb(1), feb(28)) == {"CHIISTORE": [(feb(1), feb(28))], "EMLINHNOIY": []}
+
+    undo_import(e, wrong, undo_confirmation_phrase(wrong))
+    # Same file, same reused id, now under the right account.
+    moved = [raw_row(order=row["ID đơn hàng"], sku="S1", account="EMLINHNOIY", order_date=day) for row, day in zip(rows, ("01/02/2026 08:00:00", "28/02/2026 08:00:00"))]
+    assert import_rows(e, filename="feb.xlsx", file_bytes=b"feb", account="EMLINHNOIY", rows=moved)["batch_id"] == wrong
+
+    assert import_coverage(e, ["CHIISTORE", "EMLINHNOIY"], feb(1), feb(28)) == {"CHIISTORE": [], "EMLINHNOIY": [(feb(1), feb(28))]}

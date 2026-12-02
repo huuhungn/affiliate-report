@@ -77,7 +77,7 @@ def _current_rows(engine: Engine, accounts=None, start=None, end=None, statuses=
 
 
 # shortcut: per-process memo of every batch's (account, first, last) order day, keyed by the
-# (id, file_sha) list of import_batches. Reading the raw rows costs ~0.6 s at 150k rows, and the
+# (id, account, file_sha) list of import_batches (SQLite reuses a freed max id). Reading the raw rows costs ~0.6 s at 150k rows, and the
 # spans only change when a batch is added or removed (import, undo, sync, reset, account delete).
 # Store the span on import_batches instead if that first read ever gets too slow.
 _BATCH_SPANS: weakref.WeakKeyDictionary[Engine, tuple[tuple, list[tuple[str, date, date]]]] = weakref.WeakKeyDictionary()
@@ -98,13 +98,16 @@ def _batch_spans(engine: Engine) -> list[tuple[str, date, date]]:
         .where(order_date.is_not(None))
         .group_by(import_batches.c.id, import_batches.c.account)
     )
+    batches = select(import_batches.c.id, import_batches.c.account, import_batches.c.file_sha).order_by(import_batches.c.id)
     with engine.connect() as conn:
-        revision = tuple(conn.execute(select(import_batches.c.id, import_batches.c.file_sha).order_by(import_batches.c.id)))
+        revision = tuple(conn.execute(batches))
         cached = _BATCH_SPANS.get(engine)
         if cached is not None and cached[0] == revision:
             return cached[1]
         spans = [(str(account), pd.Timestamp(first).date(), pd.Timestamp(last).date()) for account, first, last in conn.execute(stmt)]
-    _BATCH_SPANS[engine] = (revision, spans)
+        # An import or undo that lands between the two reads must not pin these spans to a stale key.
+        if tuple(conn.execute(batches)) == revision:
+            _BATCH_SPANS[engine] = (revision, spans)
     return spans
 
 
