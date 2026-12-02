@@ -564,7 +564,8 @@ def import_rows(
         ))
         # Naive UTC taken in Python: the column has no time zone, and func.now() follows the
         # PostgreSQL session time zone instead of UTC. reports.utc_isoformat adds the offset on read.
-        created_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        # Whole seconds, as SQLite CURRENT_TIMESTAMP stored before, keep <time dateTime> valid.
+        created_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
         batch_id = conn.execute(import_batches.insert().values(
             file_sha=sha,
             created_at=created_at,
@@ -575,7 +576,8 @@ def import_rows(
             auth_subject=auth_subject,
             sync_id=import_batch_sync_id(account, sha),
             source_device_id=identity["device_id"],
-            source_created_at=func.now(),
+            # Same instant as created_at, so a machine that receives this batch by sync shows the same time.
+            source_created_at=created_at.replace(tzinfo=timezone.utc),
         )).inserted_primary_key[0]
         summary = {
             "batch_id": batch_id,

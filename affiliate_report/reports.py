@@ -685,7 +685,7 @@ def _data_quality(engine: Engine, df: pd.DataFrame, accounts: list[str] | None) 
 
 
 def utc_isoformat(value) -> str | None:
-    """import_batches.created_at is naive UTC (SQLite CURRENT_TIMESTAMP, sync_service._parse_datetime).
+    """import_batches.created_at is naive UTC (db.import_rows and the sync import write it from Python).
 
     Without the offset the browser reads it as local time, so a fresh import showed "7 giờ trước" in UTC+7.
     """
