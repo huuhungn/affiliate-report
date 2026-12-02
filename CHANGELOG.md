@@ -26,9 +26,8 @@ than three days old, with the time of that import.
 **Update channel.** Updates now come from `huuhungn/affiliate-report`, where the project lives
 now. The previous addresses are kept as fallbacks for reading the update feed. A feed from any
 address must carry a valid signature from the pinned key, and a downloaded file must match the
-checksum in that feed. The Windows app does not install a version other than the one you
-confirmed. The release process confirms that the old addresses serve the same signed files before
-it promotes a release.
+checksum in that feed. The release process confirms that the old addresses serve the same signed
+files before it promotes a release.
 
 **Fixes.**
 
