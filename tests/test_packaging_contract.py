@@ -159,21 +159,23 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     # vô tình trỏ ngược về repo cũ.
     assert '$repo = "huuhungn/affiliate-report"' in workflow
     assert "repository: huuhungn/affiliate-report" in workflow
-    # The old owner appears exactly once: as the legacy address the release must still serve,
+    # The old owner appears only as the two legacy feed addresses the release must still serve,
     # because builds up to v2.3.0 read the feed there through GitHub's transfer redirect.
     # Read the source instead of importing updater: the CI contract job has no cryptography.
     updater_source = Path("affiliate_report/updater.py").read_text(encoding="utf-8")
 
-    assert workflow.count("anhtahaylove") == 1
+    assert workflow.count("anhtahaylove") == 2
+    assert '$legacyFeedRepos = @($legacyRepo, "anhtahaylove/tiktok-affiliate-report")' in workflow
+    assert '"https://raw.githubusercontent.com/anhtahaylove/tiktok-affiliate-report/main/stable.json",' in updater_source
     assert '$legacyRepo = "anhtahaylove/affiliate-report"' in workflow
     assert '"https://raw.githubusercontent.com/anhtahaylove/affiliate-report/main/stable.json",' in updater_source
     assert '"https://github.com/$legacyRepo/releases/download/$tag/$asset"' in workflow
-    assert '"https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
+    assert '"https://raw.githubusercontent.com/$legacyFeedRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
     # Pin the consequence, not just the comparison: a mismatch must fail the readiness check.
     assert "$localHash -ne $publicHash -or $localHash -ne $legacyHash) { $releaseReady = $false }" in workflow
     assert '(Get-FileHash -Algorithm SHA256 "artifacts\\installer\\$feedFile").Hash) { $rawReady = $false }' in workflow
     # The redirect probe must run before the first public mutation, not after the feed push.
-    probe = workflow.index('$legacyTarget = gh api "repos/$legacyRepo" --jq .full_name')
+    probe = workflow.index('$legacyTarget = gh api "repos/$legacyFeedRepo" --jq .full_name')
     assert probe < workflow.index("gh release edit $tag --repo $repo --draft=false --prerelease")
     assert "$legacyTarget -ne $repo" in workflow
     for smoke in ("windows-installer-smoke.yml", "windows-updater-ui-smoke.yml"):

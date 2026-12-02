@@ -81,6 +81,20 @@ Builds after v2.3.0 read the signed feed from `huuhungn` first and keep
 - The pinned bootstrap `packaging/TikTokAffiliateUpdater-v1.0.0.ps1` contains no repo URL, so a
   repo move never needs to touch it.
 
+Which installed versions can still update themselves (checked against the tags on 2026-12-02):
+
+| Installed version | Auto-update | Why |
+|---|---|---|
+| v1.0.0 - v1.1.1 | No | No updater. |
+| v1.2.0 - v2.0.10 | No, stuck | Feed `anhtahaylove/tiktok-affiliate-report-updates` was deleted (404). |
+| v2.0.11 - v2.0.24 | No, stuck | `INSTALLER_RE` only accepts `TikTokAffiliateReportSetup-*`, so the renamed installer is refused. |
+| v2.0.25 | No, stuck | The manifest check accepts the new name, but the install helper still requires `TikTokAffiliateReportSetup-*` (`tiktok_affiliate_report/updater.py:673` at v2.0.25). |
+| v2.0.26 and later | Yes | Reads `anhtahaylove/affiliate-report` (v2.0.26 - v2.3.0) or `huuhungn` (later), with fallbacks. |
+
+Stuck machines must install the current installer by hand; their data stays in
+`%LOCALAPPDATA%\AffiliateReport\data`. Do not create, restore or rename any repo to "rescue"
+them: a repo with an old name ends the redirect that keeps v2.0.26+ updating.
+
 ## Đóng gói Windows
 
 - `packaging/build_installer.ps1` gọi `BUILD_EXE.bat` (PyInstaller onedir) rồi Inno Setup.

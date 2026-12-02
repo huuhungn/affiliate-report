@@ -264,9 +264,11 @@ jobs:
           $version = $tag.TrimStart("v")
           $repo = "huuhungn/affiliate-report"
           $feedRepo = $repo
-          # Builds up to v2.3.0 pin this old owner for the feed. It only works through GitHub's transfer
-          # redirect, so prove before promotion that the redirect still serves the same bytes.
+          # Builds up to v2.3.0 pin this old owner for the feed (v2.0.26+ fall back to the older repo
+          # name). Both only work through GitHub's transfer redirect, so prove before promotion that
+          # the redirects still serve the same bytes.
           $legacyRepo = "anhtahaylove/affiliate-report"
+          $legacyFeedRepos = @($legacyRepo, "anhtahaylove/tiktok-affiliate-report")
           $assetNames = @("SHA256SUMS.txt", "AffiliateReportSetup-v$version.exe", "AffiliateReport-v$version-arm64.apk", "TikTokAffiliateUpdater-v1.0.0.ps1", "stable.json", "stable.json.sig")
           $stableCommitted = $false
           $stableCommit = ""
@@ -294,8 +296,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Previous latest release does not contain a valid signed rollback feed" }
           # Fail before any public state changes when the old owner no longer redirects here (for
           # example because someone created a repo with that name): v2.3.0 and older would be cut off.
-          $legacyTarget = gh api "repos/$legacyRepo" --jq .full_name
-          if ($LASTEXITCODE -ne 0 -or $legacyTarget -ne $repo) { throw "Legacy feed address $legacyRepo no longer redirects to $repo (got '$legacyTarget'); builds up to v2.3.0 would lose auto-update. See AGENTS.md 'Update channel'." }
+          foreach ($legacyFeedRepo in $legacyFeedRepos) {
+            $legacyTarget = gh api "repos/$legacyFeedRepo" --jq .full_name
+            if ($LASTEXITCODE -ne 0 -or $legacyTarget -ne $repo) { throw "Legacy feed address $legacyFeedRepo no longer redirects to $repo (got '$legacyTarget'); builds up to v2.3.0 would lose auto-update. See AGENTS.md 'Update channel'." }
+          }
           try {
             $env:GH_TOKEN = $env:PUBLIC_GH_TOKEN
             gh release edit $tag --repo $repo --draft=false --prerelease
@@ -371,9 +375,11 @@ jobs:
                 $rawReady = ((Get-FileHash -Algorithm SHA256 (Join-Path $verify "stable.json")).Hash -eq (Get-FileHash -Algorithm SHA256 "artifacts\installer\stable.json").Hash) -and ((Get-FileHash -Algorithm SHA256 (Join-Path $verify "stable.json.sig")).Hash -eq (Get-FileHash -Algorithm SHA256 "artifacts\installer\stable.json.sig").Hash)
                 $legacyFeed = Join-Path $env:RUNNER_TEMP "live-legacy-update-verify"
                 New-Item -ItemType Directory -Path $legacyFeed -Force | Out-Null
-                foreach ($feedFile in @("stable.json", "stable.json.sig")) {
-                  Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $legacyFeed $feedFile)
-                  if ((Get-FileHash -Algorithm SHA256 (Join-Path $legacyFeed $feedFile)).Hash -ne (Get-FileHash -Algorithm SHA256 "artifacts\installer\$feedFile").Hash) { $rawReady = $false }
+                foreach ($legacyFeedRepo in $legacyFeedRepos) {
+                  foreach ($feedFile in @("stable.json", "stable.json.sig")) {
+                    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$legacyFeedRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt" -OutFile (Join-Path $legacyFeed $feedFile)
+                    if ((Get-FileHash -Algorithm SHA256 (Join-Path $legacyFeed $feedFile)).Hash -ne (Get-FileHash -Algorithm SHA256 "artifacts\installer\$feedFile").Hash) { $rawReady = $false }
+                  }
                 }
               } catch {
                 $rawReady = $false
