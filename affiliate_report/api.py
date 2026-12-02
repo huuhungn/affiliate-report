@@ -889,7 +889,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         if month:
             df = df[pd.to_datetime(df["month"]).dt.strftime("%Y-%m") == month]
         # Một dòng cho mỗi tài khoản, phủ đúng phạm vi ngày đang xem — xem collapse_kpi_to_scope.
-        items = _items(collapse_kpi_to_scope(df))
+        # An explicit month narrows the rows on purpose, so only an unfiltered range is checked for missing months.
+        items = _items(collapse_kpi_to_scope(df, None if month else start, None if month else end))
         return {"items": items, "count": len(items)}
 
     @app.get("/api/v1/analytics")

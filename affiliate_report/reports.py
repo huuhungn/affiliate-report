@@ -421,7 +421,7 @@ def _sum_or_na(values: pd.Series):
     return pd.NA if values.isna().all() else int(values.fillna(0).sum())
 
 
-def collapse_kpi_to_scope(df: pd.DataFrame) -> pd.DataFrame:
+def collapse_kpi_to_scope(df: pd.DataFrame, start: date | None = None, end: date | None = None) -> pd.DataFrame:
     """Gộp các dòng theo tháng thành một dòng cho mỗi tài khoản, phủ đúng phạm vi đang xem.
 
     KPI đặt riêng cho từng tháng, nên "30 ngày qua" bắc qua ranh giới tháng sẽ ra hai dòng cho
@@ -433,12 +433,15 @@ def collapse_kpi_to_scope(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
 
+    scope_days = (end - start).days + 1 if start and end else None
     rows = []
     for account, group in df.groupby("account", sort=True):
         targets = group["monthly_target"]
         # Thiếu KPI của bất kỳ tháng nào trong phạm vi thì tổng mục tiêu là chưa xác định, chứ
         # không phải tổng của mấy tháng có đặt — nếu không sẽ báo vượt mục tiêu một cách giả tạo.
-        monthly_target = pd.NA if targets.isna().any() else int(targets.sum())
+        # A month with neither a target nor an order has no row at all, so count the days too.
+        missing_month = scope_days is not None and int(group["days_in_scope"].sum()) < scope_days
+        monthly_target = pd.NA if missing_month or targets.isna().any() else int(targets.sum())
         daily_values = group["daily_target"].dropna().unique()
         actual = _sum_or_na(group["actual_commission"])
         combined = _sum_or_na(group["combined_commission"])

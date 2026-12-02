@@ -343,6 +343,11 @@
   margin-top: 6px;
 }
 
+/* The global .button-link margin would push these links 20px down. */
+.targetMonths > a {
+  margin-top: 0;
+}
+
 .dataRange {
   grid-column: 1 / -1;
   order: -1;

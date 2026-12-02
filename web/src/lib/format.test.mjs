@@ -72,4 +72,7 @@ test("monthsInRange lists every month a date range touches, across a year end", 
   assert.deepEqual(monthsInRange("2026-11-20", "2027-01-05"), ["2026-11", "2026-12", "2027-01"]);
   assert.deepEqual(monthsInRange("", "2026-03-31"), []);
   assert.deepEqual(monthsInRange("2026-04-01", "2026-03-31"), []);
+  // A malformed day from the URL must not spin the loop forever.
+  assert.deepEqual(monthsInRange("0", "2026-04-30"), []);
+  assert.deepEqual(monthsInRange("2026-13-01", "2027-01-31"), []);
 });

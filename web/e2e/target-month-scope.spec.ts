@@ -54,10 +54,17 @@ test("a cross-month range shows the whole range's target and links each month, w
     await expect(target.getByRole("link", { name: "Đặt mục tiêu 03/2026" })).toHaveAttribute("href", "/targets/?month=2026-03");
     await expect(target.getByText("Dự báo cuối tháng", { exact: true })).toHaveCount(0);
     await expect(target.getByTestId("target-month-pace")).toHaveText("Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.");
+    await expect(target.getByText("Nhịp cần duy trì", { exact: true })).toHaveCount(0);
     for (const link of await target.getByRole("link").all()) {
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(42);
     }
     await expectNoClipping(page, "dashboard cross-month target missing");
+  });
+
+  await test.step("a range longer than three months links its first month by name", async () => {
+    await page.goto(`/?account=${ACCOUNT}&start=2025-12-01&end=2026-03-31`);
+    await expect(target.getByRole("link", { name: "Đặt mục tiêu từ 12/2025" })).toHaveAttribute("href", "/targets/?month=2025-12");
+    await expect(target.getByRole("link", { name: /^Đặt mục tiêu \d{2}\/\d{4}$/ })).toHaveCount(0);
   });
 
   await test.step("with every month set, the ring tracks the whole range's target", async () => {
@@ -86,6 +93,7 @@ test("a cross-month range shows the whole range's target and links each month, w
     // 50.000 d/day x 31 days.
     await expect(target).toContainText("trên 1.550.000 ₫ mục tiêu");
     await expect(target.getByText("Dự báo cuối tháng", { exact: true })).toBeVisible();
+    await expect(target.getByText("Nhịp cần duy trì", { exact: true })).toBeVisible();
     await expect(target.getByTestId("target-month-pace")).toHaveCount(0);
   });
 });

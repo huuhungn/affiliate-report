@@ -134,7 +134,7 @@ export function wholeMonth(month: string) {
 /** Mọi tháng (YYYY-MM) mà khoảng ngày chạm tới, theo thứ tự; rỗng khi khoảng không hợp lệ. */
 export function monthsInRange(start: string, end: string) {
   const months: string[] = [];
-  if (!start || !end || start > end) return months;
+  if (!/^\d{4}-(0[1-9]|1[0-2])/.test(start) || !/^\d{4}-(0[1-9]|1[0-2])/.test(end) || start > end) return months;
   let [year, month] = start.slice(0, 7).split("-").map(Number);
   for (let current = start.slice(0, 7); current <= end.slice(0, 7); current = `${year}-${String(month).padStart(2, "0")}`) {
     months.push(current);

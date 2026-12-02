@@ -205,13 +205,13 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                           <Link key={month} className="button-link" href={`/targets/?month=${month}`}>Đặt mục tiêu {month.slice(5)}/{month.slice(0, 4)}</Link>
                         ))}
                       </div>
-                    ) : <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${rangeMonths[0] ?? filters.month}`}>Đặt mục tiêu</Link>}
+                    ) : <Link className={`button-link ${styles.targetAction}`} href={`/targets/?month=${rangeMonths[0] ?? filters.month}`}>{crossMonth ? `Đặt mục tiêu từ ${rangeMonths[0].slice(5)}/${rangeMonths[0].slice(0, 4)}` : "Đặt mục tiêu"}</Link>}
                   </>
                 ) : <span>Chủ sở hữu hoặc người vận hành sẽ đặt mục tiêu tháng.</span>}
               </div>
             )}
             <div className={styles.pace}>
-              <p className={styles.sectionLabel}>Nhịp cần duy trì</p>
+              {crossMonth ? null : <p className={styles.sectionLabel}>Nhịp cần duy trì</p>}
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" value={formatMoney(analytics.target?.projected_month_end)} />

@@ -304,6 +304,30 @@ def test_monthly_kpi_spanning_two_months_sums_targets_instead_of_reporting_one(t
     assert kpi[0]["actual_commission"] == total["actual_commission"]
 
 
+def test_monthly_kpi_with_a_month_that_has_no_row_in_scope_reports_no_target(tmp_path):
+    """A month in scope with neither a target nor an order has no KPI row at all.
+
+    It must still make the range total unknown, or "30 days" on the 1st of a month reports last
+    month's partial target as the whole range's.
+    """
+    client, engine = api(tmp_path)
+    july = [normalized(**{"ID đơn hàng": "O1", "Ngày đặt hàng": "20/07/2026 10:00:00"})]
+    import_rows(engine, filename="july.xlsx", file_bytes=b"july", account="CHIISTORE", rows=july)
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 7, 1), daily_target_commission=1000))
+
+    scope = {"account": "CHIISTORE", "start": "2026-07-13", "end": "2026-08-11"}
+    kpi = [item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"] if item["account"] == "CHIISTORE"]
+    assert len(kpi) == 1
+    assert kpi[0]["days_in_scope"] == 19
+    assert kpi[0]["monthly_target"] is None
+    assert kpi[0]["target_achievement"] is None
+
+    # An explicit month narrows the rows to that month on purpose, so its own target still counts.
+    month = [item for item in client.get("/api/v1/monthly-kpi", params={**scope, "month": "2026-07"}).json()["items"] if item["account"] == "CHIISTORE"]
+    assert month[0]["monthly_target"] == 19_000
+
+
 def test_monthly_kpi_without_target_for_every_month_in_scope_reports_no_target(tmp_path):
     """Thiếu KPI một tháng thì tổng mục tiêu là chưa xác định, không phải tổng mấy tháng có đặt."""
     client, engine = api(tmp_path)
