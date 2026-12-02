@@ -1,0 +1,6 @@
+overrides:
+  # @capacitor/cli (8.5.2, and still 9.0.0) requires tar ^7.5.3, but GHSA-25mm-r35j-6hgm is
+  # only fixed in tar 8.0.0, so Dependabot cannot raise it. The CLI only calls the promise
+  # form of tar.extract({ file, cwd }), which tar 8 keeps. package.json has the same override
+  # for npm, which CI uses. Drop both once @capacitor/cli depends on tar >= 8.
+  "@capacitor/cli>tar": ^8.0.4

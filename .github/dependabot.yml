@@ -1,0 +1,77 @@
+# Dependabot configuration.
+#
+# Version updates stay off (open-pull-requests-limit: 0), as they were before this file
+# existed: dependency bumps are made by hand and must pass the local gate in AGENTS.md.
+# Security updates still run for every entry below; that limit does not apply to them.
+#
+# Each entry groups its security updates, so a batch of advisories gives one job and one pull
+# request per directory instead of one per package. On 2026-12-01 five security update jobs
+# started in the same second (two for /android, two for /infra/cloudflare/pairing-relay, one
+# for /web), and all five failed.
+#
+# Why there are no ignore rules: the failed "Dependabot Updates" runs of 2026-12-01 all ended in
+# security_update_not_possible, because a parent package pins the vulnerable transitive package
+# below the fix (@capacitor/cli requires tar ^7.5.3, rimraf requires glob ^13, miniflare pins
+# undici 7.29.1, vitest 4.1.11 pins @vitest/mocker 4.1.11). Dependabot does not write
+# package manager overrides, so the fix is an override next to the lockfile
+# (android/package.json and android/pnpm-workspace.yaml, web/pnpm-workspace.yaml,
+# infra/cloudflare/pairing-relay/pnpm-workspace.yaml) or a bump of the parent. When that lands,
+# the alert closes and the job stops running. An ignore rule would also stop the job, but it
+# applies to security updates too and would hide the next fix for that package, so add one only
+# with a written reason next to it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    # Next.js static export, built into the Windows installer and the Android APK.
+    directory: /web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    # Capacitor shell. CI installs it with npm ci from package-lock.json;
+    # pnpm-lock.yaml is kept in step for local pnpm --dir android use.
+    directory: /android
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      android-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    # Cloudflare Worker for phone pairing (pnpm).
+    directory: /infra/cloudflare/pairing-relay
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      pairing-relay-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    # requirements.txt, requirements-api.txt (desktop) and requirements-android.txt (Chaquopy).
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
