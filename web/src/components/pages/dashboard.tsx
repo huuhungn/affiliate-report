@@ -107,7 +107,10 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
 
   const { overview, kpi, analytics, history, targets, dataRange } = data;
   const summary = analytics.summary;
-  const previous = analytics.previous_period?.summary;
+  // A partly imported previous range is no baseline: show which accounts are missing instead of a delta.
+  const previousPartial = analytics.previous_period?.partial ?? false;
+  const previous = previousPartial ? undefined : analytics.previous_period?.summary;
+  const missingPrevious = [...new Set(analytics.previous_period?.missing.map((gap) => directory.label(gap.account)))].join(", ");
   const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
@@ -151,7 +154,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
             <h2 id="today-pulse-title">Kết quả trong phạm vi đang xem</h2>
             <div className={styles.context} aria-label="Phạm vi so sánh">
               <strong>{selectedLabel}</strong>
-              <span>So với kỳ trước cùng độ dài</span>
+              <span>{previousPartial ? `Kỳ trước chưa nhập đủ: ${missingPrevious}` : "So với kỳ trước cùng độ dài"}</span>
             </div>
           </div>
           <div className={styles.headingAside}>
@@ -164,9 +167,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
         </div>
         <div className={styles.metricRail}>
-          <PulseMetric primary label="Hoa hồng thực tế" value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <PulseMetric primary label="Hoa hồng thực tế" value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="GMV thực tế" value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
-          <PulseMetric label="Đơn hàng" value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
+          <PulseMetric label="Đơn hàng" value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" value={formatMoney(summary.final_received)} delta={`Chênh ${formatMoney(summary.final_received_variance)}`} />
         </div>
       </section>

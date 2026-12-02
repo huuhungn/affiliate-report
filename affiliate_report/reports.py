@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import calendar
+import weakref
 from datetime import date, datetime, time, timedelta, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Engine
 
 from .db import accounts as account_registry
-from .db import import_batches, monthly_targets, order_line_versions
+from .db import import_batches, monthly_targets, order_line_versions, raw_import_rows
 
 
 MONTHLY_KPI_COLUMNS = [
@@ -75,10 +76,80 @@ def _current_rows(engine: Engine, accounts=None, start=None, end=None, statuses=
     return df
 
 
-def _has_current_rows(engine: Engine, accounts, start: date, end: date) -> bool:
-    stmt = select(order_line_versions.c.id).where(*_current_filters(accounts, start, end)).limit(1)
+# shortcut: per-process memo of every batch's (account, first, last) order day, keyed by the
+# (id, account, file_sha) list of import_batches (SQLite reuses a freed max id). Reading the raw rows costs ~0.6 s at 150k rows, and the
+# spans only change when a batch is added or removed (import, undo, sync, reset, account delete).
+# Store the span on import_batches instead if that first read ever gets too slow.
+_BATCH_SPANS: weakref.WeakKeyDictionary[Engine, tuple[tuple, list[tuple[str, date, date]]]] = weakref.WeakKeyDictionary()
+
+
+def _batch_spans(engine: Engine) -> list[tuple[str, date, date]]:
+    order_date = order_line_versions.c.order_date
+    stmt = (
+        select(import_batches.c.account, func.min(order_date), func.max(order_date))
+        .select_from(
+            raw_import_rows
+            .join(import_batches, import_batches.c.id == raw_import_rows.c.batch_id)
+            .join(order_line_versions, and_(
+                order_line_versions.c.business_key == raw_import_rows.c.business_key,
+                order_line_versions.c.is_current.is_(True),
+            ))
+        )
+        .where(order_date.is_not(None))
+        .group_by(import_batches.c.id, import_batches.c.account)
+    )
+    batches = select(import_batches.c.id, import_batches.c.account, import_batches.c.file_sha).order_by(import_batches.c.id)
     with engine.connect() as conn:
-        return conn.execute(stmt).first() is not None
+        revision = tuple(conn.execute(batches))
+        cached = _BATCH_SPANS.get(engine)
+        if cached is not None and cached[0] == revision:
+            return cached[1]
+        spans = [(str(account), pd.Timestamp(first).date(), pd.Timestamp(last).date()) for account, first, last in conn.execute(stmt)]
+        # An import or undo that lands between the two reads must not pin these spans to a stale key.
+        if tuple(conn.execute(batches)) == revision:
+            _BATCH_SPANS[engine] = (revision, spans)
+    return spans
+
+
+def import_coverage(engine: Engine, accounts: list[str], start: date, end: date) -> dict[str, list[tuple[date, date]]]:
+    """Days each account has imported data for, as merged (first, last) spans clipped to start..end.
+
+    A batch covers every day from its first to its last order date, quiet days included: an export
+    is a date-range download, so a day without orders inside it is a real zero, not a gap. Spans
+    come from raw_import_rows, which keeps every accepted row of every batch (order_line_versions
+    only records rows a batch inserted or changed), joined to the current version for the order
+    date. Undo and sync tombstones delete a batch's raw rows, so its span goes with it. Statuses
+    play no part. Every requested account is a key; one without coverage maps to [].
+
+    shortcut: an estimate, since the export's requested date range is not stored; one outlier
+    order date widens its batch's span. Store that range per batch if exact coverage ever matters.
+    """
+    coverage: dict[str, list[tuple[date, date]]] = {account: [] for account in accounts}
+    if not coverage or start > end:
+        return coverage
+    spans = sorted(
+        (account, max(first, start), min(last, end))
+        for account, first, last in _batch_spans(engine)
+        if account in coverage and first <= end and last >= start
+    )
+    for account, lo, hi in spans:
+        merged = coverage[account]
+        if merged and lo <= merged[-1][1] + timedelta(days=1):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return coverage
+
+
+def _coverage_gaps(spans: list[tuple[date, date]], start: date, end: date) -> list[tuple[date, date]]:
+    gaps, cursor = [], start
+    for lo, hi in spans:
+        if lo > cursor:
+            gaps.append((cursor, lo - timedelta(days=1)))
+        cursor = max(cursor, hi + timedelta(days=1))
+    if cursor <= end:
+        gaps.append((cursor, end))
+    return gaps
 
 
 def data_range(engine: Engine, accounts: list[str], statuses=None, search=None) -> dict[str, str | None]:
@@ -784,8 +855,7 @@ def analytics(
     if not 1 <= top <= 100:
         raise ValueError("top must be between 1 and 100")
     today = today or datetime.now(ZoneInfo("Asia/Bangkok")).date()
-    previous_summary = None
-    previous_range = None
+    previous_period = None
     if start and end:
         duration = (end - start).days + 1
         previous_end = start - timedelta(days=1)
@@ -794,11 +864,23 @@ def analytics(
         scope = _current_rows(engine, accounts, previous_start, end, statuses)
         current = _days_between(scope, start, end)
         previous_rows = _days_between(scope, previous_start, previous_end)
-        # A previous range that was never imported is "no comparison", not zero (PRODUCT.md).
-        # With a status filter, rows of other statuses still prove the range was imported.
-        if not previous_rows.empty or (statuses and _has_current_rows(engine, accounts, previous_start, previous_end)):
-            previous_summary = _summary(previous_rows)
-            previous_range = {"start": previous_start.isoformat(), "end": previous_end.isoformat()}
+        # A previous range that was never imported is "no comparison", not zero (PRODUCT.md), and
+        # one only partly imported must say which account days are missing instead of reading as
+        # a drop. Coverage comes from import batches, so a status filter cannot hide it.
+        scope_accounts = _active_account_codes(engine) if accounts is None else list(accounts)
+        coverage = import_coverage(engine, scope_accounts, previous_start, previous_end)
+        if any(coverage.values()):
+            missing = [
+                {"account": account, "start": lo.isoformat(), "end": hi.isoformat()}
+                for account, spans in coverage.items()
+                for lo, hi in _coverage_gaps(spans, previous_start, previous_end)
+            ]
+            previous_period = {
+                "range": {"start": previous_start.isoformat(), "end": previous_end.isoformat()},
+                "summary": _summary(previous_rows),
+                "partial": bool(missing),
+                "missing": missing,
+            }
     else:
         current = _current_rows(engine, accounts, start, end, statuses)
     summary = _summary(current)
@@ -812,7 +894,7 @@ def analytics(
             "top": top,
         },
         "summary": summary,
-        "previous_period": None if previous_summary is None else {"range": previous_range, "summary": previous_summary},
+        "previous_period": previous_period,
         "target": _target_snapshot(engine, accounts, start, end, statuses, int(summary["actual_commission"]), today),
         "trend": _trend(current, group_by),
         "status_breakdown": _breakdown(current, "status", "status"),

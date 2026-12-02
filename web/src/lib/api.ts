@@ -500,7 +500,13 @@ export type AnalyticsResponse = {
     top: number;
   };
   summary: AnalyticsSummary;
-  previous_period: { range: { start: string; end: string }; summary: AnalyticsSummary } | null;
+  // partial: some scope account has days in the range that were never imported (listed in missing).
+  previous_period: {
+    range: { start: string; end: string };
+    summary: AnalyticsSummary;
+    partial: boolean;
+    missing: { account: string; start: string; end: string }[];
+  } | null;
   target: {
     monthly_target: number | null;
     actual_commission: number;
