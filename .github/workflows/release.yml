@@ -505,15 +505,20 @@ jobs:
               $rollbackVerify = Join-Path $env:RUNNER_TEMP "rollback-feed-verify"
               New-Item -ItemType Directory -Path $rollbackVerify -Force | Out-Null
               $rollbackReady = $false
-              for ($attempt = 1; $attempt -le 12 -and !$rollbackReady; $attempt++) {
+              # Same wait as the forward check (raw.githubusercontent.com caches for up to 300 s), and the
+              # legacy addresses that v2.0.26 - v2.3.0 read must serve the restored feed too.
+              for ($attempt = 1; $attempt -le 32 -and !$rollbackReady; $attempt++) {
                 try {
-                  Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$feedRepo/main/stable.json?rollback=$rollbackCommit&attempt=$attempt" -OutFile (Join-Path $rollbackVerify "stable.json")
-                  Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$feedRepo/main/stable.json.sig?rollback=$rollbackCommit&attempt=$attempt" -OutFile (Join-Path $rollbackVerify "stable.json.sig")
-                  $rollbackReady = ((Get-FileHash -Algorithm SHA256 (Join-Path $rollbackVerify "stable.json")).Hash -eq $previousManifestHash) -and ((Get-FileHash -Algorithm SHA256 (Join-Path $rollbackVerify "stable.json.sig")).Hash -eq $previousSignatureHash)
+                  $rollbackReady = $true
+                  foreach ($rollbackFeedRepo in @($feedRepo) + $legacyFeedRepos) {
+                    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$rollbackFeedRepo/main/stable.json?rollback=$rollbackCommit&attempt=$attempt" -OutFile (Join-Path $rollbackVerify "stable.json")
+                    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$rollbackFeedRepo/main/stable.json.sig?rollback=$rollbackCommit&attempt=$attempt" -OutFile (Join-Path $rollbackVerify "stable.json.sig")
+                    if ((Get-FileHash -Algorithm SHA256 (Join-Path $rollbackVerify "stable.json")).Hash -ne $previousManifestHash -or (Get-FileHash -Algorithm SHA256 (Join-Path $rollbackVerify "stable.json.sig")).Hash -ne $previousSignatureHash) { $rollbackReady = $false }
+                  }
                 } catch {
                   $rollbackReady = $false
                 }
-                if (!$rollbackReady) { Start-Sleep -Seconds 5 }
+                if (!$rollbackReady) { Start-Sleep -Seconds 10 }
               }
               if (!$rollbackReady) { throw "Live raw feed rollback verification failed" }
             } catch {

@@ -85,7 +85,8 @@ Which installed versions can still update themselves (checked against the tags o
 
 | Installed version | Auto-update | Why |
 |---|---|---|
-| v1.0.0 - v1.1.1 | No | No updater. |
+| v1.0.0 - v1.1.0 | No | No updater. |
+| v1.1.1 | No, stuck | Reads the GitHub API `releases/latest` of `anhtahaylove/tiktok-affiliate-report` and looks for `TikTokAffiliateReportSetup-v*.exe` (`tiktok_affiliate_report/updater.py:66` at v1.1.1); current releases ship `AffiliateReportSetup-*`. |
 | v1.2.0 - v2.0.10 | No, stuck | Feed `anhtahaylove/tiktok-affiliate-report-updates` was deleted (404). |
 | v2.0.11 - v2.0.24 | No, stuck | `INSTALLER_RE` only accepts `TikTokAffiliateReportSetup-*`, so the renamed installer is refused. |
 | v2.0.25 | No, stuck | The manifest check accepts the new name, but the install helper still requires `TikTokAffiliateReportSetup-*` (`tiktok_affiliate_report/updater.py:673` at v2.0.25). |
