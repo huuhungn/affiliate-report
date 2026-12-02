@@ -169,6 +169,10 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert '"https://github.com/$legacyRepo/releases/download/$tag/$asset"' in workflow
     assert '"https://raw.githubusercontent.com/$legacyRepo/main/$($feedFile)?commit=$cacheBust&attempt=$attempt"' in workflow
     assert "$localHash -ne $publicHash -or $localHash -ne $legacyHash" in workflow
+    # The redirect probe must run before the first public mutation, not after the feed push.
+    probe = workflow.index('$legacyTarget = gh api "repos/$legacyRepo" --jq .full_name')
+    assert probe < workflow.index("gh release edit $tag --repo $repo --draft=false --prerelease")
+    assert "$legacyTarget -ne $repo" in workflow
     for smoke in ("windows-installer-smoke.yml", "windows-updater-ui-smoke.yml"):
         smoke_text = Path(".github/workflows", smoke).read_text(encoding="utf-8")
         assert "PUBLIC_UPDATE_REPO: huuhungn/affiliate-report" in smoke_text

@@ -212,6 +212,7 @@ def download_latest_update(
     data_dir: Path,
     *,
     current_version: str = APP_VERSION,
+    expected_version: str | None = None,
     token: str | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
@@ -219,6 +220,10 @@ def download_latest_update(
     latest = _parse_version(str(manifest["version"]))
     if latest <= _parse_version(current_version):
         raise UpdateError("Ứng dụng đang ở phiên bản mới nhất.")
+    # The feed is read again here and may come from another source than the check the owner
+    # confirmed; never install a different version than the one shown in the confirmation.
+    if expected_version is not None and latest != _parse_version(expected_version):
+        raise UpdateError("Bản cập nhật vừa thay đổi trong lúc tải; hãy kiểm tra lại rồi cập nhật.")
 
     version = ".".join(map(str, latest))
     installer = manifest["installer"]

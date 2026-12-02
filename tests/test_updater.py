@@ -1538,3 +1538,15 @@ def test_ten_installer_chi_khai_o_dung_mot_cho():
     so_lan = nguon.count("AffiliateReportSetup")
     assert so_lan == 1, f"tên installer phải khai đúng một lần trong INSTALLER_RE, đang có {so_lan}"
     assert "INSTALLER_RE.fullmatch(installer_path.name)" in nguon, "chỗ kiểm trước khi chạy phải dùng chung INSTALLER_RE"
+
+
+def test_download_refuses_a_version_other_than_the_one_the_owner_confirmed(monkeypatch, tmp_path):
+    manifest, signature, installer = stable_feed()
+    install_feed(monkeypatch, manifest, signature, installer)
+
+    with pytest.raises(updater.UpdateError, match="vừa thay đổi"):
+        updater.download_latest_update(tmp_path, current_version="1.1.1", expected_version="1.2.2")
+    assert not (tmp_path / "updates").exists()
+
+    downloaded = updater.download_latest_update(tmp_path, current_version="1.1.1", expected_version="1.2.1")
+    assert downloaded["version"] == "1.2.1"
