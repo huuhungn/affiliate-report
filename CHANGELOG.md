@@ -1,5 +1,47 @@
 # Changelog
 
+## v2.4.0 - 2026-12-02
+
+**A fair comparison with the previous period.** The change against the previous period is now
+shown only when every account in the viewed scope was imported for that whole period. When some
+are not, the dashboard and Analytics say the previous period was not fully imported, in a neutral
+tone, instead of showing a misleading rise or drop. The dashboard names the accounts with a gap,
+and when at least one account was fully imported, a link next to them compares only those
+accounts with the same dates and filters in one click. On a computer the list of accounts stays
+on one line with the full list in a tooltip; on a touch screen it wraps in full.
+
+**Targets across several months.** When the viewed dates cross a month boundary, for example the
+30-day quick range, the dashboard shows the progress of the whole range's target, labelled with
+the number of months it covers, and the copied summary states the same target. When a month of
+the range has no target yet, the panel links to that month so it can be set. The month-end
+forecast and pace rows are shown only when the dates stay inside one month.
+
+**Summaries that say what is missing.** The copied summary now ends by naming accounts in scope
+that were never imported, and accounts whose last import is more than three days old, with the
+time of that import.
+
+**Update channel.** Updates now come from `huuhungn/affiliate-report`, where the project lives
+now. The previous addresses are kept as fallbacks, checked against the same signed feed. Every
+download is still verified against the pinned signing key, and the release process confirms that
+the old addresses serve the same signed files before it promotes a release.
+
+**Fixes.**
+
+- Import times are stored as UTC on every path (files, phone imports and data received by sync)
+  and returned with an explicit offset, so a machine that receives an import by sync shows the
+  same time as the one that made it. Upload and undo results now carry the import time too.
+- A range with no target and no orders in one of its months no longer reports only the other
+  months' target as the whole range's target.
+- Selecting some accounts now counts a month where all of them have a target but none has an
+  order yet.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+- On servers that use PostgreSQL with a session time zone other than UTC, imports recorded before
+  this version keep the time they were stored with; they are not converted.
+
 ## v2.3.0 - 2026-12-02
 
 **Click a number to see the orders behind it.** Every period on the commission trend chart
