@@ -452,6 +452,11 @@ def test_v207_release_candidate_and_public_updater_ui_workflows_are_fail_closed(
     assert 'getByRole("button", { name: `Cài bản ${currentVersion}` })' in browser_smoke
     assert 'getByRole("button", { name: "Cài bản cập nhật" })' in browser_smoke
     assert 'phase !== "installed"' in browser_smoke
+    # v2.0.x ends the completion text with a period; from v2.2.0 it is a title without one. The smoke
+    # reads the page of either version, so it must wait for the part both share.
+    update_settings = Path("web/src/components/pages/update-settings.tsx").read_text(encoding="utf-8")
+    assert "title: `Đã cài xong bản ${targetVersion" in update_settings
+    assert "getByText(`Đã cài xong bản ${currentVersion}`, { exact: false })" in browser_smoke
     assert "observeUpdaterTransition" in browser_smoke
     assert 'progress.phase === "failed"' in browser_smoke
     assert "Updater never produced an observable application disconnect." in browser_smoke
