@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.exc import OperationalError
 
+import affiliate_report.imports as imports_module
 from affiliate_report.db import import_batches, import_rows, order_line_versions, raw_import_rows
-from affiliate_report.imports import undo_import
+from affiliate_report.imports import import_changes, undo_import
 from affiliate_report.reports import analytics
 from tests.test_api import api, normalized
 from tests.test_api_auth import login, oidc_api
@@ -198,6 +200,31 @@ def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_pat
     # A missing or undone batch answers 404 before the account check (owner decision Q4).
     assert client.get(f"/api/v1/imports/{undone}/changes").status_code == 404
     assert client.get("/api/v1/imports/999999/changes").status_code == 404
+
+
+def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(tmp_path, monkeypatch):
+    # Undo plus a new import for another account between the batch read and the version reads
+    # reuses the id on SQLite; the answer must still describe only the batch it started with.
+    _, engine = api(tmp_path)
+    target = batch(engine, "a", [line("O1")])
+    writer = create_engine(engine.url, connect_args={"timeout": 0.2})
+    read_sql = imports_module.pd.read_sql
+    swaps = []
+
+    def read_sql_after_swap(*args, **kwargs):
+        if not swaps:
+            try:
+                undo_import(writer, target, f"HOAN TAC {target}")
+                swaps.append(batch(writer, "b", [line("O7", gmv="555.000", account="EMLINHNOIY")], account="EMLINHNOIY"))
+            except OperationalError:
+                swaps.append(None)  # the reader's snapshot held the writer off
+        return read_sql(*args, **kwargs)
+
+    monkeypatch.setattr(imports_module.pd, "read_sql", read_sql_after_swap)
+    body = import_changes(engine, target)
+
+    assert body["account"] == "CHIISTORE"
+    assert body["inserted"] == {"lines": 1, "actual_commission": 20000, "actual_gmv": 100000, "gross_gmv": 100000, "initial_commission": 20000, "final_received": 7000}
 
 
 def test_changes_recheck_the_account_of_the_computed_batch(tmp_path, monkeypatch):

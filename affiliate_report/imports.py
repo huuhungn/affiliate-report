@@ -118,6 +118,13 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
         .scalar_subquery()
     )
     with engine.connect() as conn:
+        # One snapshot for the batch row and both version reads: otherwise an undo plus a new import
+        # in between (SQLite reuses a freed id) mixes two batches. pysqlite starts no transaction for
+        # SELECT on its own, and PostgreSQL's default READ COMMITTED takes a snapshot per statement.
+        if conn.dialect.name == "sqlite":
+            conn.exec_driver_sql("BEGIN")
+        else:
+            conn.execution_options(isolation_level="REPEATABLE READ")
         batch = _batch(conn, batch_id)
         new_rows = pd.read_sql(
             select(*(new.c[name] for name in names), new.c.business_key, new.c.is_current).where(new.c.batch_id == batch_id),
