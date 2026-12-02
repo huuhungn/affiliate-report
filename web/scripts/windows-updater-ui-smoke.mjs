@@ -64,7 +64,7 @@ async function observeUpdaterTransition(timeoutMs = 300_000) {
         });
         if (response.ok) {
           const progress = await response.json();
-          if (progress.phase === "failed") {
+          if (progress.phase === "failed" || progress.error) {
             throw new Error(`Updater reported failure: ${progress.error || "unknown error"} ${progress.error_action || ""}`.trim());
           }
           if (disconnectedAt !== null && progress.phase === "installed" && progress.current_version === currentVersion) {
@@ -92,6 +92,10 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 let step = "open-update-page";
 
+// Every page since v2.0.29 marks the failed state on .update-state and announces each updater problem as an alert;
+// the message tone is not enough, because an installed update with an error is only a warning.
+const failureUi = ".update-state[data-tone='danger'], .update-message[role='alert']";
+
 try {
   await page.goto(`${baseUrl}/settings/update/`, { waitUntil: "domcontentloaded" });
   step = "check-update";
@@ -104,12 +108,15 @@ try {
   if (previousVisible < 1) throw new Error("Previous version is not visible before update.");
 
   step = "start-install-from-ui";
+  await page.evaluate(() => { document.documentElement.dataset.updaterSmoke = "previous"; });
   await installButton.click();
   await page.getByRole("button", { name: "Cài bản cập nhật" }).click();
 
   step = "wait-for-real-reconnect";
   const connectionEvidence = await observeUpdaterTransition();
-  await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).first().waitFor({
+  // The previous page reloads itself after success; losing the marker shows that reload happened.
+  await page.locator(`html:not([data-updater-smoke]), ${failureUi}`).first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).or(page.locator(failureUi)).first().waitFor({
     state: "visible",
     timeout: 90_000,
   });
@@ -129,9 +136,8 @@ try {
   if (!targets.items.some((item) => item.account === "UPDATER_SMOKE" && Number(item.daily_target_commission) === 246813579)) {
     throw new Error("Marker target is missing after updater reconnect.");
   }
-  if (await page.locator(".update-message[data-tone='danger']").count()) {
-    throw new Error("Updater UI exposed a public error after reconnect.");
-  }
+  const problems = await page.locator(failureUi).allInnerTexts();
+  if (problems.length) throw new Error(`Updater UI exposed a public error after reconnect. ${problems.join(" | ")}`);
 
   await page.screenshot({ path: join(evidenceDir, "updater-ui-success.png"), fullPage: true });
   await writeFile(join(evidenceDir, "summary.json"), JSON.stringify({

@@ -225,6 +225,14 @@ try {
     } while ($orphanWait.ElapsedMilliseconds -lt 30000)
     if ($orphanBootstraps.Count -ne 0) { throw 'Updater bootstrap process was not cleaned up within 30s.' }
 
+    # Once the target version answers, the progress API reports a clean install even when the bootstrap recorded an
+    # error in a phase other than failed (such as a late restart). The raw file keeps it and is final now that the
+    # bootstrap has exited.
+    $status = Get-Content -LiteralPath (Join-Path $dataDir 'update-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($status.phase -ne 'installed' -or $status.error) {
+        throw "Updater status file did not record a clean install (phase: $($status.phase)). See diagnostic-update-status.json."
+    }
+
     @"
 ## Public updater UI smoke
 - Upgrade: $PreviousVersion -> $CurrentVersion
