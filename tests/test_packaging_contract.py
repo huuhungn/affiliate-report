@@ -222,6 +222,13 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert 'https://raw.githubusercontent.com/$rollbackFeedRepo/main/stable.json.sig?' in rollback_check
     assert '-ne $previousManifestHash -or' in rollback_check
     assert '-ne $previousSignatureHash) { $rollbackReady = $false }' in rollback_check
+    # Every attempt starts optimistic, then any mismatch or error on any address makes it fail, and
+    # a final failure is reported as a rollback error rather than swallowed.
+    attempt_catch = rollback_check.index('} catch {')
+    assert rollback_check.index('$rollbackReady = $true') < rollback_check.index('foreach ($rollbackFeedRepo') < attempt_catch
+    assert rollback_check.index('$rollbackReady = $false', attempt_catch) < rollback_check.index('Start-Sleep -Seconds 10')
+    assert 'if (!$rollbackReady) { throw "Live raw feed rollback verification failed" }' in workflow
+    assert '$rollbackErrors.Add("live feed verification: $($_.Exception.Message)")' in workflow
     assert 'Private release rollback verification failed' in workflow
     assert 'Public release rollback verification failed' in workflow
     assert 'gh release edit $previousLatestTag --repo $repo --latest' in workflow
