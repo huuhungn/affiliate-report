@@ -1,1 +1,1 @@
-{"key_id":"tiktok-report-updates-2026-08","signature":"L+7C4vMJxrroFskarhCCQaapw9lsMcR+9aw5CNqf21+OUy2nvIRHVwSEJJIXaJbbB3jsylb4+61J6nb9QB/CDw=="}
+{"key_id":"tiktok-report-updates-2026-08","signature":"bbhvmu1xLb6V2euosZFyHVquwKqCL7av0a4lMivZBOxQmr1987F/eJ8X88IGBC+o/BBz4X1FVOYFynGoeNEwAw=="}
