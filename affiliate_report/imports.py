@@ -9,15 +9,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import delete, exists, func, select, update
+import pandas as pd
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.engine import Engine
 
 from .db import import_batches, order_line_versions, raw_import_rows, record_sync_tombstone
-from .reports import utc_isoformat
+from .reports import REPORT_COLUMNS, _summary, utc_isoformat
 from .reset_data import backup_sqlite_before_change
 
 UNDO_CONFIRMATION_PREFIX = "HOAN TAC"
 _KEY_CHUNK = 500
+CHANGE_MONEY_KEYS = ("actual_commission", "actual_gmv", "gross_gmv", "initial_commission", "final_received")
 
 
 def undo_confirmation_phrase(batch_id: int) -> str:
@@ -96,6 +98,69 @@ def undo_preview(engine: Engine, batch_id: int) -> dict[str, Any]:
             f"Đây không phải lần nhập mới nhất của {batch['account']}; còn {newer_batches} lần nhập mới hơn. "
             "Hoàn tác chỉ gỡ đúng các phiên bản của lần nhập này, số liệu hiện tại do lần nhập mới hơn quyết định."
         ),
+    }
+
+
+def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
+    """What one import changed, measured against the versions still on record.
+
+    Each line's predecessor is its highest earlier version that still exists, so after an undo the
+    answer is relative to what remains; such lines are counted in `lines_with_undone_predecessor`.
+    Money comes from `reports._summary`, the same function the KPI cards use.
+    """
+    new = order_line_versions.alias("new")
+    prev = order_line_versions.alias("prev")
+    earlier = order_line_versions.alias("earlier")
+    names = [column.name for column in REPORT_COLUMNS]
+    predecessor = (
+        select(func.max(earlier.c.version))
+        .where(earlier.c.business_key == new.c.business_key, earlier.c.version < new.c.version)
+        .scalar_subquery()
+    )
+    with engine.connect() as conn:
+        batch = _batch(conn, batch_id)
+        new_rows = pd.read_sql(
+            select(*(new.c[name] for name in names), new.c.business_key, new.c.is_current).where(new.c.batch_id == batch_id),
+            conn,
+        )
+        prev_rows = pd.read_sql(
+            select(*(prev.c[name] for name in names), prev.c.business_key)
+            .select_from(new.join(prev, and_(prev.c.business_key == new.c.business_key, prev.c.version == predecessor)))
+            .where(new.c.batch_id == batch_id),
+            conn,
+        )
+
+    is_update = new_rows["business_key"].isin(set(prev_rows["business_key"]))
+    inserted, updated = new_rows[~is_update], new_rows[is_update]
+    pairs = updated[["business_key", "status", "version"]].merge(
+        prev_rows[["business_key", "status", "version"]], on="business_key", suffixes=("", "_prev")
+    )
+    moved = pairs[pairs["status"] != pairs["status_prev"]]
+    transitions = sorted(
+        (
+            {"from": str(before), "to": str(after), "lines": int(lines)}
+            for (before, after), lines in moved.groupby(["status_prev", "status"]).size().items()
+        ),
+        key=lambda item: (-item["lines"], item["from"], item["to"]),
+    )
+    # A version gap, or a first remaining version above 1, means an earlier batch was undone.
+    undone_predecessor = int((pairs["version"] - pairs["version_prev"] > 1).sum()) + int((inserted["version"] > 1).sum())
+    inserted_money, updated_money, prev_money = _summary(inserted), _summary(updated), _summary(prev_rows)
+
+    return {
+        "batch_id": batch_id,
+        "account": batch["account"],
+        "filename": batch["filename"],
+        "created_at": utc_isoformat(batch["created_at"]),
+        "inserted": {"lines": len(inserted), **{key: inserted_money[key] for key in CHANGE_MONEY_KEYS}},
+        "updated": {
+            "lines": len(updated),
+            "delta": {key: updated_money[key] - prev_money[key] for key in CHANGE_MONEY_KEYS},
+        },
+        "status_transitions": transitions,
+        "unchanged_lines": int(batch["unchanged"] or 0),
+        "still_current_lines": int(new_rows["is_current"].astype(bool).sum()),
+        "lines_with_undone_predecessor": undone_predecessor,
     }
 
 
