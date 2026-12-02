@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
+from sqlalchemy import update
 
 from affiliate_report.accounts import create_account
-from affiliate_report.db import get_engine, import_rows, init_db
+from affiliate_report.db import get_engine, import_batches, import_rows, init_db, order_line_versions
 from affiliate_report.imports import order_line_history, undo_import, undo_preview
 from affiliate_report.parser import EXPECTED_HEADERS, normalize_row
 from affiliate_report.reports import orders, overview
@@ -120,3 +123,43 @@ def test_order_line_history_shows_every_version_with_its_import(tmp_path):
     assert [item["is_current"] for item in history] == [True, False]
     assert [item["gmv"] for item in history] == [200000, 100000]
     assert [item["filename"] for item in history] == ["b.xlsx", "a.xlsx"]
+
+
+def test_undo_preview_and_line_history_golden_outputs(tmp_path):
+    # Frozen before the import-changes summary reused these tables; any helper refactor must keep them.
+    e = engine(tmp_path)
+    b1 = import_rows(e, filename="affiliate_orders_1.xlsx", file_bytes=b"1", account="CHIISTORE", rows=[raw_row("O1", status="Đang chờ"), raw_row("O2")])
+    b2 = import_rows(e, filename="affiliate_orders_2.xlsx", file_bytes=b"2", account="CHIISTORE", rows=[
+        raw_row("O1", status="Không đủ điều kiện"),
+        raw_row("O2"),
+        raw_row("O3", gmv="50.000", commission="5.000"),
+    ])
+    fixed = datetime(2026, 12, 1, 3, 10)
+    with e.begin() as conn:
+        conn.execute(update(import_batches).values(created_at=fixed))
+        conn.execute(update(order_line_versions).values(created_at=fixed))
+    created_at = "2026-12-01T03:10:00+00:00"
+
+    assert undo_preview(e, b1["batch_id"]) == {
+        "batch_id": b1["batch_id"], "account": "CHIISTORE", "filename": "affiliate_orders_1.xlsx",
+        "created_at": created_at, "uploaded_by_label": None, "is_latest": False, "newer_batches": 1,
+        "removed_versions": 2, "removed_raw_rows": 2, "removed_lines": 1, "restored_lines": 0,
+        "confirmation": f"HOAN TAC {b1['batch_id']}",
+        "warning": "Đây không phải lần nhập mới nhất của CHIISTORE; còn 1 lần nhập mới hơn. Hoàn tác chỉ gỡ đúng các phiên bản "
+        "của lần nhập này, số liệu hiện tại do lần nhập mới hơn quyết định.",
+    }
+    assert undo_preview(e, b2["batch_id"]) == {
+        "batch_id": b2["batch_id"], "account": "CHIISTORE", "filename": "affiliate_orders_2.xlsx",
+        "created_at": created_at, "uploaded_by_label": None, "is_latest": True, "newer_batches": 0,
+        "removed_versions": 2, "removed_raw_rows": 3, "removed_lines": 1, "restored_lines": 1,
+        "confirmation": f"HOAN TAC {b2['batch_id']}", "warning": None,
+    }
+    line = {
+        "account": "CHIISTORE", "order_id": "O1", "sku_id": "S1", "gmv": 100000, "units_sold": 2, "units_refunded": 0,
+        "estimated_commission": 10000, "final_received": None, "order_date": datetime(2026, 3, 1, 8, 0),
+        "settlement_date": None, "recorded_at": fixed, "uploaded_by_label": None,
+    }
+    assert order_line_history(e, raw_row("O1")["business_key"]) == [
+        {"version": 2, "is_current": True, **line, "status": "ineligible", "batch_id": b2["batch_id"], "filename": "affiliate_orders_2.xlsx"},
+        {"version": 1, "is_current": False, **line, "status": "pending", "batch_id": b1["batch_id"], "filename": "affiliate_orders_1.xlsx"},
+    ]
