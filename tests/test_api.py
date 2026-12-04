@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 import affiliate_report.api as api_module
 import affiliate_report.reset_data as reset_data_module
-from affiliate_report.accounts import create_account
+from affiliate_report.accounts import create_account, list_accounts
 from affiliate_report.api import create_app
 from affiliate_report.db import (
     accounts,
@@ -878,6 +878,18 @@ def test_create_account_with_space_in_code_returns_pydantic_array_detail(tmp_pat
     response = client.post("/api/v1/accounts", json={"code": "bad code", "display_name": "X"})
     assert response.status_code == 422
     assert isinstance(response.json()["detail"], list)
+
+
+def test_create_account_rejects_letters_that_only_uppercase_to_ascii(tmp_path):
+    # "ß".upper() is "SS" and "ı".upper() is "I", so only the raw-input pattern on AccountCreate
+    # rejects these codes. Pydantic 1 (the Android pins) ignores Field(pattern=...), and the
+    # phone used to create STRASSE and ID where the PC answered 422.
+    client, engine = api(tmp_path)
+    for code in ("straße", "ıd"):
+        response = client.post("/api/v1/accounts", json={"code": code, "display_name": "X"})
+        assert response.status_code == 422
+        assert isinstance(response.json()["detail"], list)
+    assert {account["code"] for account in list_accounts(engine)} == {"CHIISTORE", "EMLINHNOIY", "THAOBRA"}
 
 
 def test_create_account_accepts_period_in_code(tmp_path):

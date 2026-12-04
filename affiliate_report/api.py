@@ -270,13 +270,19 @@ class SyncImportRequest(BaseModel):
     conflict_resolutions: dict[str, Literal["local", "incoming"]] = Field(default_factory=dict)
 
 
+# Pydantic 1 (Android) names this constraint regex= and silently ignores pattern=.
+_ACCOUNT_CODE_PATTERN: dict[str, Any] = {
+    "pattern" if AliasChoices is not None else "regex": r"^[A-Za-z0-9_.-]+$",
+}
+
+
 class AccountCreate(BaseModel):
     # Cố ý KHÔNG dùng chung pattern với ACCOUNT_CODE_RE (accounts.py): pattern này kiểm giá trị
     # người dùng gõ THÔ, trước khi _normalize_code chạy .upper(), nên phải chấp nhận cả chữ
     # thường (vd. gõ "sarah.reign"). ACCOUNT_CODE_RE lại được _sanitize_view_filters dùng để
     # kiểm giá trị filter thô theo kiểu ngược lại — chỉ chấp nhận chữ hoa để tự chặn "all" viết
     # thường lọt qua so sánh case-sensitive "!= 'ALL'". Gộp hai pattern từng làm "all" lọt qua.
-    code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    code: str = Field(min_length=1, max_length=64, **_ACCOUNT_CODE_PATTERN)
     display_name: str = Field(min_length=1, max_length=128)
     display_order: int | None = Field(default=None, ge=0, le=1_000_000)
 
