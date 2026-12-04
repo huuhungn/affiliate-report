@@ -116,6 +116,19 @@ try {
   const connectionEvidence = await observeUpdaterTransition();
   // The previous page reloads itself after success; losing the marker shows that reload happened.
   await page.locator(`html:not([data-updater-smoke]), ${failureUi}`).first().waitFor({ state: "attached", timeout: 90_000 });
+  // Pages up to v2.4.0 stop following the update when the app exits while their last poll still saw the download,
+  // and show the generic connection error instead. The API above already reported a clean install, so that error is
+  // stale: reload once, then the installed page must pass every check below.
+  const staleOffline = "Không thể kết nối với ứng dụng để kiểm tra cập nhật.";
+  let reloadedByHarness = false;
+  if (await page.locator("html[data-updater-smoke]").count() && !(await page.locator(".update-state[data-tone='danger']").count())) {
+    const alerts = await page.locator(".update-message[role='alert']").allInnerTexts();
+    if (alerts.length > 0 && alerts.every((text) => text.includes(staleOffline))) {
+      reloadedByHarness = true;
+      console.log("The previous page lost the fast update (plan item K); reloading it once.");
+      await page.reload({ waitUntil: "domcontentloaded" });
+    }
+  }
   await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).or(page.locator(failureUi)).first().waitFor({
     state: "visible",
     timeout: 90_000,
@@ -149,6 +162,7 @@ try {
     disconnect_observed: true,
     reconnect: true,
     ...connectionEvidence,
+    previous_page_reloaded_by_harness: reloadedByHarness,
     marker_preserved: true,
   }, null, 2));
 } catch (reason) {
