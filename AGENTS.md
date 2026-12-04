@@ -133,6 +133,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `update-ui.spec.ts` — quét từng trạng thái updater (nơi lỗi v2.1.2 thật sự sống)
 - `import-guidance.spec.ts` — export guide and post-import notice states (1440/1024/390/320 px)
 - `compare-imported.spec.ts` — partly imported comparison link, truncated missing list, touch wrap (1440/1024/768/390/320 px)
+- `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
 
 Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
 thì phải tự quét trạng thái đó.

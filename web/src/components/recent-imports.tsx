@@ -1,21 +1,52 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { ImportHistoryRow } from "@/lib/api";
-import { FileClock, RotateCcw } from "lucide-react";
+import { ChevronDown, FileClock, RotateCcw } from "lucide-react";
 import { formatDateTime, integer } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
+import { LoadedImportChanges } from "@/components/import-change-summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "@/components/pages/imports.module.css";
 
+function HistoryChanges({ batchId, filename, revision }: { batchId: number; filename: string; revision: string }) {
+  // Mounted on first open only, so collapsed rows never call the API.
+  const [opened, setOpened] = useState(false);
+  return (
+    <details className={styles.changeDetails} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary>Xem thay đổi<span className="sr-only"> của {filename}</span><ChevronDown className={styles.guideChevron} size={16} aria-hidden="true" /></summary>
+      {opened ? <LoadedImportChanges batchId={batchId} revision={revision} /> : null}
+    </details>
+  );
+}
+
 export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistoryRow[]; directory: AccountDirectory; onUndo?: (row: ImportHistoryRow) => void }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  const batchList = rows.map((row) => row.id).join(",");
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    // Rows and expanded change summaries resize the children, not the capped list, so watch both.
+    // 1 px of slack: fractional zoom can round scrollHeight up on a list that does not scroll.
+    const observer = new ResizeObserver(() => setScrollable(list.scrollHeight > list.clientHeight + 1));
+    observer.observe(list);
+    for (const child of Array.from(list.children)) observer.observe(child);
+    return () => observer.disconnect();
+  }, [rows]);
   return (
     <section className={styles.historyPanel} id="recent-imports" aria-labelledby="recent-imports-title">
       <div className={styles.sectionHeading}>
         <div><p className="section-label">Lịch sử nhập dữ liệu</p><h2 id="recent-imports-title">Các lần nhập gần đây</h2></div>
         <span className={styles.historyCount}>{integer.format(rows.length)} lần</span>
       </div>
-      {/* The list scrolls once it outgrows its max-height; on the dashboard it has no buttons, so it must take focus itself. */}
-      <div className={styles.historyList} role="region" aria-label="Danh sách các lần nhập, có thể cuộn" tabIndex={0}>
+      {/* Only a list that actually scrolls needs its own tab stop, so keyboard users can scroll it (#69). */}
+      <div
+        ref={listRef}
+        className={styles.historyList}
+        data-testid="import-history-list"
+        {...(scrollable ? { role: "region", "aria-label": "Danh sách các lần nhập, có thể cuộn", tabIndex: 0 } : {})}
+      >
         {rows.length ? rows.map((item) => (
           <article className={`${styles.historyItem} import-item`} key={item.id}>
             <div className={styles.historyIcon}><FileClock size={18} aria-hidden="true" /></div>
@@ -31,6 +62,8 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
                 <div><dt>Trùng</dt><dd>{integer.format(item.unchanged)}</dd></div>
                 <div data-tone={item.rejected ? "danger" : undefined}><dt>Lỗi</dt><dd>{integer.format(item.rejected)}</dd></div>
               </dl>
+              {/* An import or undo changes the list and can change these answers, so open rows refetch. */}
+              <HistoryChanges batchId={item.id} filename={item.filename} revision={batchList} />
             </div>
             {onUndo ? <button type="button" className={styles.undoButton} onClick={() => onUndo(item)}><RotateCcw size={16} aria-hidden="true" /> Hoàn tác lần nhập này</button> : null}
           </article>

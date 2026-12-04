@@ -133,6 +133,20 @@
 .resultHeading strong { min-width: 0; overflow-wrap: anywhere; }
 .rejectedDetails summary { cursor: pointer; color: var(--warning-text); font-size: 0.8rem; font-weight: 750; }
 .rejectedDetails ul { margin: 8px 0 0; padding-left: 20px; color: var(--ink-soft); font-size: 0.8rem; }
+
+/* Import change summary (result rows and history rows) */
+.changeSummary { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
+.changeSummary p { margin: 0; }
+.changeSummary strong { color: var(--ink); }
+.changeLines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.changeNote { color: var(--warning-text); }
+.changeError,
+.changeLoading { margin: 0; color: var(--ink-soft); font-size: 0.8rem; line-height: 1.45; }
+.changeError { color: var(--danger); }
+.changeDetails { min-width: 0; }
+.changeDetails summary { display: inline-flex; min-height: var(--touch-target); align-items: center; gap: 6px; cursor: pointer; color: var(--accent-strong); font-size: 0.78rem; font-weight: 750; list-style: none; }
+.changeDetails summary::-webkit-details-marker { display: none; }
+.changeDetails[open] .guideChevron { transform: rotate(180deg); }
 .postActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .postActions a { margin-top: 0; }
 

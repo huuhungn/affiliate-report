@@ -47,7 +47,7 @@ from .auth import AuthService, AuthSettings, Principal, is_loopback_host
 from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
 from .db import ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
-from .imports import order_line_history, undo_import, undo_preview
+from .imports import import_changes, order_line_history, undo_import, undo_preview
 from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
 from .reports import (
@@ -1323,6 +1323,22 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.get("/api/v1/imports/{batch_id}/undo-preview")
     def undo_preview_endpoint(batch_id: int, current: Principal = Depends(principal)) -> dict[str, Any]:
         return _clean_nested(writable_batch(current, batch_id))
+
+    @app.get("/api/v1/imports/{batch_id}/changes")
+    def import_changes_endpoint(batch_id: int, current: Principal = Depends(principal)) -> dict[str, Any]:
+        # Read-only, so every role may see it; like the other batch routes, 404 comes before 403.
+        with _engine(app).connect() as conn:
+            account = conn.execute(select(import_batches.c.account).where(import_batches.c.id == batch_id)).scalar_one_or_none()
+        if account is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy lần nhập.")
+        permitted_accounts(current, [str(account)])
+        try:
+            changes = import_changes(_engine(app), batch_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # SQLite can hand an undone batch's id to a new import between the two reads; check again.
+        permitted_accounts(current, [str(changes["account"])])
+        return _clean_nested(changes)
 
     @app.delete("/api/v1/imports/{batch_id}")
     def undo_import_endpoint(

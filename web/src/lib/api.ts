@@ -954,6 +954,33 @@ export async function previewUndoImport(batchId: number) {
   return request<UndoImportPreview>(`/api/v1/imports/${batchId}/undo-preview`);
 }
 
+export type ImportChangeMoney = {
+  actual_commission: number;
+  actual_gmv: number;
+  gross_gmv: number;
+  initial_commission: number;
+  final_received: number;
+};
+
+/** What one import changed, relative to the versions still on record (computed by the API). */
+export type ImportChanges = {
+  batch_id: number;
+  account: string;
+  filename: string;
+  created_at: string | null;
+  inserted: ImportChangeMoney & { lines: number };
+  updated: { lines: number; delta: ImportChangeMoney };
+  status_transitions: Array<{ from: string; to: string; lines: number }>;
+  unchanged_lines: number;
+  still_current_lines: number;
+  superseded_lines: number;
+  lines_with_undone_predecessor: number;
+};
+
+export async function loadImportChanges(batchId: number) {
+  return request<ImportChanges>(`/api/v1/imports/${batchId}/changes`);
+}
+
 export async function undoImport(batchId: number, confirmation: string) {
   return request<UndoImportResult>(`/api/v1/imports/${batchId}`, {
     method: "DELETE",
