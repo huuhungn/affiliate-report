@@ -870,6 +870,27 @@ def test_version_pins_stay_in_sync_with_app_version():
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
+def test_ci_runs_the_python_suite_on_the_exact_android_pins():
+    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    gradle = Path("android/native/app/build.gradle").read_text(encoding="utf-8")
+    assert "\n  test-android-pins:\n" in workflow
+    job = workflow[workflow.index("  test-android-pins:"):workflow.index("  web:")]
+    chaquopy_python = re.search(r"version = '(\d+\.\d+)'", gradle).group(1)
+
+    assert f'python-version: "{chaquopy_python}"' in job
+    assert "python -m pip install -r requirements-android.txt " in job
+    assert "requirements-api.txt" not in job and "requirements.txt" not in job
+    assert "python -m pytest tests " in job
+    assert "--ignore" not in job and "continue-on-error" not in job
+    # Each deselected test is a desktop-only feature listed with its reason in the job comment.
+    assert job.count("--deselect ") == 3
+    assert all(f"--deselect tests/test_auth_service.py::{name}" in job for name in (
+        "test_start_oidc_login_stores_only_state_hash_and_pkce_server_side",
+        "test_finish_login_validates_id_token_claims",
+        "test_finish_login_rejects_wrong_issuer_and_nonce_error",
+    ))
+
+
 def test_settings_data_page_is_not_ignored():
     ignored = Path(".gitignore").read_text(encoding="utf-8").splitlines()
     assert "/data/" in ignored
