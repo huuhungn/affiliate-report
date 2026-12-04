@@ -63,13 +63,14 @@ export function AppTooltip({ label, children }: { label: string; children: React
 /** "How calculated" help next to a label. A popover, not a tooltip: a tooltip never opens on tap. */
 export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
   const titleId = useId();
+  const bodyId = useId();
   return (
     <Popover.Root>
       <Popover.Trigger className={styles.infoTrigger} aria-label={`Cách tính ${label}`}><Info size={15} strokeWidth={2} aria-hidden="true" /></Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className={styles.infoPopover} aria-labelledby={titleId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
+        <Popover.Content className={styles.infoPopover} aria-labelledby={titleId} aria-describedby={bodyId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
           <p id={titleId} className={styles.infoTitle}>{label}</p>
-          {children}
+          <div id={bodyId}>{children}</div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

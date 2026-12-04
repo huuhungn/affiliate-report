@@ -75,7 +75,7 @@ Base path: `/api/v1`. Date dùng `YYYY-MM-DD`; tiền là integer VND; null đư
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Local readiness |
-| GET | `/api/v1/meta` | Accounts, statuses, upload limit |
+| GET | `/api/v1/meta` | Accounts, statuses, upload limit, KPI definitions (`kpi_definitions`) |
 | GET | `/api/v1/overview` | Summary theo account và `ALL` |
 | GET | `/api/v1/daily` | Báo cáo ngày |
 | GET | `/api/v1/monthly-kpi` | KPI tháng |

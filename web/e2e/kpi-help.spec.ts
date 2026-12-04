@@ -27,6 +27,9 @@ async function expectOpenDefinition(page: Page, definition: Definition) {
   await expect(popover).toBeVisible();
   await expect(popover.getByTestId("kpi-help-definition")).toHaveText(definition.definition);
   await expect(popover.getByTestId("kpi-help-formula")).toHaveText(definition.formula);
+  // Screen readers announce the definition with the title, not only the title.
+  const describedBy = await popover.getAttribute("aria-describedby");
+  await expect(page.locator(`[id="${describedBy}"]`)).toContainText(definition.definition);
   return popover;
 }
 
