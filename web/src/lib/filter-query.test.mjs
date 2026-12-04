@@ -16,7 +16,12 @@ test("page names, short numbers and mixed text are not order ids", () => {
 });
 
 test("the order jump searches the orders page by the real search parameter", () => {
-  assert.equal(orderSearchHref("585341095462143090"), "/orders?search=585341095462143090");
+  assert.equal(orderSearchHref("585341095462143090", ""), "/orders?search=585341095462143090");
+});
+
+test("the order jump keeps the viewed period but not the account, status or other filters", () => {
+  const href = orderSearchHref("585341095462143090", "account=SHOP_A&status=settled&search=%C3%A1o&product_id=P1&page=2&month=2026-03&start=2026-03-01&end=2026-03-31");
+  assert.equal(href, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&search=585341095462143090");
 });
 
 test("a period switch keeps every other filter and drops the page number", () => {

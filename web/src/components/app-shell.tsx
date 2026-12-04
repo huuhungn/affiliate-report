@@ -142,7 +142,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));
   const commandGroups = [
-    { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId) }] : []), ...actions.filter(matches)] },
+    { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId, searchParams.toString()) }] : []), ...actions.filter(matches)] },
     { title: "Trang", entries: pages.filter(matches) },
   ].filter((group) => group.entries.length);
 

@@ -50,6 +50,18 @@ export function orderIdQuery(text: string) {
   return /^\d{15,20}$/.test(id) ? id : null;
 }
 
-export function orderSearchHref(id: string) {
-  return `/orders?${new URLSearchParams({ search: id }).toString()}`;
+/**
+ * Orders matching an id over the period being viewed; without one the orders page shows this month and,
+ * when that is empty, says on which days the matching order is. Account and status filters are dropped:
+ * an id is unique, and a narrowed scope would hide the order with no such hint.
+ */
+export function orderSearchHref(id: string, params: string) {
+  const current = new URLSearchParams(params);
+  const query = new URLSearchParams();
+  for (const key of ["month", "start", "end"]) {
+    const value = current.get(key);
+    if (value) query.set(key, value);
+  }
+  query.set("search", id);
+  return `/orders?${query.toString()}`;
 }

@@ -16,6 +16,10 @@ const ACCOUNT = `PALETTE_${RUN}`;
 // 18 digits like a real TikTok order id; the sample's second order gets a sibling id that the search must not match.
 const ORDER_ID = `58${String(Date.now()).padStart(16, "0")}`;
 const OTHER_ID = `${ORDER_ID.slice(0, -1)}${ORDER_ID.endsWith("9") ? "8" : "9"}`;
+// Two orders of 2026-03-10 (the committed sample's date), long before the orders page's default month.
+const MARCH_ID = `57${ORDER_ID.slice(2)}`;
+const MARCH_OTHER_ID = `57${OTHER_ID.slice(2)}`;
+const SAMPLE = join(ROOT, "tests", "fixtures", "affiliate_orders_e2e-sample.xlsx");
 const WIDTHS = [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 720 }];
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -46,28 +50,55 @@ async function openDashboard(page: Page) {
 }
 
 test.describe.serial("command palette actions and order id jump", () => {
-  test("seed one account with numeric order ids dated today", async ({ page }, testInfo) => {
+  test("seed one account with numeric order ids dated today and in March 2026", async ({ page }, testInfo) => {
     await page.goto("/accounts/");
     await page.getByLabel("Mã tài khoản").fill(ACCOUNT);
     await page.getByRole("button", { name: "Tạo tài khoản" }).click();
     await expect(page.getByText(`Đã tạo tài khoản ${ACCOUNT}.`)).toBeVisible();
 
-    const file = testInfo.outputPath("affiliate_orders_palette.xlsx");
-    execFileSync(PYTHON, [join(ROOT, "tests", "fixtures", "make_shifted_export.py"), file, TODAY]);
+    const today = testInfo.outputPath("affiliate_orders_palette_today.xlsx");
+    const march = testInfo.outputPath("affiliate_orders_palette_march.xlsx");
+    execFileSync(PYTHON, [join(ROOT, "tests", "fixtures", "make_shifted_export.py"), today, TODAY]);
     // The committed sample has text ids (E2E-O1); a real export has long digit ids.
-    execFileSync(PYTHON, ["-c", [
+    const setOrderIds = [
       "import sys, openpyxl",
       "book = openpyxl.load_workbook(sys.argv[1]); sheet = book.active",
       "column = [cell.value for cell in sheet[1]].index('ID \\u0111\\u01a1n h\\u00e0ng') + 1",
-      "for (cell,), order_id in zip(sheet.iter_rows(min_row=2, min_col=column, max_col=column), sys.argv[2:]): cell.value = order_id",
-      "book.save(sys.argv[1])",
-    ].join("\n"), file, ORDER_ID, OTHER_ID]);
+      "for (cell,), order_id in zip(sheet.iter_rows(min_row=2, min_col=column, max_col=column), sys.argv[3:]): cell.value = order_id",
+      "book.save(sys.argv[2])",
+    ].join("\n");
+    execFileSync(PYTHON, ["-c", setOrderIds, today, today, ORDER_ID, OTHER_ID]);
+    execFileSync(PYTHON, ["-c", setOrderIds, SAMPLE, march, MARCH_ID, MARCH_OTHER_ID]);
 
-    await page.goto("/imports/");
-    await page.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
-    await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(file);
-    await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
-    await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+    for (const file of [today, march]) {
+      await page.goto("/imports/");
+      await page.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
+      await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(file);
+      await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+      await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+    }
+  });
+
+  test("the order jump keeps the viewed period, and an order outside it is one click away", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/analytics/?account=${ACCOUNT}&status=settled&month=2026-03&start=2026-03-01&end=2026-03-31`);
+    await openPalette(page);
+    await page.keyboard.insertText(MARCH_ID);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/orders/?\\?month=2026-03&start=2026-03-01&end=2026-03-31&search=${MARCH_ID}$`));
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText("1 đơn trong bộ lọc");
+    await expect(page.getByText(MARCH_OTHER_ID)).toHaveCount(0);
+
+    // From this month's dashboard the March order is not in range: the orders page says where it is.
+    await openDashboard(page);
+    await openPalette(page);
+    await page.keyboard.insertText(MARCH_ID);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/orders/?\\?search=${MARCH_ID}$`));
+    await expect(page.getByText("Đơn đã nhập chỉ có ngày 10/03/2026.")).toBeVisible();
+    await page.getByRole("link", { name: "Xem khoảng có dữ liệu" }).click();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText("1 đơn trong bộ lọc");
+    await expect(page.getByLabel("Tìm đơn/SKU")).toHaveValue(MARCH_ID);
   });
 
   test("a pasted order id is the first option and opens the orders page searching it", async ({ page }) => {
