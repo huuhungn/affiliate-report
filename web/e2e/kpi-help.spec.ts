@@ -83,7 +83,8 @@ test.describe.serial("how-calculated popovers on KPI labels", () => {
     });
 
     await test.step("Tab reaches the trigger, Enter opens, Esc returns focus", async () => {
-      await page.getByRole("button", { name: "Sao chép tóm tắt" }).focus();
+      // The name toggle of the summary image is the last control before the KPI rail.
+      await page.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" }).focus();
       await page.keyboard.press("Tab");
       await expect(commission).toBeFocused();
       await page.keyboard.press("Enter");
