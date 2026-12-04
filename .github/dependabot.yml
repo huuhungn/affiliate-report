@@ -56,7 +56,9 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: pip
-    # requirements.txt, requirements-api.txt (desktop) and requirements-android.txt (Chaquopy).
+    # requirements.txt, requirements-api.txt (desktop ranges), requirements-api.lock.txt (the
+    # hashed pins every Windows build installs) and requirements-android.txt (Chaquopy). A PR that
+    # bumps a range fails CI until `python -m scripts.lock_requirements` regenerates the lock.
     directory: /
     schedule:
       interval: monthly

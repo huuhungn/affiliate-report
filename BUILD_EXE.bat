@@ -18,7 +18,9 @@ if errorlevel 1 (
 )
 
 echo [1/4] Cai dependencies production va PyInstaller...
-"%PYTHON%" -m pip install --disable-pip-version-check -r requirements-api.txt "pyinstaller==6.21.0"
+"%PYTHON%" -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
+if errorlevel 1 goto :error
+"%PYTHON%" -m pip install --disable-pip-version-check "pyinstaller==6.21.0"
 if errorlevel 1 goto :error
 
 echo [2/4] Build Next.js static web app...
