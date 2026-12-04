@@ -585,7 +585,7 @@ function TrendBody({ analytics, periodHref, directory, analyticsHref }: { analyt
   const neverImported = (analytics.coverage?.never_imported ?? []).map(directory.label).join(", ");
   return (
     <>
-      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : state === "window_empty" ? (
+      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} totals={analytics.summary} periodHref={periodHref} /> : state === "window_empty" ? (
         // The table here is for screen readers and holds only the last days, so the earlier ones open in analytics.
         <p className={styles.empty}>{`${WINDOW_EMPTY_LEAD}; `}<Link className={styles.link} href={analyticsHref}>xem các ngày trước ở trang Phân tích</Link></p>
       ) : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}
@@ -600,7 +600,7 @@ function TrendFallback({ rows, periodHref, label }: { rows: AnalyticsResponse["t
   const target = hasDailyTarget(rows);
   // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
   // A not-imported day has no orders to open, so it gets no link.
-  return <div className={styles.srTable}><table><caption>{`Dữ liệu xu hướng bảy kỳ gần nhất; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link>}</td><td>{coverageText(row, label)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+  return <div className={styles.srTable}><table><caption>{`Dữ liệu xu hướng bảy kỳ gần nhất; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
 }
 
 function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; filters: UrlFilters; directory: AccountDirectory }) {

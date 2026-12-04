@@ -96,7 +96,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
             {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
             {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
             <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
-              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
+              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
               <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
             </ChartEvidence>
           </section>

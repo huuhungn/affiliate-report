@@ -7,6 +7,81 @@
   min-width: 0;
 }
 
+/* The KPI tiles over the trend chart: one hairline-divided strip, not a stack of cards. */
+.series {
+  container-type: inline-size;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--border-subtle);
+}
+
+@container (max-width: 560px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 10px 12px 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-primary);
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-align: left;
+}
+
+.tile span {
+  font-size: 0.76rem;
+  line-height: 1.3;
+}
+
+.tile strong {
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tile:hover,
+.tile[data-state="active"] {
+  background: var(--surface-secondary);
+}
+
+.tile[data-state="active"] {
+  color: var(--text-primary);
+}
+
+/* The selected tile carries a bar, so the choice does not rest on color alone. */
+.tile[data-state="active"]::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--interactive-primary);
+  content: "";
+}
+
+/* Inside the strip's rounded clip, so the focus ring stays whole. */
+.tile:focus-visible {
+  outline-offset: -3px;
+}
+
 .legend {
   display: flex;
   align-items: center;
