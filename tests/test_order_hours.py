@@ -33,8 +33,9 @@ def seed(engine):
         line("O2", "02/03/2026 20:40:00", status="ineligible"),
         line("O3", "03/03/2026 00:00:00"),
         line("O4", "08/03/2026 23:59:59", status="pending"),
-        line("O5", "04/03/2026 09:10:00"),
+        # The later line comes first, so "earliest" cannot pass as "first imported".
         line("O5", "04/03/2026 10:05:00", sku="S2"),
+        line("O5", "04/03/2026 09:10:00"),
         line("O6", "/"),
         line("O7", "28/02/2026 21:00:00"),
     ])
