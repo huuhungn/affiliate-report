@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_WINDOW, coverageText, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, formatCount, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -57,4 +57,22 @@ test("target series, legend and columns show only when some row has a daily targ
   assert.equal(hasDailyTarget([{ daily_target: null }, {}]), false);
   assert.equal(hasDailyTarget([]), false);
   assert.equal(hasDailyTarget([{ daily_target: null }, { daily_target: 0 }]), true);
+});
+
+test("the KPI tiles switch between four series of the API, actual commission first", () => {
+  assert.deepEqual(TREND_SERIES.map((series) => series.key), ["actual_commission", "actual_gmv", "orders", "final_received"]);
+  // Orders are a count, never money: the axis and the tooltip must not show them in dong.
+  assert.deepEqual(TREND_SERIES.map((series) => series.unit), ["money", "money", "count", "money"]);
+  // The default title is the chart's name before the tiles existed.
+  assert.equal(TREND_SERIES[0].title, "Xu hướng hoa hồng thực tế và tiền đã nhận");
+  for (const series of TREND_SERIES) assert.match(series.title, /^Xu hướng /);
+  assert.equal(new Set(TREND_SERIES.map((series) => series.label)).size, TREND_SERIES.length);
+});
+
+test("an order count says its unit, and a not-imported day says nothing", () => {
+  assert.equal(formatCount(1), "1 đơn");
+  assert.equal(formatCount(1234), "1.234 đơn");
+  assert.equal(formatCount(0), "0 đơn");
+  assert.equal(formatCount(null), "—");
+  assert.equal(formatCount(undefined), "—");
 });
