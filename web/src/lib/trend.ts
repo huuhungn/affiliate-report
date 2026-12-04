@@ -12,10 +12,13 @@ type CoveredRow = { coverage?: string; missing_accounts?: string[] };
 /** How the API estimates coverage (reports.import_coverage); shown wherever a coverage state is. */
 export const COVERAGE_ESTIMATE = "ước tính theo ngày đặt đơn trong các tệp đã nhập";
 
+/** The window_empty message up to where each page says where the earlier days are. */
+export const WINDOW_EMPTY_LEAD = `${TREND_WINDOW} ngày cuối của khoảng này chưa có dữ liệu nhập`;
+
 export const TREND_EMPTY_MESSAGE: Record<Exclude<TrendWindowState, "plottable">, string> = {
   none: "Chưa nhập dữ liệu cho khoảng ngày này",
   empty: "Chưa có dữ liệu xu hướng trong phạm vi này.",
-  window_empty: `${TREND_WINDOW} ngày cuối của khoảng này chưa có dữ liệu nhập; xem bảng để thấy các ngày trước`,
+  window_empty: `${WINDOW_EMPTY_LEAD}; xem bảng để thấy các ngày trước`,
 };
 
 /** The rows the chart renders. */

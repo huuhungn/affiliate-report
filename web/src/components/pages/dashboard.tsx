@@ -38,7 +38,7 @@ import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
 import { dashboardSummaryText } from "@/lib/summary";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -266,7 +266,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} />
+            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -594,12 +594,15 @@ function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; d
   );
 }
 
-function TrendBody({ analytics, periodHref, directory }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory }) {
+function TrendBody({ analytics, periodHref, directory, analyticsHref }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory; analyticsHref: string }) {
   const state = trendWindowState(analytics.trend);
   const neverImported = (analytics.coverage?.never_imported ?? []).map(directory.label).join(", ");
   return (
     <>
-      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}
+      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} periodHref={periodHref} /> : state === "window_empty" ? (
+        // The table here is for screen readers and holds only the last days, so the earlier ones open in analytics.
+        <p className={styles.empty}>{`${WINDOW_EMPTY_LEAD}; `}<Link className={styles.link} href={analyticsHref}>xem các ngày trước ở trang Phân tích</Link></p>
+      ) : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}
       {hasCoverageGaps(analytics.trend) ? <p className={styles.trendNote}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
       {neverImported ? <p className={styles.trendNote}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
       <TrendFallback rows={analytics.trend.slice(-7)} periodHref={periodHref} label={directory.label} />

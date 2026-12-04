@@ -180,16 +180,19 @@ test.describe.serial("per-day import coverage", () => {
     await expectNoClipping(page, "analytics table with a partial day", openTable);
   });
 
-  test("a long range whose imports end early says so instead of 'not imported'", async ({ page }) => {
+  test("a long range whose imports end early says so and links to the earlier days", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/?account=COVB&start=2026-04-01&end=2026-06-30&month=2026-04");
-    const message = "30 ngày cuối của khoảng này chưa có dữ liệu nhập; xem bảng để thấy các ngày trước";
-    await expect(page.getByText(message)).toBeVisible();
+    await expect(page.getByText("30 ngày cuối của khoảng này chưa có dữ liệu nhập")).toBeVisible();
+    // The dashboard has no visible table, so it links to analytics in the same scope instead.
+    const earlier = page.getByRole("link", { name: "xem các ngày trước ở trang Phân tích" });
+    expect((await earlier.boundingBox())?.height).toBeGreaterThanOrEqual(42);
     await expectNoClipping(page, "window_empty message", () => openSummary(page, "Xu hướng hoa hồng"));
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/analytics/?account=COVB&start=2026-04-01&end=2026-06-30&month=2026-04");
-    await expect(page.getByText(message)).toBeVisible();
+    await earlier.click();
+    await expect(page).toHaveURL(/\/analytics\/?\?(?=.*account=COVB)(?=.*start=2026-04-01)(?=.*end=2026-06-30)/);
+    await expect(page.getByText("30 ngày cuối của khoảng này chưa có dữ liệu nhập; xem bảng để thấy các ngày trước")).toBeVisible();
   });
 
   test("a range with no imported day says it was not imported", async ({ page }) => {
