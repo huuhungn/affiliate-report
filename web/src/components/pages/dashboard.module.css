@@ -862,6 +862,8 @@
   color: var(--text-secondary);
   font-size: 0.86rem;
   line-height: 1.5;
+  /* Account codes are unbreakable and can be long. */
+  overflow-wrap: anywhere;
 }
 
 .empty {

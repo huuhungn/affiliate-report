@@ -13,8 +13,10 @@ const VENV_PYTHON = join(ROOT, ".venv", "Scripts", "python.exe");
 // Same interpreter as the API server in playwright.config.ts.
 const PYTHON = process.env.E2E_PYTHON ?? (existsSync(VENV_PYTHON) ? VENV_PYTHON : "python");
 // Unique codes: the e2e database is shared by every spec in the run. COVA imports the sample,
-// COVB only a file dated 2026-04-20 (outside the range below), COVC never imports anything.
-const RANGE = "account=COVA&account=COVB&account=COVC&start=2026-03-08&end=2026-03-12&month=2026-03";
+// COVB only a file dated 2026-04-20 (outside the range below), NEVER never imports anything.
+// NEVER's code is long and unbreakable, so the notes that name it must still wrap on a phone.
+const NEVER = "COVC_NEVER_IMPORTED_WITH_A_LONG_CODE";
+const RANGE = `account=COVA&account=COVB&account=${NEVER}&start=2026-03-08&end=2026-03-12&month=2026-03`;
 const ESTIMATE = "ước tính theo ngày đặt đơn trong các tệp đã nhập";
 const WIDTHS = [
   { width: 1440, height: 900 },
@@ -77,7 +79,7 @@ async function hoverFirstDay(page: Page, scope: Locator) {
 test.describe.serial("per-day import coverage", () => {
   test("set up three accounts: imported, imported elsewhere, never imported", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const account of ["COVA", "COVB", "COVC"]) {
+    for (const account of ["COVA", "COVB", NEVER]) {
       await page.goto("/accounts/");
       await page.getByLabel("Mã tài khoản").fill(account);
       await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -99,7 +101,7 @@ test.describe.serial("per-day import coverage", () => {
     await page.goto(`/?${RANGE}`);
     const panel = page.locator('details[data-widget-id="trend"]');
     await expect(panel.locator("p", { hasText: ESTIMATE })).toBeVisible();
-    await expect(panel.getByText("Chưa từng nhập: COVC")).toBeVisible();
+    await expect(panel.getByText(`Chưa từng nhập: ${NEVER}`)).toBeVisible();
 
     // The 10th has both neighbours missing, so it is drawn as a dot instead of vanishing.
     const tenth = panel.locator('[data-period="2026-03-10"]').first();
@@ -164,7 +166,7 @@ test.describe.serial("per-day import coverage", () => {
       await openSummary(page, "Xem bảng dữ liệu biểu đồ");
     };
     // openSummary skips a summary that is not there yet, so wait for the data to render first.
-    await expect(page.getByText("Chưa từng nhập: COVC")).toBeVisible();
+    await expect(page.getByText(`Chưa từng nhập: ${NEVER}`)).toBeVisible();
     await openTable();
     const table = page.getByRole("region", { name: "Bảng dữ liệu xu hướng" });
     await expect(table.locator("caption")).toContainText(ESTIMATE);
