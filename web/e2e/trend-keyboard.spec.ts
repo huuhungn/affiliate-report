@@ -81,7 +81,8 @@ test.describe.serial("keyboard period navigation on the trend chart", () => {
       await arrowTo10th(page, tooltip);
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(ORDERS_OF_THE_10TH);
-      expect(visited.filter((url) => url.includes("2026-03-08"))).toEqual([]);
+      // Only orders pages: the range's own URL also starts on the 8th and can be reported again.
+      expect(visited.filter((url) => /\/orders\/?\?.*start=2026-03-08/.test(url))).toEqual([]);
     });
 
     test(`${entry.name}: the focused chart with its tooltip fits every width and passes axe`, async ({ page }) => {
