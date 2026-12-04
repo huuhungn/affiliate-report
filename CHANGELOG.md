@@ -1,5 +1,58 @@
 # Changelog
 
+## v2.5.0 - 2026-12-05
+
+**Days without an import are shown as such.** The daily commission trend now shows a day with no
+imported file as "not imported", as a gap in the chart and a marked row in the table, instead of a
+misleading zero. A day where only some accounts were imported says which accounts are missing.
+Coverage is estimated from the first and last order date of each import. Accounts that never
+imported a file are named once instead of making every day partial.
+
+**Know when a range is fully imported.** The data trust widget on the dashboard now names the
+accounts whose imports do not cover the viewed dates, with the days that are not covered, and
+counts them among the accounts that need a new import. The copied summary states the same. For a
+closed range that is fully imported and settled, the summary no longer warns that an old import
+is stale.
+
+**A daily target on the commission trend.** When the month has a daily commission target, the
+commission trend draws it as a step line. Each day that missed it is marked with a down-pointing
+triangle and the words "missed daily target", and the tooltip gives the shortfall. The day table
+gets daily target and result columns. Only fully imported, closed days are judged: a partial,
+not-imported or still-open day is never called a miss, nor is any day while an account in the
+scope has never imported a file. With a status filter there is no target to compare with, so none
+is shown. Chart dates now read day/month on the axis and the full date in the tooltip.
+
+**What each import changed.** After an import, and for every file in the import history, a
+"view changes" panel lists the new lines and their money, the updated lines with the change
+against their previous version, status changes, duplicates and lines replaced by a later import.
+The numbers use the same calculation as the KPI cards.
+
+**How each number is calculated.** Every headline number on the dashboard and on Analytics has a
+small info button that opens a plain-language definition and formula.
+
+**Orders page.** The page now shows the totals of the whole filter (actual commission, actual GMV,
+units sold and ineligible lines), not only of the visible page, and a button copies the filtered
+order ids (up to 500, newest first) to paste elsewhere. Product and shop rows in Analytics open
+their orders by exact product or shop id, so similar names no longer mix in, and each id filter
+shows as a chip you can remove.
+
+**Keyboard and accessibility.** On the trend chart, the arrow keys choose a day and Enter opens
+its orders; a week or month link opens only the days inside the viewed range. The Excel export
+button stays reachable by keyboard when the filter has no orders and says why it is unavailable.
+The import history list gets a tab stop only while it scrolls.
+
+**Fixes.**
+
+- The Windows update page keeps following an update when the app closes for the installer right
+  after the download, instead of showing a connection error. After a crash in the middle of a
+  download, the page offers a retry instead of waiting forever.
+- The dashboard no longer loads daily rows it never used, so a failing daily request can no longer
+  break the whole dashboard.
+- The Windows builds install the exact, hash-checked Python packages that CI tested.
+- A new release of a FastAPI dependency (opentelemetry-api 1.46) made every request fail; it is
+  held below that version until FastAPI supports it.
+- Recharts, the Radix UI packages and Authlib are updated.
+
 ## v2.4.0 - 2026-12-02
 
 **A fair comparison with the previous period.** The change against the previous period is now
