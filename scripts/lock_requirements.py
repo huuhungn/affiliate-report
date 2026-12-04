@@ -38,34 +38,38 @@ UV_ARGS = (
     "--output-file", LOCK, "--custom-compile-command", COMMAND,
 )
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
+INCLUDE = re.compile(r"^(?:-r|--requirement)(?:\s*=\s*|\s*)(\S+)$")
+
+
+def _lines(root: Path, name: str) -> list[str]:
+    """Non-empty lines without comments: what uv resolves from, so comment edits need no relock."""
+    text = (root / name).read_text(encoding="utf-8-sig")
+    return [line for line in (re.sub(r"(^|\s)#.*", "", raw).strip() for raw in text.splitlines()) if line]
 
 
 def _sources(root: Path, name: str = SOURCE) -> list[str]:
     """The source file and every file it pulls in with -r, in order."""
     names = [name]
-    for line in (root / name).read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[0] in ("-r", "--requirement"):
-            names += [included for included in _sources(root, parts[1]) if included not in names]
+    for line in _lines(root, name):
+        include = INCLUDE.match(line)
+        if include:
+            names += [included for included in _sources(root, include.group(1)) if included not in names]
+        elif line.startswith("-"):
+            # Fail closed: an option this script does not follow (-c, --index-url) could change
+            # the resolution without changing the digest.
+            raise SystemExit(f"{name}: {line!r} is not supported by {COMMAND}; only -r includes are")
     return names
 
 
 def inputs_digest(root: Path) -> str:
     digest = hashlib.sha256("\0".join(UV_ARGS).encode())
     for name in _sources(root):
-        text = (root / name).read_text(encoding="utf-8").replace("\r\n", "\n")
-        digest.update(f"\0{name}\0{text}".encode())
+        digest.update("\0".join(["", name, *_lines(root, name)]).encode())
     return digest.hexdigest()
 
 
 def _ranges(root: Path) -> list[Requirement]:
-    ranges = []
-    for name in _sources(root):
-        for line in (root / name).read_text(encoding="utf-8").splitlines():
-            line = re.sub(r"(^|\s)#.*", "", line).strip()
-            if line and not line.startswith("-"):
-                ranges.append(Requirement(line))
-    return ranges
+    return [Requirement(line) for name in _sources(root) for line in _lines(root, name) if not line.startswith("-")]
 
 
 def _pins(lock_text: str) -> dict[str, list[tuple[str, str, bool]]]:
