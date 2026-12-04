@@ -11,16 +11,6 @@ export type OverviewRow = {
   final_received?: number;
 };
 
-export type DailyRow = {
-  day: string;
-  account: string;
-  orders: number;
-  actual_gmv: number;
-  actual_commission: number;
-  daily_target: number | null;
-  target_achievement: number | null;
-};
-
 export type TargetRow = {
   account: string;
   month: string;
@@ -856,12 +846,8 @@ export async function deleteAccount(code: string, confirmation: string) {
 }
 
 export async function loadDashboard(filters: ReportFilters) {
-  const query = reportQuery(filters);
-  const [overview, daily] = await Promise.all([
-    request<ListResponse<OverviewRow> & { data_range: DataRange | null }>(`/api/v1/overview${query}`),
-    request<ListResponse<DailyRow>>(`/api/v1/daily${query}`),
-  ]);
-  return { overview: overview.items, daily: daily.items, dataRange: overview.data_range };
+  const overview = await request<ListResponse<OverviewRow> & { data_range: DataRange | null }>(`/api/v1/overview${reportQuery(filters)}`);
+  return { overview: overview.items, dataRange: overview.data_range };
 }
 
 export async function loadAnalytics(filters: ReportFilters) {
