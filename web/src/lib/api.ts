@@ -561,6 +561,16 @@ export type DataQuality = {
   latest_import_at: string | null;
   /** All-time per account in scope, in scope order; null means never imported, not zero. */
   account_freshness: AccountFreshness[];
+  /** The viewed range per scope account that imported a file, in scope order (reports._range_coverage); null without both dates. */
+  range_coverage: RangeCoverage[] | null;
+};
+
+export type RangeCoverage = {
+  account: string;
+  /** Days before today the account's imports do not cover, an estimate from their order dates. */
+  not_imported: { start: string; end: string }[];
+  /** Closed range, fully imported, nothing pending or unknown: a later import should not change it. */
+  final: boolean;
 };
 
 export type AccountFreshness = {
