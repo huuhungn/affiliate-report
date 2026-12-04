@@ -508,6 +508,32 @@ def test_updater_ui_smoke_sees_a_failure_on_every_page_version():
     assert 'throw "Updater status file did not record a clean install' in updater_smoke
 
 
+def test_updater_ui_smoke_reloads_a_previous_page_that_lost_a_fast_update_once():
+    browser_smoke = Path("web/scripts/windows-updater-ui-smoke.mjs").read_text(encoding="utf-8")
+    update_settings = Path("web/src/components/pages/update-settings.tsx").read_text(encoding="utf-8")
+
+    # Pages up to v2.4.0 stop following an update when the app exits while their last poll still saw the download;
+    # they then show the generic connection error of a failed request (status 0), never the failed state.
+    stale = "Không thể kết nối với ứng dụng để kiểm tra cập nhật."
+    assert f'message: "{stale}"' in update_settings
+    assert f'const staleOffline = "{stale}";' in browser_smoke
+
+    # The reload happens only after the API reported a clean install, on the previous page, with no failed state and
+    # no other alert, and only once; the installed page must then show completion and pass every final check.
+    transition = browser_smoke.index("const connectionEvidence = await observeUpdaterTransition();")
+    reload = browser_smoke.index("await page.reload(")
+    assert browser_smoke.count("page.reload(") == 1
+    assert transition < reload < browser_smoke.index("getByText(`Đã cài xong bản ${currentVersion}`")
+    guard = browser_smoke[transition:reload]
+    assert 'page.locator("html[data-updater-smoke]").count()' in guard
+    assert "page.locator(\".update-state[data-tone='danger']\").count()" in guard
+    assert "alerts.length > 0 && alerts.every((text) => text.includes(staleOffline))" in guard
+    # The page's own 90 s reconnect limit is a real failure, not the stale error.
+    assert "sau 90 giây" not in browser_smoke
+    assert "previous_page_reloaded_by_harness: reloadedByHarness" in browser_smoke
+    assert reload < browser_smoke.index("Updater UI exposed a public error after reconnect.")
+
+
 @pytest.mark.skipif(shutil.which("pwsh") is None and not os.environ.get("CI"), reason="requires PowerShell 7")
 @pytest.mark.parametrize(
     ("previous", "stub", "starts", "error"),
