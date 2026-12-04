@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import * as Dialog from "@radix-ui/react-dialog";
+import { Dialog } from "radix-ui";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, ChevronDown, CircleDollarSign, Command, Database, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
@@ -226,9 +226,9 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="sheet-overlay" />
-          <Dialog.Content className={cn("command-palette", styles.commandPalette)} aria-describedby="command-description">
+          <Dialog.Content className={cn("command-palette", styles.commandPalette)}>
             <Dialog.Title><Command size={18} aria-hidden="true" />Đi đến nhanh</Dialog.Title>
-            <Dialog.Description id="command-description">Tìm trang hoặc hành động bạn có quyền truy cập.</Dialog.Description>
+            <Dialog.Description>Tìm trang hoặc hành động bạn có quyền truy cập.</Dialog.Description>
             <label className={cn("command-search", styles.commandSearch)}><Search size={18} aria-hidden="true" /><span className="sr-only">Tìm trang</span><input value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Nhập tên trang…" /></label>
             <div className={cn("command-results", styles.commandResults)}>
               {commandItems.map((item) => {
