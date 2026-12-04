@@ -953,3 +953,13 @@ def test_settings_data_page_is_not_ignored():
     assert "/data/" in ignored
     assert "data/" not in ignored
     assert Path("web/src/app/settings/data/page.tsx").is_file()
+
+
+def test_every_workflow_is_valid_yaml():
+    # A plain `run:` line holding ": " (pip's `--only-binary :all: -r`) stops GitHub from loading the
+    # whole workflow, so no job runs and the PR shows no check for it instead of a failure.
+    yaml = pytest.importorskip("yaml")
+    workflows = sorted(Path(".github/workflows").glob("*.yml"))
+    assert workflows
+    for workflow in workflows:
+        assert isinstance(yaml.safe_load(workflow.read_text(encoding="utf-8")), dict), workflow
