@@ -516,9 +516,9 @@ def test_analytics_returns_finance_dimensions_settlement_quality_and_forecast():
 
 
 def test_order_search_by_product_or_shop_name_lists_exactly_that_ranked_row():
-    # Analytics product and shop rows link to /orders?search=<name>, so searching a row's name must
-    # return exactly the lines behind that row. Search always includes them, so equal counts mean
-    # nothing else slipped in.
+    # Analytics product and shop rows link to /orders by exact product_id/shop_id, which must return
+    # exactly the lines behind that row. Searching a row's name still finds them too. Both always
+    # include those lines, so equal counts mean nothing else slipped in.
     e = engine()
     create_account(e, "CHIISTORE")
     import_rows(
@@ -539,6 +539,10 @@ def test_order_search_by_product_or_shop_name_lists_exactly_that_ranked_row():
     assert {row["label"] for row in result["shops"]} == {"Shop A", "Shop B"}
     for row in result["products"] + result["shops"]:
         assert count_orders(e, search=row["label"], **scope) == row["order_lines"], row["label"]
+    for row in result["products"]:
+        assert count_orders(e, product_ids=[row["id"]], **scope) == row["order_lines"], row["id"]
+    for row in result["shops"]:
+        assert count_orders(e, shop_ids=[row["id"]], **scope) == row["order_lines"], row["id"]
     assert count_orders(e, search="áo THUN cotton", **scope) == 2
     # Content rows stay unlinked in the UI: order search never looks at content_id.
     assert all(count_orders(e, search=row["id"], **scope) == 0 for row in result["content"])
