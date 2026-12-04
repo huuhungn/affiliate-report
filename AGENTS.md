@@ -46,11 +46,31 @@ phải có cả hai workflow thành công với `event=push` trên `main`:
 - `windows-installer-smoke.yml`
 - `android-candidate.yml`
 
-`release.yml` sau đó tự làm hết: build installer → tải APK đã ký đúng SHA → ký `stable.json`
-bằng secret `UPDATE_SIGNING_KEY_B64` (đối chiếu public key với `TRUSTED_UPDATE_KEYS` ghim
-trong `updater.py`) → tạo draft → publish prerelease → đẩy feed lên `main` → **chạy 5 client
-Windows độc lập bấm "Cập nhật ngay" thật** → chỉ khi 5/5 đạt mới gỡ prerelease và đánh dấu
-latest. Mọi bước fail-closed và tự rollback feed về bản đã ký trước đó.
+`release.yml` then does the rest: build the installer, download the APK signed for that exact SHA,
+sign `stable.json` with the `UPDATE_SIGNING_KEY_B64` secret (checked against the public key pinned
+in `TRUSTED_UPDATE_KEYS` of `updater.py`), create a draft, publish it as a prerelease, push the feed
+to `main`, run the updater UI smoke, and only then drop the prerelease flag and mark the release
+Latest. Every step fails closed and rolls the feed back to the previous signed one.
+
+The smoke runs `windows-updater-ui-smoke.yml` from two starting versions, five independent Windows
+clients each that really press Update Now, and both must pass 5/5:
+
+- **The previous Latest release**, resolved at run time. Most machines update from it, and its update
+  page is the newest one users still have (v2.4.0 shipped without this start; a harness that could
+  not read the v2.3.0 page went unnoticed until a manual run).
+- **2.0.29, pinned.** It is the oldest published release that can still update itself (v2.0.25 and
+  older cannot, see the table below; v2.0.26 - v2.0.28 were tagged but never published), it has the
+  oldest update page, and it reaches the feed only through the legacy owner redirect. Do not raise
+  it while such machines may exist; the `previous_version` default of the smoke workflow stays equal
+  to it.
+
+If the previous Latest is 2.0.29, the smoke is dispatched once. A smoke that fails, cannot be found
+or does not finish within 35 minutes fails the release.
+
+If the previous Latest cannot update itself, no new release can repair it: its own updater runs
+before anything is installed, so every later release is rolled back. Confirm it with a manual smoke,
+then change the start in a reviewed PR and tell users of that version to install by hand. Do not just
+move the Latest flag: that release is also the source of the rollback feed.
 
 **Bẫy path filter:** `windows-installer-smoke.yml` chỉ chạy khi commit chạm đúng các path
 trong filter của nó. Sửa mình `android-candidate.yml` sẽ **không** kích hoạt lại nó, và

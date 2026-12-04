@@ -294,6 +294,7 @@ jobs:
           $previousVersion = $previousLatestTag.TrimStart("v")
           .\.venv\Scripts\python.exe -c "from pathlib import Path; from affiliate_report import updater; m=updater.verify_update_manifest_bytes(Path(r'$previousManifest').read_bytes(), Path(r'$previousSignature').read_bytes()); assert m['version'] == '$previousVersion'"
           if ($LASTEXITCODE -ne 0) { throw "Previous latest release does not contain a valid signed rollback feed" }
+          if ([version]$previousVersion -ge [version]$version) { throw "Previous latest $previousVersion is not older than $version, so the updater smoke cannot start from it" }
           # Fail before any public state changes when the old owner no longer redirects here (for
           # example because someone created a repo with that name): v2.3.0 and older would be cut off.
           foreach ($legacyFeedRepo in $legacyFeedRepos) {
@@ -390,34 +391,41 @@ jobs:
             .\.venv\Scripts\python.exe -m scripts.ci.verify_release_bundle --directory $releaseVerify --manifest-directory $verify --version $version --repository $repo
             if ($LASTEXITCODE -ne 0) { throw "Live public updater verification failed" }
 
-            # The feed is live and the public release is still a non-latest prerelease. Run five
-            # independent, secretless Windows clients through the real in-app Update Now flow.
+            # The feed is live and the public release is still a non-latest prerelease. From each start
+            # run five independent, secretless Windows clients through the real in-app Update Now flow.
+            # 2.0.29 stays pinned: it is the oldest release that can still update itself (AGENTS.md).
             $env:GH_TOKEN = $env:PRIVATE_GH_TOKEN
             $releaseSha = "${{ github.sha }}"
-            $releaseNonce = [guid]::NewGuid().ToString("N")
-            $previousVersion = ([regex]::Match((Get-Content -Raw .github/workflows/windows-updater-ui-smoke.yml), '(?ms)previous_version:.*?default:\s*"([^"]+)"')).Groups[1].Value
-            if (-not $previousVersion) { throw "Could not read previous_version default from the updater UI smoke workflow" }
-            $smokeTitle = "Public updater UI smoke $previousVersion -> $version ($releaseSha) [$releaseNonce]"
-            gh workflow run windows-updater-ui-smoke.yml --ref $tag -f previous_version=$previousVersion -f current_version=$version -f release_sha=$releaseSha -f release_nonce=$releaseNonce -f smoke_run_count=5
-            if ($LASTEXITCODE -ne 0) { throw "Could not dispatch the five-run public updater UI gate" }
-            $smokeRun = $null
-            for ($attempt = 1; $attempt -le 30 -and !$smokeRun; $attempt++) {
-              Start-Sleep -Seconds 5
-              $runs = gh run list --workflow windows-updater-ui-smoke.yml --event workflow_dispatch --limit 30 --json databaseId,displayTitle,status,conclusion,headSha | ConvertFrom-Json
-              if ($LASTEXITCODE -ne 0) { throw "Could not query public updater UI gate" }
-              $smokeRun = @($runs | Where-Object { $_.displayTitle -eq $smokeTitle -and $_.headSha -eq $releaseSha } | Select-Object -First 1)
+            $smokeGates = @()
+            foreach ($startVersion in @($previousVersion, "2.0.29") | Select-Object -Unique) {
+              $releaseNonce = [guid]::NewGuid().ToString("N")
+              $smokeTitle = "Public updater UI smoke $startVersion -> $version ($releaseSha) [$releaseNonce]"
+              gh workflow run windows-updater-ui-smoke.yml --ref $tag -f previous_version=$startVersion -f current_version=$version -f release_sha=$releaseSha -f release_nonce=$releaseNonce -f smoke_run_count=5
+              if ($LASTEXITCODE -ne 0) { throw "Could not dispatch the five-run public updater UI gate from $startVersion" }
+              $smokeRun = $null
+              for ($attempt = 1; $attempt -le 30 -and !$smokeRun; $attempt++) {
+                Start-Sleep -Seconds 5
+                $runs = gh run list --workflow windows-updater-ui-smoke.yml --event workflow_dispatch --limit 30 --json databaseId,displayTitle,status,conclusion,headSha | ConvertFrom-Json
+                if ($LASTEXITCODE -ne 0) { throw "Could not query public updater UI gate" }
+                $smokeRun = @($runs | Where-Object { $_.displayTitle -eq $smokeTitle -and $_.headSha -eq $releaseSha } | Select-Object -First 1)
+              }
+              if (!$smokeRun) { throw "Could not locate the dispatched public updater UI gate from $startVersion" }
+              $smokeGates += @{ startVersion = $startVersion; run = $smokeRun[0] }
             }
-            if (!$smokeRun) { throw "Could not locate the dispatched public updater UI gate" }
             $deadline = [DateTimeOffset]::UtcNow.AddMinutes(35)
-            do {
-              Start-Sleep -Seconds 15
-              $smokeRun = gh run view $smokeRun[0].databaseId --json databaseId,status,conclusion,url | ConvertFrom-Json
-              if ($LASTEXITCODE -ne 0) { throw "Could not monitor public updater UI gate" }
-            } while ($smokeRun.status -ne "completed" -and [DateTimeOffset]::UtcNow -lt $deadline)
-            if ($smokeRun.status -ne "completed" -or $smokeRun.conclusion -ne "success") {
-              throw "Public updater UI gate did not pass 5/5: $($smokeRun.url)"
+            foreach ($gate in $smokeGates) {
+              do {
+                Start-Sleep -Seconds 15
+                $gate.run = gh run view $gate.run.databaseId --json databaseId,status,conclusion,url | ConvertFrom-Json
+                if ($LASTEXITCODE -ne 0) { throw "Could not monitor public updater UI gate from $($gate.startVersion)" }
+              } while ($gate.run.status -ne "completed" -and [DateTimeOffset]::UtcNow -lt $deadline)
             }
-            "Five independent $previousVersion -> $version Update Now runs passed: $($smokeRun.url)" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($gate in $smokeGates) {
+              if ($gate.run.status -ne "completed" -or $gate.run.conclusion -ne "success") {
+                throw "Public updater UI gate did not pass 5/5 from $($gate.startVersion): $($gate.run.url)"
+              }
+              "Five independent $($gate.startVersion) -> $version Update Now runs passed: $($gate.run.url)" >> $env:GITHUB_STEP_SUMMARY
+            }
 
             # v2.0.25 validates the renamed installer in the signed manifest but its source-side
             # launcher still hard-codes the old TikTok-prefixed filename. The target release cannot

@@ -21,6 +21,14 @@ function sanitizedError(reason) {
     .slice(0, 2000);
 }
 
+function versionAtMost(version, limit) {
+  const [a, b] = [version, limit].map((value) => value.split(".").map(Number));
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) < (b[index] ?? 0);
+  }
+  return true;
+}
+
 async function getJson(path, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = "request not attempted";
@@ -116,6 +124,25 @@ try {
   const connectionEvidence = await observeUpdaterTransition();
   // The previous page reloads itself after success; losing the marker shows that reload happened.
   await page.locator(`html:not([data-updater-smoke]), ${failureUi}`).first().waitFor({ state: "attached", timeout: 90_000 });
+  // Pages up to v2.4.0 stop following the update when the app exits while their last poll still saw the download,
+  // and show the generic connection error instead. The API above already reported a clean install, so that error is
+  // stale: reload once, then the installed page must pass every check below.
+  // Later pages must follow the update themselves, and the page's own 90 s reconnect limit is never excused.
+  const staleOffline = "Không thể kết nối với ứng dụng để kiểm tra cập nhật.";
+  let reloadedByHarness = false;
+  if (
+    versionAtMost(previousVersion, "2.4.0") &&
+    connectionEvidence.outage_ms <= 90_000 &&
+    await page.locator("html[data-updater-smoke]").count() &&
+    !(await page.locator(".update-state[data-tone='danger']").count())
+  ) {
+    const alerts = await page.locator(".update-message[role='alert']").allInnerTexts();
+    if (alerts.length > 0 && alerts.every((text) => text.includes(staleOffline))) {
+      reloadedByHarness = true;
+      console.log("The previous page lost the fast update (plan item K); reloading it once.");
+      await page.reload({ waitUntil: "domcontentloaded" });
+    }
+  }
   await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).or(page.locator(failureUi)).first().waitFor({
     state: "visible",
     timeout: 90_000,
@@ -149,6 +176,7 @@ try {
     disconnect_observed: true,
     reconnect: true,
     ...connectionEvidence,
+    previous_page_reloaded_by_harness: reloadedByHarness,
     marker_preserved: true,
   }, null, 2));
 } catch (reason) {

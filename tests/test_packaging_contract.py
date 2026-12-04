@@ -1,8 +1,12 @@
 import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
+
+import pytest
 
 from affiliate_report.version import APP_VERSION
 from scripts.sync_version import CODE, NEXT, NEXT_CODE, version_code
@@ -415,11 +419,17 @@ def test_v207_release_candidate_and_public_updater_ui_workflows_are_fail_closed(
     assert "Release-gated runs require a unique 32-character hexadecimal nonce" in updater_ui
     assert "ref: ${{ inputs.release_sha || github.sha }}" in updater_ui
     assert "Workflow source SHA" in updater_ui
-    # release.yml từng chép cứng previous_version=2.0.6 và trôi lại đó khi lane smoke đã chuyển
-    # sang 2.0.7, nên smoke sau phát hành đi qua helper legacy thay vì bootstrap độc lập — không
-    # có gì canh nên không ai thấy. Giờ nó phải đọc từ đúng một nguồn.
+    # release.yml once hard-coded previous_version=2.0.6 and silently kept smoking the legacy helper. It now starts
+    # from the previous Latest release, resolved at run time, and from 2.0.29, the oldest release that can still update
+    # itself; the workflow default must stay that same oldest start.
     release_workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "-f previous_version=$previousVersion" in release_workflow
+    assert '$previousVersion = $previousLatestTag.TrimStart("v")' in release_workflow
+    # A start that is not older must stop the release before anything is public.
+    order_check = release_workflow.index("if ([version]$previousVersion -ge [version]$version) { throw")
+    assert order_check < release_workflow.index("gh release edit $tag --repo $repo --draft=false --prerelease")
+    assert 'foreach ($startVersion in @($previousVersion, "2.0.29") | Select-Object -Unique) {' in release_workflow
+    assert "-f previous_version=$startVersion" in release_workflow
+    assert "previous_version:.*?default" not in release_workflow
     assert "-f smoke_run_count=5" in release_workflow
     assert "$legacyVersion" not in release_workflow
     assert "Legacy public updater UI gate" not in release_workflow
@@ -496,6 +506,118 @@ def test_updater_ui_smoke_sees_a_failure_on_every_page_version():
     assert updater_smoke.index("Updater bootstrap process was not cleaned up") < raw_status
     assert "$status.phase -ne 'installed' -or $status.error" in updater_smoke
     assert 'throw "Updater status file did not record a clean install' in updater_smoke
+
+
+def test_updater_ui_smoke_reloads_a_previous_page_that_lost_a_fast_update_once():
+    browser_smoke = Path("web/scripts/windows-updater-ui-smoke.mjs").read_text(encoding="utf-8")
+    update_settings = Path("web/src/components/pages/update-settings.tsx").read_text(encoding="utf-8")
+
+    # Pages up to v2.4.0 stop following an update when the app exits while their last poll still saw the download;
+    # they then show the generic connection error of a failed request (status 0), never the failed state.
+    stale = "Không thể kết nối với ứng dụng để kiểm tra cập nhật."
+    assert f'message: "{stale}"' in update_settings
+    assert f'const staleOffline = "{stale}";' in browser_smoke
+
+    # The reload happens only after the API reported a clean install, on the previous page, with no failed state and
+    # no other alert, and only once; the installed page must then show completion and pass every final check.
+    transition = browser_smoke.index("const connectionEvidence = await observeUpdaterTransition();")
+    reload = browser_smoke.index("await page.reload(")
+    assert browser_smoke.count("page.reload(") == 1
+    assert transition < reload < browser_smoke.index("getByText(`Đã cài xong bản ${currentVersion}`")
+    guard = browser_smoke[transition:reload]
+    assert 'page.locator("html[data-updater-smoke]").count()' in guard
+    assert "page.locator(\".update-state[data-tone='danger']\").count()" in guard
+    assert "alerts.length > 0 && alerts.every((text) => text.includes(staleOffline))" in guard
+    # Only pages up to v2.4.0 have the bug; later pages must follow the update themselves. The page's own 90 s
+    # reconnect limit still applies, so an outage longer than that is never excused.
+    assert 'versionAtMost(previousVersion, "2.4.0")' in guard
+    assert "connectionEvidence.outage_ms <= 90_000" in guard
+    # The page's own 90 s reconnect limit is a real failure, not the stale error.
+    assert "sau 90 giây" not in browser_smoke
+    assert "previous_page_reloaded_by_harness: reloadedByHarness" in browser_smoke
+    assert reload < browser_smoke.index("Updater UI exposed a public error after reconnect.")
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None and not os.environ.get("CI"), reason="requires PowerShell 7")
+@pytest.mark.parametrize(
+    ("previous", "stub", "starts", "error"),
+    [
+        ("2.4.0", "", ["2.4.0", "2.0.29"], None),
+        ("2.0.29", "", ["2.0.29"], None),
+        ("2.4.0", "fail=2.4.0", ["2.4.0", "2.0.29"], "did not pass 5/5 from 2.4.0"),
+        ("2.4.0", "fail=2.0.29", ["2.4.0", "2.0.29"], "did not pass 5/5 from 2.0.29"),
+        ("2.4.0", "undispatched=2.0.29", ["2.4.0", "2.0.29"], "Could not dispatch"),
+        ("2.4.0", "missing=2.0.29", ["2.4.0", "2.0.29"], "Could not locate"),
+        ("2.4.0", "unlisted=2.0.29", ["2.4.0", "2.0.29"], "Could not query"),
+        ("2.4.0", "unreadable=2.0.29", ["2.4.0", "2.0.29"], "Could not monitor"),
+        ("2.4.0", "hang=2.0.29", ["2.4.0", "2.0.29"], "did not pass 5/5 from 2.0.29"),
+    ],
+)
+def test_release_gate_smokes_the_previous_latest_and_the_oldest_start(tmp_path, previous, stub, starts, error):
+    """Run the real dispatch and wait block of release.yml against a stub gh."""
+    release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    block = release[release.index("            # The feed is live and the public release"):release.index("            # v2.0.25 validates the renamed installer")]
+    block = textwrap.dedent(block).replace("${{ github.sha }}", "release-sha")
+    if stub.startswith("hang="):
+        assert block.count("AddMinutes(35)") == 1
+        block = block.replace("AddMinutes(35)", "AddSeconds(2)")
+    # GitHub titles a run from run-name and the dispatch inputs; build the stub title from that same line.
+    run_name = re.search(r"^run-name: (.*)$", Path(".github/workflows/windows-updater-ui-smoke.yml").read_text(encoding="utf-8"), re.M).group(1)
+    title = re.sub(r"\$\{\{ inputs\.(\w+)[^}]*\}\}", r"$($run_inputs.\1)", run_name.strip())
+    stub_gh = r"""
+$ErrorActionPreference = "Stop"
+$version = "9.9.9"
+$tag = "v9.9.9"
+$stubRuns = [System.Collections.Generic.List[object]]::new()
+function Start-Sleep {}
+function gh {
+  $line = $args -join " "
+  $global:LASTEXITCODE = 0
+  if ($env:GH_TOKEN -ne "private-token") { throw "Wrong token" }
+  if ($line -match "^workflow run ") {
+    Write-Host "DISPATCH $line"
+    $run_inputs = @{}
+    [regex]::Matches($line, "-f (\w+)=(\S+)") | ForEach-Object { $run_inputs[$_.Groups[1].Value] = $_.Groups[2].Value }
+    $start = $run_inputs.previous_version
+    if ($stub -eq "undispatched=$start") { $global:LASTEXITCODE = 1; return }
+    $title = "RUN_NAME"
+    # An older run of the same versions must never be taken for this one.
+    $stubRuns.Insert(0, @{ databaseId = 100 + $stubRuns.Count; displayTitle = ($title -replace "\[.*", "[older]"); headSha = "release-sha"; start = "older"; polls = 9 })
+    if ($stub -ne "missing=$start") { $stubRuns.Add(@{ databaseId = 100 + $stubRuns.Count; displayTitle = $title; headSha = "release-sha"; start = $start; polls = 0 }) }
+  } elseif ($line -match "^run list ") {
+    if ($stub -eq "unlisted=$($stubRuns[-1].start)") { $global:LASTEXITCODE = 1; return }
+    ConvertTo-Json -InputObject @($stubRuns)
+  } elseif ($line -match "^run view (\d+) ") {
+    $run = $stubRuns | Where-Object databaseId -eq ([int]$Matches[1])
+    if ($stub -eq "unreadable=$($run.start)") { $global:LASTEXITCODE = 1; return }
+    $run.polls++
+    $status = if ($run.polls -ge 2 -and $stub -ne "hang=$($run.start)") { "completed" } else { "in_progress" }
+    @{ databaseId = $run.databaseId; status = $status; conclusion = $(if ($status -ne "completed") { "" } elseif ($stub -eq "fail=$($run.start)") { "failure" } else { "success" }); url = "run-$($run.start)" } | ConvertTo-Json
+  } else {
+    throw "Unexpected gh call: $line"
+  }
+}
+"""
+    script = tmp_path / "gate.ps1"
+    script.write_text(f'$previousVersion = "{previous}"\n$stub = "{stub}"\n{stub_gh.replace("RUN_NAME", title)}\n{block}\nWrite-Host "PROMOTE"\n', encoding="utf-8")
+    result = subprocess.run(
+        ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script)],
+        env={**os.environ, "PRIVATE_GH_TOKEN": "private-token", "GH_TOKEN": "", "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"), "NO_COLOR": "1"},
+        capture_output=True, text=True, encoding="utf-8", timeout=120, check=False,
+    )
+    output = result.stdout + result.stderr
+    dispatches = re.findall(r"^DISPATCH (.*)$", result.stdout, re.M)
+
+    assert [re.search(r"previous_version=(\S+)", line).group(1) for line in dispatches] == starts, output
+    assert all("--ref v9.9.9 " in line and "current_version=9.9.9 " in line and line.endswith("smoke_run_count=5") for line in dispatches)
+    assert len({re.search(r"release_nonce=([0-9a-f]{32}) ", line).group(1) for line in dispatches}) == len(starts)
+    assert ("PROMOTE" in result.stdout) is (error is None), output
+    assert (result.returncode == 0) is (error is None), output
+    if error:
+        assert error in " ".join(re.sub(r"[|\s]+", " ", output).split()), output
+    else:
+        summary = (tmp_path / "summary.md").read_text(encoding="utf-8-sig")
+        assert re.findall(r"Five independent (\S+) -> 9\.9\.9 Update Now runs passed: run-(\S+)", summary) == [(start, start) for start in starts]
 
 
 def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
