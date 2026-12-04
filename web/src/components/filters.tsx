@@ -25,6 +25,8 @@ export type UrlFilters = {
   accounts: string[];
   statuses: string[];
   search: string;
+  productIds: string[];
+  shopIds: string[];
   page: number;
   size: number;
   sort: string;
@@ -44,6 +46,8 @@ export function useUrlFilters() {
     accounts: params.getAll("account"),
     statuses: params.getAll("status"),
     search: params.get("search") || "",
+    productIds: Array.from(new Set(params.getAll("product_id").filter(Boolean))),
+    shopIds: Array.from(new Set(params.getAll("shop_id").filter(Boolean))),
     page: Math.max(1, Number(params.get("page") || "1") || 1),
     size: orderPageSize(params.get("size"), narrowViewport),
     sort: params.get("sort") || "",
@@ -77,7 +81,8 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   const monthBounds = Boolean(draft.month) && draft.start >= monthStart && draft.end <= monthEnd;
   const allAccountsSelected = accounts.length > 0 && draft.accounts.length === accounts.length;
   const allStatusesSelected = statuses.length > 0 && draft.statuses.length === statuses.length;
-  const narrowedScopes = Number(!allAccountsSelected) + Number(Boolean(statuses.length) && !allStatusesSelected) + Number(Boolean(draft.search));
+  const narrowedScopes = Number(!allAccountsSelected) + Number(Boolean(statuses.length) && !allStatusesSelected) + Number(Boolean(draft.search))
+    + Number(draft.productIds.length > 0) + Number(draft.shopIds.length > 0);
   const compactSummary = [
     `${draft.start.split("-").reverse().join("/")} – ${draft.end.split("-").reverse().join("/")}`,
     allAccountsSelected ? "Tất cả tài khoản" : `${draft.accounts.length}/${accounts.length} tài khoản`,
@@ -113,7 +118,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
 
   function reset() {
     const month = currentMonth();
-    const nextDraft: UrlFilters = { month, start: firstDayOfMonth(month), end: lastDayOfMonth(month), accounts, statuses, search: "", page: 1, size: 100, sort: "", direction: "desc" };
+    const nextDraft: UrlFilters = { month, start: firstDayOfMonth(month), end: lastDayOfMonth(month), accounts, statuses, search: "", productIds: [], shopIds: [], page: 1, size: 100, sort: "", direction: "desc" };
     setError("");
     setDraft(nextDraft);
     setFiltersOpen(false);

@@ -69,6 +69,8 @@
 .toolbarLabel { flex: 0 0 auto; color: var(--ink-soft); font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
 .chipList { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 5px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 700; }
+.removableChip { display: inline-flex; max-width: 100%; min-height: var(--touch-target); align-items: center; gap: 6px; padding: 0 10px 0 12px; border-radius: 999px; background: var(--surface-soft); color: var(--ink); font-size: 0.76rem; text-align: left; overflow-wrap: anywhere; }
+.removableChip svg { flex: 0 0 auto; }
 
 .toolbarActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .pageSize { gap: 7px; }

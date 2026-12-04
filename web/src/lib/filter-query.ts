@@ -5,6 +5,8 @@ export type FilterQuery = {
   accounts: string[];
   statuses: string[];
   search: string;
+  productIds?: string[];
+  shopIds?: string[];
 };
 
 export const ORDER_PAGE_SIZES = [50, 100, 200];
@@ -26,5 +28,8 @@ export function buildFilterHref(pathname: string, filters: FilterQuery, accounts
   if (filters.accounts.length !== accounts.length) filters.accounts.forEach((account) => query.append("account", account));
   if (statuses.length && filters.statuses.length !== statuses.length) filters.statuses.forEach((status) => query.append("status", status));
   if (filters.search.trim()) query.set("search", filters.search.trim());
+  // Exact id filters come from analytics links and have no form field: changing the dates keeps them.
+  filters.productIds?.forEach((id) => query.append("product_id", id));
+  filters.shopIds?.forEach((id) => query.append("shop_id", id));
   return `${pathname}?${query.toString()}`;
 }
