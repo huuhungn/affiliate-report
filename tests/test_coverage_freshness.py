@@ -50,6 +50,7 @@ def test_golden_outputs_other_than_the_range_coverage_are_unchanged():
         for row in result["trend"]:
             row.pop("daily_target", None)
             row.pop("target_met", None)
+            row.pop("target_shortfall", None)
         assert result == GOLDEN[name], name
 
 

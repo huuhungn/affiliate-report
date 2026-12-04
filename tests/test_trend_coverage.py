@@ -169,7 +169,7 @@ NUMERIC = ("orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commissio
 NOT_IMPORTED = dict.fromkeys(NUMERIC)
 ZERO = dict.fromkeys(NUMERIC, 0)
 # No target in scope: no daily target and no verdict.
-NO_TARGET = {"daily_target": None, "target_met": None}
+NO_TARGET = {"daily_target": None, "target_met": None, "target_shortfall": None}
 
 
 def mar(day: int) -> date:
@@ -381,8 +381,8 @@ def test_day_rows_carry_the_scope_target_and_step_at_the_month_boundary():
         assert {day: targets[day] for day in _report_targets(e, **filters)} == _report_targets(e, **filters), name
 
 
-def _verdicts(result: dict) -> list[tuple[str, str, int | None, bool | None]]:
-    return [(row["period"], row["coverage"], row["daily_target"], row["target_met"]) for row in result["trend"]]
+def _verdicts(result: dict) -> list[tuple[str, str, int | None, bool | None, int | None]]:
+    return [(row["period"], row["coverage"], row["daily_target"], row["target_met"], row["target_shortfall"]) for row in result["trend"]]
 
 
 def test_target_met_is_judged_only_on_finished_fully_imported_days_with_a_target():
@@ -399,22 +399,34 @@ def test_target_met_is_judged_only_on_finished_fully_imported_days_with_a_target
             {"account": "THAOBRA", "month": date(2026, 3, 1), "daily_target_commission": 0},
         ])
 
-    # Actual equal to the target is met; a covered 0 is missed; not imported and today (open) are not judged.
+    # Actual equal to the target is met; a covered 0 is missed, short by the whole target; not
+    # imported and today (open) are not judged.
     assert _verdicts(analytics(e, accounts=["CHIISTORE"], start=mar(1), end=mar(5), today=mar(4))) == [
-        ("2026-03-01", "not_imported", 20000, None),
-        ("2026-03-02", "covered", 20000, True),
-        ("2026-03-03", "covered", 20000, False),
-        ("2026-03-04", "open", 20000, None),
+        ("2026-03-01", "not_imported", 20000, None, None),
+        ("2026-03-02", "covered", 20000, True, None),
+        ("2026-03-03", "covered", 20000, False, 20000),
+        ("2026-03-04", "open", 20000, None, None),
     ]
     # A partial day is below the target only because an account is missing, so it is not judged either.
     assert _verdicts(analytics(e, accounts=["CHIISTORE", "EMLINHNOIY"], start=mar(1), end=mar(3), today=TODAY)) == [
-        ("2026-03-01", "not_imported", 25000, None),
-        ("2026-03-02", "covered", 25000, True),
-        ("2026-03-03", "partial", 25000, None),
+        ("2026-03-01", "not_imported", 25000, None, None),
+        ("2026-03-02", "covered", 25000, True, None),
+        ("2026-03-03", "partial", 25000, None, None),
     ]
     # A target of 0 or no target at all gives no verdict.
     assert _verdicts(analytics(e, accounts=["THAOBRA"], start=mar(2), end=mar(3), today=TODAY)) == [
-        ("2026-03-02", "covered", 0, None),
-        ("2026-03-03", "covered", 0, None),
+        ("2026-03-02", "covered", 0, None, None),
+        ("2026-03-03", "covered", 0, None, None),
     ]
-    assert _verdicts(analytics(e, accounts=["ANNA"], start=mar(2), end=mar(2), today=TODAY)) == [("2026-03-02", "covered", None, None)]
+    assert _verdicts(analytics(e, accounts=["ANNA"], start=mar(2), end=mar(2), today=TODAY)) == [("2026-03-02", "covered", None, None, None)]
+
+    # NEWACC never imported a file: the day state leaves it out (coverage.never_imported names it),
+    # but its target is part of the scope's, so a day below that is short for lack of data, not of sales.
+    with e.begin() as conn:
+        conn.execute(monthly_targets.insert(), [{"account": "NEWACC", "month": date(2026, 3, 1), "daily_target_commission": 5000}])
+    result = analytics(e, accounts=["CHIISTORE", "NEWACC"], start=mar(2), end=mar(3), today=TODAY)
+    assert result["coverage"]["never_imported"] == ["NEWACC"]
+    assert _verdicts(result) == [
+        ("2026-03-02", "covered", 25000, None, None),
+        ("2026-03-03", "covered", 25000, None, None),
+    ]
