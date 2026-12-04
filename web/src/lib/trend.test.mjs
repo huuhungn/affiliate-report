@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_WINDOW, coverageText, hasCoverageGaps, isIsolated, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_WINDOW, coverageText, hasCoverageGaps, isIsolated, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -18,7 +18,9 @@ test("trend window state follows the rows the chart renders", () => {
 
   const notImported = Array.from({ length: 12 }, (_, index) => day(index, null));
   assert.equal(trendWindowState(notImported), "none");
-  assert.equal(trendWindowState([]), "none");
+  // No rows at all (week, month, an open range or a status filter with no match) proves nothing about imports.
+  assert.equal(trendWindowState([]), "empty");
+  assert.equal(TREND_EMPTY_MESSAGE.empty, "Chưa có dữ liệu xu hướng trong phạm vi này.");
 
   // A covered day without orders is a real zero, so the chart has a flat line to draw.
   assert.equal(trendWindowState([day(0, null), day(1, 0)]), "plottable");

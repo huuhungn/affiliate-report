@@ -4,7 +4,7 @@
 /** The chart plots at most this many periods: the last ones of the range. */
 export const TREND_WINDOW = 30;
 
-export type TrendWindowState = "plottable" | "window_empty" | "none";
+export type TrendWindowState = "plottable" | "window_empty" | "none" | "empty";
 
 type TrendPoint = { actual_commission: number | null };
 type CoveredRow = { coverage?: string; missing_accounts?: string[] };
@@ -14,6 +14,7 @@ export const COVERAGE_ESTIMATE = "ước tính theo ngày đặt đơn trong cá
 
 export const TREND_EMPTY_MESSAGE: Record<Exclude<TrendWindowState, "plottable">, string> = {
   none: "Chưa nhập dữ liệu cho khoảng ngày này",
+  empty: "Chưa có dữ liệu xu hướng trong phạm vi này.",
   window_empty: `${TREND_WINDOW} ngày cuối của khoảng này chưa có dữ liệu nhập; xem bảng để thấy các ngày trước`,
 };
 
@@ -24,8 +25,13 @@ export function visibleTrend<T>(rows: T[]): T[] {
 
 const hasValue = (row: TrendPoint) => row.actual_commission != null;
 
-/** plottable: the chart has a value to draw; window_empty: only rows before its window do; none: no row does. */
+/**
+ * plottable: the chart has a value to draw; window_empty: only rows before its window do; none: no row does,
+ * so every row is a not-imported day; empty: no rows at all, which says nothing about imports (week,
+ * month, a range without both dates, or a status filter with no match).
+ */
 export function trendWindowState(rows: TrendPoint[]): TrendWindowState {
+  if (!rows.length) return "empty";
   if (visibleTrend(rows).some(hasValue)) return "plottable";
   return rows.some(hasValue) ? "window_empty" : "none";
 }
