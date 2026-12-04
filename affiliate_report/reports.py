@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 import weakref
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
@@ -212,6 +213,35 @@ def overview(engine: Engine, accounts=None, start=None, end=None, statuses=None)
     return pd.concat([result, pd.DataFrame([total])], ignore_index=True)
 
 
+def _daily_target_resolver(engine: Engine, accounts=None, statuses=None) -> Callable[[str, str], int | pd.NA]:
+    """The daily target of an account, or of the scope as "ALL", for a "YYYY-MM" month.
+
+    The scope's target is the ALL target when the accounts are every active account, otherwise the
+    sum of their own targets (NA if one is missing). A status filter narrows the commission, so no
+    target compares with it: NA.
+    """
+    targets = pd.read_sql(select(monthly_targets), engine)
+    target_map = {
+        (account, pd.Timestamp(month).strftime("%Y-%m")): int(target)
+        for account, month, target in zip(targets["account"], targets["month"], targets["daily_target_commission"])
+    }
+    active_accounts = _active_account_codes(engine)
+    selected_accounts = active_accounts if accounts is None else accounts
+    full_scope = set(selected_accounts) == set(active_accounts)
+
+    def daily_target(account: str, month_key: str) -> int | pd.NA:
+        if statuses:
+            return pd.NA
+        if account != "ALL":
+            return target_map.get((account, month_key), pd.NA)
+        if full_scope:
+            return target_map.get(("ALL", month_key), pd.NA)
+        account_targets = [target_map.get((account, month_key)) for account in selected_accounts]
+        return sum(account_targets) if all(target is not None for target in account_targets) else pd.NA
+
+    return daily_target
+
+
 def daily_report(engine: Engine, accounts=None, start=None, end=None, statuses=None) -> pd.DataFrame:
     df = _current_rows(engine, accounts, start, end, statuses)
     if df.empty:
@@ -244,27 +274,8 @@ def daily_report(engine: Engine, accounts=None, start=None, end=None, statuses=N
     totals["account"] = "ALL"
     result = pd.concat([per_account, totals], ignore_index=True)
 
-    targets = pd.read_sql(select(monthly_targets), engine)
-    target_map = {
-        (account, pd.Timestamp(month).strftime("%Y-%m")): int(target)
-        for account, month, target in zip(targets["account"], targets["month"], targets["daily_target_commission"])
-    }
-    active_accounts = _active_account_codes(engine)
-    selected_accounts = active_accounts if accounts is None else accounts
-    full_scope = set(selected_accounts) == set(active_accounts)
-
-    def daily_target(row) -> int | pd.NA:
-        if statuses:
-            return pd.NA
-        month_key = row["day"][:7]
-        if row["account"] != "ALL":
-            return target_map.get((row["account"], month_key), pd.NA)
-        if full_scope:
-            return target_map.get(("ALL", month_key), pd.NA)
-        account_targets = [target_map.get((account, month_key)) for account in selected_accounts]
-        return sum(account_targets) if all(target is not None for target in account_targets) else pd.NA
-
-    result["daily_target"] = pd.Series([daily_target(row) for _, row in result.iterrows()], index=result.index, dtype="Int64")
+    daily_target = _daily_target_resolver(engine, accounts, statuses)
+    result["daily_target"] = pd.Series([daily_target(row["account"], row["day"][:7]) for _, row in result.iterrows()], index=result.index, dtype="Int64")
     denominator = pd.to_numeric(result["daily_target"], errors="coerce").where(lambda values: values > 0)
     result["target_achievement"] = result["actual_commission"].div(denominator)
     return result.sort_values(["day", "account"], ascending=[False, True])
@@ -755,6 +766,21 @@ def _day_trend_coverage(
     return _dense_day_trend(sparse_rows, start, end, today, covered, counted), coverage
 
 
+def _with_daily_targets(trend: list[dict[str, object]], daily_target: Callable[[str, str], int | pd.NA]) -> list[dict[str, object]]:
+    """Each dense day row with the scope's daily target and whether the day met it.
+
+    target_met is judged only on a covered day (so before today) with a target above 0: a partial,
+    not-imported or open day is below the target for lack of data, not of sales, so it stays None.
+    """
+    rows = []
+    for row in trend:
+        target = daily_target("ALL", str(row["period"])[:7])
+        target = None if target is pd.NA else int(target)
+        met = row["actual_commission"] >= target if row["coverage"] == "covered" and target else None
+        rows.append({**row, "daily_target": target, "target_met": met})
+    return rows
+
+
 UNSETTLED_STATUSES = ("pending", "unknown")
 
 
@@ -1079,6 +1105,7 @@ def analytics(
         # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
         if group_by == "day" and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
             trend, trend_coverage = _day_trend_coverage(trend, scope_accounts, counted, spans, covered, start, end, today)
+            trend = _with_daily_targets(trend, _daily_target_resolver(engine, accounts, statuses))
     return {
         "filters": {
             "accounts": list(accounts or []),
