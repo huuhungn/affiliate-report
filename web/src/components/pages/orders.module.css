@@ -33,7 +33,9 @@
 /* Neutral colours instead of opacity: a faded button would also fade its focus ring below 3:1 in the light theme.
    The :hover selector outranks the global `.button-link:hover`. */
 .primaryAction[aria-disabled="true"],
-.primaryAction[aria-disabled="true"]:hover {
+.primaryAction[aria-disabled="true"]:hover,
+.secondaryAction[aria-disabled="true"],
+.secondaryAction[aria-disabled="true"]:hover {
   border-color: var(--line-strong);
   background: var(--surface-soft);
   color: var(--ink-soft);
@@ -42,10 +44,35 @@
 
 /* A native disabled button gets GrayText in forced colours; aria-disabled has to ask for it. */
 @media (forced-colors: active) {
-  .primaryAction[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+  .primaryAction[aria-disabled="true"],
+  .secondaryAction[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
 }
 
 .exportReason { color: var(--ink-soft); font-size: 0.78rem; line-height: 1.45; text-wrap: pretty; }
+
+/* Totals of the whole filter beside the count: quiet labels, tabular figures, no extra card. */
+.totals { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 2px 0 8px; }
+.totals div { display: inline-flex; min-width: 0; align-items: baseline; gap: 6px; }
+.totals dt { color: var(--ink-soft); font-size: 0.76rem; font-weight: 700; }
+.totals dd { margin: 0; color: var(--ink); font-size: 0.92rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.totals [data-tone="warning"] dd { color: var(--status-warning-text); }
+
+.copyStatus { max-width: 34ch; color: var(--status-success-text); font-size: 0.78rem; line-height: 1.45; text-align: end; text-wrap: pretty; }
+/* A role="status" region must stay in the DOM to be announced; empty, it leaves the flow so it adds no gap. */
+.copyStatus:empty { position: absolute; }
+.copyStatus[data-tone="danger"] { color: var(--status-danger-text); }
+.copyFallback {
+  width: min(100%, 260px);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: vertical;
+}
 
 .dataRange { margin: 12px 12px 0; }
 
@@ -186,7 +213,14 @@
   .heading { align-items: stretch; flex-direction: column; padding: 16px; }
   .headingActions { width: 100%; justify-items: stretch; }
   .primaryAction { width: 100%; justify-content: center; }
+  .headingActions .secondaryAction { width: 100%; justify-content: center; }
   .exportReason { text-align: center; }
+  .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 6px 0 10px; }
+  .totals div { display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .totals dd { overflow-wrap: anywhere; white-space: normal; }
+  .copyStatus { max-width: none; text-align: center; }
+  /* Below 16px iOS zooms the page when the field is tapped. */
+  .copyFallback { width: 100%; font-size: 1rem; }
   .dataRange { margin: 10px 10px 0; }
   .toolbar { margin: 10px; padding: 10px; }
   .filterSummary { align-items: flex-start; flex-direction: column; gap: 6px; }

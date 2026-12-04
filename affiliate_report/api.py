@@ -53,12 +53,15 @@ from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
 from .reports import (
     ORDER_EXPORT_COLUMNS,
+    ORDER_ID_COPY_LIMIT,
     analytics,
     count_orders,
     daily_report,
     data_range,
     collapse_kpi_to_scope,
     monthly_kpi,
+    order_ids,
+    order_totals,
     orders,
     overview,
     sheets_output,
@@ -1132,7 +1135,26 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "offset": offset,
             # Only an empty scope needs to say where the data is; with a search this is another scan.
             "data_range": None if total else data_range(engine, accounts, statuses, search, product_ids, shop_ids),
+            "totals": order_totals(engine, accounts, start, end, statuses, search, product_ids, shop_ids),
         }
+
+    # Fetched only when the user copies, so the list stays out of every page request.
+    @app.get("/api/v1/orders/ids")
+    def order_ids_endpoint(
+        account: list[str] | None = Query(None),
+        status: list[str] | None = Query(None),
+        start: date | None = None,
+        end: date | None = None,
+        search: str | None = None,
+        product_id: list[str] | None = Query(None),
+        shop_id: list[str] | None = Query(None),
+        current: Principal = Depends(principal),
+    ) -> dict[str, Any]:
+        accounts = permitted_accounts(current, _list(account))
+        ids, total = order_ids(
+            _engine(app), accounts, start, end, _list(status), search, _id_filter(product_id), _id_filter(shop_id),
+        )
+        return {"ids": ids, "total": total, "limit": ORDER_ID_COPY_LIMIT}
 
     @app.get("/api/v1/orders/export.xlsx")
     def orders_export_endpoint(

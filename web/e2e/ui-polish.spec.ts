@@ -51,6 +51,7 @@ async function mockOrders(page: Page, total = 1) {
           estimated_commission: 20000, actual_commission: 20000, final_received: 20000, version: 1, created_at: null,
         }],
         count: 1, total, limit, offset,
+        totals: { actual_commission: 20000, actual_gmv: 250000, units_sold: 1, ineligible_lines: 0 },
       },
     });
   });

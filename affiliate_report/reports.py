@@ -7,7 +7,7 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.engine import Engine
 
 from .db import accounts as account_registry
@@ -330,6 +330,45 @@ def count_orders(engine: Engine, accounts=None, start=None, end=None, statuses=N
     )
     with engine.connect() as conn:
         return int(conn.execute(stmt).scalar_one())
+
+
+def order_totals(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None, product_ids=None, shop_ids=None) -> dict[str, int]:
+    """Totals of every filtered line, not one page, in one SQL pass.
+
+    Same rule as _with_actuals and _summary: an ineligible line earns no commission and no actual
+    GMV but its units still count. tests/test_order_totals_ids.py holds the two to the same numbers.
+    """
+    columns = order_line_versions.c
+    ineligible = columns.status == "ineligible"
+    stmt = select(
+        func.sum(case((ineligible, 0), else_=columns.estimated_commission)),
+        func.sum(case((ineligible, 0), else_=columns.gmv)),
+        func.sum(columns.units_sold),
+        func.sum(case((ineligible, 1), else_=0)),
+    ).where(*_current_filters(accounts, start, end, statuses, search, product_ids, shop_ids))
+    with engine.connect() as conn:
+        row = conn.execute(stmt).one()
+    # SUM over no rows is NULL; PostgreSQL returns bigint sums as Decimal.
+    return dict(zip(("actual_commission", "actual_gmv", "units_sold", "ineligible_lines"), (int(value or 0) for value in row)))
+
+
+ORDER_ID_COPY_LIMIT = 500
+
+
+def order_ids(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None, product_ids=None, shop_ids=None, limit: int = ORDER_ID_COPY_LIMIT) -> tuple[list[str], int]:
+    """Distinct order ids of the filtered lines, newest order first, at most `limit` of them, and how many there are."""
+    order_id = order_line_versions.c.order_id
+    filters = [*_current_filters(accounts, start, end, statuses, search, product_ids, shop_ids), order_id.is_not(None), order_id != ""]
+    newest = (
+        select(order_id)
+        .where(*filters)
+        .group_by(order_id)
+        .order_by(func.max(order_line_versions.c.order_date).desc().nulls_last(), order_id.asc())
+        .limit(limit)
+    )
+    count = select(func.count(func.distinct(order_id))).where(*filters)
+    with engine.connect() as conn:
+        return [str(value) for value in conn.execute(newest).scalars()], int(conn.execute(count).scalar_one())
 
 
 def import_history(engine: Engine) -> pd.DataFrame:
