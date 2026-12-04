@@ -2,7 +2,12 @@ package vn.io.huuhungn.affiliatereport;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 
 import org.junit.Test;
 
@@ -73,5 +78,27 @@ public final class MainActivityTest {
         assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("notes.txt"));
         assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("tổng.png"));
         assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename(null));
+    }
+
+    @Test
+    public void aNewShareKeepsEarlierImagesUntilTheyExpire() throws IOException {
+        File shared = Files.createTempDirectory("shared").toFile();
+        long now = System.currentTimeMillis();
+        File first = MainActivity.newSharedImage(shared, "tom-tat-affiliate.png");
+        File second = MainActivity.newSharedImage(shared, "tom-tat-affiliate.png");
+        Files.write(first.toPath(), new byte[] {1});
+        Files.write(second.toPath(), new byte[] {2});
+        // The same name never points a URI handed out earlier at a newer image.
+        assertNotEquals(first.getParentFile(), second.getParentFile());
+        assertEquals("tom-tat-affiliate.png", second.getName());
+
+        MainActivity.pruneSharedImages(shared, now);
+        assertTrue(first.isFile());
+        assertTrue(second.isFile());
+
+        assertTrue(first.getParentFile().setLastModified(now - 25L * 60 * 60 * 1000));
+        MainActivity.pruneSharedImages(shared, now);
+        assertFalse(first.getParentFile().exists());
+        assertTrue(second.isFile());
     }
 }

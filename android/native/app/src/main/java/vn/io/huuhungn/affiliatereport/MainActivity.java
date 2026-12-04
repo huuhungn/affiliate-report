@@ -28,6 +28,7 @@ import java.net.URI;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -39,6 +40,7 @@ public final class MainActivity extends BridgeActivity {
     private static final String PNG_MIME_TYPE = "image/png";
     private static final String SHARED_IMAGE_SOURCE = "summary-image";
     private static final int MAX_SHARED_IMAGE_BYTES = 8 * 1024 * 1024;
+    private static final long SHARED_IMAGE_RETENTION_MS = 24L * 60 * 60 * 1000;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     private static final String STATE_DOWNLOAD_URL = "affiliate_report_download_url";
     private static final String STATE_INSTALL_FILE = "affiliate_report_install_file";
@@ -162,11 +164,8 @@ public final class MainActivity extends BridgeActivity {
                 byte[] png = Base64.decode(pngBase64 == null ? "" : pngBase64, Base64.DEFAULT);
                 if (!isSharablePng(png)) throw new IllegalArgumentException("Not a PNG within the size limit");
                 File directory = new File(getCacheDir(), "shared");
-                // Only the image being shared is kept; older ones are no longer needed.
-                File[] previous = directory.listFiles();
-                if (previous != null) for (File file : previous) file.delete();
-                if (!directory.isDirectory() && !directory.mkdirs()) throw new IllegalStateException("Cannot create the share directory");
-                File image = new File(directory, name);
+                pruneSharedImages(directory, System.currentTimeMillis());
+                File image = newSharedImage(directory, name);
                 try (OutputStream output = new FileOutputStream(image)) {
                     output.write(png);
                 }
@@ -197,6 +196,25 @@ public final class MainActivity extends BridgeActivity {
             if (value[index] != PNG_SIGNATURE[index]) return false;
         }
         return true;
+    }
+
+    // A recipient may read a shared URI much later (an unsent draft), so every share gets its
+    // own folder: a newer image never replaces or removes one already handed out.
+    static File newSharedImage(File directory, String name) {
+        File share = new File(directory, UUID.randomUUID().toString());
+        if (!share.mkdirs()) throw new IllegalStateException("Cannot create the share directory");
+        return new File(share, name);
+    }
+
+    static void pruneSharedImages(File directory, long now) {
+        File[] shares = directory.listFiles();
+        if (shares == null) return;
+        for (File share : shares) {
+            if (now - share.lastModified() < SHARED_IMAGE_RETENTION_MS) continue;
+            File[] files = share.listFiles();
+            if (files != null) for (File file : files) file.delete();
+            share.delete();
+        }
     }
 
     static String safeImageFilename(String filename) {
