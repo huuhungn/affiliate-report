@@ -33,3 +33,23 @@ export function buildFilterHref(pathname: string, filters: FilterQuery, accounts
   filters.shopIds?.forEach((id) => query.append("shop_id", id));
   return `${pathname}?${query.toString()}`;
 }
+
+/** The same page and filters over another period, back on the first page of results. */
+export function periodHref(pathname: string, params: string, range: { month: string; start: string; end: string }) {
+  const query = new URLSearchParams(params);
+  query.set("month", range.month);
+  query.set("start", range.start);
+  query.set("end", range.end);
+  query.delete("page");
+  return `${pathname}?${query.toString()}`;
+}
+
+/** Text typed in the command palette that reads as a TikTok order or SKU id (18-19 digits), or null. */
+export function orderIdQuery(text: string) {
+  const id = text.replace(/\s+/g, "");
+  return /^\d{15,20}$/.test(id) ? id : null;
+}
+
+export function orderSearchHref(id: string) {
+  return `/orders?${new URLSearchParams({ search: id }).toString()}`;
+}
