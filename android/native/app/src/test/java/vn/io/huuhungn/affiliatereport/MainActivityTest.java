@@ -23,6 +23,15 @@ public final class MainActivityTest {
     }
 
     @Test
+    public void sharedImageStringIsBoundedBeforeDecoding() {
+        int limit = ((8 * 1024 * 1024 + 2) / 3) * 4;
+        assertTrue(MainActivity.isEncodedWithinImageLimit("iVBORw0KGgo="));
+        assertTrue(MainActivity.isEncodedWithinImageLimit("A".repeat(limit)));
+        assertFalse(MainActivity.isEncodedWithinImageLimit("A".repeat(limit + 1)));
+        assertFalse(MainActivity.isEncodedWithinImageLimit(null));
+    }
+
+    @Test
     public void apkDetectionUsesMimeTypeOrFileExtension() {
         assertTrue(MainActivity.isApkDownload(
                 "http://127.0.0.1:8765/api/v1/admin/update/android/package",

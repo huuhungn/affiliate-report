@@ -161,7 +161,9 @@ public final class MainActivity extends BridgeActivity {
         String name = safeImageFilename(filename);
         fileExecutor.execute(() -> {
             try {
-                byte[] png = Base64.decode(pngBase64 == null ? "" : pngBase64, Base64.DEFAULT);
+                // Checked before decoding: an oversized string would otherwise allocate its bytes first.
+                if (!isEncodedWithinImageLimit(pngBase64)) throw new IllegalArgumentException("Encoded image over the size limit");
+                byte[] png = Base64.decode(pngBase64, Base64.DEFAULT);
                 if (!isSharablePng(png)) throw new IllegalArgumentException("Not a PNG within the size limit");
                 File directory = new File(getCacheDir(), "shared");
                 pruneSharedImages(directory, System.currentTimeMillis());
@@ -188,6 +190,10 @@ public final class MainActivity extends BridgeActivity {
     private void reportShareImageError(String message) {
         dispatchDownloadEvent("affiliate-report-download-error", SHARED_IMAGE_SOURCE, 0, message);
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    static boolean isEncodedWithinImageLimit(String base64) {
+        return base64 != null && base64.length() <= ((MAX_SHARED_IMAGE_BYTES + 2) / 3) * 4;
     }
 
     static boolean isSharablePng(byte[] value) {
