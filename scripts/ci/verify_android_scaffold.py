@@ -54,6 +54,7 @@ require(
 require(
     "android/native/app/src/main/res/xml/file_paths.xml",
     '<cache-path name="verified_updates" path="updates/"',
+    '<cache-path name="shared_images" path="shared/"',
 )
 require(
     "android/native/app/src/main/java/vn/io/huuhungn/affiliatereport/MainActivity.java",
@@ -63,6 +64,7 @@ require(
     "isTrustedLoopbackUrl(source)",
     'addJavascriptInterface(',
     '"AffiliateReportAndroid"',
+    "public void shareImage(String pngBase64, String filename)",
 )
 require_valid_android_resources()
 native_bootstrap = (ROOT / "android/native/app/src/main/assets/public/index.html").read_text(encoding="utf-8")

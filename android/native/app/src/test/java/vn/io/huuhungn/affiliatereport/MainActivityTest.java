@@ -53,4 +53,25 @@ public final class MainActivityTest {
                 )
         );
     }
+
+    @Test
+    public void sharedImageMustBeAPngWithinTheLimit() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0};
+        assertTrue(MainActivity.isSharablePng(png));
+        assertFalse(MainActivity.isSharablePng(new byte[] {'G', 'I', 'F', '8', '9', 'a', 0, 0}));
+        assertFalse(MainActivity.isSharablePng(new byte[] {(byte) 0x89, 'P', 'N', 'G'}));
+        assertFalse(MainActivity.isSharablePng(null));
+        byte[] huge = new byte[8 * 1024 * 1024 + 1];
+        System.arraycopy(png, 0, huge, 0, 8);
+        assertFalse(MainActivity.isSharablePng(huge));
+    }
+
+    @Test
+    public void sharedImageNameStaysAPngInTheShareDirectory() {
+        assertEquals("tom-tat-affiliate-2026-03-01_2026-03-31.png", MainActivity.safeImageFilename("tom-tat-affiliate-2026-03-01_2026-03-31.png"));
+        assertEquals("evil.png", MainActivity.safeImageFilename("../../evil.png"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("notes.txt"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("tổng.png"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename(null));
+    }
 }
