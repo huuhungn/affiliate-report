@@ -157,6 +157,36 @@ test.describe.serial("command palette actions and order id jump", () => {
     await expect(trigger(page)).toBeFocused();
   });
 
+  test("Enter on the empty search runs nothing and Escape returns to the field Ctrl+K was pressed in", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/orders/?account=${ACCOUNT}`);
+    const field = page.getByLabel("Tìm đơn/SKU");
+    // The search field sits in the folded filter form.
+    await page.locator(".filter-toggle").click();
+    await field.click();
+    await expect(field).toBeFocused();
+    await page.keyboard.press("Control+KeyK");
+    await expect(searchBox(page)).toBeFocused();
+    await expect(items(page).first()).not.toHaveAttribute("data-default");
+    const url = page.url();
+    await page.keyboard.press("Enter");
+    await expect(palette(page)).toBeVisible();
+    expect(page.url()).toBe(url);
+
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(field).toBeFocused();
+  });
+
+  test("copy summary is not offered while the summary block is hidden", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDashboard(page);
+    // The same inline display:none the dashboard layout preference sets, without changing the shared user's layout.
+    await page.locator("[data-widget-id='today_pulse']").evaluate((block: HTMLElement) => { block.style.display = "none"; });
+    await openPalette(page);
+    await expect(palette(page).getByRole("button", { name: /Sao chép tóm tắt/ })).toHaveCount(0);
+  });
+
   test("the period actions keep the other filters and reset the page", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/orders/?account=${ACCOUNT}&search=${ORDER_ID}&month=2026-03&start=2026-03-01&end=2026-03-31&page=2`);

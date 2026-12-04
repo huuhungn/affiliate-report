@@ -71,7 +71,11 @@ type CommandEntry = { key: string; label: string; desc: string; icon: LucideIcon
 
 // The summary needs the dashboard's loaded numbers, so the palette presses the dashboard's own copy
 // button (same text, clipboard fallback and status message) instead of building a second copy.
-const copySummaryButton = () => document.querySelector<HTMLButtonElement>('[data-command="copy-summary"]');
+// Only a visible button: in a dashboard block hidden by the user, its status line would be hidden too.
+const copySummaryButton = () => {
+  const button = document.querySelector<HTMLButtonElement>('[data-command="copy-summary"]');
+  return button?.getClientRects().length ? button : null;
+};
 
 function CommandItem({ entry, isDefault, onSelect }: { entry: CommandEntry; isDefault: boolean; onSelect: () => void }) {
   const Icon = entry.icon;
@@ -119,6 +123,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const commandInputRef = useRef<HTMLInputElement>(null);
   const commandTriggerRef = useRef<HTMLButtonElement>(null);
   const afterCommandClose = useRef<(() => void) | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [summaryReady, setSummaryReady] = useState(false);
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
@@ -152,11 +157,13 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     setCommandOpen(false);
   }
 
-  // Arrow keys walk the search box and the results as one loop; Enter in the search box runs the first result.
+  // Arrow keys walk the search box and the results as one loop; Enter in the search box runs the first result
+  // once something is typed, so a reflex Enter on the empty box neither navigates nor downloads.
   function onCommandKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-command-item]")];
-    // Enter that commits an input method composition (Vietnamese keyboards) only finishes the word.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target === commandInputRef.current) {
+    // Enter that commits an input method composition (Vietnamese keyboards) only finishes the word; WebKit reports it as keyCode 229.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && !composing && commandQuery.trim() && event.target === commandInputRef.current) {
       event.preventDefault();
       items[0]?.click();
       return;
@@ -302,11 +309,17 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <Dialog.Content
             className={cn("command-palette", styles.commandPalette)}
             onKeyDown={onCommandKeyDown}
-            onOpenAutoFocus={() => setSummaryReady(Boolean(copySummaryButton()))}
+            onOpenAutoFocus={() => {
+              returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+              setSummaryReady(Boolean(copySummaryButton()));
+            }}
             onCloseAutoFocus={(event) => {
-              // Radix only returns focus to a Dialog.Trigger; Ctrl+K and the header button share this one.
+              // Radix only returns focus to a Dialog.Trigger: go back to where the user was (Ctrl+K from a
+              // field), else to the header button, unless the action already moved focus (the import file picker).
               event.preventDefault();
-              commandTriggerRef.current?.focus();
+              const back = returnFocus.current?.isConnected ? returnFocus.current : commandTriggerRef.current;
+              returnFocus.current = null;
+              if (!document.activeElement || document.activeElement === document.body) back?.focus();
               const run = afterCommandClose.current;
               afterCommandClose.current = null;
               run?.();
@@ -319,7 +332,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               {commandGroups.map((group, index) => (
                 <div key={group.title} className={styles.commandGroup} role="group" aria-labelledby={`${commandGroupId}-${index}`}>
                   <p id={`${commandGroupId}-${index}`} className={styles.commandGroupTitle}>{group.title}</p>
-                  {group.entries.map((entry) => <CommandItem key={entry.key} entry={entry} isDefault={entry === commandGroups[0].entries[0]} onSelect={() => selectCommand(entry)} />)}
+                  {group.entries.map((entry) => <CommandItem key={entry.key} entry={entry} isDefault={Boolean(commandQuery.trim()) && entry === commandGroups[0].entries[0]} onSelect={() => selectCommand(entry)} />)}
                 </div>
               ))}
               {!commandGroups.length ? <p className="empty">Không có trang hay hành động nào khớp. Muốn tìm đơn, hãy dán đủ mã đơn (chỉ gồm chữ số).</p> : null}

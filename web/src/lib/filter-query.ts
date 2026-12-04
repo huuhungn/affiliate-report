@@ -44,7 +44,7 @@ export function periodHref(pathname: string, params: string, range: { month: str
   return `${pathname}?${query.toString()}`;
 }
 
-/** Text typed in the command palette that reads as a TikTok order or SKU id (18-19 digits), or null. */
+/** Text typed in the command palette that reads as a TikTok order or SKU id (15-20 digits; real ones have 18-19), or null. */
 export function orderIdQuery(text: string) {
   const id = text.replace(/\s+/g, "");
   return /^\d{15,20}$/.test(id) ? id : null;
