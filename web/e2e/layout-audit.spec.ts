@@ -22,19 +22,20 @@ const viewports = [
   { name: "desktop-1440", width: 1440, height: 900 },
 ] as const;
 
-test("mọi route không tràn ngang, không trùng id và giữ đúng cấu trúc responsive", async ({ page }) => {
-  await page.route("**/api/v1/admin/update", (route) => route.fulfill({
-    json: {
-      current_version: "2.2.0",
-      latest_version: "2.2.0",
-      available: false,
-      installable: false,
-      release_url: null,
-      message: "Bạn đang dùng bản mới nhất.",
-    },
-  }));
+// One test per viewport, so each set of 11 routes has its own timeout under parallel load.
+for (const viewport of viewports) {
+  test(`${viewport.name}: mọi route không tràn ngang, không trùng id và giữ đúng cấu trúc responsive`, async ({ page }) => {
+    await page.route("**/api/v1/admin/update", (route) => route.fulfill({
+      json: {
+        current_version: "2.2.0",
+        latest_version: "2.2.0",
+        available: false,
+        installable: false,
+        release_url: null,
+        message: "Bạn đang dùng bản mới nhất.",
+      },
+    }));
 
-  for (const viewport of viewports) {
     await page.setViewportSize(viewport);
 
     for (const route of routes) {
@@ -63,8 +64,8 @@ test("mọi route không tràn ngang, không trùng id và giữ đúng cấu tr
         expect(snapshot.sidebarScrollTop, `${viewport.name} ${route} phải bắt đầu sidebar từ đầu`).toBe(0);
       }
     }
-  }
-});
+  });
+}
 
 test("các điều khiển mobile trọng yếu có vùng chạm tối thiểu 44px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
