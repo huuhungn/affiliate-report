@@ -269,6 +269,25 @@ test("app đóng ngay sau khi tải xong vẫn được theo dõi tới khi cài
   await expect(page.locator(".update-state").getByRole("heading", { name: "Đã cài xong bản 2.1.2" })).toBeVisible();
 });
 
+test("lỗi HTTP trong lúc tải vẫn là lỗi thật, không phải app đang đóng", async ({ page }) => {
+  await enableWindowsInstall(page);
+  let progressCalls = 0;
+  await page.route("**/api/v1/admin/update", (route) => route.fulfill({ json: { ...baseStatus, latest_version: "2.1.2", available: true, release_name: "v2.1.2" } }));
+  await page.route("**/api/v1/admin/update/install", (route) => route.fulfill({ json: { version: "2.1.2", status: "scheduled", release_url: baseStatus.release_url } }));
+  await page.route("**/api/v1/admin/update/progress", (route) => {
+    progressCalls += 1;
+    if (progressCalls === 1) return route.fulfill({ json: baseProgress });
+    if (progressCalls === 2) return route.fulfill({ json: { ...baseProgress, phase: "downloading", target_version: "2.1.2", percent: 40, bytes_downloaded: 4, bytes_total: 10 } });
+    return route.fulfill({ status: 500, json: { detail: "boom" } });
+  });
+
+  await page.goto("/settings/update/");
+  await page.getByRole("button", { name: "Tải và cài bản 2.1.2" }).click();
+  await page.getByRole("dialog", { name: "Cài bản 2.1.2 ngay?" }).getByRole("button", { name: "Cài bản cập nhật" }).click();
+  await expect(page.locator(".update-message[role='alert']")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đang chờ ứng dụng kết nối lại" })).toHaveCount(0);
+});
+
 async function offerUpdate(page: import("@playwright/test").Page) {
   await page.route("**/api/v1/admin/update", async (route) => {
     await route.fulfill({

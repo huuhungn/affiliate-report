@@ -66,8 +66,7 @@ const updateStages: Array<{ key: "check" | "download" | "verify" | "install" | "
   { key: "restart", label: "Khởi động lại", icon: RotateCw, phases: ["restarting", "installed"] },
 ];
 
-// A fast update can close the app right after the download, before any later phase is polled.
-const expectedDisconnectPhases: UpdateUiPhase[] = ["downloading", "verifying", "waiting_for_exit", "installing", "restarting"];
+const expectedDisconnectPhases: UpdateUiPhase[] = ["verifying", "waiting_for_exit", "installing", "restarting"];
 
 function phaseLabel(phase: UpdateUiPhase) {
   return {
@@ -354,7 +353,10 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
       } catch (reason) {
         if (stopped) return;
         const lastPhase = progressRef.current?.phase;
-        if ((lastPhase && expectedDisconnectPhases.includes(lastPhase)) || (!lastPhase && installStartedRef.current)) {
+        // A fast update can close the app right after the download, before any later phase is polled. An HTTP
+        // error during the download is still a real error.
+        const closedAfterDownload = lastPhase === "downloading" && reason instanceof ApiError && reason.status === 0;
+        if ((lastPhase && expectedDisconnectPhases.includes(lastPhase)) || closedAfterDownload || (!lastPhase && installStartedRef.current)) {
           const startedAt = reconnectStartedRef.current ?? Date.now();
           reconnectStartedRef.current = startedAt;
           setReconnecting(true);
