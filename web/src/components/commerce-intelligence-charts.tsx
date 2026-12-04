@@ -46,7 +46,7 @@ const tooltipStyle = {
 
 // Not-imported days are null, so each series breaks there instead of dropping to 0. A day with
 // no value on either side would draw nothing, so it gets a dot (data-period names its day).
-function isolatedDot(data: AnalyticsTrendRow[], key: "actual_commission" | "final_received", color: string) {
+function isolatedDot(data: AnalyticsTrendRow[], key: "actual_commission" | "final_received" | "daily_target", color: string) {
   const values = data.map((row) => row[key]);
   return function renderDot({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) {
     if (cx == null || cy == null || index == null || !isIsolated(values, index)) return null;
@@ -64,14 +64,15 @@ function missedMark(period: string) {
   };
 }
 
-const SERIES_NAMES: Record<string, string> = { actual_commission: "Hoa hồng", final_received: "Đã nhận", daily_target: "Mục tiêu ngày" };
+// In tooltip order: the target sits next to the commission it is compared with.
+const SERIES_NAMES: Record<string, string> = { actual_commission: "Hoa hồng", daily_target: "Mục tiêu ngày", final_received: "Đã nhận" };
+const SERIES_ORDER = Object.keys(SERIES_NAMES);
 
 function tooltipLabel(label: string, row: AnalyticsTrendRow | undefined, clickable: boolean) {
   const day = formatDay(label);
   if (row?.coverage === "not_imported") return `${day} · Chưa nhập`;
   const missing = row?.coverage === "partial" ? ` · Thiếu dữ liệu: ${(row.missing_accounts ?? []).join(", ")}` : "";
-  // Whether the day missed is the API's call; the shortfall is only its target minus its commission.
-  const missed = row?.target_met === false ? ` · Chưa đạt mục tiêu ngày (thiếu ${formatMoney(Number(row.daily_target) - Number(row.actual_commission))})` : "";
+  const missed = row?.target_met === false ? ` · Chưa đạt mục tiêu ngày (thiếu ${formatMoney(row.target_shortfall)})` : "";
   return `${day}${missing}${missed}${clickable ? " · Bấm để xem đơn" : ""}`;
 }
 
@@ -100,7 +101,7 @@ export function CommissionTrendChart({ rows, periodHref }: { rows: AnalyticsTren
     <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
       <figcaption id={titleId} className="sr-only">Xu hướng hoa hồng thực tế và tiền đã nhận</figcaption>
       <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${showTarget ? " Đường nét đứt là mục tiêu ngày; ngày chưa đạt có dấu tam giác chỉ xuống." : ""}${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm ngay sau biểu đồ.`}</p>
-      <div className={styles.legend} aria-label="Chú giải biểu đồ">
+      <div className={styles.legend} role="group" aria-label="Chú giải biểu đồ">
         <span data-series="commission">Hoa hồng thực tế</span>
         <span data-series="received">Tiền đã nhận</span>
         {showTarget ? <span data-series="target">Mục tiêu ngày</span> : null}
@@ -120,11 +121,11 @@ export function CommissionTrendChart({ rows, periodHref }: { rows: AnalyticsTren
           <YAxis tickFormatter={(value) => compactMoneyTick(Number(value))} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           {/* filterNull off: a not-imported day must still open its tooltip to say so. */}
           {/* Wraps: a partial day's label names its missing accounts and must fit a 320px screen. */}
-          <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} formatter={(value, _name, item) => [value == null ? "—" : formatMoney(Number(value)), SERIES_NAMES[String(item.dataKey)]]} labelFormatter={(label, payload) => tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref))} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
+          <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} itemSorter={(item) => SERIES_ORDER.indexOf(String(item.dataKey))} formatter={(value, _name, item) => [value == null ? "—" : formatMoney(Number(value)), SERIES_NAMES[String(item.dataKey)]]} labelFormatter={(label, payload) => tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref))} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
           <Area type="monotone" dataKey="actual_commission" name="Hoa hồng thực tế" stroke="var(--chart-cyan)" fill="var(--chart-cyan-soft)" strokeWidth={2.5} dot={isolatedDot(data, "actual_commission", "var(--chart-cyan)")} activeDot={{ r: 4 }} isAnimationActive={false} />
           <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} dot={isolatedDot(data, "final_received", "var(--chart-lime)")} isAnimationActive={false} />
           {data.filter((row) => row.target_met === false).map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} shape={missedMark(row.period)} />)}
-          {showTarget ? <Area type="stepAfter" dataKey="daily_target" name="Mục tiêu ngày" stroke="var(--text-muted)" fill="none" strokeWidth={1.5} strokeDasharray="6 4" dot={false} activeDot={false} isAnimationActive={false} /> : null}
+          {showTarget ? <Area type="step" dataKey="daily_target" name="Mục tiêu ngày" stroke="var(--text-muted)" fill="none" strokeWidth={1.5} strokeDasharray="6 4" dot={isolatedDot(data, "daily_target", "var(--text-muted)")} activeDot={false} isAnimationActive={false} /> : null}
         </AreaChart>
       </ResponsiveContainer>
     </figure>
