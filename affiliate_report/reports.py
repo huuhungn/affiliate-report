@@ -671,37 +671,81 @@ def _dense_day_trend(
     return trend
 
 
-def _day_trend_coverage(
+def _scope_coverage(
     engine: Engine,
     current: pd.DataFrame,
-    sparse_rows: list[dict[str, object]],
     scope: list[str],
     start: date,
-    end: date,
-    today: date,
-) -> tuple[list[dict[str, object]], dict[str, object]]:
-    """The dense day trend and the coverage block that explains it (see _dense_day_trend)."""
+    last: date,
+) -> tuple[list[str], dict[str, list[tuple[date, date]]], dict[str, list[tuple[date, date]]]]:
+    """Scope accounts that imported a file, their import_coverage for start..last, and those spans plus their order days."""
     with engine.connect() as conn:
         imported = set(conn.execute(select(import_batches.c.account).distinct().where(import_batches.c.account.in_(scope))).scalars())
     # Accounts that never imported a file are named once instead of making every day partial.
     counted = [account for account in scope if account in imported]
-    spans = import_coverage(engine, counted, start, min(end, today - timedelta(days=1)))
+    spans = import_coverage(engine, counted, start, last)
     covered = {account: list(account_spans) for account, account_spans in spans.items()}
     # A day with a real row of an account is covered for it, even if its raw rows are gone.
     if not current.empty:
         dated = current.dropna(subset=["order_date"])
         for account, day in set(zip(dated["account"], dated["order_date"].dt.date)):
             covered.setdefault(account, []).append((day, day))
+    return counted, spans, covered
+
+
+def _day_trend_coverage(
+    sparse_rows: list[dict[str, object]],
+    scope: list[str],
+    counted: list[str],
+    spans: dict[str, list[tuple[date, date]]],
+    covered: dict[str, list[tuple[date, date]]],
+    start: date,
+    end: date,
+    today: date,
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """The dense day trend and the coverage block that explains it (see _dense_day_trend and _scope_coverage)."""
     coverage = {
         "estimated": True,
         "basis": "order_date_span_per_import",
-        "never_imported": [account for account in scope if account not in imported],
+        "never_imported": [account for account in scope if account not in counted],
         "accounts": [
             {"account": account, "spans": [{"start": lo.isoformat(), "end": hi.isoformat()} for lo, hi in spans[account]]}
             for account in counted
         ],
     }
     return _dense_day_trend(sparse_rows, start, end, today, covered, counted), coverage
+
+
+UNSETTLED_STATUSES = ("pending", "unknown")
+
+
+def _range_coverage(
+    current: pd.DataFrame,
+    counted: list[str],
+    covered: dict[str, list[tuple[date, date]]],
+    start: date,
+    end: date,
+    today: date,
+) -> list[dict[str, object]]:
+    """Per scope account that imported a file: the days of start..end its imports do not cover, and whether the range is final.
+
+    The days are the day trend's not-imported ones (same estimate, see _scope_coverage); today is not
+    over, so it is never one. Final: the range ended before today, has no such day, and none of its
+    lines is pending or unknown (settled and ineligible are final), so a later import should not
+    change it. `current` must not be status-filtered: a pending line stays pending in a settled-only view.
+    """
+    last = min(end, today - timedelta(days=1))
+    unsettled = set() if current.empty else set(current.loc[current["status"].isin(UNSETTLED_STATUSES), "account"])
+    rows: list[dict[str, object]] = []
+    for account in counted:
+        # Order days of today or later are no coverage of the closed days.
+        gaps = _coverage_gaps(sorted(span for span in covered.get(account, []) if span[0] <= last), start, last)
+        rows.append({
+            "account": account,
+            "not_imported": [{"start": lo.isoformat(), "end": hi.isoformat()} for lo, hi in gaps],
+            "final": end < today and not gaps and account not in unsettled,
+        })
+    return rows
 
 
 def _breakdown(df: pd.DataFrame, column: str, key: str) -> list[dict[str, object]]:
@@ -816,7 +860,12 @@ def _settlement(df: pd.DataFrame, today: date) -> dict[str, object]:
     }
 
 
-def _data_quality(engine: Engine, df: pd.DataFrame, accounts: list[str] | None) -> dict[str, object]:
+def _data_quality(
+    engine: Engine,
+    df: pd.DataFrame,
+    accounts: list[str] | None,
+    range_coverage: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
     work = df.copy()
     order_dates = pd.to_datetime(work.get("order_date"), errors="coerce") if not work.empty else pd.Series(dtype="datetime64[ns]")
     settlement_dates = pd.to_datetime(work.get("settlement_date"), errors="coerce") if not work.empty else pd.Series(dtype="datetime64[ns]")
@@ -845,6 +894,8 @@ def _data_quality(engine: Engine, df: pd.DataFrame, accounts: list[str] | None) 
         "import_rejected": int(imports["rejected"].sum()) if not imports.empty else 0,
         "latest_import_at": utc_isoformat(latest_import),
         "account_freshness": _account_freshness(engine, accounts),
+        # Unlike the all-time freshness above, this is about the viewed range (see _range_coverage); None without both dates.
+        "range_coverage": range_coverage,
     }
 
 
@@ -978,13 +1029,17 @@ def analytics(
     else:
         current = _current_rows(engine, accounts, start, end, statuses)
     summary = _summary(current)
-    trend, trend_coverage = _trend(current, group_by), None
-    # Past a year a dense row per day costs too much time and payload, and an empty scope has
-    # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
-    if group_by == "day" and start and end and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
-        # A day's real rows prove it was imported whatever their status, so read them unfiltered.
+    trend, trend_coverage, range_coverage = _trend(current, group_by), None, None
+    if start and end:
+        # A day's real rows prove it was imported whatever their status, and a pending line stays
+        # pending under a status filter, so read them unfiltered.
         dated = _current_rows(engine, accounts, start, end) if statuses else current
-        trend, trend_coverage = _day_trend_coverage(engine, dated, trend, scope_accounts, start, end, today)
+        counted, spans, covered = _scope_coverage(engine, dated, scope_accounts, start, min(end, today - timedelta(days=1)))
+        range_coverage = _range_coverage(dated, counted, covered, start, end, today)
+        # Past a year a dense row per day costs too much time and payload, and an empty scope has
+        # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
+        if group_by == "day" and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
+            trend, trend_coverage = _day_trend_coverage(trend, scope_accounts, counted, spans, covered, start, end, today)
     return {
         "filters": {
             "accounts": list(accounts or []),
@@ -1006,5 +1061,5 @@ def analytics(
         "shops": _dimension(current, "shop", top),
         "content": _dimension(current, "content", top),
         "settlement": _settlement(current, today),
-        "data_quality": _data_quality(engine, current, accounts),
+        "data_quality": _data_quality(engine, current, accounts, range_coverage),
     }
