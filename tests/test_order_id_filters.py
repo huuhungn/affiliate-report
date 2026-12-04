@@ -9,6 +9,7 @@ from sqlalchemy import update
 from affiliate_report.db import import_batches, import_rows
 from affiliate_report.reports import analytics, count_orders, daily_report, data_range, orders, overview
 from tests.test_api import api
+from tests.test_api_auth import login, oidc_api
 from tests.test_imports import raw_row
 
 ACCOUNTS = ["CHIISTORE", "EMLINHNOIY"]
@@ -163,3 +164,123 @@ def test_orders_endpoints_without_id_filters_match_main(tmp_path):
     assert searched["total"] == GOLDEN["search_count"]
     exported = pd.read_excel(BytesIO(client.get("/api/v1/orders/export.xlsx", params=march).content), dtype=str)
     assert exported["order_id"].tolist() == [row[1] for row in GOLDEN["orders"]]
+
+
+MARCH_PARAMS = {"start": "2026-03-01", "end": "2026-03-31"}
+
+
+def _order_ids(client, **params) -> list[str]:
+    response = client.get("/api/v1/orders", params={**MARCH_PARAMS, **params})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == len(body["items"])
+    return [item["order_id"] for item in body["items"]]
+
+
+def _exported_ids(client, **params) -> list[str]:
+    response = client.get("/api/v1/orders/export.xlsx", params={**MARCH_PARAMS, **params})
+    assert response.status_code == 200, response.text
+    return pd.read_excel(BytesIO(response.content), dtype=str)["order_id"].tolist()
+
+
+def test_product_id_filter_matches_the_id_exactly(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    # O3 is "Áo thun dài tay" (P2): the old name search for "Áo thun" also returned it.
+    assert _order_ids(client, product_id="P1") == ["O2", "O5", "O1"]
+    assert _order_ids(client, product_id=["P1", "P2"]) == ["O3", "O2", "O5", "O1"]
+    assert _order_ids(client, product_id="P1", account="CHIISTORE") == ["O2", "O1"]
+    assert _order_ids(client, product_id="P1", status="ineligible") == ["O2"]
+    assert _order_ids(client, product_id="p1") == []
+    assert _order_ids(client, product_id="unknown") == []
+
+
+def test_shop_id_filter_matches_the_id_exactly(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    # SHOP2 is "Shop A Plus": the old name search for "Shop A" also returned it.
+    assert _order_ids(client, shop_id="SHOP1") == ["O2", "O5", "O1"]
+    assert _order_ids(client, shop_id=["SHOP1", "SHOP9"]) == ["O6", "O2", "O5", "O1"]
+    assert _order_ids(client, shop_id="SHOP1", product_id="P2") == []
+    assert _order_ids(client, shop_id="SHOP2", product_id="P2") == ["O3"]
+
+
+def test_search_still_matches_names_and_combines_with_id_filters(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    assert _order_ids(client, search="Áo thun") == GOLDEN["search"]
+    assert _order_ids(client, search="Áo thun", product_id="P1") == ["O2", "O5", "O1"]
+    assert _order_ids(client, search="O5", shop_id="SHOP1") == ["O5"]
+
+
+def test_export_rows_equal_the_filtered_list(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    cases = [
+        ({"product_id": "P1"}, ["O2", "O5", "O1"]),
+        ({"shop_id": ["SHOP1", "SHOP9"]}, ["O6", "O2", "O5", "O1"]),
+        ({"product_id": "P1", "account": "CHIISTORE"}, ["O2", "O1"]),
+    ]
+    for params, expected in cases:
+        assert _exported_ids(client, **params) == _order_ids(client, **params) == expected
+
+
+def test_empty_id_scope_reports_where_that_ids_orders_are(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    december = {"start": "2026-12-01", "end": "2026-12-31"}
+    body = client.get("/api/v1/orders", params={**december, "product_id": "P1"}).json()
+    assert body["total"] == 0
+    assert body["data_range"] == {"first_order_date": "2026-03-02", "last_order_date": "2026-03-04"}
+    body = client.get("/api/v1/orders", params={**december, "shop_id": "SHOP9"}).json()
+    assert body["data_range"] == {"first_order_date": "2026-03-07", "last_order_date": "2026-03-07"}
+
+
+def test_too_many_or_too_long_ids_are_rejected(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    for path in ("/api/v1/orders", "/api/v1/orders/export.xlsx"):
+        for key in ("product_id", "shop_id"):
+            assert client.get(path, params={key: "x" * 128}).status_code == 200
+            assert client.get(path, params={key: "x" * 129}).status_code == 422
+            assert client.get(path, params={key: [f"P{i}" for i in range(20)]}).status_code == 200
+            assert client.get(path, params={key: [f"P{i}" for i in range(21)]}).status_code == 422
+
+
+def test_id_filters_never_widen_a_viewers_account_scope(tmp_path):
+    client, e, auth = oidc_api(tmp_path)
+    _seed(e)
+    user, _ = login(client, auth, "viewer@example.test", "viewer")
+    for role in ("viewer", "operator"):
+        auth.update_user(user.user_id or 0, role=role, accounts=["CHIISTORE"])
+        # P1 and SHOP1 also have EMLINHNOIY rows (O5); P9 and SHOP9 only exist there.
+        assert _order_ids(client, product_id="P1") == ["O2", "O1"]
+        assert _order_ids(client, shop_id="SHOP1") == ["O2", "O1"]
+        assert _exported_ids(client, product_id="P1") == ["O2", "O1"]
+        assert _order_ids(client, product_id="P9") == []
+        assert _order_ids(client, shop_id="SHOP9", account="ALL") == []
+        hidden = client.get("/api/v1/orders", params={"start": "2026-12-01", "end": "2026-12-31", "product_id": "P9"}).json()
+        assert hidden["data_range"] == {"first_order_date": None, "last_order_date": None}
+        for path in ("/api/v1/orders", "/api/v1/orders/export.xlsx"):
+            assert client.get(path, params={"account": "EMLINHNOIY", "product_id": "P1"}).status_code == 403
+            assert client.get(path, params={"account": ["CHIISTORE", "EMLINHNOIY"], "shop_id": "SHOP1"}).status_code == 403
+
+
+def test_saved_order_views_keep_valid_id_filters_only(tmp_path):
+    client, _, auth = oidc_api(tmp_path)
+    _, tokens = login(client, auth, "owner@example.test", "owner")
+    headers = {"X-CSRF-Token": tokens.csrf_token}
+
+    def save(name: str, filters: dict):
+        return client.post("/api/v1/ui/saved-views", json={"route": "orders", "name": name, "filters": filters}, headers=headers)
+
+    created = save("Một sản phẩm", {"schema": 1, "product_id": ["P1"], "shop_id": ["SHOP1", "SHOP9"]})
+    assert created.status_code == 200, created.text
+    assert created.json()["filters"] == {"schema": 1, "product_id": ["P1"], "shop_id": ["SHOP1", "SHOP9"]}
+    assert save("Chuỗi đơn", {"product_id": "P1"}).status_code == 200
+    for key in ("product_id", "shop_id"):
+        assert save(f"Quá dài {key}", {key: ["x" * 129]}).status_code == 422
+        assert save(f"Quá nhiều {key}", {key: [f"P{i}" for i in range(21)]}).status_code == 422
+        assert save(f"Rỗng {key}", {key: []}).status_code == 422
+        assert save(f"Không phải chuỗi {key}", {key: [1]}).status_code == 422
+    # Only the orders route takes id filters.
+    dashboard = client.post(
+        "/api/v1/ui/saved-views",
+        json={"route": "dashboard", "name": "Bảng điều khiển", "filters": {"product_id": ["P1"]}},
+        headers=headers,
+    )
+    assert dashboard.status_code == 422

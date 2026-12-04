@@ -108,3 +108,14 @@ test("ranked row links keep the date scope and narrow the orders to that account
   assert.equal(href, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&search=Set+2%2B1+%26+qu%C3%A0+100%25+%23cotton");
   assert.equal(new URLSearchParams(href.split("?")[1]).get("search"), name);
 });
+
+test("product and shop rows link to their orders by exact id, not by name", () => {
+  const scope = { month: "2026-03", start: "2026-03-01", end: "2026-03-31", accounts: ["CHIISTORE"], statuses: [] };
+  assert.equal(
+    rowOrdersHref(scope, { product_id: "1729384756" }),
+    "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&account=CHIISTORE&product_id=1729384756",
+  );
+  const shop = rowOrdersHref({ ...scope, accounts: [] }, { shop_id: "VN 7&8" });
+  assert.equal(shop, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&shop_id=VN+7%268");
+  assert.equal(new URLSearchParams(shop.split("?")[1]).get("shop_id"), "VN 7&8");
+});

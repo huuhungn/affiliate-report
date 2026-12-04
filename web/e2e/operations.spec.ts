@@ -179,7 +179,7 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await page.goto(`/analytics/${SCOPE}`);
     await page.getByRole("tab", { name: "Sản phẩm & nội dung" }).click();
     await page.getByRole("link", { name: "Xem đơn của Shop E2E" }).first().click();
-    await expect(page).toHaveURL(/\/orders\/?\?month=2026-03&start=2026-03-01&end=2026-03-31&account=E2ESHOP&search=Shop\+E2E$/);
+    await expect(page).toHaveURL(/\/orders\/?\?month=2026-03&start=2026-03-01&end=2026-03-31&account=E2ESHOP&shop_id=SHOPE2E$/);
     await expect(page.getByRole("heading", { level: 2 })).toContainText("2 đơn trong bộ lọc");
   });
 
