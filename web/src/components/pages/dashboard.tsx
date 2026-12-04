@@ -258,7 +258,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Xu hướng hoa hồng"
-        hint={`${integer.format(analytics.trend.length)} mốc thời gian trong phạm vi`}
+        // A dated day trend has a row for every day; a not-imported day is not a time point with data.
+        hint={`${integer.format(analytics.trend.filter((row) => row.actual_commission != null).length)} mốc thời gian trong phạm vi`}
         style={widgetStyle("trend")}
         widgetId="trend"
       >

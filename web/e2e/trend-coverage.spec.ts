@@ -110,6 +110,9 @@ test.describe.serial("per-day import coverage", () => {
     for (const day of ["2026-03-08", "2026-03-09", "2026-03-11", "2026-03-12"]) {
       await expectNotImportedRow(table.getByRole("row").filter({ hasText: day }));
     }
+    // The collapsed panel on a phone counts the days with data, not every day of the range.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel.locator("summary")).toContainText("1 mốc thời gian trong phạm vi");
 
     await expectNoClipping(page, "dashboard trend with gaps", () => openSummary(page, "Xu hướng hoa hồng"));
 
