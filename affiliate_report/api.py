@@ -569,6 +569,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     app.state.auth = auth or AuthService(app.state.engine, AuthSettings.from_env())
     app.state.sync = SyncService(app.state.engine)
     app.state.update_lock = threading.Lock()
+    # Same format as update-status.json timestamps, so the two compare as strings.
+    app.state.started_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
     app.state.update_scheduled = False
     app.state.android_apk_lock = threading.Lock()
     app.state.android_apk_tokens = {}
@@ -1663,6 +1665,9 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             result = read_update_status(data_dir / "update-status.json")
         except (ValueError, UpdateError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if result["phase"] in {"downloading", "verifying"} and result["updated_at"] < app.state.started_at:
+            # Only the running app downloads and verifies; a phase written before it started cannot finish.
+            result = {**result, "phase": "failed", "error": "Update interrupted before the installer started."}
         downloaded = int(result.get("bytes_downloaded") or 0)
         total = int(result.get("bytes_total") or 0)
         public_error, error_action = public_update_issue(str(result.get("phase") or ""), result.get("error"))
