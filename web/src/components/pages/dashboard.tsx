@@ -476,7 +476,8 @@ function CopySummary({ text }: { text: () => string }) {
 
   return (
     <div className={styles.copySummary}>
-      <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
+      {/* The command palette's copy action presses this button. */}
+      <Button type="button" data-command="copy-summary" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
       <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
         {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
       </span>

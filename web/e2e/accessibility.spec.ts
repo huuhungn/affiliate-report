@@ -136,7 +136,8 @@ for (const viewport of ACCESSIBILITY_VIEWPORTS) {
       await expect(search).toBeFocused();
       await expectFocusIndicator(search);
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("link", { name: /Tổng quan/ }).last()).toBeFocused();
+      // Actions are listed above the pages, so Tab lands on the first action.
+      await expect(page.getByRole("dialog", { name: "Đi đến nhanh" }).getByRole("link", { name: /Nhập file TikTok/ })).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Đi đến nhanh" })).toHaveCount(0);
     });
