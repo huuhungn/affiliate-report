@@ -9,6 +9,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ReferenceDot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -54,13 +55,12 @@ function isolatedDot(data: AnalyticsTrendRow[], key: "actual_commission" | "fina
 }
 
 // A day the API judged missed (target_met false) gets a down triangle on its commission point, so
-// the shape says it and not only the color; the tooltip and the tables say it in words.
-function commissionDot(data: AnalyticsTrendRow[]) {
-  const isolated = isolatedDot(data, "actual_commission", "var(--chart-cyan)");
-  return function renderDot(props: { cx?: number; cy?: number; index?: number }) {
-    const { cx, cy, index } = props;
-    if (cx == null || cy == null || index == null || data[index].target_met !== false) return isolated(props);
-    return <path d={`M${cx - 6},${cy - 5}h12l-6,10z`} fill="var(--chart-coral)" stroke="var(--surface-primary)" strokeWidth={1.5} data-period={data[index].period} data-missed="" />;
+// the shape says it and not only the color; the tooltip and the tables say it in words. A reference
+// dot is drawn above every area, so the received line cannot cover it.
+function missedMark(period: string) {
+  return function renderMark({ cx, cy }: { cx?: number; cy?: number }) {
+    if (cx == null || cy == null) return <g />;
+    return <path d={`M${cx - 7},${cy - 6}h14l-7,12z`} fill="var(--chart-coral)" stroke="var(--surface-primary)" strokeWidth={1.5} data-period={period} data-missed="" />;
   };
 }
 
@@ -121,8 +121,9 @@ export function CommissionTrendChart({ rows, periodHref }: { rows: AnalyticsTren
           {/* filterNull off: a not-imported day must still open its tooltip to say so. */}
           {/* Wraps: a partial day's label names its missing accounts and must fit a 320px screen. */}
           <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} formatter={(value, _name, item) => [value == null ? "—" : formatMoney(Number(value)), SERIES_NAMES[String(item.dataKey)]]} labelFormatter={(label, payload) => tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref))} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
-          <Area type="monotone" dataKey="actual_commission" name="Hoa hồng thực tế" stroke="var(--chart-cyan)" fill="var(--chart-cyan-soft)" strokeWidth={2.5} dot={commissionDot(data)} activeDot={{ r: 4 }} isAnimationActive={false} />
+          <Area type="monotone" dataKey="actual_commission" name="Hoa hồng thực tế" stroke="var(--chart-cyan)" fill="var(--chart-cyan-soft)" strokeWidth={2.5} dot={isolatedDot(data, "actual_commission", "var(--chart-cyan)")} activeDot={{ r: 4 }} isAnimationActive={false} />
           <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} dot={isolatedDot(data, "final_received", "var(--chart-lime)")} isAnimationActive={false} />
+          {data.filter((row) => row.target_met === false).map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} shape={missedMark(row.period)} />)}
           {showTarget ? <Area type="stepAfter" dataKey="daily_target" name="Mục tiêu ngày" stroke="var(--text-muted)" fill="none" strokeWidth={1.5} strokeDasharray="6 4" dot={false} activeDot={false} isAnimationActive={false} /> : null}
         </AreaChart>
       </ResponsiveContainer>
