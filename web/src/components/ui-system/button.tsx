@@ -1,6 +1,6 @@
 "use client";
 
-import { Slot } from "@radix-ui/react-slot";
+import { Slot } from "radix-ui";
 import { LoaderCircle } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -28,7 +28,7 @@ export function Button({
   leading?: ReactNode;
   trailing?: ReactNode;
 }) {
-  const Component = asChild ? Slot : "button";
+  const Component = asChild ? Slot.Root : "button";
   return (
     <Component
       data-slot="button"

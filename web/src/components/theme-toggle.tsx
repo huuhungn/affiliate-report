@@ -1,6 +1,6 @@
 "use client";
 
-import * as RadioGroup from "@radix-ui/react-radio-group";
+import { RadioGroup } from "radix-ui";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import type { UiPreferences } from "@/lib/api";
