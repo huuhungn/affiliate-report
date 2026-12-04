@@ -1,7 +1,8 @@
 """The "how calculated" KPI definitions served on /api/v1/meta, pinned to the values the engine computes.
 
 Each definition is checked against the KPI the report engine returns for a fixture with one row per
-status, so a definition cannot drift from the formula it describes.
+status, and against the cases where the engine leaves a KPI at zero or empty, so the text and the
+formula have to change together.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from tests.test_api import api, raw_export_row
 from tests.test_api_auth import login, oidc_api
 
 INELIGIBLE = "Không đủ điều kiện"
+CANCELLED = "Đã hủy"
 # raw_export_row fills the four other estimated commission columns with 1.000, 2.000, 3.000 and 4.000.
 OTHER_ESTIMATES = 1_000 + 2_000 + 3_000 + 4_000
 DAILY_TARGET = 3_000
@@ -34,14 +36,15 @@ class Row(NamedTuple):
     final: int | None
 
 
-# One row per status (settled, pending, ineligible, and an unmapped text that becomes "unknown"),
-# a second product in order O1, and a pending row without a final amount.
+# One row per status (settled, pending, ineligible, cancelled, and an unmapped text that becomes
+# "unknown"), a second product in order O1, and rows without a final amount.
 ROWS = [
     Row("O1", "S1", 1, "Đã quyết toán", 100_000, 10_000, 7_000),
     Row("O1", "S9", 1, "Đã quyết toán", 10_000, 1_000, 7_000),
     Row("O2", "S2", 1, "Đang chờ", 50_000, 5_000, None),
     Row("O3", "S3", 2, INELIGIBLE, 25_000, 2_000, 7_000),
     Row("O4", "S4", 2, "Trạng thái mới", 40_000, 4_000, 7_000),
+    Row("O5", "S5", 2, CANCELLED, 30_000, 3_000, None),
 ]
 
 
@@ -66,7 +69,7 @@ def commission(row: Row) -> int:
 
 
 # Each value is worked out here from ROWS by the rule its definition states, not read from the engine.
-COUNTED = [row for row in ROWS if row.status != INELIGIBLE]
+COUNTED = [row for row in ROWS if row.status not in {INELIGIBLE, CANCELLED}]
 ACTUAL_COMMISSION = sum(commission(row) for row in COUNTED)
 ACTUAL_GMV = sum(row.gmv for row in COUNTED)
 MONTH_TARGET = DAILY_TARGET * 31
@@ -75,13 +78,13 @@ DAYS_LEFT = 29  # December 3 to 31, after today
 REMAINING = max(MONTH_TARGET - ACTUAL_COMMISSION, 0)
 
 PINNED: dict[str, tuple[object, list[str]]] = {
-    "actual_commission": (ACTUAL_COMMISSION, ["ước tính", INELIGIBLE]),
-    "actual_gmv": (ACTUAL_GMV, ["GMV", INELIGIBLE]),
+    "actual_commission": (ACTUAL_COMMISSION, ["ước tính", INELIGIBLE, CANCELLED]),
+    "actual_gmv": (ACTUAL_GMV, ["GMV", INELIGIBLE, CANCELLED]),
     "orders": (len({row.order for row in ROWS}), ["ID đơn hàng", "khác nhau"]),
     "final_received": (sum(row.final or 0 for row in ROWS), ["Tổng số tiền nhận được cuối cùng", "mọi trạng thái"]),
     "effective_commission_rate": (ACTUAL_COMMISSION / ACTUAL_GMV, ["Hoa hồng thực tế", "chia", "GMV thực tế"]),
-    "projected_month_end": (round(ACTUAL_COMMISSION / DAYS_PASSED * 31), ["số ngày đã qua", "hôm nay", "số ngày trong phạm vi"]),
-    "remaining": (REMAINING, ["Mục tiêu tháng", "trừ", "0"]),
+    "projected_month_end": (round(ACTUAL_COMMISSION / DAYS_PASSED * 31), ["số ngày đã qua", "hôm nay", "ngày cuối", "số ngày trong phạm vi"]),
+    "remaining": (REMAINING, ["Mục tiêu tháng", "trừ", "Còn thiếu là 0"]),
     "required_per_remaining_day": (round(REMAINING / DAYS_LEFT), ["Còn thiếu", "chia", "sau hôm nay"]),
 }
 COMMISSION_KEYS = {"actual_commission", "effective_commission_rate", "projected_month_end", "remaining", "required_per_remaining_day"}
@@ -150,3 +153,37 @@ def test_meta_serves_the_definitions_to_every_role(tmp_path):
     auth.update_user(user.user_id or 0, role="operator", accounts=["CHIISTORE"])
     assert client.get("/auth/me").json()["role"] == "operator"
     assert client.get("/api/v1/meta").json().get("kpi_definitions") == owner_definitions
+
+
+def test_definitions_state_when_the_engine_leaves_a_kpi_at_zero_or_empty(tmp_path):
+    client, engine = api(tmp_path)
+    import_rows(engine, filename="december.xlsx", file_bytes=b"december", account="CHIISTORE", rows=[normalize_row(export_row(row), "CHIISTORE") for row in ROWS])
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="ALL", month=START, daily_target_commission=1))
+    definitions = client.get("/api/v1/meta").json()["kpi_definitions"]
+
+    # A target already exceeded leaves nothing to reach.
+    assert analytics(engine, start=START, end=END, today=TODAY)["target"]["remaining"] == 0
+    assert "Còn thiếu là 0" in definitions["remaining"]["formula"]
+
+    # A range that ended before today counts its days only up to its last day.
+    ended = analytics(engine, start=START, end=date(2026, 12, 1), today=TODAY)["target"]
+    day_one = sum(commission(row) for row in COUNTED if row.day == 1)
+    assert (ended["elapsed_days"], ended["projected_month_end"]) == (1, day_one)
+    assert "ngày cuối" in definitions["projected_month_end"]["formula"]
+
+    # A past month has no forecast and no daily need.
+    past = analytics(engine, start=START, end=END, today=date(2027, 1, 5))["target"]
+    assert (past["projected_month_end"], past["required_per_remaining_day"]) == (None, None)
+    for key in ("projected_month_end", "required_per_remaining_day"):
+        assert "tháng hiện tại" in definitions[key]["definition"], key
+
+    # A status filter drops the whole target block.
+    assert analytics(engine, start=START, end=END, statuses=["settled"], today=TODAY)["target"] is None
+    for key in ("projected_month_end", "remaining", "required_per_remaining_day"):
+        assert "không lọc theo trạng thái" in definitions[key]["definition"], key
+
+    # No counted GMV leaves the rate empty instead of dividing by zero.
+    ineligible_only = analytics(engine, start=START, end=END, statuses=["ineligible"], today=TODAY)["summary"]
+    assert (ineligible_only["actual_gmv"], ineligible_only["effective_commission_rate"]) == (0, None)
+    assert "để trống" in definitions["effective_commission_rate"]["formula"]
