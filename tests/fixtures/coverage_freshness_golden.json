@@ -1,0 +1,1839 @@
+{
+  "closed": {
+    "filters": {
+      "accounts": [],
+      "start": "2026-02-25",
+      "end": "2026-03-06",
+      "statuses": [],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 5,
+      "order_lines": 6,
+      "gross_gmv": 650000,
+      "actual_gmv": 450000,
+      "initial_commission": 125000,
+      "actual_commission": 85000,
+      "final_received": 42000,
+      "units_sold": 12,
+      "units_refunded": 6,
+      "effective_commission_rate": 0.18888888888888888,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.3333333333333333,
+      "final_received_variance": -43000,
+      "latest_order_date": "2026-03-05T12:00:00"
+    },
+    "previous_period": {
+      "range": {
+        "start": "2026-02-15",
+        "end": "2026-02-24"
+      },
+      "summary": {
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_commission": 20000,
+        "final_received": 7000,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "effective_commission_rate": 0.2,
+        "refund_rate": 0.5,
+        "ineligible_rate": 0.0,
+        "final_received_variance": -13000,
+        "latest_order_date": "2026-02-20T08:00:00"
+      },
+      "partial": true,
+      "missing": [
+        {
+          "account": "CHIISTORE",
+          "start": "2026-02-15",
+          "end": "2026-02-19"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "start": "2026-02-15",
+          "end": "2026-02-24"
+        }
+      ]
+    },
+    "target": null,
+    "trend": [
+      {
+        "period": "2026-02-25",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-26",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-27",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-02-28",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-01",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 1,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "actual_gmv": 50000,
+        "actual_commission": 15000,
+        "final_received": 14000
+      },
+      {
+        "period": "2026-03-02",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 200000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-03",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-04",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-05",
+        "coverage": "partial",
+        "missing_accounts": [
+          "CHIISTORE"
+        ],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-06",
+        "coverage": "not_imported",
+        "missing_accounts": [
+          "CHIISTORE",
+          "EMLINHNOIY"
+        ],
+        "orders": null,
+        "order_lines": null,
+        "gross_gmv": null,
+        "actual_gmv": null,
+        "actual_commission": null,
+        "final_received": null
+      }
+    ],
+    "coverage": {
+      "estimated": true,
+      "basis": "order_date_span_per_import",
+      "never_imported": [],
+      "accounts": [
+        {
+          "account": "CHIISTORE",
+          "spans": [
+            {
+              "start": "2026-02-25",
+              "end": "2026-03-04"
+            }
+          ]
+        },
+        {
+          "account": "EMLINHNOIY",
+          "spans": [
+            {
+              "start": "2026-03-02",
+              "end": "2026-03-05"
+            }
+          ]
+        }
+      ]
+    },
+    "status_breakdown": [
+      {
+        "status": "settled",
+        "orders": 3,
+        "order_lines": 3,
+        "gross_gmv": 350000,
+        "initial_commission": 65000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "order_share": 0.6,
+        "gmv_share": 0.7777777777777778,
+        "commission_share": 0.7647058823529411,
+        "share": 0.7647058823529411
+      },
+      {
+        "status": "pending",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 0.2,
+        "gmv_share": 0.2222222222222222,
+        "commission_share": 0.23529411764705882,
+        "share": 0.23529411764705882
+      },
+      {
+        "status": "ineligible",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 200000,
+        "initial_commission": 40000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "order_share": 0.4,
+        "gmv_share": 0.0,
+        "commission_share": 0.0,
+        "share": 0.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 3,
+        "order_lines": 4,
+        "gross_gmv": 350000,
+        "initial_commission": 75000,
+        "actual_gmv": 250000,
+        "actual_commission": 55000,
+        "order_share": 0.6,
+        "gmv_share": 0.5555555555555556,
+        "commission_share": 0.6470588235294118,
+        "share": 0.6470588235294118
+      },
+      {
+        "account": "EMLINHNOIY",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 300000,
+        "initial_commission": 50000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "order_share": 0.4,
+        "gmv_share": 0.4444444444444444,
+        "commission_share": 0.35294117647058826,
+        "share": 0.35294117647058826
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 5,
+        "order_lines": 6,
+        "units_sold": 12,
+        "units_refunded": 6,
+        "gross_gmv": 650000,
+        "actual_gmv": 450000,
+        "actual_commission": 85000,
+        "ineligible_rate": 0.3333333333333333,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.4
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 5,
+        "order_lines": 6,
+        "units_sold": 12,
+        "units_refunded": 6,
+        "gross_gmv": 650000,
+        "actual_gmv": 450000,
+        "actual_commission": 85000,
+        "ineligible_rate": 0.3333333333333333,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.4
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 5,
+        "order_lines": 6,
+        "units_sold": 12,
+        "units_refunded": 6,
+        "gross_gmv": 650000,
+        "actual_gmv": 450000,
+        "actual_commission": 85000,
+        "ineligible_rate": 0.3333333333333333,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.4
+      }
+    ],
+    "settlement": {
+      "median_lag_days": 1.0,
+      "settled_lines": 3,
+      "pending_lines": 1,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 0
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 1
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 1,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 1,
+      "import_batches": 2,
+      "import_inserted": 7,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-05"
+        }
+      ]
+    }
+  },
+  "settled_only": {
+    "filters": {
+      "accounts": [],
+      "start": "2026-02-25",
+      "end": "2026-03-06",
+      "statuses": [
+        "settled"
+      ],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 3,
+      "order_lines": 3,
+      "gross_gmv": 350000,
+      "actual_gmv": 350000,
+      "initial_commission": 65000,
+      "actual_commission": 65000,
+      "final_received": 21000,
+      "units_sold": 6,
+      "units_refunded": 3,
+      "effective_commission_rate": 0.18571428571428572,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.0,
+      "final_received_variance": -44000,
+      "latest_order_date": "2026-03-02T11:00:00"
+    },
+    "previous_period": {
+      "range": {
+        "start": "2026-02-15",
+        "end": "2026-02-24"
+      },
+      "summary": {
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_commission": 20000,
+        "final_received": 7000,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "effective_commission_rate": 0.2,
+        "refund_rate": 0.5,
+        "ineligible_rate": 0.0,
+        "final_received_variance": -13000,
+        "latest_order_date": "2026-02-20T08:00:00"
+      },
+      "partial": true,
+      "missing": [
+        {
+          "account": "CHIISTORE",
+          "start": "2026-02-15",
+          "end": "2026-02-19"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "start": "2026-02-15",
+          "end": "2026-02-24"
+        }
+      ]
+    },
+    "target": null,
+    "trend": [
+      {
+        "period": "2026-02-25",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-26",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-27",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-02-28",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-01",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 50000,
+        "actual_gmv": 50000,
+        "actual_commission": 15000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-02",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 200000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-03",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-04",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-05",
+        "coverage": "partial",
+        "missing_accounts": [
+          "CHIISTORE"
+        ],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-06",
+        "coverage": "not_imported",
+        "missing_accounts": [
+          "CHIISTORE",
+          "EMLINHNOIY"
+        ],
+        "orders": null,
+        "order_lines": null,
+        "gross_gmv": null,
+        "actual_gmv": null,
+        "actual_commission": null,
+        "final_received": null
+      }
+    ],
+    "coverage": {
+      "estimated": true,
+      "basis": "order_date_span_per_import",
+      "never_imported": [],
+      "accounts": [
+        {
+          "account": "CHIISTORE",
+          "spans": [
+            {
+              "start": "2026-02-25",
+              "end": "2026-03-04"
+            }
+          ]
+        },
+        {
+          "account": "EMLINHNOIY",
+          "spans": [
+            {
+              "start": "2026-03-02",
+              "end": "2026-03-05"
+            }
+          ]
+        }
+      ]
+    },
+    "status_breakdown": [
+      {
+        "status": "settled",
+        "orders": 3,
+        "order_lines": 3,
+        "gross_gmv": 350000,
+        "initial_commission": 65000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "order_share": 1.0,
+        "gmv_share": 1.0,
+        "commission_share": 1.0,
+        "share": 1.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "initial_commission": 35000,
+        "actual_gmv": 150000,
+        "actual_commission": 35000,
+        "order_share": 0.6666666666666666,
+        "gmv_share": 0.42857142857142855,
+        "commission_share": 0.5384615384615384,
+        "share": 0.5384615384615384
+      },
+      {
+        "account": "EMLINHNOIY",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 200000,
+        "initial_commission": 30000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "order_share": 0.3333333333333333,
+        "gmv_share": 0.5714285714285714,
+        "commission_share": 0.46153846153846156,
+        "share": 0.46153846153846156
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 3,
+        "order_lines": 3,
+        "units_sold": 6,
+        "units_refunded": 3,
+        "gross_gmv": 350000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 3,
+        "order_lines": 3,
+        "units_sold": 6,
+        "units_refunded": 3,
+        "gross_gmv": 350000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 3,
+        "order_lines": 3,
+        "units_sold": 6,
+        "units_refunded": 3,
+        "gross_gmv": 350000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "settlement": {
+      "median_lag_days": 1.0,
+      "settled_lines": 3,
+      "pending_lines": 0,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 0
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 0
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 0,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 0,
+      "import_batches": 2,
+      "import_inserted": 7,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-05"
+        }
+      ]
+    }
+  },
+  "subset": {
+    "filters": {
+      "accounts": [
+        "CHIISTORE"
+      ],
+      "start": "2026-02-25",
+      "end": "2026-03-06",
+      "statuses": [],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 3,
+      "order_lines": 4,
+      "gross_gmv": 350000,
+      "actual_gmv": 250000,
+      "initial_commission": 75000,
+      "actual_commission": 55000,
+      "final_received": 28000,
+      "units_sold": 8,
+      "units_refunded": 4,
+      "effective_commission_rate": 0.22,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.25,
+      "final_received_variance": -27000,
+      "latest_order_date": "2026-03-04T10:00:00"
+    },
+    "previous_period": {
+      "range": {
+        "start": "2026-02-15",
+        "end": "2026-02-24"
+      },
+      "summary": {
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_commission": 20000,
+        "final_received": 7000,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "effective_commission_rate": 0.2,
+        "refund_rate": 0.5,
+        "ineligible_rate": 0.0,
+        "final_received_variance": -13000,
+        "latest_order_date": "2026-02-20T08:00:00"
+      },
+      "partial": true,
+      "missing": [
+        {
+          "account": "CHIISTORE",
+          "start": "2026-02-15",
+          "end": "2026-02-19"
+        }
+      ]
+    },
+    "target": null,
+    "trend": [
+      {
+        "period": "2026-02-25",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-26",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-02-27",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-02-28",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-01",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "actual_gmv": 50000,
+        "actual_commission": 15000,
+        "final_received": 14000
+      },
+      {
+        "period": "2026-03-02",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-03",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-04",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-05",
+        "coverage": "not_imported",
+        "missing_accounts": [
+          "CHIISTORE"
+        ],
+        "orders": null,
+        "order_lines": null,
+        "gross_gmv": null,
+        "actual_gmv": null,
+        "actual_commission": null,
+        "final_received": null
+      },
+      {
+        "period": "2026-03-06",
+        "coverage": "not_imported",
+        "missing_accounts": [
+          "CHIISTORE"
+        ],
+        "orders": null,
+        "order_lines": null,
+        "gross_gmv": null,
+        "actual_gmv": null,
+        "actual_commission": null,
+        "final_received": null
+      }
+    ],
+    "coverage": {
+      "estimated": true,
+      "basis": "order_date_span_per_import",
+      "never_imported": [],
+      "accounts": [
+        {
+          "account": "CHIISTORE",
+          "spans": [
+            {
+              "start": "2026-02-25",
+              "end": "2026-03-04"
+            }
+          ]
+        }
+      ]
+    },
+    "status_breakdown": [
+      {
+        "status": "settled",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "initial_commission": 35000,
+        "actual_gmv": 150000,
+        "actual_commission": 35000,
+        "order_share": 0.6666666666666666,
+        "gmv_share": 0.6,
+        "commission_share": 0.6363636363636364,
+        "share": 0.6363636363636364
+      },
+      {
+        "status": "pending",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 0.3333333333333333,
+        "gmv_share": 0.4,
+        "commission_share": 0.36363636363636365,
+        "share": 0.36363636363636365
+      },
+      {
+        "status": "ineligible",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "order_share": 0.3333333333333333,
+        "gmv_share": 0.0,
+        "commission_share": 0.0,
+        "share": 0.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 3,
+        "order_lines": 4,
+        "gross_gmv": 350000,
+        "initial_commission": 75000,
+        "actual_gmv": 250000,
+        "actual_commission": 55000,
+        "order_share": 1.0,
+        "gmv_share": 1.0,
+        "commission_share": 1.0,
+        "share": 1.0
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 3,
+        "order_lines": 4,
+        "units_sold": 8,
+        "units_refunded": 4,
+        "gross_gmv": 350000,
+        "actual_gmv": 250000,
+        "actual_commission": 55000,
+        "ineligible_rate": 0.25,
+        "cancelled_orders": 1,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 3,
+        "order_lines": 4,
+        "units_sold": 8,
+        "units_refunded": 4,
+        "gross_gmv": 350000,
+        "actual_gmv": 250000,
+        "actual_commission": 55000,
+        "ineligible_rate": 0.25,
+        "cancelled_orders": 1,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 3,
+        "order_lines": 4,
+        "units_sold": 8,
+        "units_refunded": 4,
+        "gross_gmv": 350000,
+        "actual_gmv": 250000,
+        "actual_commission": 55000,
+        "ineligible_rate": 0.25,
+        "cancelled_orders": 1,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "settlement": {
+      "median_lag_days": 2.5,
+      "settled_lines": 2,
+      "pending_lines": 1,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 0
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 1
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 1,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 0,
+      "import_batches": 1,
+      "import_inserted": 5,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        }
+      ]
+    }
+  },
+  "includes_today": {
+    "filters": {
+      "accounts": [],
+      "start": "2026-03-01",
+      "end": "2026-03-06",
+      "statuses": [],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 4,
+      "order_lines": 5,
+      "gross_gmv": 550000,
+      "actual_gmv": 350000,
+      "initial_commission": 105000,
+      "actual_commission": 65000,
+      "final_received": 35000,
+      "units_sold": 10,
+      "units_refunded": 5,
+      "effective_commission_rate": 0.18571428571428572,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.4,
+      "final_received_variance": -30000,
+      "latest_order_date": "2026-03-05T12:00:00"
+    },
+    "previous_period": {
+      "range": {
+        "start": "2026-02-23",
+        "end": "2026-02-28"
+      },
+      "summary": {
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_commission": 20000,
+        "final_received": 7000,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "effective_commission_rate": 0.2,
+        "refund_rate": 0.5,
+        "ineligible_rate": 0.0,
+        "final_received_variance": -13000,
+        "latest_order_date": "2026-02-27T08:00:00"
+      },
+      "partial": true,
+      "missing": [
+        {
+          "account": "EMLINHNOIY",
+          "start": "2026-02-23",
+          "end": "2026-02-28"
+        }
+      ]
+    },
+    "target": {
+      "monthly_target": 180000,
+      "actual_commission": 65000,
+      "remaining": 115000,
+      "achievement": 0.3611111111111111,
+      "elapsed_days": 4,
+      "scope_days": 6,
+      "remaining_days": 2,
+      "required_per_remaining_day": 57500,
+      "projected_month_end": 97500,
+      "projected_achievement": 0.5416666666666666
+    },
+    "trend": [
+      {
+        "period": "2026-03-01",
+        "coverage": "partial",
+        "missing_accounts": [
+          "EMLINHNOIY"
+        ],
+        "orders": 1,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "actual_gmv": 50000,
+        "actual_commission": 15000,
+        "final_received": 14000
+      },
+      {
+        "period": "2026-03-02",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 200000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-03",
+        "coverage": "covered",
+        "missing_accounts": [],
+        "orders": 0,
+        "order_lines": 0,
+        "gross_gmv": 0,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 0
+      },
+      {
+        "period": "2026-03-04",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000,
+        "coverage": "open",
+        "missing_accounts": []
+      },
+      {
+        "period": "2026-03-05",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 7000,
+        "coverage": "open",
+        "missing_accounts": []
+      }
+    ],
+    "coverage": {
+      "estimated": true,
+      "basis": "order_date_span_per_import",
+      "never_imported": [],
+      "accounts": [
+        {
+          "account": "CHIISTORE",
+          "spans": [
+            {
+              "start": "2026-03-01",
+              "end": "2026-03-03"
+            }
+          ]
+        },
+        {
+          "account": "EMLINHNOIY",
+          "spans": [
+            {
+              "start": "2026-03-02",
+              "end": "2026-03-03"
+            }
+          ]
+        }
+      ]
+    },
+    "status_breakdown": [
+      {
+        "status": "settled",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 250000,
+        "initial_commission": 45000,
+        "actual_gmv": 250000,
+        "actual_commission": 45000,
+        "order_share": 0.5,
+        "gmv_share": 0.7142857142857143,
+        "commission_share": 0.6923076923076923,
+        "share": 0.6923076923076923
+      },
+      {
+        "status": "pending",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 0.25,
+        "gmv_share": 0.2857142857142857,
+        "commission_share": 0.3076923076923077,
+        "share": 0.3076923076923077
+      },
+      {
+        "status": "ineligible",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 200000,
+        "initial_commission": 40000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "order_share": 0.5,
+        "gmv_share": 0.0,
+        "commission_share": 0.0,
+        "share": 0.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 2,
+        "order_lines": 3,
+        "gross_gmv": 250000,
+        "initial_commission": 55000,
+        "actual_gmv": 150000,
+        "actual_commission": 35000,
+        "order_share": 0.5,
+        "gmv_share": 0.42857142857142855,
+        "commission_share": 0.5384615384615384,
+        "share": 0.5384615384615384
+      },
+      {
+        "account": "EMLINHNOIY",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 300000,
+        "initial_commission": 50000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "order_share": 0.5,
+        "gmv_share": 0.5714285714285714,
+        "commission_share": 0.46153846153846156,
+        "share": 0.46153846153846156
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 4,
+        "order_lines": 5,
+        "units_sold": 10,
+        "units_refunded": 5,
+        "gross_gmv": 550000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.4,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.5
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 4,
+        "order_lines": 5,
+        "units_sold": 10,
+        "units_refunded": 5,
+        "gross_gmv": 550000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.4,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.5
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 4,
+        "order_lines": 5,
+        "units_sold": 10,
+        "units_refunded": 5,
+        "gross_gmv": 550000,
+        "actual_gmv": 350000,
+        "actual_commission": 65000,
+        "ineligible_rate": 0.4,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.5
+      }
+    ],
+    "settlement": {
+      "median_lag_days": 0.5,
+      "settled_lines": 2,
+      "pending_lines": 1,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 1
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 0
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 1,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 1,
+      "import_batches": 2,
+      "import_inserted": 7,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-05"
+        }
+      ]
+    }
+  },
+  "long_pending": {
+    "filters": {
+      "accounts": [],
+      "start": "2025-01-01",
+      "end": "2026-03-31",
+      "statuses": [
+        "pending"
+      ],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 1,
+      "order_lines": 1,
+      "gross_gmv": 100000,
+      "actual_gmv": 100000,
+      "initial_commission": 20000,
+      "actual_commission": 20000,
+      "final_received": 7000,
+      "units_sold": 2,
+      "units_refunded": 1,
+      "effective_commission_rate": 0.2,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.0,
+      "final_received_variance": -13000,
+      "latest_order_date": "2026-03-04T10:00:00"
+    },
+    "previous_period": null,
+    "target": null,
+    "trend": [
+      {
+        "period": "2026-03-04",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      }
+    ],
+    "coverage": null,
+    "status_breakdown": [
+      {
+        "status": "pending",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 1.0,
+        "gmv_share": 1.0,
+        "commission_share": 1.0,
+        "share": 1.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 1.0,
+        "gmv_share": 1.0,
+        "commission_share": 1.0,
+        "share": 1.0
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 1,
+        "order_lines": 1,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 1,
+        "order_lines": 1,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 1,
+        "order_lines": 1,
+        "units_sold": 2,
+        "units_refunded": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "ineligible_rate": 0.0,
+        "cancelled_orders": 0,
+        "cancellation_rate": 0.0
+      }
+    ],
+    "settlement": {
+      "median_lag_days": null,
+      "settled_lines": 0,
+      "pending_lines": 1,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 0
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 1
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 1,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 0,
+      "import_batches": 2,
+      "import_inserted": 7,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-05"
+        }
+      ]
+    }
+  },
+  "open": {
+    "filters": {
+      "accounts": [],
+      "start": null,
+      "end": null,
+      "statuses": [],
+      "group_by": "day",
+      "top": 20
+    },
+    "summary": {
+      "orders": 6,
+      "order_lines": 7,
+      "gross_gmv": 750000,
+      "actual_gmv": 550000,
+      "initial_commission": 145000,
+      "actual_commission": 105000,
+      "final_received": 49000,
+      "units_sold": 14,
+      "units_refunded": 7,
+      "effective_commission_rate": 0.19090909090909092,
+      "refund_rate": 0.5,
+      "ineligible_rate": 0.2857142857142857,
+      "final_received_variance": -56000,
+      "latest_order_date": "2026-03-05T12:00:00"
+    },
+    "previous_period": null,
+    "target": null,
+    "trend": [
+      {
+        "period": "2026-02-20",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-02-27",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-01",
+        "orders": 1,
+        "order_lines": 2,
+        "gross_gmv": 150000,
+        "actual_gmv": 50000,
+        "actual_commission": 15000,
+        "final_received": 14000
+      },
+      {
+        "period": "2026-03-02",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 200000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-04",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "final_received": 7000
+      },
+      {
+        "period": "2026-03-05",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "final_received": 7000
+      }
+    ],
+    "coverage": null,
+    "status_breakdown": [
+      {
+        "status": "settled",
+        "orders": 4,
+        "order_lines": 4,
+        "gross_gmv": 450000,
+        "initial_commission": 85000,
+        "actual_gmv": 450000,
+        "actual_commission": 85000,
+        "order_share": 0.6666666666666666,
+        "gmv_share": 0.8181818181818182,
+        "commission_share": 0.8095238095238095,
+        "share": 0.8095238095238095
+      },
+      {
+        "status": "pending",
+        "orders": 1,
+        "order_lines": 1,
+        "gross_gmv": 100000,
+        "initial_commission": 20000,
+        "actual_gmv": 100000,
+        "actual_commission": 20000,
+        "order_share": 0.16666666666666666,
+        "gmv_share": 0.18181818181818182,
+        "commission_share": 0.19047619047619047,
+        "share": 0.19047619047619047
+      },
+      {
+        "status": "ineligible",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 200000,
+        "initial_commission": 40000,
+        "actual_gmv": 0,
+        "actual_commission": 0,
+        "order_share": 0.3333333333333333,
+        "gmv_share": 0.0,
+        "commission_share": 0.0,
+        "share": 0.0
+      }
+    ],
+    "account_breakdown": [
+      {
+        "account": "CHIISTORE",
+        "orders": 4,
+        "order_lines": 5,
+        "gross_gmv": 450000,
+        "initial_commission": 95000,
+        "actual_gmv": 350000,
+        "actual_commission": 75000,
+        "order_share": 0.6666666666666666,
+        "gmv_share": 0.6363636363636364,
+        "commission_share": 0.7142857142857143,
+        "share": 0.7142857142857143
+      },
+      {
+        "account": "EMLINHNOIY",
+        "orders": 2,
+        "order_lines": 2,
+        "gross_gmv": 300000,
+        "initial_commission": 50000,
+        "actual_gmv": 200000,
+        "actual_commission": 30000,
+        "order_share": 0.3333333333333333,
+        "gmv_share": 0.36363636363636365,
+        "commission_share": 0.2857142857142857,
+        "share": 0.2857142857142857
+      }
+    ],
+    "products": [
+      {
+        "id": "P1",
+        "label": "Sản phẩm",
+        "orders": 6,
+        "order_lines": 7,
+        "units_sold": 14,
+        "units_refunded": 7,
+        "gross_gmv": 750000,
+        "actual_gmv": 550000,
+        "actual_commission": 105000,
+        "ineligible_rate": 0.2857142857142857,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "shops": [
+      {
+        "id": "SHOP1",
+        "label": "Shop A",
+        "orders": 6,
+        "order_lines": 7,
+        "units_sold": 14,
+        "units_refunded": 7,
+        "gross_gmv": 750000,
+        "actual_gmv": 550000,
+        "actual_commission": 105000,
+        "ineligible_rate": 0.2857142857142857,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "content": [
+      {
+        "id": "C1",
+        "label": "C1",
+        "orders": 6,
+        "order_lines": 7,
+        "units_sold": 14,
+        "units_refunded": 7,
+        "gross_gmv": 750000,
+        "actual_gmv": 550000,
+        "actual_commission": 105000,
+        "ineligible_rate": 0.2857142857142857,
+        "cancelled_orders": 2,
+        "cancellation_rate": 0.3333333333333333
+      }
+    ],
+    "settlement": {
+      "median_lag_days": 2.5,
+      "settled_lines": 4,
+      "pending_lines": 1,
+      "pending_aging": [
+        {
+          "bucket": "0-7",
+          "count": 0
+        },
+        {
+          "bucket": "8-14",
+          "count": 0
+        },
+        {
+          "bucket": "15-30",
+          "count": 0
+        },
+        {
+          "bucket": "31+",
+          "count": 1
+        },
+        {
+          "bucket": "unknown",
+          "count": 0
+        }
+      ]
+    },
+    "data_quality": {
+      "unknown_status_rows": 0,
+      "non_vnd_rows": 0,
+      "missing_order_date_rows": 0,
+      "missing_settlement_date_rows": 1,
+      "settled_missing_settlement_rows": 0,
+      "negative_settlement_lag_rows": 1,
+      "import_batches": 2,
+      "import_inserted": 7,
+      "import_updated": 0,
+      "import_unchanged": 0,
+      "import_rejected": 0,
+      "latest_import_at": "2026-03-07T01:02:03+00:00",
+      "account_freshness": [
+        {
+          "account": "CHIISTORE",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-04"
+        },
+        {
+          "account": "EMLINHNOIY",
+          "last_import_at": "2026-03-07T01:02:03+00:00",
+          "latest_order_date": "2026-03-05"
+        }
+      ]
+    }
+  }
+}

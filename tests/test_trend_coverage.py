@@ -84,6 +84,8 @@ def test_golden_outputs_other_than_the_day_trend_are_unchanged():
     out = _golden_outputs(_golden_engine())
 
     for group_by in ("day", "week", "month"):
+        # The per-account range coverage is new in data_quality; tests/test_coverage_freshness.py freezes the rest of it.
+        out["analytics"][group_by]["data_quality"].pop("range_coverage", None)
         result = {key: value for key, value in out["analytics"][group_by].items() if key not in {"trend", "coverage"}}
         golden = {key: value for key, value in GOLDEN["analytics"][group_by].items() if key != "trend"}
         assert result == golden, group_by
