@@ -164,11 +164,15 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
               Xuất Excel
             </a>
           ) : (
-            // A link cannot be disabled; an empty workbook is never useful, so render a disabled button.
-            <button className={`${styles.primaryAction} button-link`} type="button" disabled>
-              <Download size={17} aria-hidden="true" />
-              Xuất Excel
-            </button>
+            // A link cannot be disabled and an empty workbook is never useful. aria-disabled (not `disabled`)
+            // keeps the button in the tab order so keyboard and screen reader users hear why; it has no action.
+            <>
+              <button className={`${styles.primaryAction} button-link`} type="button" aria-disabled="true" aria-describedby="orders-export-reason">
+                <Download size={17} aria-hidden="true" />
+                Xuất Excel
+              </button>
+              <small className={styles.exportReason} id="orders-export-reason">Không có đơn trong bộ lọc để xuất.</small>
+            </>
           )}
         </div>
       </div>

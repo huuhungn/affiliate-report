@@ -8,6 +8,14 @@ const SAMPLE = resolve(__dirname, "..", "..", "tests", "fixtures", "affiliate_or
 const ACCOUNT = "TRUSTSHOP";
 const RANGE_HINT = "Khoảng ngày này chưa có đơn";
 const RANGE_ACTION = "Xem khoảng có dữ liệu";
+const EXPORT_REASON = "Không có đơn trong bộ lọc để xuất.";
+const FIVE_WIDTHS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 768, height: 1024 },
+  { width: 390, height: 844 },
+  { width: 320, height: 720 },
+];
 
 // These states only render under specific data, so the route-wide layout audit never sees them.
 async function expectNoClipping(page: Page, label: string) {
@@ -60,17 +68,50 @@ test.describe.serial("data trust states", () => {
     await expect(metrics.filter({ hasText: /^Hoa hồng thực tế/ })).toContainText("Chưa có kỳ so sánh");
   });
 
-  test("orders empty scope disables export and applies the imported range", async ({ page }) => {
+  test("orders empty scope explains the unavailable export and applies the imported range", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/orders/?account=${ACCOUNT}`);
-    await expect(page.getByRole("heading", { name: "0 đơn trong bộ lọc" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Xuất Excel", exact: true })).toBeDisabled();
+    const startUrl = `/orders/?account=${ACCOUNT}`;
+    await page.goto(startUrl);
+    const heading = page.getByRole("heading", { name: "0 đơn trong bộ lọc" });
+    await expect(heading).toBeVisible();
+    // aria-disabled, not `disabled`: keyboard and screen reader users must reach the button and hear why it does nothing.
+    const exportButton = page.getByRole("button", { name: "Xuất Excel", exact: true });
+    await expect(exportButton).toHaveAttribute("aria-disabled", "true");
+    await expect(exportButton).toHaveAccessibleDescription(EXPORT_REASON);
+    const exportReason = page.locator(`[id="${await exportButton.getAttribute("aria-describedby")}"]`);
+    await expect(exportReason).toHaveText(EXPORT_REASON);
     await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toHaveCount(0);
     const hint = page.getByRole("status").filter({ hasText: RANGE_HINT });
     await expect(hint).toContainText("10/03/2026");
 
-    await expectNoClipping(page, "orders empty scope");
+    // Tab from the heading lands on the export button instead of skipping it.
+    await heading.click();
+    await page.keyboard.press("Tab");
+    await expect(exportButton).toBeFocused();
+    const exportRequests: string[] = [];
+    page.on("request", (request) => { if (request.url().includes("/export")) exportRequests.push(request.url()); });
+    // Give a late (awaited or timer-driven) download a second to show up instead of asserting right after the clicks.
+    const downloaded = page.waitForEvent("download", { timeout: 1000 }).then(() => true, () => false);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    // force: Playwright treats aria-disabled as disabled and would otherwise wait instead of clicking.
+    await exportButton.click({ force: true });
+    expect(await downloaded).toBe(false);
+    await expect(exportButton).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`${startUrl.replace("?", "\\?")}$`));
+    expect(exportRequests).toEqual([]);
+
+    for (const { width, height } of FIVE_WIDTHS) {
+      await page.setViewportSize({ width, height });
+      await expect(exportReason).toBeVisible();
+      expect((await exportButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(42);
+      await expect.poll(() => findClippedElements(page), { message: `orders empty scope @${width}` }).toEqual([]);
+      await expectNoAxeViolations(page);
+    }
+    // The reason line is new text, so check its contrast in the dark theme too.
+    await page.emulateMedia({ colorScheme: "dark" });
     await expectNoAxeViolations(page);
+    await page.emulateMedia({ colorScheme: null });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await hint.getByRole("link", { name: RANGE_ACTION }).click();

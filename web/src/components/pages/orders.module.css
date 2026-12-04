@@ -22,7 +22,7 @@
 }
 
 .heading p { margin: 0; }
-.headingActions { flex: 0 0 auto; }
+.headingActions { display: grid; flex: 0 0 auto; gap: 6px; justify-items: end; }
 
 .primaryAction {
   gap: 8px;
@@ -30,8 +30,22 @@
   white-space: nowrap;
 }
 
-/* The global `.button-link:hover` would still darken the disabled export button. */
-.primaryAction:disabled:hover { background: var(--teal); }
+/* Neutral colours instead of opacity: a faded button would also fade its focus ring below 3:1 in the light theme.
+   The :hover selector outranks the global `.button-link:hover`. */
+.primaryAction[aria-disabled="true"],
+.primaryAction[aria-disabled="true"]:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+/* A native disabled button gets GrayText in forced colours; aria-disabled has to ask for it. */
+@media (forced-colors: active) {
+  .primaryAction[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+}
+
+.exportReason { color: var(--ink-soft); font-size: 0.78rem; line-height: 1.45; text-wrap: pretty; }
 
 .dataRange { margin: 12px 12px 0; }
 
@@ -168,8 +182,9 @@
 
 @media (max-width: 620px) {
   .heading { align-items: stretch; flex-direction: column; padding: 16px; }
-  .headingActions { width: 100%; }
+  .headingActions { width: 100%; justify-items: stretch; }
   .primaryAction { width: 100%; justify-content: center; }
+  .exportReason { text-align: center; }
   .dataRange { margin: 10px 10px 0; }
   .toolbar { margin: 10px; padding: 10px; }
   .filterSummary { align-items: flex-start; flex-direction: column; gap: 6px; }
