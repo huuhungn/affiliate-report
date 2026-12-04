@@ -110,6 +110,37 @@ test.describe.serial("range coverage in the data trust widget and the copied sum
     expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
   });
 
+  test("a stale account with many not-imported ranges stays readable at every width", async ({ page }) => {
+    // The longest row: two warning badges and a gap list cut after three ranges. One file per account
+    // cannot produce that many ranges, so the real response gets them added.
+    const staleAt = new Date(Date.now() - 10 * 86_400_000).toISOString();
+    const gaps = ["01", "03", "05", "07", "09"].map((day) => ({ start: `2026-03-${day}`, end: `2026-03-${day}` }));
+    await page.route("**/api/v1/analytics?**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const row of body.data_quality.account_freshness) if (row.account === "FRSA") row.last_import_at = staleAt;
+      for (const row of body.data_quality.range_coverage ?? []) if (row.account === "FRSA") row.not_imported = gaps;
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/?${GAPS}`);
+    const row = (await openTrustWidget(page)).getByTestId("account-freshness").filter({ hasText: "FRSA" });
+    await expect(row).toContainText("Chưa nhập 01/03/2026, 03/03/2026, 05/03/2026 và 2 khoảng khác");
+    await expect(row.getByText("Chưa nhập đủ kỳ này", { exact: true })).toBeVisible();
+    await expect(row.getByText("Lâu chưa nhập", { exact: true })).toBeVisible();
+
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      await openTrustWidget(page);
+      await expect(row).toBeVisible();
+      await expect.poll(() => findClippedElements(page), { message: `stale and not fully imported @${size.width}` }).toEqual([]);
+      const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflowX, `no horizontal scroll @${size.width}`).toBeLessThanOrEqual(1);
+    }
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+
   test("a final closed range drops the stale line; a range up to today keeps it", async ({ page }) => {
     // Pretend every import is ten days old; whether the range is final still comes from the real API.
     const staleAt = new Date(Date.now() - 10 * 86_400_000).toISOString();
