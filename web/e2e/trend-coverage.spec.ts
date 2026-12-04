@@ -126,6 +126,8 @@ test.describe.serial("per-day import coverage", () => {
         const { x, y } = await dotCenter(tenth);
         await page.mouse.move(x, y);
         await expect(tooltip(panel)).toContainText("Thiếu dữ liệu: COVB", { timeout: 1_000 });
+        // Each series keeps its own name: commission must not be labelled as received.
+        await expect(tooltip(panel).locator(".recharts-tooltip-item-name")).toHaveText(["Hoa hồng", "Đã nhận"], { timeout: 1_000 });
       }, `partial-day tooltip @${size.width}`).toPass();
       await expect.poll(() => findClippedElements(page), { message: `partial-day tooltip @${size.width}` }).toEqual([]);
       if (size.width === 1440) await expectNoAxeViolations(page, "partial-day tooltip");
