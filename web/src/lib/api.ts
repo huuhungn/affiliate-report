@@ -462,6 +462,10 @@ export type AnalyticsTrendRow = {
   final_received: number | null;
   coverage?: "covered" | "partial" | "not_imported" | "open";
   missing_accounts?: string[];
+  // The scope's daily target and the API's verdict (reports._with_daily_targets): target_met is
+  // null on every day it does not judge (partial, not imported, open, no target).
+  daily_target?: number | null;
+  target_met?: boolean | null;
 };
 
 export type AnalyticsBreakdownRow = {

@@ -52,6 +52,16 @@ export function coverageText(row: CoveredRow, label: (account: string) => string
   return "Đủ";
 }
 
+/** The "Kết quả" column: the API's target_met as text; a day it does not judge (or a week or month) is "—". */
+export function targetResultText(row: { target_met?: boolean | null }) {
+  return row.target_met === true ? "Đạt" : row.target_met === false ? "Chưa đạt" : "—";
+}
+
+/** Whether any row has a daily target, so the target line, its legend and the target columns are shown. */
+export function hasDailyTarget(rows: { daily_target?: number | null }[]) {
+  return rows.some((row) => row.daily_target != null);
+}
+
 /** Whether any row is a gap the chart leaves blank or a day missing an account. */
 export function hasCoverageGaps(rows: CoveredRow[]) {
   return rows.some((row) => row.coverage === "not_imported" || row.coverage === "partial");

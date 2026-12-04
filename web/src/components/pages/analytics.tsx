@@ -12,7 +12,7 @@ import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState } from "@/lib/trend";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -93,10 +93,6 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
             {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
             {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
             <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
-              <div className={styles.legend} aria-label="Chú giải biểu đồ">
-                <span data-series="commission">Hoa hồng thực tế</span>
-                <span data-series="received">Tiền đã nhận</span>
-              </div>
               {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
               <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
             </ChartEvidence>
@@ -239,8 +235,9 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
 }
 
 function ChartDataTable({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
+  const target = hasDailyTarget(rows);
   // A not-imported day shows "—" and no link: it has no orders to open, and 0 would be a claim.
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{row.target_met === false ? <span className={styles.missedGlyph} aria-hidden="true">▼ </span> : null}{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {
