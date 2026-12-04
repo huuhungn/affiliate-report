@@ -130,7 +130,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
 
   function removeIdFilter(key: "product_id" | "shop_id", id: string) {
     const query = new URLSearchParams(searchParams.toString());
-    const kept = query.getAll(key).filter((value) => value !== id);
+    const kept = query.getAll(key).filter((value) => value.trim() !== id);
     query.delete(key);
     kept.forEach((value) => query.append(key, value));
     query.set("page", "1");

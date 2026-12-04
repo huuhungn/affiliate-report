@@ -81,16 +81,20 @@ test.describe.serial("exact product and shop links from analytics to orders", ()
 
   test("each chip removes only its own id", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(CHIPS);
+    await page.goto(`${CHIPS}&page=2`);
     const heading = page.getByRole("heading", { level: 2 });
     await expect(heading).toHaveText("2 đơn trong bộ lọc");
 
     await page.getByRole("button", { name: "Bỏ lọc cửa hàng IDSHOP1" }).click();
     await expect(page).not.toHaveURL(/shop_id=/);
+    // A narrower or wider scope starts again from the first page.
+    expect(new URL(page.url()).searchParams.get("page")).toBe("1");
     await expect(page.getByRole("button", { name: `Bỏ lọc sản phẩm ${LONG_ID}` })).toBeVisible();
     await expect(heading).toHaveText("2 đơn trong bộ lọc");
 
-    await page.getByRole("button", { name: "Bỏ lọc sản phẩm IDP1" }).click();
+    // Keyboard users remove a chip with Enter.
+    await page.getByRole("button", { name: "Bỏ lọc sản phẩm IDP1" }).focus();
+    await page.keyboard.press("Enter");
     await expect(page).not.toHaveURL(/product_id=IDP1/);
     expect(new URL(page.url()).searchParams.getAll("product_id")).toEqual([LONG_ID]);
     await expect(heading).toHaveText("0 đơn trong bộ lọc");

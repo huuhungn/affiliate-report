@@ -46,8 +46,9 @@ export function useUrlFilters() {
     accounts: params.getAll("account"),
     statuses: params.getAll("status"),
     search: params.get("search") || "",
-    productIds: Array.from(new Set(params.getAll("product_id").filter(Boolean))),
-    shopIds: Array.from(new Set(params.getAll("shop_id").filter(Boolean))),
+    // Trimmed and without blanks or repeats, like the API reads them.
+    productIds: Array.from(new Set(params.getAll("product_id").map((id) => id.trim()).filter(Boolean))),
+    shopIds: Array.from(new Set(params.getAll("shop_id").map((id) => id.trim()).filter(Boolean))),
     page: Math.max(1, Number(params.get("page") || "1") || 1),
     size: orderPageSize(params.get("size"), narrowViewport),
     sort: params.get("sort") || "",
