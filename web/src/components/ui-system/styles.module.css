@@ -136,6 +136,9 @@
 .scopeControls, .scopeActions { display: flex; align-items: center; gap: var(--space-2); }
 
 .segmented { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-secondary); }
+.segmented > button { min-height: var(--touch-target); padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--text-secondary); font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.segmented > button:hover { color: var(--text-primary); }
+.segmented > button[aria-pressed="true"] { background: var(--interactive-primary); color: var(--text-on-accent); }
 .tabsList { display: flex; gap: var(--space-1); overflow-x: auto; border-bottom: 1px solid var(--border-subtle); }
 .tabsTrigger { position: relative; min-height: 44px; padding-inline: var(--space-3); border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); white-space: nowrap; }
 .tabsTrigger:hover { color: var(--text-primary); }

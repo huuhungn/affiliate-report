@@ -3,15 +3,17 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, periodOrdersHref, rowOrdersHref, type KpiDefinition } from "@/lib/api";
+import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, loadOrderHours, periodOrdersHref, rowOrdersHref, type KpiDefinition, type OrderHoursCell, type OrderHoursResponse } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
+import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
+import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState } from "@/lib/trend";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
@@ -82,6 +84,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
           <Tabs.Trigger value="finance">Tài chính</Tabs.Trigger>
           <Tabs.Trigger value="accounts">Tài khoản</Tabs.Trigger>
           <Tabs.Trigger value="commerce">Sản phẩm & nội dung</Tabs.Trigger>
+          <Tabs.Trigger value="hours">Giờ đặt</Tabs.Trigger>
           <Tabs.Trigger value="settlement">Đối soát</Tabs.Trigger>
           <Tabs.Trigger value="quality">Chất lượng dữ liệu</Tabs.Trigger>
         </Tabs.List>
@@ -138,6 +141,11 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
             labelPrefix="Mã nội dung: "
             footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã — bạn có thể tra mã này trong Trung tâm nhà bán TikTok để biết đó là video nào."
           />
+        </Tabs.Content>
+
+        {/* Radix mounts only the open tab, so the hour grid is fetched when this tab is shown. */}
+        <Tabs.Content value="hours" className={styles.tabPanel}>
+          <OrderHoursStudio filters={filters} compact={compact} />
         </Tabs.Content>
 
         <Tabs.Content value="settlement" className={styles.tabPanel}>
@@ -232,6 +240,103 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
       </section>
     </div>
   );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const ORDER_HOURS_METRICS: { value: OrderHoursMetric; label: string }[] = [
+  { value: "orders", label: "Số đơn" },
+  { value: "actual_commission", label: "Hoa hồng thực tế" },
+];
+
+function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: boolean }) {
+  const [metric, setMetric] = useState<OrderHoursMetric>("orders");
+  const { data, error, loading } = useApi<OrderHoursResponse>(
+    `order-hours:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
+    () => loadOrderHours({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end }),
+    "Không thể tải giờ đặt hàng.",
+  );
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const check = () => setOverflowing(Boolean(wrap && wrap.scrollWidth > wrap.clientWidth + 1));
+    check();
+    // A WebView older than Chrome 64 has no ResizeObserver; a window resize still re-checks there.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    if (wrap && observer) [wrap, wrap.firstElementChild].forEach((element) => element && observer.observe(element));
+    window.addEventListener("resize", check);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [data, metric, compact]);
+
+  if (error) return <Notice text={error} />;
+  if (loading) return <Skeleton rows={3} tall label="Đang tải giờ đặt hàng" />;
+  if (!data) return <StateCard text="Chưa có dữ liệu giờ đặt hàng." />;
+
+  const grid = WEEKDAYS.map((_, weekday) => HOURS.map((hour) => data.cells[weekday * 24 + hour]));
+  const peaks = peakCells(data.cells, metric);
+  const max = peaks[0]?.[metric] ?? 0;
+  const unit = moneyUnit(data.cells.map((item) => item.actual_commission));
+  const metricLabel = metric === "orders" ? "Số đơn" : "Hoa hồng thực tế";
+  const caption = `${metricLabel} theo thứ và giờ đặt hàng`;
+  const cell = (item: OrderHoursCell) => {
+    const value = item[metric];
+    const peak = max > 0 && value === max;
+    return (
+      <td key={`${item.weekday}-${item.hour}`} data-level={heatLevel(value, max)} data-peak={peak ? "true" : undefined}>
+        {metric === "orders" ? integer.format(value) : <><span aria-hidden="true">{moneyInUnit(value, unit.divisor)}</span><span className="sr-only">{formatMoney(value)}</span></>}
+        {peak ? <span className="sr-only"> (cao nhất)</span> : null}
+      </td>
+    );
+  };
+  const dayHeader = (weekday: number, scope: "row" | "col") => <th scope={scope} key={weekday}><span aria-hidden="true">{WEEKDAYS_SHORT[weekday]}</span><span className="sr-only">{WEEKDAYS[weekday]}</span></th>;
+  const hourHeader = (hour: number, scope: "row" | "col") => <th scope={scope} key={hour}>{hour}<span className="sr-only"> giờ</span></th>;
+
+  return (
+    <section className={styles.surface} aria-labelledby="order-hours-title">
+      <div className={styles.panelHeading}>
+        <div><p className={styles.sectionLabel}>Nhịp đặt hàng</p><h2 id="order-hours-title">Giờ khách đặt đơn trong tuần</h2></div>
+        {data.orders ? (
+          <SegmentedControl className={styles.metricToggle} aria-label="Chỉ số trên lưới giờ">
+            {ORDER_HOURS_METRICS.map((item) => <button key={item.value} type="button" aria-pressed={metric === item.value} onClick={() => setMetric(item.value)}>{item.label}</button>)}
+          </SegmentedControl>
+        ) : null}
+      </div>
+      {data.orders ? <>
+        <p className={styles.interpretation}>{orderHoursInterpretation(peaks, metric, data)}</p>
+        <p className={styles.footnote}>{`Theo giờ ghi trong tệp xuất TikTok.${data.no_time.orders ? ` ${integer.format(data.no_time.orders)} đơn không có giờ đặt nên không nằm trong lưới (${formatMoney(data.no_time.actual_commission)} hoa hồng thực tế).` : ""}`}</p>
+        {overflowing ? <p className={styles.heatHint}>{`Kéo ngang trong bảng để xem đủ ${compact ? "7 ngày" : "24 giờ"}.`}</p> : null}
+        <div ref={wrapRef} className={styles.heatWrap} role="region" aria-label={caption} tabIndex={0}>
+          <table className={styles.heatTable} data-metric={metric} data-layout={compact ? "hours-down" : "hours-across"}>
+            <caption className="sr-only">{caption}</caption>
+            {compact ? <>
+              <thead><tr><th scope="col">Giờ</th>{WEEKDAYS.map((_, weekday) => dayHeader(weekday, "col"))}</tr></thead>
+              <tbody>{HOURS.map((hour) => <tr key={hour}>{hourHeader(hour, "row")}{grid.map((row) => cell(row[hour]))}</tr>)}</tbody>
+            </> : <>
+              <thead><tr><th scope="col"><span className="sr-only">Thứ</span></th>{HOURS.map((hour) => hourHeader(hour, "col"))}</tr></thead>
+              <tbody>{grid.map((row, weekday) => <tr key={weekday}>{dayHeader(weekday, "row")}{row.map(cell)}</tr>)}</tbody>
+            </>}
+          </table>
+        </div>
+        <div className={styles.heatLegend}>
+          <span aria-hidden="true">Ít</span>{Array.from({ length: HEAT_STEPS }, (_, index) => <i key={index} data-level={index + 1} aria-hidden="true" />)}<span aria-hidden="true">Nhiều</span>
+          {metric === "actual_commission" ? <span className={styles.heatUnit}>{`Số trong ô: ${unit.label}`}</span> : null}
+        </div>
+      </> : <p className={styles.empty}>Chưa có đơn nào trong phạm vi này.</p>}
+    </section>
+  );
+}
+
+function orderHoursInterpretation(peaks: OrderHoursCell[], metric: OrderHoursMetric, data: OrderHoursResponse) {
+  const first = peaks[0];
+  if (!first) return metric === "orders" ? "Các đơn trong phạm vi này chưa có giờ đặt." : "Chưa có khung giờ nào có hoa hồng thực tế trong phạm vi này.";
+  const where = `${WEEKDAYS[first.weekday]}, ${hourRange(first.hour)}`;
+  const value = metric === "orders" ? `${integer.format(first.orders)} đơn` : formatMoney(first.actual_commission);
+  const ties = peaks.length > 1 ? ` Cùng mức với ${integer.format(peaks.length - 1)} khung giờ khác.` : "";
+  const lead = metric === "orders" ? "Đông đơn nhất" : "Hoa hồng cao nhất";
+  return `${lead}: ${where} với ${value} trên tổng ${metric === "orders" ? `${integer.format(data.orders)} đơn` : formatMoney(data.actual_commission)}.${ties}`;
 }
 
 function ChartDataTable({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
