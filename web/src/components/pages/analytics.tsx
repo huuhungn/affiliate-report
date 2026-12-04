@@ -46,7 +46,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
   const previous = previousPartial ? undefined : data.previous_period?.summary;
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
-  const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
+  const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses }, data.filters);
   const trendState = trendWindowState(data.trend);
   const neverImported = (data.coverage?.never_imported ?? []).map(directory.label).join(", ");
   // Product and shop rows open their orders by exact id, so a longer name containing this one or a
