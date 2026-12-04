@@ -136,6 +136,15 @@ def test_a_range_that_includes_today_is_never_final_and_today_is_no_gap():
     assert _range_coverage(e, accounts=["CHIISTORE"], start=mar(1), end=mar(3), today=mar(4))["CHIISTORE"]["final"] is True
 
 
+def test_an_order_dated_after_yesterday_does_not_stretch_a_gap():
+    e = engine()
+    _import(e, "early", "CHIISTORE", *_days(1, 2))
+    _import(e, "ahead", "CHIISTORE", *_days(6))
+
+    # Seen on the 4th, the 6th is not over: only the 3rd is a closed day without an import.
+    assert _range_coverage(e, accounts=["CHIISTORE"], start=mar(1), end=mar(6), today=mar(4))["CHIISTORE"]["not_imported"] == [_gap(mar(3), mar(3))]
+
+
 def test_a_never_imported_account_is_left_to_the_freshness_list():
     e = engine()
     for code in ("CHIISTORE", "THAOBRA"):

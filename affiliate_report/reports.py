@@ -864,7 +864,7 @@ def _data_quality(
     engine: Engine,
     df: pd.DataFrame,
     accounts: list[str] | None,
-    range_coverage: list[dict[str, object]] | None = None,
+    range_coverage: list[dict[str, object]] | None,
 ) -> dict[str, object]:
     work = df.copy()
     order_dates = pd.to_datetime(work.get("order_date"), errors="coerce") if not work.empty else pd.Series(dtype="datetime64[ns]")
