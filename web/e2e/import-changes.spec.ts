@@ -152,6 +152,15 @@ test("a real import shows what changed in the result, the history and on the das
   await expectTouchTargets(changeToggles(list));
   await expectNoClipping(page);
   await expectAxeClean(page, "#recent-imports");
+
+  // The dashboard puts the history in its own column, so the longest answer (with the after-undo note) is scanned there too.
+  await page.route(/\/api\/v1\/imports\/\d+\/changes$/, (route) => route.fulfill({ json: { batch_id: 1, ...UNDONE_CHANGES } }));
+  await page.reload();
+  await changeToggles(historyList(page)).click();
+  await expect(historyList(page)).toContainText("12.345 dòng chuyển từ Đang chờ quyết toán sang Không đủ điều kiện");
+  await expect(historyList(page)).toContainText("so với dữ liệu còn lại sau lần hoàn tác");
+  await expectNoClipping(page);
+  await expectAxeClean(page, "#recent-imports");
 });
 
 test("the history list takes a tab stop only while it scrolls", async ({ page }) => {
