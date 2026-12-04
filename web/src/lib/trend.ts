@@ -1,0 +1,58 @@
+// Zero-dependency: runs under `node --test` (AGENTS.md, format.ts). The coverage states come
+// from the API (reports._dense_day_trend); this file only maps them to text and chart geometry.
+
+/** The chart plots at most this many periods: the last ones of the range. */
+export const TREND_WINDOW = 30;
+
+export type TrendWindowState = "plottable" | "window_empty" | "none" | "empty";
+
+type TrendPoint = { actual_commission: number | null };
+type CoveredRow = { coverage?: string; missing_accounts?: string[] };
+
+/** How the API estimates coverage (reports.import_coverage); shown wherever a coverage state is. */
+export const COVERAGE_ESTIMATE = "ước tính theo ngày đặt đơn trong các tệp đã nhập";
+
+/** The window_empty message up to where each page says where the earlier days are. */
+export const WINDOW_EMPTY_LEAD = `${TREND_WINDOW} ngày cuối của khoảng này chưa có dữ liệu nhập`;
+
+export const TREND_EMPTY_MESSAGE: Record<Exclude<TrendWindowState, "plottable">, string> = {
+  none: "Chưa nhập dữ liệu cho khoảng ngày này",
+  empty: "Chưa có dữ liệu xu hướng trong phạm vi này.",
+  window_empty: `${WINDOW_EMPTY_LEAD}; xem bảng để thấy các ngày trước`,
+};
+
+/** The rows the chart renders. */
+export function visibleTrend<T>(rows: T[]): T[] {
+  return rows.slice(-TREND_WINDOW);
+}
+
+const hasValue = (row: TrendPoint) => row.actual_commission != null;
+
+/**
+ * plottable: the chart has a value to draw; window_empty: only rows before its window do; none: no row does,
+ * so every row is a not-imported day; empty: no rows at all, which says nothing about imports (week,
+ * month, a range without both dates, or a status filter with no match).
+ */
+export function trendWindowState(rows: TrendPoint[]): TrendWindowState {
+  if (!rows.length) return "empty";
+  if (visibleTrend(rows).some(hasValue)) return "plottable";
+  return rows.some(hasValue) ? "window_empty" : "none";
+}
+
+/** A value with no value on either side: no line reaches it, so the chart draws it as a dot. */
+export function isIsolated(values: Array<number | null | undefined>, index: number) {
+  return values[index] != null && values[index - 1] == null && values[index + 1] == null;
+}
+
+/** The "Dữ liệu" column. A row without a coverage state (week or month) counts as covered. */
+export function coverageText(row: CoveredRow, label: (account: string) => string = (account) => account) {
+  if (row.coverage === "partial") return `Một phần (thiếu: ${(row.missing_accounts ?? []).map(label).join(", ")})`;
+  if (row.coverage === "not_imported") return "Chưa nhập";
+  if (row.coverage === "open") return "Ngày chưa kết thúc";
+  return "Đủ";
+}
+
+/** Whether any row is a gap the chart leaves blank or a day missing an account. */
+export function hasCoverageGaps(rows: CoveredRow[]) {
+  return rows.some((row) => row.coverage === "not_imported" || row.coverage === "partial");
+}

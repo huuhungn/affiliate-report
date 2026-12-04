@@ -621,6 +621,82 @@ def _trend(df: pd.DataFrame, group_by: str) -> list[dict[str, object]]:
     ]
 
 
+TREND_VALUES = ("orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received")
+DENSE_TREND_MAX_DAYS = 366
+
+
+def _dense_day_trend(
+    sparse_rows: list[dict[str, object]],
+    start: date,
+    end: date,
+    today: date,
+    spans: dict[str, list[tuple[date, date]]],
+    counted_accounts: list[str],
+) -> list[dict[str, object]]:
+    """Every day of start..end before today with its import coverage, then the real rows from today on.
+
+    covered: every counted account's imports cover the day, so a day without orders is a real 0.
+    not_imported: none do, or no scope account was ever imported; its values are None, never 0.
+    partial: some do; missing_accounts names the others and the values are the covered accounts'.
+    A day is not over until tomorrow, so days from today on are not counted: only their real rows
+    are kept, as "open". `spans` must already count an account's own order days as covered.
+    """
+    by_day = {row["period"]: row for row in sparse_rows}
+    last = min(end, today - timedelta(days=1))
+    # A set of covered days per account keeps each day's check O(1) however many spans there are.
+    covered_days: dict[str, set[date]] = {account: set() for account in counted_accounts}
+    for account in counted_accounts:
+        for lo, hi in spans.get(account, []):
+            day = max(lo, start)
+            while day <= min(hi, last):
+                covered_days[account].add(day)
+                day += timedelta(days=1)
+    trend: list[dict[str, object]] = []
+    day = start
+    while day <= last:
+        missing = [account for account in counted_accounts if day not in covered_days[account]]
+        state = "not_imported" if len(missing) == len(counted_accounts) else "partial" if missing else "covered"
+        period = day.isoformat()
+        values = by_day.get(period) or dict.fromkeys(TREND_VALUES, None if state == "not_imported" else 0)
+        trend.append({"period": period, "coverage": state, "missing_accounts": missing, **{key: values[key] for key in TREND_VALUES}})
+        day += timedelta(days=1)
+    trend += [{**row, "coverage": "open", "missing_accounts": []} for row in sparse_rows if str(row["period"]) >= today.isoformat()]
+    return trend
+
+
+def _day_trend_coverage(
+    engine: Engine,
+    current: pd.DataFrame,
+    sparse_rows: list[dict[str, object]],
+    scope: list[str],
+    start: date,
+    end: date,
+    today: date,
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """The dense day trend and the coverage block that explains it (see _dense_day_trend)."""
+    with engine.connect() as conn:
+        imported = set(conn.execute(select(import_batches.c.account).distinct().where(import_batches.c.account.in_(scope))).scalars())
+    # Accounts that never imported a file are named once instead of making every day partial.
+    counted = [account for account in scope if account in imported]
+    spans = import_coverage(engine, counted, start, min(end, today - timedelta(days=1)))
+    covered = {account: list(account_spans) for account, account_spans in spans.items()}
+    # A day with a real row of an account is covered for it, even if its raw rows are gone.
+    if not current.empty:
+        dated = current.dropna(subset=["order_date"])
+        for account, day in set(zip(dated["account"], dated["order_date"].dt.date)):
+            covered.setdefault(account, []).append((day, day))
+    coverage = {
+        "estimated": True,
+        "basis": "order_date_span_per_import",
+        "never_imported": [account for account in scope if account not in imported],
+        "accounts": [
+            {"account": account, "spans": [{"start": lo.isoformat(), "end": hi.isoformat()} for lo, hi in spans[account]]}
+            for account in counted
+        ],
+    }
+    return _dense_day_trend(sparse_rows, start, end, today, covered, counted), coverage
+
+
 def _breakdown(df: pd.DataFrame, column: str, key: str) -> list[dict[str, object]]:
     if df.empty:
         return []
@@ -866,6 +942,7 @@ def analytics(
         raise ValueError("top must be between 1 and 100")
     today = today or datetime.now(ZoneInfo("Asia/Bangkok")).date()
     previous_period = None
+    scope_accounts: list[str] = []
     if start and end:
         duration = (end - start).days + 1
         previous_end = start - timedelta(days=1)
@@ -894,6 +971,13 @@ def analytics(
     else:
         current = _current_rows(engine, accounts, start, end, statuses)
     summary = _summary(current)
+    trend, trend_coverage = _trend(current, group_by), None
+    # Past a year a dense row per day costs too much time and payload, and an empty scope has
+    # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
+    if group_by == "day" and start and end and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
+        # A day's real rows prove it was imported whatever their status, so read them unfiltered.
+        dated = _current_rows(engine, accounts, start, end) if statuses else current
+        trend, trend_coverage = _day_trend_coverage(engine, dated, trend, scope_accounts, start, end, today)
     return {
         "filters": {
             "accounts": list(accounts or []),
@@ -906,7 +990,9 @@ def analytics(
         "summary": summary,
         "previous_period": previous_period,
         "target": _target_snapshot(engine, accounts, start, end, statuses, int(summary["actual_commission"]), today),
-        "trend": _trend(current, group_by),
+        "trend": trend,
+        # Per-day import coverage of a dated day trend; None for week/month or an open range.
+        "coverage": trend_coverage,
         "status_breakdown": _breakdown(current, "status", "status"),
         "account_breakdown": _breakdown(current, "account", "account"),
         "products": _dimension(current, "product", top),

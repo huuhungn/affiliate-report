@@ -155,10 +155,16 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
 
   await test.step("bấm thẳng lên biểu đồ xu hướng cũng mở đơn của ngày đó", async () => {
     await page.goto(`/analytics/${SCOPE}`);
-    const chart = page.locator(".recharts-surface").first();
-    await chart.hover();
+    // March 10 is the only imported day in the range, so it is an isolated point drawn as a dot.
+    // Pointer at its position: both series can put a dot there, and the active dot covers it on hover.
+    const dot = page.locator('[data-period="2026-03-10"]').first();
+    await dot.scrollIntoViewIfNeeded();
+    const box = await dot.boundingBox();
+    expect(box).not.toBeNull();
+    const [x, y] = [box!.x + box!.width / 2, box!.y + box!.height / 2];
+    await page.mouse.move(x, y);
     await expect(page.getByText("Bấm để xem đơn").first()).toBeVisible();
-    await chart.click();
+    await page.mouse.click(x, y);
     await expect(page).toHaveURL(/\/orders\/?\?.*start=2026-03-10&end=2026-03-10/);
   });
 

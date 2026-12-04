@@ -450,14 +450,18 @@ export type AnalyticsSummary = {
   latest_order_date: string | null;
 };
 
+// A dated day trend has one row per day (reports._dense_day_trend): null values mean the day was
+// not imported, never 0. Rows without `coverage` (week, month, mocks) count as covered.
 export type AnalyticsTrendRow = {
   period: string;
-  orders: number;
-  order_lines: number;
-  gross_gmv: number;
-  actual_gmv: number;
-  actual_commission: number;
-  final_received: number;
+  orders: number | null;
+  order_lines: number | null;
+  gross_gmv: number | null;
+  actual_gmv: number | null;
+  actual_commission: number | null;
+  final_received: number | null;
+  coverage?: "covered" | "partial" | "not_imported" | "open";
+  missing_accounts?: string[];
 };
 
 export type AnalyticsBreakdownRow = {
@@ -520,6 +524,13 @@ export type AnalyticsResponse = {
     projected_achievement: number | null;
   } | null;
   trend: AnalyticsTrendRow[];
+  // Import coverage behind a dated day trend; null for week/month, missing in older mocks.
+  coverage?: {
+    estimated: boolean;
+    basis: string;
+    never_imported: string[];
+    accounts: { account: string; spans: { start: string; end: string }[] }[];
+  } | null;
   status_breakdown: AnalyticsBreakdownRow[];
   account_breakdown: AnalyticsBreakdownRow[];
   products: AnalyticsDimensionRow[];

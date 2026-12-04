@@ -12,6 +12,7 @@ import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -46,6 +47,8 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
   const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
+  const trendState = trendWindowState(data.trend);
+  const neverImported = (data.coverage?.never_imported ?? []).map(directory.label).join(", ");
   // Order search matches product and shop names (reports.SEARCH_COLUMNS), so a name opens its own
   // orders. shortcut: it is a case-insensitive substring match over order id, SKU id, product and
   // shop name, so the list can also hold a longer name containing this one, a product named after
@@ -90,13 +93,15 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
           <section className={styles.surface}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đà tài chính</p><h2>Hoa hồng và dòng tiền theo thời gian</h2></div><span className={styles.cadence}>{data.filters.group_by === "day" ? "Theo ngày" : data.filters.group_by === "week" ? "Theo tuần" : "Theo tháng"}</span></div>
             <p className={styles.interpretation}>{trendInterpretation(data.trend)}</p>
+            {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
+            {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
             <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
               <div className={styles.legend} aria-label="Chú giải biểu đồ">
                 <span data-series="commission">Hoa hồng thực tế</span>
                 <span data-series="received">Tiền đã nhận</span>
               </div>
-              {data.trend.length ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>Chưa có dữ liệu xu hướng.</p>}
-              <ChartDataTable rows={data.trend} periodHref={periodHref} />
+              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
+              <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
             </ChartEvidence>
           </section>
           <div className={styles.split}>
@@ -236,8 +241,9 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
   );
 }
 
-function ChartDataTable({ rows, periodHref }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string }) {
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">Dữ liệu hoa hồng và tiền đã nhận theo kỳ</caption><thead><tr><th>Kỳ</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td><Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+function ChartDataTable({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
+  // A not-imported day shows "—" and no link: it has no orders to open, and 0 would be a claim.
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {
@@ -268,12 +274,17 @@ function useCompactAnalytics() {
 }
 
 function trendInterpretation(rows: AnalyticsResponse["trend"]) {
-  if (!rows.length) return "Chưa có mốc thời gian đủ để đọc xu hướng trong phạm vi này.";
-  const latest = rows[rows.length - 1];
-  const previous = rows.at(-2);
-  if (!previous) return `Kỳ ${latest.period} ghi nhận ${formatMoney(latest.actual_commission)} hoa hồng thực tế.`;
-  const delta = latest.actual_commission - previous.actual_commission;
-  if (delta === 0) return `Kỳ ${latest.period} giữ nguyên hoa hồng so với mốc liền trước, ở mức ${formatMoney(latest.actual_commission)}.`;
+  // Read from the last period with a value; a not-imported neighbour is no comparison, not a drop to 0.
+  // A reverse loop, not findLastIndex: Android WebViews before 97 do not have it (minWebViewVersion 60).
+  let index = rows.length - 1;
+  while (index >= 0 && rows[index].actual_commission == null) index -= 1;
+  if (index < 0) return "Chưa có mốc thời gian đủ để đọc xu hướng trong phạm vi này.";
+  const latest = rows[index];
+  const value = latest.actual_commission ?? 0;
+  const previous = rows[index - 1]?.actual_commission;
+  if (previous == null) return `Kỳ ${latest.period} ghi nhận ${formatMoney(value)} hoa hồng thực tế.`;
+  const delta = value - previous;
+  if (delta === 0) return `Kỳ ${latest.period} giữ nguyên hoa hồng so với mốc liền trước, ở mức ${formatMoney(value)}.`;
   return `Kỳ ${latest.period} ${delta > 0 ? "tăng" : "giảm"} ${formatMoney(Math.abs(delta))} hoa hồng so với mốc liền trước.`;
 }
 
