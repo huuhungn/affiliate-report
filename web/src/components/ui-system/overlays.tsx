@@ -1,8 +1,8 @@
 "use client";
 
-import { Dialog, DropdownMenu, Toast, Tooltip } from "radix-ui";
-import { X } from "lucide-react";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import { Dialog, DropdownMenu, Popover, Toast, Tooltip } from "radix-ui";
+import { Info, X } from "lucide-react";
+import { useId, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import styles from "./styles.module.css";
 
@@ -57,6 +57,23 @@ export function AppTooltip({ label, children }: { label: string; children: React
         <Tooltip.Portal><Tooltip.Content className={styles.tooltip} sideOffset={7}>{label}<Tooltip.Arrow className={styles.tooltipArrow} /></Tooltip.Content></Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>
+  );
+}
+
+/** "How calculated" help next to a label. A popover, not a tooltip: a tooltip never opens on tap. */
+export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
+  const titleId = useId();
+  const bodyId = useId();
+  return (
+    <Popover.Root>
+      <Popover.Trigger className={styles.infoTrigger} aria-label={`Cách tính ${label}`}><Info size={15} strokeWidth={2} aria-hidden="true" /></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className={styles.infoPopover} aria-labelledby={titleId} aria-describedby={bodyId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
+          <p id={titleId} className={styles.infoTitle}>{label}</p>
+          <div id={bodyId}>{children}</div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

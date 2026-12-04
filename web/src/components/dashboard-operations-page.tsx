@@ -48,7 +48,7 @@ export function DashboardOperationsPage() {
           statuses={metaData.statuses}
           actions={<a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a>}
         />
-        <Suspense fallback={<RouteLoading />}><DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} /></Suspense>
+        <Suspense fallback={<RouteLoading />}><DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} /></Suspense>
       </> : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />}
     </AppShell>
   );
