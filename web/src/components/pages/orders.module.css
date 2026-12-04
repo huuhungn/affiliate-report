@@ -40,6 +40,11 @@
   cursor: not-allowed;
 }
 
+/* A native disabled button gets GrayText in forced colours; aria-disabled has to ask for it. */
+@media (forced-colors: active) {
+  .primaryAction[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+}
+
 .exportReason { color: var(--ink-soft); font-size: 0.78rem; line-height: 1.45; text-wrap: pretty; }
 
 .dataRange { margin: 12px 12px 0; }

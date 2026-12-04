@@ -90,11 +90,13 @@ test.describe.serial("data trust states", () => {
     await expect(exportButton).toBeFocused();
     const exportRequests: string[] = [];
     page.on("request", (request) => { if (request.url().includes("/export")) exportRequests.push(request.url()); });
-    page.on("download", (download) => exportRequests.push(download.url()));
+    // Give a late (awaited or timer-driven) download a second to show up instead of asserting right after the clicks.
+    const downloaded = page.waitForEvent("download", { timeout: 1000 }).then(() => true, () => false);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Space");
     // force: Playwright treats aria-disabled as disabled and would otherwise wait instead of clicking.
     await exportButton.click({ force: true });
+    expect(await downloaded).toBe(false);
     await expect(exportButton).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`${startUrl.replace("?", "\\?")}$`));
     expect(exportRequests).toEqual([]);
@@ -106,6 +108,10 @@ test.describe.serial("data trust states", () => {
       await expect.poll(() => findClippedElements(page), { message: `orders empty scope @${width}` }).toEqual([]);
       await expectNoAxeViolations(page);
     }
+    // The reason line is new text, so check its contrast in the dark theme too.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expectNoAxeViolations(page);
+    await page.emulateMedia({ colorScheme: null });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await hint.getByRole("link", { name: RANGE_ACTION }).click();
