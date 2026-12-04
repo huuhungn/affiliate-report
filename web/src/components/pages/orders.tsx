@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Columns3, Copy, Download, FileDown, PackageSearch, X } from "lucide-react";
 import { OrderRow, OrderTotals, OrderVersionRow, loadOrderIds, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
@@ -188,7 +188,8 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
               <small className={styles.exportReason} id="orders-export-reason">Không có đơn trong bộ lọc để xuất.</small>
             </>
           )}
-          <CopyOrderIds scope={scope} empty={!total} />
+          {/* Keyed by the filter: cached data can switch scopes without a remount, and a copied list must not outlive its scope. */}
+          <CopyOrderIds key={JSON.stringify(scope)} scope={scope} empty={!total} />
         </div>
       </div>
 
@@ -310,6 +311,11 @@ type CopyResult = { tone: "success" | "danger"; message: string; fallback?: stri
 function CopyOrderIds({ scope, empty }: { scope: Parameters<typeof loadOrderIds>[0]; empty: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CopyResult | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function copy(button: HTMLButtonElement) {
     if (empty || busy) return;
@@ -318,6 +324,8 @@ function CopyOrderIds({ scope, empty }: { scope: Parameters<typeof loadOrderIds>
     setResult(null);
     try {
       const { ids, total, limit } = await loadOrderIds(scope);
+      // The filter changed while the list loaded: copy nothing for a scope no longer on screen.
+      if (!mounted.current) return;
       if (!ids.length) {
         setResult({ tone: "danger", message: "Các dòng trong bộ lọc chưa có mã đơn để sao chép." });
         return;
