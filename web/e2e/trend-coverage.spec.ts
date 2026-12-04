@@ -245,6 +245,9 @@ test.describe.serial("per-day import coverage", () => {
 const RUN = Date.now().toString(36).toUpperCase();
 const TGTA = `TGTA_${RUN}`;
 const TGTB = `TGTB_${RUN}`;
+// Outside the scope, so the scope stays a subset (the sum of its accounts' targets) even when this
+// describe runs alone; a scope of every active account would use the ALL target instead.
+const TGTC = `TGTC_${RUN}`;
 const TARGET_RANGE = `account=${TGTA}&account=${TGTB}&start=2026-03-09&end=2026-03-13&month=2026-03`;
 
 async function setDailyTarget(page: Page, account: string, daily: number) {
@@ -268,9 +271,9 @@ async function expectTargetRows(rows: Locator) {
 }
 
 test.describe.serial("daily target line and missed days", () => {
-  test("set up two accounts with March targets", async ({ page }, testInfo) => {
+  test("set up two accounts with March targets and one outside the scope", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const account of [TGTA, TGTB]) {
+    for (const account of [TGTA, TGTB, TGTC]) {
       await page.goto("/accounts/");
       await page.getByLabel("Mã tài khoản").fill(account);
       await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -301,7 +304,7 @@ test.describe.serial("daily target line and missed days", () => {
     const missed = panel.locator("[data-missed]");
     await expect(missed).toHaveCount(1);
     await expect(missed).toHaveAttribute("data-period", "2026-03-11");
-    const ticks = panel.locator(".recharts-xAxis .recharts-cartesian-axis-tick-value");
+    const ticks = panel.locator(".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value");
     await expect(ticks.first()).toBeVisible();
     for (const tick of await ticks.allTextContents()) expect(tick).toMatch(/^\d{2}\/\d{2}$/);
 
@@ -313,7 +316,7 @@ test.describe.serial("daily target line and missed days", () => {
         await page.mouse.move(x, y);
         await expect(tooltip(panel)).toContainText("11/03/2026", { timeout: 1_000 });
         await expect(tooltip(panel)).toContainText("Chưa đạt mục tiêu ngày (thiếu 5.000 ₫)", { timeout: 1_000 });
-        await expect(tooltip(panel).locator(".recharts-tooltip-item-name")).toHaveText(["Hoa hồng", "Đã nhận", "Mục tiêu ngày"], { timeout: 1_000 });
+        await expect(tooltip(panel).locator(".recharts-tooltip-item-name")).toHaveText(["Hoa hồng", "Mục tiêu ngày", "Đã nhận"], { timeout: 1_000 });
       }, `missed-day tooltip @${size.width}`).toPass();
       await expect.poll(() => findClippedElements(page), { message: `missed-day tooltip @${size.width}` }).toEqual([]);
     }
@@ -329,7 +332,13 @@ test.describe.serial("daily target line and missed days", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/analytics/?${TARGET_RANGE}`);
     const openTable = async () => {
+      // The compact layout (760px and less) follows a resize one render later and replaces the
+      // table's summary, so wait for the layout of this width before opening anything.
+      const chartSummary = page.locator("summary", { hasText: "Mở biểu đồ và bảng dữ liệu theo thời gian" });
+      if ((page.viewportSize()?.width ?? 1440) <= 760) await expect(chartSummary).toBeVisible();
+      else await expect(chartSummary).toBeHidden();
       await openSummary(page, "Mở biểu đồ và bảng dữ liệu theo thời gian");
+      await expect(page.locator("summary", { hasText: "Xem bảng dữ liệu biểu đồ" })).toBeVisible();
       await openSummary(page, "Xem bảng dữ liệu biểu đồ");
     };
     await expect(page.getByText("Hoa hồng và dòng tiền theo thời gian")).toBeVisible();
