@@ -13,6 +13,7 @@ import {
   ImportHistoryRow,
   MonthlyKpiRow,
   OverviewRow,
+  RangeCoverage,
   TargetRow,
   loadAnalytics,
   loadDashboard,
@@ -37,7 +38,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
-import { dashboardSummaryText } from "@/lib/summary";
+import { dashboardSummaryText, importGapsText } from "@/lib/summary";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, trendWindowState } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -146,7 +147,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const alerts = buildAlerts(analytics, filters, targetAchievement);
   // "Không có gì để nói" = mọi con số của khối đều bằng 0, chứ không phải thiếu dữ liệu.
   const qualityIssues = qualityIssueCount(analytics.data_quality);
-  const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh").length;
+  // An account whose imports do not cover the viewed range needs an import as much as a stale one.
+  const notFullyImported = new Set((analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => row.account));
+  const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
@@ -317,7 +320,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Sức khỏe dữ liệu</p><h2>Độ tin cậy dữ liệu</h2></div><Link className={styles.link} href="/imports">Kiểm tra import</Link></div>
             <QualityList analytics={analytics} filters={filters} />
-            <AccountFreshnessList rows={analytics.data_quality.account_freshness} directory={directory} />
+            <AccountFreshnessList rows={analytics.data_quality.account_freshness} coverage={analytics.data_quality.range_coverage} directory={directory} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -565,24 +568,29 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
 }
 
-function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; directory: AccountDirectory }) {
+function AccountFreshnessList({ rows, coverage, directory }: { rows: AccountFreshness[]; coverage: RangeCoverage[] | null; directory: AccountDirectory }) {
   if (!rows.length) return null;
+  // The API lists only accounts that imported a file; a never-imported one keeps its own badge.
+  const gapsByAccount = new Map((coverage ?? []).filter((item) => item.not_imported.length).map((item) => [item.account, item.not_imported]));
   return (
     <section className={styles.freshnessBlock} aria-labelledby="account-freshness-title">
       <h3 id="account-freshness-title" className={styles.sectionLabel}>Lần nhập theo tài khoản</h3>
       <ul className={styles.freshnessList}>
         {rows.map((row) => {
           const state = freshnessState(row);
+          const gaps = gapsByAccount.get(row.account);
           return (
-            <li key={row.account} data-testid="account-freshness" data-state={state}>
+            <li key={row.account} data-testid="account-freshness" data-state={state} data-range={gaps ? "not_fully_imported" : undefined}>
               <AccountIdentity directory={directory} code={row.account} />
               <span className={styles.freshnessFacts}>
                 {row.last_import_at ? (
                   <span>
                     <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time>
                     <small>Đơn mới nhất {formatDay(row.latest_order_date)}</small>
+                    {gaps ? <small>{`Chưa nhập ${importGapsText(gaps)}`}</small> : null}
                   </span>
                 ) : null}
+                {gaps ? <Badge tone="warning">Chưa nhập đủ kỳ này</Badge> : null}
                 {state === "stale" ? <Badge tone="warning">Lâu chưa nhập</Badge> : null}
                 {state === "never" ? <Badge className={styles.neverBadge}>Chưa nhập</Badge> : null}
               </span>
@@ -590,6 +598,7 @@ function AccountFreshnessList({ rows, directory }: { rows: AccountFreshness[]; d
           );
         })}
       </ul>
+      {gapsByAccount.size ? <p className={styles.trendNote}>{`Khoảng chưa nhập ${COVERAGE_ESTIMATE}.`}</p> : null}
     </section>
   );
 }

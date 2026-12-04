@@ -63,17 +63,25 @@ export function dashboardSummaryText({ accountLabels, accountLabel, analytics, c
   // latest_import_at là lần nhập gần nhất của mọi kỳ, nên kèm đơn mới nhất trong kỳ để thấy kỳ đang xem đã có dữ liệu tới đâu.
   if (summary.latest_order_date) lines.push(`Đơn mới nhất trong kỳ: ${format.formatDateTime(summary.latest_order_date)}`);
   lines.push(`Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`);
-  // The totals above silently miss whatever an in-scope account never imported or imported long ago, so name those accounts.
+  // The totals above silently miss whatever an in-scope account never imported, did not import for the whole range or
+  // imported long ago, so name those accounts.
+  const coverage = quality.range_coverage ?? [];
   const never = quality.account_freshness.filter((row) => format.freshnessState(row) === "never");
-  const stale = quality.account_freshness.filter((row) => format.freshnessState(row) === "stale");
+  const partly = coverage.filter((row) => row.not_imported.length);
+  // The API calls a range final when a later import should not change it, so an old last import is no caveat for it.
+  const final = new Set(coverage.filter((row) => row.final).map((row) => row.account));
+  const stale = quality.account_freshness.filter((row) => format.freshnessState(row) === "stale" && !final.has(row.account));
   if (never.length) lines.push(`Chưa nhập file TikTok: ${never.map((row) => accountLabel(row.account)).join(", ")}`);
+  if (partly.length) lines.push(`Chưa nhập đủ kỳ này (ước tính): ${partly.map((row) => `${accountLabel(row.account)} (chưa nhập ${importGapsText(row.not_imported)})`).join(", ")}`);
   if (stale.length) lines.push(`Lâu chưa nhập: ${stale.map((row) => `${accountLabel(row.account)} (lần cuối ${format.formatDateTime(row.last_import_at)})`).join(", ")}`);
   return lines.join("\n");
 }
 
-// Red-phase stub so the new tests fail on their assertions; the next commit implements it.
-export function importGapsText(gaps: readonly { start: string; end: string }[]) {
-  return gaps.length ? "" : "";
+/** Not-imported day ranges as "01/03/2026–02/03/2026, 04/03/2026", then how many more past `limit`. */
+export function importGapsText(gaps: readonly { start: string; end: string }[], limit = 3) {
+  const shown = gaps.slice(0, limit).map((gap) => (gap.start === gap.end ? day(gap.start) : `${day(gap.start)}–${day(gap.end)}`));
+  const more = gaps.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} và ${more} khoảng khác` : shown.join(", ");
 }
 
 function range(start: string | null, end: string | null) {
