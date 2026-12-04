@@ -53,7 +53,11 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     const lines = (await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/);
     expect(lines.slice(0, 3)).toEqual(["Báo cáo TikTok Affiliate", `Tài khoản: ${ACCOUNT}`, "Thời gian: 01/03/2026 đến 31/03/2026"]);
     expect(lines).toContainEqual(expect.stringMatching(/^Hoa hồng thực tế: 40\.000\s₫$/));
-    expect(lines.at(-1)).toMatch(/^Dữ liệu cập nhật: \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}$/);
+    // The sample only holds orders of 10/03, so the March totals are qualified as not fully imported.
+    expect(lines.slice(-2)).toEqual([
+      expect.stringMatching(/^Dữ liệu cập nhật: \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}$/),
+      `Chưa nhập đủ kỳ này (ước tính): ${ACCOUNT} (chưa nhập 01/03/2026–09/03/2026, 11/03/2026–31/03/2026)`,
+    ]);
     expect(await findClippedElements(page), "thông báo đã sao chép không được bị cắt").toEqual([]);
   });
 
@@ -111,7 +115,8 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
       await page.goto(`/${SCOPE}`);
       const widget = page.locator('details[data-widget-id="data_freshness"]');
       const summary = widget.locator(":scope > summary");
-      await expect(summary).toContainText("2 tài khoản cần nhập mới");
+      // E2ESHOP is fresh but its imports do not cover March, so it needs an import too.
+      await expect(summary).toContainText("3 tài khoản cần nhập mới");
       // Phones always collapse the widget behind its hint; on desktop an account needing an import
       // must keep it open instead of folding it away as "quiet".
       if (viewport.width <= 760) await expect(summary).toBeVisible();
@@ -131,9 +136,10 @@ test("nhập file, đọc số liệu rồi hoàn tác lần nhập đó", async
     await page.getByRole("button", { name: "Sao chép tóm tắt" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toBeVisible();
     const lines = (await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/);
-    expect(lines.slice(-3)).toEqual([
+    expect(lines.slice(-4)).toEqual([
       expect.stringMatching(/^Dữ liệu cập nhật: /),
       "Chưa nhập file TikTok: E2ENEVER",
+      `Chưa nhập đủ kỳ này (ước tính): ${ACCOUNT} (chưa nhập 01/03/2026–09/03/2026, 11/03/2026–31/03/2026)`,
       expect.stringMatching(/^Lâu chưa nhập: E2ESTALE \(lần cuối \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}\)$/),
     ]);
     await page.unroute("**/api/v1/analytics?**");
