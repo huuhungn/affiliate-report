@@ -153,8 +153,9 @@ test.describe.serial("how-calculated popovers on KPI labels", () => {
   test("an older API without definitions shows no triggers", async ({ page }) => {
     await page.route("**/api/v1/meta", async (route) => {
       const response = await route.fetch();
-      const { kpi_definitions: _unused, ...rest } = await response.json();
-      await route.fulfill({ response, json: rest });
+      const body = await response.json();
+      delete body.kpi_definitions;
+      await route.fulfill({ response, json: body });
     });
     await page.goto(DASHBOARD);
     await expect(page.getByTestId("dashboard-metric").first()).toBeVisible();
