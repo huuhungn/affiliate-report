@@ -118,7 +118,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // One click to a like-for-like comparison: the API's scope minus the accounts with a previous-range gap.
   const comparableAccounts = previousPartial ? fullyImportedAccounts(analytics.filters.accounts, analytics.previous_period?.missing ?? []) : [];
   const comparableHref = `/${queryString({ month: filters.month, start: filters.start, end: filters.end, account: comparableAccounts, status: filters.statuses })}`;
-  const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
+  const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses }, analytics.filters);
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
     : overview.find((row) => row.account === "ALL");

@@ -93,6 +93,20 @@ test("trend period links open the orders page for exactly that day, week or mont
   assert.equal(periodOrdersHref("2028-02", "month"), "/orders?month=2028-02&start=2028-02-01&end=2028-02-29");
 });
 
+test("trend period links stay inside the viewed range", () => {
+  const march = { start: "2026-03-01", end: "2026-03-31" };
+  // A week that started in February only opens its March days.
+  assert.equal(periodOrdersHref("2026-02-23", "week", {}, march), "/orders?month=2026-03&start=2026-03-01&end=2026-03-01");
+  assert.equal(periodOrdersHref("2026-03-30", "week", {}, march), "/orders?month=2026-03&start=2026-03-30&end=2026-03-31");
+  assert.equal(
+    periodOrdersHref("2026-03", "month", {}, { start: "2026-03-05", end: "2026-03-20" }),
+    "/orders?month=2026-03&start=2026-03-05&end=2026-03-20",
+  );
+  assert.equal(periodOrdersHref("2026-03-10", "day", {}, march), "/orders?month=2026-03&start=2026-03-10&end=2026-03-10");
+  // The API echoes null when no range was sent: nothing to clip to.
+  assert.equal(periodOrdersHref("2026-03", "month", {}, { start: null, end: null }), "/orders?month=2026-03&start=2026-03-01&end=2026-03-31");
+});
+
 test("ranked row links keep the date scope and narrow the orders to that account or status", () => {
   const scope = { month: "2026-03", start: "2026-03-01", end: "2026-03-31", accounts: ["CHIISTORE", "EMLINH"], statuses: ["settled", "pending"] };
   assert.equal(
