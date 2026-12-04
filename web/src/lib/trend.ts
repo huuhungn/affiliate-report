@@ -62,6 +62,28 @@ export function hasDailyTarget(rows: { daily_target?: number | null }[]) {
   return rows.some((row) => row.daily_target != null);
 }
 
+/**
+ * The series the KPI tiles above the trend chart switch between; the first is the default. Each key
+ * is a field of both the API's trend rows and its summary, which gives the tile its range total.
+ * Only actual commission carries the daily target, its missed days and the received line.
+ */
+export const TREND_SERIES = [
+  { key: "actual_commission", label: "Hoa hồng thực tế", unit: "money", title: "Xu hướng hoa hồng thực tế và tiền đã nhận" },
+  { key: "actual_gmv", label: "GMV thực tế", unit: "money", title: "Xu hướng GMV thực tế" },
+  { key: "orders", label: "Số đơn", unit: "count", title: "Xu hướng số đơn" },
+  { key: "final_received", label: "Tiền đã nhận", unit: "money", title: "Xu hướng tiền đã nhận" },
+] as const;
+
+export type TrendSeries = (typeof TREND_SERIES)[number];
+export type TrendSeriesKey = TrendSeries["key"];
+
+const count = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
+
+/** An order count with its unit, as the tooltip says it; a not-imported day has none. */
+export function formatCount(value: number | null | undefined) {
+  return value == null ? "—" : `${count.format(value)} đơn`;
+}
+
 /** Whether any row is a gap the chart leaves blank or a day missing an account. */
 export function hasCoverageGaps(rows: CoveredRow[]) {
   return rows.some((row) => row.coverage === "not_imported" || row.coverage === "partial");
