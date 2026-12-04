@@ -962,7 +962,9 @@ def analytics(
     summary = _summary(current)
     trend, trend_coverage = _trend(current, group_by), None
     if group_by == "day" and start and end:
-        trend, trend_coverage = _day_trend_coverage(engine, current, trend, scope_accounts, start, end, today)
+        # A day's real rows prove it was imported whatever their status, so read them unfiltered.
+        dated = _current_rows(engine, accounts, start, end) if statuses else current
+        trend, trend_coverage = _day_trend_coverage(engine, dated, trend, scope_accounts, start, end, today)
     return {
         "filters": {
             "accounts": list(accounts or []),

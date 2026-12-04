@@ -220,6 +220,9 @@ def test_a_day_with_orders_is_never_shown_as_not_imported():
     assert trend["2026-03-01"]["coverage"] == trend["2026-03-03"]["coverage"] == "not_imported"
     assert trend["2026-03-02"]["coverage"] == "covered"
     assert trend["2026-03-02"]["actual_commission"] == 20000
+    # A status filter narrows the values, not what was imported: the day stays covered, with no pending orders.
+    pending = _by_period(analytics(e, accounts=["CHIISTORE"], start=mar(1), end=mar(3), statuses=["pending"], today=TODAY))
+    assert pending["2026-03-02"] == {"period": "2026-03-02", "coverage": "covered", "missing_accounts": [], **ZERO}
 
 
 def test_coverage_stays_inside_the_scope_and_forgets_an_undone_file():
