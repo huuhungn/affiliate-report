@@ -654,7 +654,8 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert emulator_smoke.index(restore_phase) < emulator_smoke.index(cross_check_phase)
     assert "--phase cross-check" not in upgrade_smoke
     emulator_job = android[android.index("  emulator-smoke:"):android.index("  signed-candidate:")]
-    assert "pip install --disable-pip-version-check -r requirements-api.txt" in emulator_job
+    # The same hashed lock the Windows build ships, so the gate checks the shipped versions.
+    assert "pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt" in emulator_job
     assert 'choices=("seed", "persist", "cross-check", "restore")' in runtime_smoke
     assert 'UNICODE_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "affsync_unicode"' in runtime_smoke
     assert 'unicodedata.normalize("NFD"' in runtime_smoke
@@ -891,7 +892,7 @@ def test_ci_runs_the_python_suite_on_the_exact_android_pins():
     ))
 
 
-LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes -r requirements-api.lock.txt"
+LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt"
 PYINSTALLER_INSTALL = '-m pip install --disable-pip-version-check "pyinstaller==6.21.0"'
 
 

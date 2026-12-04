@@ -132,9 +132,11 @@ them: a repo with an old name ends the redirect that keeps v2.0.26+ updating.
 ## Python dependencies: ranges and the lock
 
 `requirements.txt` and `requirements-api.txt` hold the ranges. `requirements-api.lock.txt` pins every
-package, transitive ones included, with hashes. The release, the installer candidate, `BUILD_EXE.bat`
-and the CI test job install only the lock (`pip install --require-hashes -r requirements-api.lock.txt`),
-so the installer that ships has exactly the versions CI tested. PyInstaller stays a separate exact pin,
+package, transitive ones included, with hashes. The release, the installer candidate, `BUILD_EXE.bat`,
+the CI test job and the Android emulator gate's desktop cross-check install only the lock
+(`pip install --require-hashes --only-binary :all: -r requirements-api.lock.txt`), so the installer that
+ships has exactly the versions CI tested. `--only-binary` makes a pin without a wheel fail loudly instead
+of building from source with build tools pip does not hash-check. PyInstaller stays a separate exact pin,
 installed after the lock.
 
 ```bash
@@ -147,7 +149,9 @@ python -m scripts.lock_requirements --check                  # offline; CI and t
 - The lock is universal (Windows and Linux, Python 3.12), so the Linux CI jobs test the same pins.
 - CI step "Check the Python lock matches the ranges" fails when a range changed without a relock. A
   Dependabot security PR that bumps a range fails there: check out its branch, run the command and push
-  the lock to the same PR.
+  the lock to the same PR. Comment-only edits to the ranges need no relock.
+- Dependabot can also bump a single pin in the lock. If CI then fails to install it (a conflict with
+  another pin), run `python -m scripts.lock_requirements --upgrade-package <name>` on its branch instead.
 - `requirements-android.txt` (Chaquopy wheels) is not part of the lock. `START_REPORT.bat` still installs
   the ranges for running from source.
 
