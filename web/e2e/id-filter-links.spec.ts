@@ -50,7 +50,7 @@ test.describe.serial("exact product and shop links from analytics to orders", ()
     // IDS-O3 ("Áo thun ID dài tay") is another product: a name search would have counted 3.
     expect(total).toBe(2);
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(`${total} đơn trong bộ lọc`);
-    await expect(page.getByRole("link", { name: "Xuất Excel" })).toHaveAttribute("href", /[?&]product_id=IDP1(&|$)/);
+    await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toHaveAttribute("href", /[?&]product_id=IDP1(&|$)/);
 
     const chip = page.getByRole("button", { name: "Bỏ lọc sản phẩm IDP1" });
     await expect(chip).toContainText("Sản phẩm IDP1");
@@ -64,7 +64,7 @@ test.describe.serial("exact product and shop links from analytics to orders", ()
     await expect(page).toHaveURL(/\/orders\/?\?.*shop_id=IDSHOP1(&|$)/);
     expect(await apiTotal(page, `${SCOPE}&shop_id=IDSHOP1`)).toBe(2);
     await expect(page.getByRole("heading", { level: 2 })).toHaveText("2 đơn trong bộ lọc");
-    await expect(page.getByRole("link", { name: "Xuất Excel" })).toHaveAttribute("href", /[?&]shop_id=IDSHOP1(&|$)/);
+    await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toHaveAttribute("href", /[?&]shop_id=IDSHOP1(&|$)/);
     const chip = page.getByRole("button", { name: "Bỏ lọc cửa hàng IDSHOP1" });
     await expect(chip).toContainText("Cửa hàng IDSHOP1");
     expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(42);
