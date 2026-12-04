@@ -267,6 +267,16 @@ export type MetaResponse = {
   capabilities: RuntimeCapabilities;
   android_update?: AndroidUpdateSummary | null;
   identity_policy: IdentityPolicy;
+  /** "How calculated" text per analytics field (affiliate_report/kpi_definitions.py). Absent on older backends. */
+  kpi_definitions?: Record<string, KpiDefinition>;
+};
+
+export type KpiDefinition = {
+  label: string;
+  definition: string;
+  formula: string;
+  source: "summary" | "target";
+  source_columns: string[];
 };
 
 export type CapabilityState = {

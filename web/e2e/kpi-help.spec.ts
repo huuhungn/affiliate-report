@@ -162,9 +162,8 @@ test.describe.serial("how-calculated popovers on KPI labels", () => {
   });
 
   test.describe("with reduced motion", () => {
-    test.use({ reducedMotion: "reduce" });
-
     test("the popover opens without animation", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(DASHBOARD);
       await page.getByRole("button", { name: "Cách tính Đơn hàng" }).click();
       const popover = page.getByRole("dialog");

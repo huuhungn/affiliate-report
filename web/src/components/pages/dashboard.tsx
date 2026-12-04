@@ -23,8 +23,10 @@ import {
   queryString,
   rowOrdersHref,
   type DashboardWidget,
+  type KpiDefinition,
   type UiPreferences,
 } from "@/lib/api";
+import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
@@ -73,6 +75,7 @@ type DashboardHomeProps = {
   directory: AccountDirectory;
   preferences: UiPreferences;
   onPreferencesChange: (changes: Partial<Pick<UiPreferences, "dashboard_layout">>) => Promise<void>;
+  kpiDefinitions?: Record<string, KpiDefinition>;
 };
 
 export function DashboardHome(props: DashboardHomeProps) {
@@ -83,7 +86,7 @@ export function DashboardHome(props: DashboardHomeProps) {
   return <DashboardDataView {...props} />;
 }
 
-function DashboardDataView({ user, filters, accounts, directory, preferences, onPreferencesChange }: DashboardHomeProps) {
+function DashboardDataView({ user, filters, accounts, directory, preferences, onPreferencesChange, kpiDefinitions = {} }: DashboardHomeProps) {
   const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end };
   const onboardingMonth = currentMonth();
   const { data, error, loading } = useApi<DashboardData>(
@@ -182,10 +185,10 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
         </div>
         <div className={styles.metricRail}>
-          <PulseMetric primary label="Hoa hồng thực tế" value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
-          <PulseMetric label="GMV thực tế" value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
-          <PulseMetric label="Đơn hàng" value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
-          <PulseMetric label="Đã nhận cuối cùng" value={formatMoney(summary.final_received)} delta={`Chênh ${formatMoney(summary.final_received_variance)}`} />
+          <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <PulseMetric label="GMV thực tế" help={kpiDefinitions.actual_gmv} value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
+          <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
+          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={`Chênh ${formatMoney(summary.final_received_variance)}`} />
         </div>
       </section>
 
@@ -225,9 +228,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? null : <p className={styles.sectionLabel}>Nhịp cần duy trì</p>}
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
-                <PaceRow label="Dự báo cuối tháng" value={formatMoney(analytics.target?.projected_month_end)} />
-                <PaceRow label="Còn thiếu" value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
-                <PaceRow label="Cần đạt mỗi ngày" value={formatMoney(analytics.target?.required_per_remaining_day)} />
+                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
+                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
+                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(analytics.target?.required_per_remaining_day)} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
@@ -511,12 +514,12 @@ async function copyText(text: string, restoreFocus: HTMLElement) {
   }
 }
 
-function PulseMetric({ label, value, delta, tone = "neutral", primary = false }: { label: string; value: string; delta: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean }) {
-  return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}</span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
+function PulseMetric({ label, value, delta, tone = "neutral", primary = false, help }: { label: string; value: string; delta: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean; help?: KpiDefinition }) {
+  return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
 
-function PaceRow({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "warning" }) {
-  return <div data-tone={tone}><dt>{label}</dt><dd>{value}</dd></div>;
+function PaceRow({ label, value, tone = "neutral", help }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition }) {
+  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}</dd></div>;
 }
 
 function ProgressRing({ value, tone }: { value: number; tone: string }) {

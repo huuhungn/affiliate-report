@@ -5,7 +5,8 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, periodOrdersHref, rowOrdersHref } from "@/lib/api";
+import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, periodOrdersHref, rowOrdersHref, type KpiDefinition } from "@/lib/api";
+import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
 import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
@@ -29,7 +30,7 @@ const StatusMixChart = dynamic(
   { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
 );
 
-export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; directory: AccountDirectory }) {
+export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useCompactAnalytics();
   const { data, error, loading } = useApi<AnalyticsResponse>(
     `analytics-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
@@ -69,9 +70,9 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
           </span>
         </div>
         <div className={styles.metricRail}>
-          <InsightMetric primary signal label="Hoa hồng thực tế" value={formatMoney(data.summary.actual_commission)} note={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
-          <InsightMetric signal label="Tỷ lệ hoa hồng" value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
-          <InsightMetric signal label="Đã nhận cuối cùng" value={formatMoney(data.summary.final_received)} note={`Chênh ${formatMoney(data.summary.final_received_variance)}`} />
+          <InsightMetric primary signal label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(data.summary.actual_commission)} note={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <InsightMetric signal label="Tỷ lệ hoa hồng" help={kpiDefinitions.effective_commission_rate} value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
+          <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={`Chênh ${formatMoney(data.summary.final_received_variance)}`} />
           <InsightMetric signal label="Chất lượng dữ liệu" value={soVanDe ? `${integer.format(soVanDe)} vấn đề` : "Sạch"} note={soVanDe ? "Có dòng cần kiểm tra" : "Không có ngoại lệ trong phạm vi"} tone={soVanDe ? "warning" : "success"} />
         </div>
       </section>
@@ -153,8 +154,8 @@ export function AnalyticsPage({ filters, directory }: { filters: UrlFilters; dir
   );
 }
 
-function InsightMetric({ label, value, note, tone = "neutral", primary = false, signal = false }: { label: string; value: string; note: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean; signal?: boolean }) {
-  return <article className={styles.metric} data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}</span><strong>{value}</strong><small>{signal ? <span className={styles.metricSignal} aria-hidden="true" /> : null}{note}</small></article>;
+function InsightMetric({ label, value, note, tone = "neutral", primary = false, signal = false, help }: { label: string; value: string; note: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean; signal?: boolean; help?: KpiDefinition }) {
+  return <article className={styles.metric} data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small>{signal ? <span className={styles.metricSignal} aria-hidden="true" /> : null}{note}</small></article>;
 }
 
 function breakdownOrdersHref(filters: UrlFilters, row: AnalyticsBreakdownRow, mode: "status" | "account") {
