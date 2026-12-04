@@ -622,6 +622,7 @@ def _trend(df: pd.DataFrame, group_by: str) -> list[dict[str, object]]:
 
 
 TREND_VALUES = ("orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received")
+DENSE_TREND_MAX_DAYS = 366
 
 
 def _dense_day_trend(
@@ -641,10 +642,19 @@ def _dense_day_trend(
     are kept, as "open". `spans` must already count an account's own order days as covered.
     """
     by_day = {row["period"]: row for row in sparse_rows}
+    last = min(end, today - timedelta(days=1))
+    # A set of covered days per account keeps each day's check O(1) however many spans there are.
+    covered_days: dict[str, set[date]] = {account: set() for account in counted_accounts}
+    for account in counted_accounts:
+        for lo, hi in spans.get(account, []):
+            day = max(lo, start)
+            while day <= min(hi, last):
+                covered_days[account].add(day)
+                day += timedelta(days=1)
     trend: list[dict[str, object]] = []
     day = start
-    while day <= min(end, today - timedelta(days=1)):
-        missing = [account for account in counted_accounts if not any(lo <= day <= hi for lo, hi in spans.get(account, []))]
+    while day <= last:
+        missing = [account for account in counted_accounts if day not in covered_days[account]]
         state = "not_imported" if len(missing) == len(counted_accounts) else "partial" if missing else "covered"
         period = day.isoformat()
         values = by_day.get(period) or dict.fromkeys(TREND_VALUES, None if state == "not_imported" else 0)
@@ -932,6 +942,7 @@ def analytics(
         raise ValueError("top must be between 1 and 100")
     today = today or datetime.now(ZoneInfo("Asia/Bangkok")).date()
     previous_period = None
+    scope_accounts: list[str] = []
     if start and end:
         duration = (end - start).days + 1
         previous_end = start - timedelta(days=1)
@@ -961,7 +972,9 @@ def analytics(
         current = _current_rows(engine, accounts, start, end, statuses)
     summary = _summary(current)
     trend, trend_coverage = _trend(current, group_by), None
-    if group_by == "day" and start and end:
+    # Past a year a dense row per day costs too much time and payload, and an empty scope has
+    # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
+    if group_by == "day" and start and end and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
         # A day's real rows prove it was imported whatever their status, so read them unfiltered.
         dated = _current_rows(engine, accounts, start, end) if statuses else current
         trend, trend_coverage = _day_trend_coverage(engine, dated, trend, scope_accounts, start, end, today)
