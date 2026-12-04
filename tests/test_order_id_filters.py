@@ -239,6 +239,18 @@ def test_too_many_or_too_long_ids_are_rejected(tmp_path):
             assert client.get(path, params={key: "x" * 129}).status_code == 422
             assert client.get(path, params={key: [f"P{i}" for i in range(20)]}).status_code == 200
             assert client.get(path, params={key: [f"P{i}" for i in range(21)]}).status_code == 422
+            # PostgreSQL cannot bind NUL in text: refuse it as input instead of failing with a 500.
+            assert client.get(path, params={key: "P1\x00"}).status_code == 422
+
+
+def test_blank_padded_repeated_and_comma_ids(tmp_path):
+    client, _ = _seeded_api(tmp_path)
+    # Blank values are no filter; padding is trimmed; repeats count once, so 21 copies are fine.
+    assert _order_ids(client, product_id="") == [row[1] for row in GOLDEN["orders"]]
+    assert _order_ids(client, product_id=" P1 ") == ["O2", "O5", "O1"]
+    assert _order_ids(client, shop_id=["SHOP1"] * 21) == ["O2", "O5", "O1"]
+    # Unlike account and status, a comma is part of the id.
+    assert _order_ids(client, product_id="P1,P2") == []
 
 
 def test_id_filters_never_widen_a_viewers_account_scope(tmp_path):

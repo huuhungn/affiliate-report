@@ -184,13 +184,17 @@ def _valid_date_filter(value: Any, pattern: str) -> bool:
 def _valid_ids(value: Any) -> bool:
     items = value if isinstance(value, list) else [value]
     return 1 <= len(items) <= MAX_ID_FILTERS and all(
-        isinstance(item, str) and item.strip() and len(item) <= MAX_ID_LENGTH for item in items
+        # PostgreSQL rejects NUL in text parameters with a 500, so it is refused here as invalid input.
+        isinstance(item, str) and item.strip() and len(item) <= MAX_ID_LENGTH and "\x00" not in item for item in items
     )
 
 
 def _id_filter(values: list[str] | None) -> list[str] | None:
-    """Exact product or shop ids from the query string; blank values mean no filter."""
-    ids = [value.strip() for value in values or [] if value.strip()]
+    """Exact product or shop ids from the query string; blank values mean no filter, repeats count once.
+
+    Commas are part of the id (unlike the account and status lists): P1,P2 is one id that matches nothing.
+    """
+    ids = list(dict.fromkeys(value.strip() for value in values or [] if value.strip()))
     if not ids:
         return None
     if not _valid_ids(ids):
