@@ -146,8 +146,11 @@ COMMON_VIEW_FILTERS = {"schema", "account", "status", "start", "end", "month"}
 VIEW_FILTERS = {
     "dashboard": COMMON_VIEW_FILTERS,
     "analytics": COMMON_VIEW_FILTERS | {"group_by", "top"},
-    "orders": COMMON_VIEW_FILTERS | {"search", "sort", "direction", "size"},
+    "orders": COMMON_VIEW_FILTERS | {"search", "sort", "direction", "size", "product_id", "shop_id"},
 }
+# order_line_versions.product_id and shop_id are String(128); 20 ids keep the IN list and the URL short.
+MAX_ID_FILTERS = 20
+MAX_ID_LENGTH = 128
 ORDER_SORT_FIELDS = {
     "account", "order_id", "sku_id", "product_name", "status", "order_date",
     "units_sold", "gmv", "estimated_commission",
@@ -176,6 +179,26 @@ def _valid_date_filter(value: Any, pattern: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _valid_ids(value: Any) -> bool:
+    items = value if isinstance(value, list) else [value]
+    return 1 <= len(items) <= MAX_ID_FILTERS and all(
+        isinstance(item, str) and item.strip() and len(item) <= MAX_ID_LENGTH for item in items
+    )
+
+
+def _id_filter(values: list[str] | None) -> list[str] | None:
+    """Exact product or shop ids from the query string; blank values mean no filter."""
+    ids = [value.strip() for value in values or [] if value.strip()]
+    if not ids:
+        return None
+    if not _valid_ids(ids):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Lọc theo mã nhận tối đa {MAX_ID_FILTERS} mã, mỗi mã tối đa {MAX_ID_LENGTH} ký tự.",
+        )
+    return ids
 
 
 def _sanitize_view_filters(route: str, values: dict[str, Any], *, strict: bool) -> dict[str, Any]:
@@ -213,6 +236,8 @@ def _sanitize_view_filters(route: str, values: dict[str, Any], *, strict: bool) 
         "size": lambda value: isinstance(value, int) and not isinstance(value, bool) and value in {50, 100, 200},
         "group_by": lambda value: value in {"day", "week", "month"},
         "top": lambda value: isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 100,
+        "product_id": _valid_ids,
+        "shop_id": _valid_ids,
     }
     for key, value in values.items():
         if key not in allowed:
@@ -1074,6 +1099,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         start: date | None = None,
         end: date | None = None,
         search: str | None = None,
+        product_id: list[str] | None = Query(None),
+        shop_id: list[str] | None = Query(None),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
         sort: str | None = Query(None),
@@ -1082,10 +1109,14 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     ) -> dict[str, Any]:
         accounts = permitted_accounts(current, _list(account))
         statuses = _list(status)
+        product_ids, shop_ids = _id_filter(product_id), _id_filter(shop_id)
         engine = _engine(app)
-        total = count_orders(engine, accounts, start, end, statuses, search)
+        total = count_orders(engine, accounts, start, end, statuses, search, product_ids, shop_ids)
         try:
-            page = orders(engine, accounts, start, end, statuses, search, limit=limit, offset=offset, sort=sort, direction=direction)
+            page = orders(
+                engine, accounts, start, end, statuses, search, limit=limit, offset=offset, sort=sort, direction=direction,
+                product_ids=product_ids, shop_ids=shop_ids,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         items = _items(page)
@@ -1096,7 +1127,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "limit": limit,
             "offset": offset,
             # Only an empty scope needs to say where the data is; with a search this is another scan.
-            "data_range": None if total else data_range(engine, accounts, statuses, search),
+            "data_range": None if total else data_range(engine, accounts, statuses, search, product_ids, shop_ids),
         }
 
     @app.get("/api/v1/orders/export.xlsx")
@@ -1106,10 +1137,15 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         start: date | None = None,
         end: date | None = None,
         search: str | None = None,
+        product_id: list[str] | None = Query(None),
+        shop_id: list[str] | None = Query(None),
         current: Principal = Depends(principal),
     ) -> StreamingResponse:
         accounts = permitted_accounts(current, _list(account))
-        df = orders(_engine(app), accounts, start, end, _list(status), search)
+        df = orders(
+            _engine(app), accounts, start, end, _list(status), search,
+            product_ids=_id_filter(product_id), shop_ids=_id_filter(shop_id),
+        )
         return _xlsx_response(df[ORDER_EXPORT_COLUMNS], "affiliate-orders.xlsx", "Orders")
 
     @app.get("/api/v1/reports/daily.xlsx")
