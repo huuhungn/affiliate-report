@@ -52,7 +52,7 @@ Mobile is a first-class composition, not the desktop grid stacked into one colum
 ## Page hierarchy
 
 - Dashboard: Today Pulse, target/forecast/pace, action alerts, trend, account contribution, settlement and freshness.
-- Analytics: tabs for Tài chính, Account, Sản phẩm & Nội dung, Đối soát and Chất lượng dữ liệu.
+- Analytics: tabs for Tài chính, Account, Sản phẩm & Nội dung, Đối soát, Chất lượng dữ liệu and Giờ đặt (hour x weekday grid).
 - Orders: sticky filter/action toolbar, saved views, column choice, desktop table and mobile cards.
 - Imports: Account -> Files -> Queue review -> Upload, with progress and per-file outcomes.
 - Targets: account/ALL planner, prior-month comparison, copy previous target and safe inline edit.

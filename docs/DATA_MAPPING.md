@@ -202,6 +202,10 @@ Each of those day rows also carries `daily_target`, `target_met` and `target_sho
 
 With both `start` and `end`, `data_quality.range_coverage` lists every scope account that ever imported a file, in scope order (`reports._range_coverage`); without both dates it is `null`. `not_imported` holds the days of the range before today that the account's imports do not cover, with the same estimate as the day trend (an account's own order days count as covered), so they match its `not_imported` days and the UI says "not fully imported", never "missing orders". `final` is true when the range ended before today, has no such day, and none of the account's lines in it is `pending` or `unknown` (`settled` and `ineligible` are final), so a later import should not change it. Neither a status filter nor the import time changes either field. Never-imported accounts stay out of the list and keep their own line from `account_freshness`, which remains all-time. The dashboard data trust widget flags the accounts with `not_imported` days; the copied summary names them and leaves out the "stale" line of an account whose range is `final`.
 
+### Orders by hour and weekday
+
+`GET /api/v1/analytics/order-hours` takes the same filters as `/analytics` and returns, per weekday (Monday = 0) and hour 0-23 of the order time, the distinct orders and their actual commission (`reports.order_hours`). The order time is the export's own local time, read as stored with no timezone conversion. An order sits in the cell of its earliest line time, so it is counted once, and the cells plus `no_time` (orders whose lines have no order date; a date filter already leaves them out) add up to the analytics summary for the same filters. An order at exactly 00:00:00 is hour 0, not `no_time`.
+
 ## 6. Quy tắc import
 
 1. Xác nhận đủ và đúng 47 headers.
