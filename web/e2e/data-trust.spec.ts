@@ -110,6 +110,8 @@ test.describe.serial("data trust states", () => {
     }
     // The reason line is new text, so check its contrast in the dark theme too.
     await page.emulateMedia({ colorScheme: "dark" });
+    // Buttons fade their colours for 180 ms; measure the dark theme, not a colour halfway there.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
     await expectNoAxeViolations(page);
     await page.emulateMedia({ colorScheme: null });
 
