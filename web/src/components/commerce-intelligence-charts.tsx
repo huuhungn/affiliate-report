@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Area,
@@ -13,6 +13,8 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  useActiveTooltipLabel,
+  useIsTooltipActive,
 } from "recharts";
 import type { AnalyticsBreakdownRow, AnalyticsTrendRow } from "@/lib/api";
 import { formatMoney, statusLabel } from "@/lib/format";
@@ -57,27 +59,39 @@ function tooltipLabel(label: string, row: AnalyticsTrendRow | undefined, clickab
   return `${label}${missing}${clickable ? " · Bấm để xem đơn" : ""}`;
 }
 
+// Reports the day the tooltip shows from inside the chart, where recharts' hooks can read it.
+function ActiveLabelSync({ onChange }: { onChange: (label: string | undefined) => void }) {
+  const label = useActiveTooltipLabel();
+  const active = useIsTooltipActive();
+  useEffect(() => onChange(active && label != null ? String(label) : undefined), [active, label, onChange]);
+  return null;
+}
+
 export function CommissionTrendChart({ rows, periodHref }: { rows: AnalyticsTrendRow[]; periodHref?: (period: string) => string }) {
   const data = visibleTrend(rows);
   const titleId = useId();
   const descriptionId = useId();
   const router = useRouter();
+  const activeLabel = useRef<string | undefined>(undefined);
+  const openPeriod = (label: unknown) => {
+    const row = data.find((item) => item.period === String(label));
+    // A not-imported day has no orders to open.
+    if (periodHref && row && row.coverage !== "not_imported") router.push(periodHref(row.period));
+  };
   return (
-    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId}>
+    // recharts' accessibilityLayer moves the tooltip with the arrow keys; Enter opens the day it shows.
+    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
       <figcaption id={titleId} className="sr-only">Xu hướng hoa hồng thực tế và tiền đã nhận</figcaption>
-      <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0. Bảng dữ liệu tương đương nằm ngay sau biểu đồ.`}</p>
+      <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm ngay sau biểu đồ.`}</p>
       <ResponsiveContainer width="100%" height={286}>
         <AreaChart
           data={data}
           margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
           accessibilityLayer
           style={periodHref ? { cursor: "pointer" } : undefined}
-          onClick={periodHref ? (state) => {
-            const row = data.find((item) => item.period === String(state?.activeLabel));
-            // A not-imported day has no orders to open.
-            if (row && row.coverage !== "not_imported") router.push(periodHref(row.period));
-          } : undefined}
+          onClick={periodHref ? (state) => openPeriod(state?.activeLabel) : undefined}
         >
+          {periodHref ? <ActiveLabelSync onChange={(label) => { activeLabel.current = label; }} /> : null}
           <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
           <XAxis dataKey="period" tickLine={false} axisLine={false} minTickGap={28} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           <YAxis tickFormatter={(value) => compactMoneyTick(Number(value))} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
