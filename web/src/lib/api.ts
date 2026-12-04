@@ -740,7 +740,7 @@ export function periodOrdersHref(
 /** Orders page link for one ranked row: keeps the date, account and status scope, then narrows it to that row. */
 export function rowOrdersHref(
   scope: { month: string; start: string; end: string; accounts: string[]; statuses: string[] },
-  row: { account?: string; status?: string; search?: string; product_id?: string; shop_id?: string },
+  row: { account?: string; status?: string; product_id?: string; shop_id?: string },
 ) {
   return `/orders${queryString({
     month: scope.month,
@@ -748,7 +748,6 @@ export function rowOrdersHref(
     end: scope.end,
     account: row.account ? [row.account] : scope.accounts,
     status: row.status ? [row.status] : scope.statuses,
-    search: row.search,
     product_id: row.product_id,
     shop_id: row.shop_id,
   })}`;
