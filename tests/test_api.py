@@ -191,6 +191,35 @@ def test_local_owner_can_check_and_schedule_verified_update(tmp_path, monkeypatc
     assert duplicate.status_code == 409
 
 
+def test_update_progress_fails_a_download_left_by_an_earlier_app_run(tmp_path):
+    # Only the running app downloads and verifies. A phase written before it started (a crash or restart mid
+    # download) can never finish, so the update page must offer a retry instead of following it forever.
+    client, _ = api(tmp_path)
+    status_path = tmp_path / "update-status.json"
+    for phase in ("downloading", "verifying"):
+        raw = {
+            "schema": "tiktok-affiliate-report.update-status.v1",
+            "phase": phase,
+            "target_version": "2.0.4",
+            "bytes_downloaded": 50,
+            "bytes_total": 100,
+            "error": None,
+            "updated_at": "2026-01-01T00:00:00Z",
+        }
+        status_path.write_text(json.dumps(raw), encoding="utf-8")
+
+        body = client.get("/api/v1/admin/update/progress").json()
+
+        assert body["phase"] == "failed"
+        assert body["error"] == "Không thể hoàn tất cài đặt bản cập nhật."
+        assert body["error_action"].startswith("Bấm “Thử lại”")
+        assert json.loads(status_path.read_text(encoding="utf-8")) == raw
+
+    api_module.write_update_status(status_path, phase="downloading", target_version="2.0.4", bytes_downloaded=50, bytes_total=100)
+    body = client.get("/api/v1/admin/update/progress").json()
+    assert (body["phase"], body["error"], body["percent"]) == ("downloading", None, 50.0)
+
+
 def test_update_progress_hides_technical_error_and_returns_next_action(tmp_path):
     client, _ = api(tmp_path)
     status_path = tmp_path / "update-status.json"
