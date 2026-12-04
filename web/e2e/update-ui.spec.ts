@@ -236,6 +236,39 @@ test("mất kết nối dự kiến sau khi chạy installer chuyển sang recon
   await expect(page.getByRole("heading", { name: "Đang chờ ứng dụng kết nối lại" })).toBeVisible();
 });
 
+test("app đóng ngay sau khi tải xong vẫn được theo dõi tới khi cài xong", async ({ page }) => {
+  // A fast update can exit the app before the page sees any phase after the download.
+  await enableWindowsInstall(page);
+  let progressCalls = 0;
+  let appBack = false;
+  await page.route("**/api/v1/admin/update", (route) => route.fulfill({
+    json: appBack
+      ? { ...baseStatus, current_version: "2.1.2", latest_version: "2.1.2", release_name: "v2.1.2" }
+      : { ...baseStatus, latest_version: "2.1.2", available: true, release_name: "v2.1.2" },
+  }));
+  await page.route("**/api/v1/admin/update/install", (route) => route.fulfill({ json: { version: "2.1.2", status: "scheduled", release_url: baseStatus.release_url } }));
+  await page.route("**/api/v1/admin/update/progress", (route) => {
+    progressCalls += 1;
+    if (appBack) {
+      return route.fulfill({ json: { ...baseProgress, phase: "installed", current_version: "2.1.2", target_version: "2.1.2", percent: 100, updated_at: new Date().toISOString() } });
+    }
+    if (progressCalls === 1) return route.fulfill({ json: baseProgress });
+    if (progressCalls === 2) return route.fulfill({ json: { ...baseProgress, phase: "downloading", target_version: "2.1.2", percent: 100, bytes_downloaded: 10, bytes_total: 10 } });
+    return route.abort("connectionrefused");
+  });
+
+  await page.goto("/settings/update/");
+  await page.getByRole("button", { name: "Tải và cài bản 2.1.2" }).click();
+  await page.getByRole("dialog", { name: "Cài bản 2.1.2 ngay?" }).getByRole("button", { name: "Cài bản cập nhật" }).click();
+  await expect(page.getByRole("heading", { name: "Đang chờ ứng dụng kết nối lại" })).toBeVisible();
+  await expect(page.locator(".update-state[data-tone='warning']")).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.dataset.beforeUpdate = "1"; });
+  appBack = true;
+  // The page reloads itself once the new version answers; losing the marker shows that reload happened.
+  await expect(page.locator("html[data-before-update]")).toHaveCount(0);
+  await expect(page.locator(".update-state").getByRole("heading", { name: "Đã cài xong bản 2.1.2" })).toBeVisible();
+});
+
 async function offerUpdate(page: import("@playwright/test").Page) {
   await page.route("**/api/v1/admin/update", async (route) => {
     await route.fulfill({
