@@ -22,9 +22,11 @@ export function moneyUnit(values: readonly number[]) {
   return largest >= 10_000_000 ? { divisor: 1_000_000, label: "triệu ₫" } : { divisor: 1_000, label: "nghìn ₫" };
 }
 
-/** A cell's money in the grid unit: one decimal below 10 units, whole numbers above. */
+/** A cell's money in the grid unit: one decimal below 10 units, whole numbers above, and "<0,1" for an amount that would round to 0. */
 export function moneyInUnit(value: number, divisor: number) {
   const scaled = value / divisor;
+  const tenth = (0.1).toLocaleString("vi-VN");
+  if (scaled !== 0 && Math.abs(scaled) < 0.05) return scaled > 0 ? `<${tenth}` : `>-${tenth}`;
   return scaled.toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(scaled) < 10 ? 1 : 0 });
 }
 

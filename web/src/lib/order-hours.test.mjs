@@ -43,4 +43,8 @@ test("the grid shows money in one unit: thousands, or millions from 10 million",
   assert.equal(moneyInUnit(0, 1_000), "0");
   assert.equal(moneyInUnit(12_345_678, 1_000_000), "12");
   assert.equal(moneyInUnit(-2_500, 1_000), "-2,5");
+  // A small non-zero amount in a coloured cell must not read as 0 (or -0) once the unit is millions.
+  assert.equal(moneyInUnit(40_000, 1_000_000), "<0,1");
+  assert.equal(moneyInUnit(-20_000, 1_000_000), ">-0,1");
+  assert.equal(moneyInUnit(60_000, 1_000_000), "0,1");
 });
