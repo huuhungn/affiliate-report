@@ -891,6 +891,62 @@ def test_ci_runs_the_python_suite_on_the_exact_android_pins():
     ))
 
 
+LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes -r requirements-api.lock.txt"
+PYINSTALLER_INSTALL = '-m pip install --disable-pip-version-check "pyinstaller==6.21.0"'
+
+
+def test_every_windows_build_installs_python_from_the_hashed_lock():
+    # Ranges resolved at build time let a new pandas, SQLAlchemy or FastAPI major land between
+    # the tested commit and the shipped installer. Every path that builds or tests the Windows
+    # app installs the same hashed lock, so the shipped build is the tested build.
+    release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    candidate = Path(".github/workflows/windows-installer-smoke.yml").read_text(encoding="utf-8")
+    ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    paths = {
+        "release verify": release[release.index("  verify:"):release.index("  windows-installer:")],
+        "release windows-installer": release[release.index("  windows-installer:"):],
+        "candidate build": candidate[candidate.index("  candidate-build:"):candidate.index("  candidate-fresh-install:")],
+        "BUILD_EXE.bat": Path("BUILD_EXE.bat").read_text(encoding="utf-8"),
+        "ci test": ci[ci.index("  test:"):ci.index("  test-android-pins:")],
+    }
+    for name, text in paths.items():
+        assert LOCK_INSTALL in text, name
+        assert "-r requirements-api.txt" not in text, name
+        assert "-r requirements.txt" not in text, name
+    # PyInstaller stays a separate exact pin, installed after the lock: in hash mode pip would
+    # demand hashes for it too, and installing it first would let the lock change its deps.
+    for name in ("release windows-installer", "candidate build", "BUILD_EXE.bat"):
+        text = paths[name]
+        assert PYINSTALLER_INSTALL in text, name
+        assert text.index(LOCK_INSTALL) < text.index(PYINSTALLER_INSTALL), name
+    # A pwsh step only fails on its last native exit code, so a hash mismatch would otherwise be
+    # hidden by the PyInstaller and Inno Setup installs that follow it.
+    for name in ("release windows-installer", "candidate build"):
+        assert 'if ($LASTEXITCODE) { throw "Locked Python install failed' in paths[name], name
+    lock = Path("requirements-api.lock.txt").read_text(encoding="utf-8")
+    assert "\npyinstaller==" not in lock.lower()
+    assert "--hash=sha256:" in lock
+
+
+def test_python_lock_check_runs_in_ci_and_passes():
+    ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    test_job = ci[ci.index("  test:"):ci.index("  test-android-pins:")]
+    assert "run: python -m scripts.lock_requirements --check" in test_job
+    # The installer candidate's path filter requirements*.txt also matches the lock, so a
+    # lock-only change still rebuilds the candidate.
+    candidate = Path(".github/workflows/windows-installer-smoke.yml").read_text(encoding="utf-8")
+    assert candidate.count('      - "requirements*.txt"') == 2
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.lock_requirements", "--check"],
+        cwd=Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
 def test_settings_data_page_is_not_ignored():
     ignored = Path(".gitignore").read_text(encoding="utf-8").splitlines()
     assert "/data/" in ignored
