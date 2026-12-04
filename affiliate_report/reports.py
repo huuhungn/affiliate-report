@@ -1055,6 +1055,54 @@ def _target_snapshot(
     }
 
 
+def order_hours(
+    engine: Engine,
+    accounts: list[str] | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    statuses: list[str] | None = None,
+) -> dict[str, object]:
+    """Orders and actual commission per weekday (Monday = 0) and hour of the order time.
+
+    The order time is the export's own local time, read as stored with no timezone conversion.
+    An order sits in the cell of its earliest line time, so it is counted once and the cells plus
+    no_time add up to the analytics summary for the same filters. Lines of an order without any
+    order date are no_time, never hour 0 (a date filter already leaves them out, as it does for
+    the summary). Actual commission follows _with_actuals: an ineligible line earns 0.
+    """
+    if start and end and start > end:
+        raise ValueError("start must not be after end")
+    work = _current_rows(engine, accounts, start, end, statuses)
+    cells = {(weekday, hour): [0, 0] for weekday in range(7) for hour in range(24)}
+    no_time = {"orders": 0, "actual_commission": 0}
+    if not work.empty:
+        work = _with_actuals(work)
+        placed = work.groupby("order_key")["order_date"].transform("min")
+        timed = placed.notna()
+        grouped = work[timed].groupby([placed[timed].dt.day_of_week, placed[timed].dt.hour]).agg(
+            orders=("order_key", "nunique"), actual_commission=("actual_commission", "sum")
+        )
+        for (weekday, hour), row in grouped.iterrows():
+            cells[(int(weekday), int(hour))] = [int(row["orders"]), int(row["actual_commission"])]
+        untimed = work[~timed]
+        no_time = {"orders": int(untimed["order_key"].nunique()), "actual_commission": int(untimed["actual_commission"].sum())}
+    return {
+        "filters": {
+            "accounts": list(accounts or []),
+            "start": start.isoformat() if start else None,
+            "end": end.isoformat() if end else None,
+            "statuses": list(statuses or []),
+        },
+        "cells": [
+            {"weekday": weekday, "hour": hour, "orders": orders, "actual_commission": commission}
+            for (weekday, hour), (orders, commission) in cells.items()
+        ],
+        "no_time": no_time,
+        "orders": sum(orders for orders, _ in cells.values()) + no_time["orders"],
+        "actual_commission": sum(commission for _, commission in cells.values()) + no_time["actual_commission"],
+    }
+
+
 def analytics(
     engine: Engine,
     accounts: list[str] | None = None,

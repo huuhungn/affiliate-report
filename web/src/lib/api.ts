@@ -891,6 +891,19 @@ export async function loadAnalytics(filters: ReportFilters) {
   return request<AnalyticsResponse>(`/api/v1/analytics${reportQuery(filters)}`);
 }
 
+/** reports.order_hours: 168 cells, Monday (weekday 0) first, hours 0-23 by the export's own clock. */
+export type OrderHoursCell = { weekday: number; hour: number; orders: number; actual_commission: number };
+export type OrderHoursResponse = {
+  cells: OrderHoursCell[];
+  no_time: { orders: number; actual_commission: number };
+  orders: number;
+  actual_commission: number;
+};
+
+export async function loadOrderHours(filters: ReportFilters) {
+  return request<OrderHoursResponse>(`/api/v1/analytics/order-hours${reportQuery(filters)}`);
+}
+
 // Sums over every line of the filter, not one page. The API applies the KPI rule; the page only formats them.
 export type OrderTotals = {
   actual_commission: number;

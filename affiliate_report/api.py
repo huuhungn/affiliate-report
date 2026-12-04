@@ -60,6 +60,7 @@ from .reports import (
     data_range,
     collapse_kpi_to_scope,
     monthly_kpi,
+    order_hours,
     order_ids,
     order_totals,
     orders,
@@ -959,6 +960,20 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             top=top,
         )
         return _clean_nested(result)
+
+    # Its own endpoint, fetched only when the hour tab opens, so /analytics stays as small as before.
+    @app.get("/api/v1/analytics/order-hours")
+    def order_hours_endpoint(
+        account: list[str] | None = Query(None),
+        status: list[str] | None = Query(None),
+        start: date | None = None,
+        end: date | None = None,
+        current: Principal = Depends(principal),
+    ) -> dict[str, Any]:
+        if start and end and start > end:
+            raise HTTPException(status_code=422, detail="start must not be after end")
+        accounts = permitted_accounts(current, _list(account))
+        return order_hours(_engine(app), accounts=accounts, start=start, end=end, statuses=_list(status))
 
     @app.get("/api/v1/targets")
     def targets_endpoint(
