@@ -766,18 +766,26 @@ def _day_trend_coverage(
     return _dense_day_trend(sparse_rows, start, end, today, covered, counted), coverage
 
 
-def _with_daily_targets(trend: list[dict[str, object]], daily_target: Callable[[str, str], int | pd.NA]) -> list[dict[str, object]]:
-    """Each dense day row with the scope's daily target and whether the day met it.
+def _with_daily_targets(
+    trend: list[dict[str, object]],
+    daily_target: Callable[[str, str], int | pd.NA],
+    never_imported: list[str],
+) -> list[dict[str, object]]:
+    """Each dense day row with the scope's daily target, whether the day met it, and by how much it fell short.
 
     target_met is judged only on a covered day (so before today) with a target above 0: a partial,
     not-imported or open day is below the target for lack of data, not of sales, so it stays None.
+    So does every day while a scope account never imported a file: "covered" leaves that account
+    out, but the scope's target still counts it. target_shortfall is set on missed days only.
     """
     rows = []
     for row in trend:
         target = daily_target("ALL", str(row["period"])[:7])
         target = None if target is pd.NA else int(target)
-        met = row["actual_commission"] >= target if row["coverage"] == "covered" and target else None
-        rows.append({**row, "daily_target": target, "target_met": met})
+        judged = row["coverage"] == "covered" and bool(target) and not never_imported
+        met = row["actual_commission"] >= target if judged else None
+        shortfall = target - row["actual_commission"] if met is False else None
+        rows.append({**row, "daily_target": target, "target_met": met, "target_shortfall": shortfall})
     return rows
 
 
@@ -1105,7 +1113,7 @@ def analytics(
         # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
         if group_by == "day" and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
             trend, trend_coverage = _day_trend_coverage(trend, scope_accounts, counted, spans, covered, start, end, today)
-            trend = _with_daily_targets(trend, _daily_target_resolver(engine, accounts, statuses))
+            trend = _with_daily_targets(trend, _daily_target_resolver(engine, accounts, statuses), trend_coverage["never_imported"])
     return {
         "filters": {
             "accounts": list(accounts or []),
