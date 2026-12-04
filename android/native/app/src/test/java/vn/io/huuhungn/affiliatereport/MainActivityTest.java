@@ -2,7 +2,12 @@ package vn.io.huuhungn.affiliatereport;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 
 import org.junit.Test;
 
@@ -15,6 +20,15 @@ public final class MainActivityTest {
         assertFalse(MainActivity.isTrustedLoopbackUrl("http://127.0.0.1:9000/api/v1/orders/export.xlsx"));
         assertFalse(MainActivity.isTrustedLoopbackUrl("https://example.com/file.xlsx"));
         assertFalse(MainActivity.isTrustedLoopbackUrl("not a URL"));
+    }
+
+    @Test
+    public void sharedImageStringIsBoundedBeforeDecoding() {
+        int limit = ((8 * 1024 * 1024 + 2) / 3) * 4;
+        assertTrue(MainActivity.isEncodedWithinImageLimit("iVBORw0KGgo="));
+        assertTrue(MainActivity.isEncodedWithinImageLimit("A".repeat(limit)));
+        assertFalse(MainActivity.isEncodedWithinImageLimit("A".repeat(limit + 1)));
+        assertFalse(MainActivity.isEncodedWithinImageLimit(null));
     }
 
     @Test
@@ -52,5 +66,48 @@ public final class MainActivityTest {
                         "application/vnd.affiliate-report.sync"
                 )
         );
+    }
+
+    @Test
+    public void sharedImageMustBeAPngWithinTheLimit() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0};
+        assertTrue(MainActivity.isSharablePng(png));
+        assertFalse(MainActivity.isSharablePng(new byte[] {'G', 'I', 'F', '8', '9', 'a', 0, 0}));
+        assertFalse(MainActivity.isSharablePng(new byte[] {(byte) 0x89, 'P', 'N', 'G'}));
+        assertFalse(MainActivity.isSharablePng(null));
+        byte[] huge = new byte[8 * 1024 * 1024 + 1];
+        System.arraycopy(png, 0, huge, 0, 8);
+        assertFalse(MainActivity.isSharablePng(huge));
+    }
+
+    @Test
+    public void sharedImageNameStaysAPngInTheShareDirectory() {
+        assertEquals("tom-tat-affiliate-2026-03-01_2026-03-31.png", MainActivity.safeImageFilename("tom-tat-affiliate-2026-03-01_2026-03-31.png"));
+        assertEquals("evil.png", MainActivity.safeImageFilename("../../evil.png"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("notes.txt"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename("tổng.png"));
+        assertEquals("tom-tat-affiliate.png", MainActivity.safeImageFilename(null));
+    }
+
+    @Test
+    public void aNewShareKeepsEarlierImagesUntilTheyExpire() throws IOException {
+        File shared = Files.createTempDirectory("shared").toFile();
+        long now = System.currentTimeMillis();
+        File first = MainActivity.newSharedImage(shared, "tom-tat-affiliate.png");
+        File second = MainActivity.newSharedImage(shared, "tom-tat-affiliate.png");
+        Files.write(first.toPath(), new byte[] {1});
+        Files.write(second.toPath(), new byte[] {2});
+        // The same name never points a URI handed out earlier at a newer image.
+        assertNotEquals(first.getParentFile(), second.getParentFile());
+        assertEquals("tom-tat-affiliate.png", second.getName());
+
+        MainActivity.pruneSharedImages(shared, now);
+        assertTrue(first.isFile());
+        assertTrue(second.isFile());
+
+        assertTrue(first.getParentFile().setLastModified(now - 25L * 60 * 60 * 1000));
+        MainActivity.pruneSharedImages(shared, now);
+        assertFalse(first.getParentFile().exists());
+        assertTrue(second.isFile());
     }
 }

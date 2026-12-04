@@ -1,10 +1,12 @@
 package vn.io.huuhungn.affiliatereport;
 
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -26,6 +28,7 @@ import java.net.URI;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -34,6 +37,11 @@ public final class MainActivity extends BridgeActivity {
     private static final String APP_URL = "http://127.0.0.1:8765/";
     private static final String LOCAL_TOKEN_COOKIE = "android_local_token";
     private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
+    private static final String PNG_MIME_TYPE = "image/png";
+    private static final String SHARED_IMAGE_SOURCE = "summary-image";
+    private static final int MAX_SHARED_IMAGE_BYTES = 8 * 1024 * 1024;
+    private static final long SHARED_IMAGE_RETENTION_MS = 24L * 60 * 60 * 1000;
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     private static final String STATE_DOWNLOAD_URL = "affiliate_report_download_url";
     private static final String STATE_INSTALL_FILE = "affiliate_report_install_file";
     private static final String STATE_INSTALL_VERSION = "affiliate_report_install_version";
@@ -137,6 +145,87 @@ public final class MainActivity extends BridgeActivity {
         public void download(String source, String filename, String mimeType) {
             runOnUiThread(() -> handleNativeDownload(source, filename, mimeType));
         }
+
+        // The dashboard draws its summary image in the page, so it arrives as bytes, not as a loopback URL.
+        @JavascriptInterface
+        public void shareImage(String pngBase64, String filename) {
+            runOnUiThread(() -> handleShareImage(pngBase64, filename));
+        }
+    }
+
+    private void handleShareImage(String pngBase64, String filename) {
+        if (!isTrustedLoopbackUrl(getBridge().getWebView().getUrl())) {
+            reportShareImageError("Chỉ có thể chia sẻ ảnh từ ứng dụng cục bộ.");
+            return;
+        }
+        String name = safeImageFilename(filename);
+        fileExecutor.execute(() -> {
+            try {
+                // Checked before decoding: an oversized string would otherwise allocate its bytes first.
+                if (!isEncodedWithinImageLimit(pngBase64)) throw new IllegalArgumentException("Encoded image over the size limit");
+                byte[] png = Base64.decode(pngBase64, Base64.DEFAULT);
+                if (!isSharablePng(png)) throw new IllegalArgumentException("Not a PNG within the size limit");
+                File directory = new File(getCacheDir(), "shared");
+                pruneSharedImages(directory, System.currentTimeMillis());
+                File image = newSharedImage(directory, name);
+                try (OutputStream output = new FileOutputStream(image)) {
+                    output.write(png);
+                }
+                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", image);
+                runOnUiThread(() -> {
+                    Intent send = new Intent(Intent.ACTION_SEND)
+                            .setType(PNG_MIME_TYPE)
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    // The chooser's preview reads the image through ClipData, which carries the same grant.
+                    send.setClipData(ClipData.newRawUri(name, uri));
+                    startActivity(Intent.createChooser(send, "Chia sẻ ảnh tóm tắt"));
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> reportShareImageError("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại."));
+            }
+        });
+    }
+
+    private void reportShareImageError(String message) {
+        dispatchDownloadEvent("affiliate-report-download-error", SHARED_IMAGE_SOURCE, 0, message);
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    static boolean isEncodedWithinImageLimit(String base64) {
+        return base64 != null && base64.length() <= ((MAX_SHARED_IMAGE_BYTES + 2) / 3) * 4;
+    }
+
+    static boolean isSharablePng(byte[] value) {
+        if (value == null || value.length < PNG_SIGNATURE.length || value.length > MAX_SHARED_IMAGE_BYTES) return false;
+        for (int index = 0; index < PNG_SIGNATURE.length; index++) {
+            if (value[index] != PNG_SIGNATURE[index]) return false;
+        }
+        return true;
+    }
+
+    // A recipient may read a shared URI much later (an unsent draft), so every share gets its
+    // own folder: a newer image never replaces or removes one already handed out.
+    static File newSharedImage(File directory, String name) {
+        File share = new File(directory, UUID.randomUUID().toString());
+        if (!share.mkdirs()) throw new IllegalStateException("Cannot create the share directory");
+        return new File(share, name);
+    }
+
+    static void pruneSharedImages(File directory, long now) {
+        File[] shares = directory.listFiles();
+        if (shares == null) return;
+        for (File share : shares) {
+            if (now - share.lastModified() < SHARED_IMAGE_RETENTION_MS) continue;
+            File[] files = share.listFiles();
+            if (files != null) for (File file : files) file.delete();
+            share.delete();
+        }
+    }
+
+    static String safeImageFilename(String filename) {
+        String candidate = filename == null ? "" : new File(filename).getName().trim();
+        return candidate.matches("[A-Za-z0-9._-]{1,96}\\.png") ? candidate : "tom-tat-affiliate.png";
     }
 
     private void handleNativeDownload(String source, String filename, String mimeType) {
