@@ -281,6 +281,8 @@ test.describe.serial("command palette actions and order id jump", () => {
       for (const query of ["", ORDER_ID]) {
         await searchBox(page).fill(query);
         await expect(items(page).first()).toBeVisible();
+        // The theme switch fades colours for 180 ms; axe must not measure mid-transition.
+        await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
         const results = await new AxeBuilder({ page }).include(".command-palette").analyze();
         expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), `query "${query}"`).toEqual([]);
       }
