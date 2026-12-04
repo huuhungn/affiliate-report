@@ -140,6 +140,35 @@
   field-sizing: content;
 }
 
+/* Own row under the copy action: the name toggle only changes the image, so it sits with the image buttons. */
+.summaryImage {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.hideNames {
+  display: inline-flex;
+  min-height: var(--touch-target);
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hideNames input {
+  width: 18px;
+  height: 18px;
+  min-height: auto;
+  margin: 0;
+  accent-color: var(--teal);
+}
+
 .freshness {
   display: grid;
   grid-template-columns: auto auto;
@@ -924,7 +953,8 @@
     width: fit-content;
   }
 
-  .headingAside {
+  .headingAside,
+  .summaryImage {
     justify-content: flex-start;
     gap: 8px 10px;
   }
