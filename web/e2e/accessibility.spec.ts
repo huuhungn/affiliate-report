@@ -48,7 +48,11 @@ function contrastRatio(foreground: string, background: string) {
 }
 
 async function focusWithTab(page: Page, target: Locator) {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  // At most one pass through the tab order, counted as the page renders. A fixed count broke as the dashboard's
+  // stops grew with the shared e2e data (targets, imports, a data trust widget that opens when an account is not
+  // fully imported).
+  const stops = page.locator("a[href], button, summary, input, select, textarea, [tabindex]:not([tabindex='-1'])");
+  for (let attempt = 0; attempt <= (await stops.count()); attempt += 1) {
     await page.keyboard.press("Tab");
     if (await target.evaluate((element) => document.activeElement === element)) return;
   }
