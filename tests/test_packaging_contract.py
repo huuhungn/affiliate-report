@@ -528,6 +528,10 @@ def test_updater_ui_smoke_reloads_a_previous_page_that_lost_a_fast_update_once()
     assert 'page.locator("html[data-updater-smoke]").count()' in guard
     assert "page.locator(\".update-state[data-tone='danger']\").count()" in guard
     assert "alerts.length > 0 && alerts.every((text) => text.includes(staleOffline))" in guard
+    # Only pages up to v2.4.0 have the bug; later pages must follow the update themselves. The page's own 90 s
+    # reconnect limit still applies, so an outage longer than that is never excused.
+    assert 'versionAtMost(previousVersion, "2.4.0")' in guard
+    assert "connectionEvidence.outage_ms <= 90_000" in guard
     # The page's own 90 s reconnect limit is a real failure, not the stale error.
     assert "sau 90 giây" not in browser_smoke
     assert "previous_page_reloaded_by_harness: reloadedByHarness" in browser_smoke
