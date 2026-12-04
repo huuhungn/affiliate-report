@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { usePathname } from "next/navigation";
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, ChevronDown, CircleDollarSign, Command, Database, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
-import { apiUrl, CurrentUser, exitApplication, logout, type MetaResponse } from "@/lib/api";
-import { ConfirmDialog } from "@/components/ui";
+import { usePathname, useSearchParams } from "next/navigation";
+import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
+import { apiUrl, CurrentUser, exitApplication, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
-import { errorMessage, roleLabel } from "@/lib/format";
+import { useUrlFilters } from "@/components/filters";
+import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
+import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
 import styles from "./app-shell.module.css";
@@ -62,6 +64,28 @@ function allowedItems(user: CurrentUser) {
     .filter((group) => group.items.length);
 }
 
+// Pages whose URL carries the report filters, so "current filters" and a period switch mean something there.
+const REPORT_ROUTES = ["/", "/analytics", "/orders"];
+
+type CommandEntry = { key: string; label: string; desc: string; icon: LucideIcon; href?: string; download?: string; current?: boolean; afterClose?: () => void };
+
+// The summary needs the dashboard's loaded numbers, so the palette presses the dashboard's own copy
+// button (same text, clipboard fallback and status message) instead of building a second copy.
+// Only a visible button: in a dashboard block hidden by the user, its status line would be hidden too.
+const copySummaryButton = () => {
+  const button = document.querySelector<HTMLButtonElement>('[data-command="copy-summary"]');
+  return button?.getClientRects().length ? button : null;
+};
+
+function CommandItem({ entry, isDefault, onSelect }: { entry: CommandEntry; isDefault: boolean; onSelect: () => void }) {
+  const Icon = entry.icon;
+  const props = { "data-command-item": "", "data-default": isDefault || undefined, onClick: onSelect };
+  const content = <><Icon size={18} aria-hidden="true" /><span><strong>{entry.label}</strong><small>{entry.desc}</small></span></>;
+  if (!entry.href) return <button type="button" {...props}>{content}</button>;
+  if (entry.download) return <a href={entry.href} download={entry.download} {...props}>{content}</a>;
+  return <Link href={entry.href} aria-current={entry.current ? "page" : undefined} {...props}>{content}</Link>;
+}
+
 function NavLink({ item, active, onClick, compact = false, iconOnly = false }: { item: NavItem; active: boolean; onClick?: () => void; compact?: boolean; iconOnly?: boolean }) {
   const Icon = item.icon;
   return (
@@ -93,7 +117,63 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const sharedDeployment = isSharedDeployment(user);
-  const commandItems = allItems.filter((item) => `${item.label} ${item.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi")));
+  const searchParams = useSearchParams();
+  const filters = useUrlFilters();
+  const commandGroupId = useId();
+  const commandInputRef = useRef<HTMLInputElement>(null);
+  const commandTriggerRef = useRef<HTMLButtonElement>(null);
+  const afterCommandClose = useRef<(() => void) | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const [summaryReady, setSummaryReady] = useState(false);
+  const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
+  const orderId = orderIdQuery(commandQuery);
+  const actions: CommandEntry[] = [];
+  if (canWrite(user)) actions.push({ key: "import", label: "Nhập file TikTok", desc: "Mở trang nhập, sẵn sàng chọn tệp .xlsx", icon: UploadCloud, href: "/imports?pick=file" });
+  if (reportPage) {
+    actions.push({
+      key: "export",
+      label: "Xuất Excel đơn hàng",
+      desc: `Theo bộ lọc đang xem, ${formatDay(filters.start)} – ${formatDay(filters.end)}`,
+      icon: Download,
+      href: ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds }),
+      download: "affiliate-orders.xlsx",
+    });
+    for (const [label, month] of [["Xem tháng này", currentMonth()], ["Xem tháng trước", previousMonth()]]) {
+      const range = wholeMonth(month);
+      actions.push({ key: month, label, desc: `Đổi kỳ sang ${formatDay(range.start)} – ${formatDay(range.end)}`, icon: CalendarDays, href: periodHref(pathname, searchParams.toString(), range) });
+    }
+  }
+  if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
+  const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
+  const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));
+  const commandGroups = [
+    { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId, searchParams.toString()) }] : []), ...actions.filter(matches)] },
+    { title: "Trang", entries: pages.filter(matches) },
+  ].filter((group) => group.entries.length);
+
+  function selectCommand(entry: CommandEntry) {
+    afterCommandClose.current = entry.afterClose ?? null;
+    setCommandQuery("");
+    setCommandOpen(false);
+  }
+
+  // Arrow keys walk the search box and the results as one loop; Enter in the search box runs the first result
+  // once something is typed, so a reflex Enter on the empty box neither navigates nor downloads.
+  function onCommandKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-command-item]")];
+    // Enter that commits an input method composition (Vietnamese keyboards) only finishes the word; WebKit reports it as keyCode 229.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && !composing && commandQuery.trim() && event.target === commandInputRef.current) {
+      event.preventDefault();
+      items[0]?.click();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === "ArrowDown" ? index + 1 : (index === -1 ? items.length : index) - 1;
+    (items[next] ?? commandInputRef.current)?.focus();
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -172,7 +252,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
-              <button className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
+              <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
               {sharedDeployment ? (
@@ -226,16 +306,36 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="sheet-overlay" />
-          <Dialog.Content className={cn("command-palette", styles.commandPalette)}>
+          <Dialog.Content
+            className={cn("command-palette", styles.commandPalette)}
+            onKeyDown={onCommandKeyDown}
+            onOpenAutoFocus={() => {
+              returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+              setSummaryReady(Boolean(copySummaryButton()));
+            }}
+            onCloseAutoFocus={(event) => {
+              // Radix only returns focus to a Dialog.Trigger: go back to where the user was (Ctrl+K from a
+              // field), else to the header button, unless the action already moved focus (the import file picker).
+              event.preventDefault();
+              const back = returnFocus.current?.isConnected ? returnFocus.current : commandTriggerRef.current;
+              returnFocus.current = null;
+              if (!document.activeElement || document.activeElement === document.body) back?.focus();
+              const run = afterCommandClose.current;
+              afterCommandClose.current = null;
+              run?.();
+            }}
+          >
             <Dialog.Title><Command size={18} aria-hidden="true" />Đi đến nhanh</Dialog.Title>
-            <Dialog.Description>Tìm trang hoặc hành động bạn có quyền truy cập.</Dialog.Description>
-            <label className={cn("command-search", styles.commandSearch)}><Search size={18} aria-hidden="true" /><span className="sr-only">Tìm trang</span><input value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Nhập tên trang…" /></label>
+            <Dialog.Description>Tìm trang, hành động bạn có quyền dùng, hoặc dán mã đơn hàng.</Dialog.Description>
+            <label className={cn("command-search", styles.commandSearch)}><Search size={18} aria-hidden="true" /><span className="sr-only">Tìm trang, hành động hoặc mã đơn</span><input ref={commandInputRef} value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Tên trang, hành động hoặc mã đơn…" /></label>
             <div className={cn("command-results", styles.commandResults)}>
-              {commandItems.map((item) => {
-                const Icon = item.icon;
-                return <Link key={item.href} href={item.href} aria-current={routeIsActive(pathname, item.href) ? "page" : undefined} onClick={() => setCommandOpen(false)}><Icon size={18} aria-hidden="true" /><span><strong>{item.label}</strong><small>{item.desc}</small></span></Link>;
-              })}
-              {!commandItems.length ? <p className="empty">Không tìm thấy mục phù hợp.</p> : null}
+              {commandGroups.map((group, index) => (
+                <div key={group.title} className={styles.commandGroup} role="group" aria-labelledby={`${commandGroupId}-${index}`}>
+                  <p id={`${commandGroupId}-${index}`} className={styles.commandGroupTitle}>{group.title}</p>
+                  {group.entries.map((entry) => <CommandItem key={entry.key} entry={entry} isDefault={Boolean(commandQuery.trim()) && entry === commandGroups[0].entries[0]} onSelect={() => selectCommand(entry)} />)}
+                </div>
+              ))}
+              {!commandGroups.length ? <p className="empty">Không có trang hay hành động nào khớp. Muốn tìm đơn, hãy dán đủ mã đơn (chỉ gồm chữ số).</p> : null}
             </div>
             <Dialog.Close className={cn("command-close", styles.commandClose)} aria-label="Đóng"><X size={18} aria-hidden="true" /></Dialog.Close>
           </Dialog.Content>

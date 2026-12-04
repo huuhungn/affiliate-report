@@ -33,3 +33,35 @@ export function buildFilterHref(pathname: string, filters: FilterQuery, accounts
   filters.shopIds?.forEach((id) => query.append("shop_id", id));
   return `${pathname}?${query.toString()}`;
 }
+
+/** The same page and filters over another period, back on the first page of results. */
+export function periodHref(pathname: string, params: string, range: { month: string; start: string; end: string }) {
+  const query = new URLSearchParams(params);
+  query.set("month", range.month);
+  query.set("start", range.start);
+  query.set("end", range.end);
+  query.delete("page");
+  return `${pathname}?${query.toString()}`;
+}
+
+/** Text typed in the command palette that reads as a TikTok order or SKU id (15-20 digits; real ones have 18-19), or null. */
+export function orderIdQuery(text: string) {
+  const id = text.replace(/\s+/g, "");
+  return /^\d{15,20}$/.test(id) ? id : null;
+}
+
+/**
+ * Orders matching an id over the period being viewed; without one the orders page shows this month and,
+ * when that is empty, says on which days the matching order is. Account and status filters are dropped:
+ * an id is unique, and a narrowed scope would hide the order with no such hint.
+ */
+export function orderSearchHref(id: string, params: string) {
+  const current = new URLSearchParams(params);
+  const query = new URLSearchParams();
+  for (const key of ["month", "start", "end"]) {
+    const value = current.get(key);
+    if (value) query.set(key, value);
+  }
+  query.set("search", id);
+  return `/orders?${query.toString()}`;
+}

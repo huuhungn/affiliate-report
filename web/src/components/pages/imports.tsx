@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
@@ -123,6 +124,17 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     void load();
   }, [refreshHistory]);
   const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && !importedAccounts.has(selectedAccount);
+  // The palette's import action opens /imports?pick=file: focus the file picker so Enter or Space
+  // opens it (the account step stays a separate choice), then drop the flag so the action works again here.
+  const pickFile = useSearchParams().get("pick") === "file";
+  const router = useRouter();
+  const pathname = usePathname();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!pickFile || !fileInputRef.current) return;
+    fileInputRef.current.focus();
+    router.replace(pathname, { scroll: false });
+  }, [pickFile, pathname, router]);
   useEffect(() => {
     // Closing the notice removes the focused button (or the one the undo dialog returns focus to),
     // which drops focus to <body>; keep keyboard users in the results instead. Runs after the
@@ -305,7 +317,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   <div className={`${styles.dropzone} field dropzone`}>
                     <span className="field-label">Tệp Excel đã xuất từ TikTok</span>
                     <div className={`${styles.filePicker} file-picker`}>
-                      <input className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" type="file" multiple accept=".xlsx" onChange={(event) => setFiles(event.target.files)} disabled={busy} />
+                      <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" type="file" multiple accept=".xlsx" onChange={(event) => setFiles(event.target.files)} disabled={busy} />
                       <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> Chọn tệp Excel</label>
                       <span>{fileQueue.length ? `${integer.format(fileQueue.length)} tệp đã chọn` : "Chưa chọn tệp"}</span>
                     </div>
