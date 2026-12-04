@@ -1,5 +1,71 @@
 # Changelog
 
+## v2.5.0 - 2026-12-05
+
+**Days without an import are shown as such.** The daily commission trend now shows a day with no
+imported file as "not imported", as a gap in the chart and a marked row in the table, instead of a
+misleading zero. A day where only some accounts were imported says which accounts are missing.
+Coverage is estimated from the first and last order date of each import. Accounts that never
+imported a file are named once instead of making every day partial.
+
+**Know when a range is fully imported.** The data trust widget on the dashboard now names the
+accounts whose imports do not cover the viewed dates, with the days that are not covered, and
+counts them among the accounts that need a new import. The copied summary states the same. For a
+range that ended before today, an account whose imports cover it and whose lines in it are all
+final (settled or ineligible) is no longer called stale in the summary.
+
+**A daily target on the commission trend.** When the month has a daily commission target, the
+commission trend draws it as a step line. Each day that missed it gets a down-pointing triangle
+on its commission point, explained in the legend, and the tooltip says the daily target was not
+met and by how much. The day table
+gets daily target and result columns. Only fully imported, closed days are judged: a partial,
+not-imported or still-open day is never called a miss, nor is any day while an account in the
+scope has never imported a file. With a status filter there is no target to compare with, so none
+is shown. Chart dates now read day/month on the axis and the full date in the tooltip.
+
+**What each import changed.** After an import, and for every file in the import history, a
+"view changes" panel lists the new lines and their money, the updated lines with the change
+against their previous version, status changes, duplicates and lines replaced by a later import.
+The numbers use the same calculation as the KPI cards.
+
+**How the main numbers are calculated.** The main KPI cards on the dashboard and on Analytics
+(actual commission, actual GMV, orders, final received and the commission rate) and the month
+forecast, remaining and per-day rows have a small info button that opens a plain-language
+definition and formula.
+
+**Orders page.** The page now shows the totals of the whole filter (actual commission, actual GMV,
+units sold and ineligible lines), not only of the visible page, and a button copies the filtered
+order ids (up to 500, newest first) to paste elsewhere. Product and shop rows in Analytics open
+their orders by exact product or shop id, so similar names no longer mix in, and each id filter
+shows as a chip you can remove.
+
+**Keyboard and accessibility.** On the trend chart, the arrow keys choose a day and Enter opens
+its orders. The Excel export
+button stays reachable by keyboard when the filter has no orders and says why it is unavailable.
+The import history list gets a tab stop only while it scrolls.
+
+**Fixes.**
+
+- From this version on, the Windows update page keeps following an update when the app closes
+  for the installer right after the download, instead of showing a connection error, and after a
+  crash in the middle of a download it offers a retry instead of waiting forever. The update to
+  this version still runs on the old page, which can show that error even though the update
+  installs.
+- The trend chart tooltip names the commission and the received amount separately; it used to
+  label both as received.
+- The dashboard no longer loads daily rows it never used, so a failing daily request can no longer
+  break the whole dashboard.
+- The Windows builds install the exact, hash-checked Python packages that CI tested.
+- A new release of a FastAPI dependency (opentelemetry-api 1.46) made every request fail in
+  builds and source installs made after it came out; it is held below that version until FastAPI
+  supports it. The v2.4.0 installers were built before it and are not affected.
+- Recharts, the Radix UI packages and Authlib are updated.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.4.0 - 2026-12-02
 
 **A fair comparison with the previous period.** The change against the previous period is now
