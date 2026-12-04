@@ -216,32 +216,9 @@
   overflow-wrap: anywhere;
 }
 
-.legend {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 14px;
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-}
-
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.legend span::before {
-  width: 16px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--chart-cyan);
-  content: "";
-}
-
-.legend span[data-series="received"]::before {
-  background: var(--chart-lime);
+/* The chart's missed-day glyph in the result column; the word next to it carries the meaning. */
+.missedGlyph {
+  color: var(--chart-coral);
 }
 
 .split {

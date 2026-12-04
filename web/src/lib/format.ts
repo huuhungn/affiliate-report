@@ -69,6 +69,12 @@ export function formatDay(value: string | null | undefined) {
   return day.format(new Date(`${value}T00:00:00Z`));
 }
 
+/** "2026-03-09" -> "09/03" for chart axes; any other period (a month) stays as it is. */
+export function formatShortDay(value: string | null | undefined) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "—";
+  return `${value.slice(8)}/${value.slice(5, 7)}`;
+}
+
 export function statusLabel(value: string | null | undefined) {
   if (!value) return STATUS_LABELS.unknown;
   return STATUS_LABELS[value.trim().toLowerCase()] ?? value;

@@ -46,6 +46,11 @@ def test_golden_outputs_other_than_the_range_coverage_are_unchanged():
     assert out.keys() == GOLDEN.keys()
     for name, result in out.items():
         result["data_quality"].pop("range_coverage", None)
+        # The day trend's target fields are frozen by test_trend_coverage instead.
+        for row in result["trend"]:
+            row.pop("daily_target", None)
+            row.pop("target_met", None)
+            row.pop("target_shortfall", None)
         assert result == GOLDEN[name], name
 
 

@@ -7,6 +7,51 @@
   min-width: 0;
 }
 
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 2px 0 12px;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend span::before {
+  width: 16px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--chart-cyan);
+  content: "";
+}
+
+.legend span[data-series="received"]::before {
+  background: var(--chart-lime);
+}
+
+/* Same dash and color as the target step line. */
+.legend span[data-series="target"]::before {
+  height: 0;
+  border-top: 2px dashed var(--text-muted);
+  border-radius: 0;
+  background: none;
+}
+
+/* The chart's missed-day glyph; the word next to it carries the meaning. */
+.legend span[data-series="missed"]::before {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--chart-coral);
+  content: "▼" / "";
+}
+
 @media (max-width: 420px) {
   .chart {
     margin-inline: -8px;

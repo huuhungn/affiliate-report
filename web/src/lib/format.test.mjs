@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, fullyImportedAccounts, monthsInRange, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, monthsInRange, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -86,4 +86,13 @@ test("fullyImportedAccounts keeps the scope accounts with no previous-range gap,
   assert.deepEqual(fullyImportedAccounts(["SHOP_C", "SHOP_A", "SHOP_B", "SHOP_D"], missing), ["SHOP_C", "SHOP_A"]);
   assert.deepEqual(fullyImportedAccounts(["SHOP_B", "SHOP_D"], missing), []);
   assert.deepEqual(fullyImportedAccounts(["SHOP_A"], []), ["SHOP_A"]);
+});
+
+test("formatShortDay shortens a day to dd/MM for chart axes and leaves other periods alone", () => {
+  assert.equal(formatShortDay("2026-03-09"), "09/03");
+  assert.equal(formatShortDay("2026-12-31"), "31/12");
+  // Week starts are days too; a month period has no day to shorten.
+  assert.equal(formatShortDay("2026-03"), "2026-03");
+  assert.equal(formatShortDay(""), "—");
+  assert.equal(formatShortDay(null), "—");
 });
