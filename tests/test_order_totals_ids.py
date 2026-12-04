@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import date
 
 from affiliate_report.db import import_rows
-from affiliate_report.reports import _summary, analytics, orders
+from affiliate_report.reports import _summary, analytics, order_ids, order_totals, orders
 from tests.test_api import api
 from tests.test_api_auth import login, oidc_api
+from tests.test_import_changes import backend_engine  # noqa: F401  (fixture)
 from tests.test_imports import raw_row
 from tests.test_order_id_filters import ACCOUNTS, GOLDEN, MARCH, MARCH_PARAMS, _seed, _seeded_api
 
@@ -167,3 +168,12 @@ def test_order_ids_stay_inside_a_viewers_accounts(tmp_path):
         assert _ids(client, product_id="P9") == {"ids": [], "total": 0, "limit": 500}
         for account in ("EMLINHNOIY", ["CHIISTORE", "EMLINHNOIY"]):
             assert client.get("/api/v1/orders/ids", params={**MARCH_PARAMS, "account": account}).status_code == 403
+
+
+def test_totals_and_ids_are_the_same_on_sqlite_and_postgresql(backend_engine):
+    e = backend_engine
+    _seed(e)
+    for accounts, (start, end), statuses, expected in KPI_GOLDEN:
+        assert order_totals(e, accounts, start, end, statuses) == expected == _kpi(e, accounts, start, end, statuses)
+    assert order_ids(e, ACCOUNTS, *MARCH) == (["O6", "O4", "O3", "O2", "O5", "O1"], 6)
+    assert order_ids(e, ACCOUNTS, *MARCH, product_ids=["P1"], limit=2) == (["O2", "O5"], 3)
