@@ -253,6 +253,22 @@ def test_week_month_and_open_ranges_keep_the_sparse_trend():
     assert [row["period"] for row in unbounded["trend"]] == ["2026-03-02", "2026-03-05"]
 
 
+def test_ranges_longer_than_a_year_and_an_empty_scope_keep_the_sparse_trend():
+    e = engine()
+    _batch(e, "chii", "CHIISTORE", "02/03/2026", "05/03/2026")
+
+    # One dense row per day costs time and payload for every day asked; past a year the chart
+    # keeps only the days with orders, as before coverage existed.
+    longer = analytics(e, accounts=["CHIISTORE"], start=date(2025, 3, 1), end=mar(31), today=TODAY)
+    assert longer["coverage"] is None
+    assert [row["period"] for row in longer["trend"]] == ["2026-03-02", "2026-03-05"]
+    one_year = analytics(e, accounts=["CHIISTORE"], start=date(2025, 3, 31), end=mar(31), today=TODAY)
+    assert one_year["coverage"] is not None and len(one_year["trend"]) == 366
+    # With no account in scope there is nothing that could be "not imported".
+    empty = analytics(e, accounts=[], start=mar(1), end=mar(31), today=TODAY)
+    assert empty["coverage"] is None and empty["trend"] == []
+
+
 def test_api_returns_null_for_not_imported_days_and_hides_other_accounts(tmp_path):
     client, e, auth = oidc_api(tmp_path)
     _batch(e, "chii", "CHIISTORE", "02/03/2026")
