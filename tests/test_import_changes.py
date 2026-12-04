@@ -199,7 +199,10 @@ def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_pat
     assert allowed.json()["inserted"]["lines"] == 1
     assert "auth_subject" not in allowed.json()
     assert "subject-secret" not in allowed.text
-    assert client.get(f"/api/v1/imports/{other}/changes").status_code == 403
+    denied = client.get(f"/api/v1/imports/{other}/changes")
+    assert denied.status_code == 403
+    # The refusal carries none of the other account's batch data.
+    assert denied.json() == {"detail": "Account access denied"}
     # A missing or undone batch answers 404 before the account check (owner decision Q4).
     assert client.get(f"/api/v1/imports/{undone}/changes").status_code == 404
     assert client.get("/api/v1/imports/999999/changes").status_code == 404
@@ -260,6 +263,11 @@ def test_changes_recheck_the_account_of_the_computed_batch(tmp_path, monkeypatch
     mine = batch(engine, "a", [line("O1")])
     viewer, _ = login(client, auth, "viewer@example.test", "viewer")
     auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    monkeypatch.setattr("affiliate_report.api.import_changes", lambda _engine, batch_id: {"batch_id": batch_id, "account": "EMLINHNOIY"})
+    monkeypatch.setattr(
+        "affiliate_report.api.import_changes",
+        lambda _engine, batch_id: {"batch_id": batch_id, "account": "EMLINHNOIY", "inserted": {"lines": 7, "actual_commission": 123456}},
+    )
 
-    assert client.get(f"/api/v1/imports/{mine}/changes").status_code == 403
+    denied = client.get(f"/api/v1/imports/{mine}/changes")
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": "Account access denied"}
