@@ -71,6 +71,11 @@ export function dashboardSummaryText({ accountLabels, accountLabel, analytics, c
   return lines.join("\n");
 }
 
+// Red-phase stub so the new tests fail on their assertions; the next commit implements it.
+export function importGapsText(gaps: readonly { start: string; end: string }[]) {
+  return gaps.length ? "" : "";
+}
+
 function range(start: string | null, end: string | null) {
   if (start && end) return `${day(start)} đến ${day(end)}`;
   if (start) return `từ ${day(start)}`;

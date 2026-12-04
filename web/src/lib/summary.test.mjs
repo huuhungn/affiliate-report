@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import * as format from "./format.ts";
-import { dashboardSummaryText } from "./summary.ts";
+import { dashboardSummaryText, importGapsText } from "./summary.ts";
 
 const IMPORTED_AT = "2026-03-20T09:05:00";
 
@@ -185,6 +185,72 @@ test("fresh in-scope accounts add no freshness lines", () => {
   });
   assert.equal(result.split("\n").at(-1), asOf);
   assert.doesNotMatch(result, /Chưa nhập file TikTok:|Lâu chưa nhập/);
+});
+
+// range_coverage (API data_quality): per imported account, the closed days of the range its imports do not
+// cover and whether the range is final (closed, fully imported, nothing pending or unknown).
+const rangeCoverage = (account, notImported = [], final = false) => ({ account, not_imported: notImported, final });
+const gap = (start, end = start) => ({ start, end });
+const withRange = (rows, coverage) => ({ ...freshness(...rows), range_coverage: coverage });
+
+test("a final closed range drops the stale line: a later import cannot change it", () => {
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: withRange(
+      [{ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: ago(5 * 24 * HOUR) }],
+      [rangeCoverage("SHOP_A", [], true), rangeCoverage("SHOP_B", [], true)],
+    ) }),
+  });
+  assert.equal(result.split("\n").at(-1), asOf);
+  assert.doesNotMatch(result, /Lâu chưa nhập|Chưa nhập đủ/);
+});
+
+test("a range the API does not call final keeps the stale line (unsettled lines, or a range including today)", () => {
+  const stale = ago(5 * 24 * HOUR);
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: withRange([{ account: "SHOP_B", last_import_at: stale }], [rangeCoverage("SHOP_B", [], false)]) }),
+  });
+  assert.deepEqual(result.split("\n").slice(-2), [asOf, `Lâu chưa nhập: Shop SHOP_B (lần cuối ${format.formatDateTime(stale)})`]);
+});
+
+test("an account whose imports do not cover the range is named with the days, as an estimate", () => {
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: withRange(
+      [{ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: ago(HOUR) }],
+      [rangeCoverage("SHOP_A"), rangeCoverage("SHOP_B", [gap("2026-03-03", "2026-03-04"), gap("2026-03-06")])],
+    ) }),
+  });
+  // A recent import does not hide the gap, and the wording never claims orders are missing.
+  assert.deepEqual(result.split("\n").slice(-2), [asOf, "Chưa nhập đủ kỳ này (ước tính): Shop SHOP_B (chưa nhập 03/03/2026–04/03/2026, 06/03/2026)"]);
+  assert.doesNotMatch(result, /Lâu chưa nhập|thiếu đơn/i);
+});
+
+test("never-imported, not fully imported and stale accounts each get their own line", () => {
+  const stale = ago(4 * 24 * HOUR);
+  const result = text({
+    accountLabel: shop,
+    analytics: analytics({ data_quality: withRange(
+      [{ account: "SHOP_A", last_import_at: stale }, { account: "SHOP_B", last_import_at: null }],
+      // A never-imported account is not in range_coverage: the never line alone names it.
+      [rangeCoverage("SHOP_A", [gap("2026-03-01", "2026-03-31")])],
+    ) }),
+  });
+  assert.deepEqual(result.split("\n").slice(-4), [
+    asOf,
+    "Chưa nhập file TikTok: Shop SHOP_B",
+    "Chưa nhập đủ kỳ này (ước tính): Shop SHOP_A (chưa nhập 01/03/2026–31/03/2026)",
+    `Lâu chưa nhập: Shop SHOP_A (lần cuối ${format.formatDateTime(stale)})`,
+  ]);
+});
+
+test("importGapsText names a one-day gap once and counts the ranges past the limit", () => {
+  assert.equal(importGapsText([gap("2026-03-06")]), "06/03/2026");
+  assert.equal(
+    importGapsText([gap("2026-03-01", "2026-03-02"), gap("2026-03-04"), gap("2026-03-06", "2026-03-07"), gap("2026-03-09"), gap("2026-03-11")]),
+    "01/03/2026–02/03/2026, 04/03/2026, 06/03/2026–07/03/2026 và 2 khoảng khác",
+  );
 });
 
 test("no in-scope account imported keeps the single no-data line", () => {
