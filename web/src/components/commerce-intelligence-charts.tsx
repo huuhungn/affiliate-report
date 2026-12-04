@@ -157,6 +157,8 @@ export function CommissionTrendChart({ rows, totals, periodHref }: { rows: Analy
           </Tabs.Trigger>
         ))}
       </Tabs.List>
+      {/* The tiles total the whole range (the KPI cards' figures), so say when the chart draws less. */}
+      {rows.length > data.length ? <p className={styles.windowNote}>{`Biểu đồ chỉ vẽ ${data.length} kỳ cuối, từ ${formatDay(data[0].period)}; số trên ô là tổng cả phạm vi.`}</p> : null}
       {/* Not a tab stop of its own: the chart inside is the next one. */}
       <Tabs.Content ref={panel} value={series.key} tabIndex={-1}>{chart}</Tabs.Content>
     </Tabs.Root>

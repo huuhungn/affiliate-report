@@ -35,6 +35,9 @@ const PAGES = [
   { name: "analytics", path: `/analytics/?${RANGE}`, summaries: [ANALYTICS_SUMMARY] },
 ] as const;
 const ORDERS_OF_THE_11TH = /\/orders\/?\?.*start=2026-03-11&end=2026-03-11/;
+// February and March: longer than the 30 periods the chart draws.
+const LONG_RANGE = `account=${KTSA}&account=${KTSB}&start=2026-02-01&end=2026-03-31`;
+const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 const WIDTHS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
@@ -135,9 +138,9 @@ test.describe.serial("KPI tiles switch the trend chart's series", () => {
       await expect(page.getByRole("group", { name: SERIES[0].caption, exact: true })).toBeAttached();
       await expectTarget(chart, true);
       for (const series of SERIES) {
-        // The tile's only digits are its total: money in dong, orders as a count.
+        // The tile's only digits are its total (sign kept): money in dong, orders as a count.
         const text = await tile(tiles, series.tile).innerText();
-        expect(Number(text.replace(/\D/g, "")), series.tile).toBe(summary[series.key]);
+        expect(Number(text.replace(/[^\d-]/g, "")), series.tile).toBe(summary[series.key]);
         expect(text.includes("₫"), series.tile).toBe(series.unit === "money");
       }
     });
@@ -172,6 +175,50 @@ test.describe.serial("KPI tiles switch the trend chart's series", () => {
       await expect(tooltip.locator(".recharts-tooltip-item-value")).toHaveText(["1 đơn"]);
       // The missed-day words belong to actual commission only.
       await expect(tooltip).not.toContainText("Chưa đạt mục tiêu ngày");
+    });
+
+    test(`${entry.name}: GMV and received plot the API's own field for the day`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const analytics = page.waitForResponse((response) => /\/api\/v1\/analytics\?/.test(response.url()));
+      await page.goto(entry.path);
+      const trend = (await (await analytics).json()).trend as Array<Record<string, number | string | null>>;
+      const day = trend.find((row) => row.period === "2026-03-11")!;
+      for (const series of [SERIES[1], SERIES[3]]) {
+        // A fresh page per series: the chart keeps its keyboard position after a switch.
+        await page.goto(entry.path);
+        const { tiles, surface, tooltip } = await openChart(page, entry);
+        await tile(tiles, series.tile).click();
+        await expect(page.getByRole("group", { name: series.caption, exact: true })).toBeAttached();
+        await page.mouse.move(0, 0);
+        await surface.focus();
+        await expect(tooltip).toContainText("09/03/2026");
+        for (const label of ["10/03/2026", "11/03/2026"]) {
+          await page.keyboard.press("ArrowRight");
+          await expect(tooltip).toContainText(label);
+        }
+        await expect(tooltip.locator(".recharts-tooltip-item-name")).toHaveText(series.items);
+        await expect(tooltip.locator(".recharts-tooltip-item-value")).toHaveText([money.format(Number(day[series.key]))]);
+      }
+    });
+
+    test(`${entry.name}: a range longer than the chart says the chart shows only its last periods`, async ({ page }) => {
+      const path = entry.name === "analytics" ? `/analytics/?${LONG_RANGE}` : `/?${LONG_RANGE}`;
+      for (const size of WIDTHS) {
+        await page.setViewportSize(size);
+        const analytics = page.waitForResponse((response) => /\/api\/v1\/analytics\?/.test(response.url()));
+        await page.goto(path);
+        const summary = (await (await analytics).json()).summary as Record<string, number>;
+        const { tiles } = await openChart(page, entry);
+        // 59 days: the chart draws the last 30, from 02/03/2026, while the tiles total the whole range.
+        await expect(page.getByText("Biểu đồ chỉ vẽ 30 kỳ cuối, từ 02/03/2026; số trên ô là tổng cả phạm vi.")).toBeVisible();
+        expect(Number((await tile(tiles, SERIES[0].tile).innerText()).replace(/[^\d-]/g, ""))).toBe(summary.actual_commission);
+        await expect.poll(() => findClippedElements(page), { message: `long range @${size.width}` }).toEqual([]);
+        await expectNoAxeViolations(page, `${entry.name} long range @${size.width}`);
+      }
+      // The short range draws every day, so it says nothing.
+      await page.goto(entry.path);
+      await openChart(page, entry);
+      await expect(page.getByText(/^Biểu đồ chỉ vẽ/)).toHaveCount(0);
     });
 
     test(`${entry.name}: the arrow keys switch tiles and the chart keeps its keyboard period navigation`, async ({ page }) => {
