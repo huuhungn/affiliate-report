@@ -66,7 +66,8 @@ const updateStages: Array<{ key: "check" | "download" | "verify" | "install" | "
   { key: "restart", label: "Khởi động lại", icon: RotateCw, phases: ["restarting", "installed"] },
 ];
 
-const expectedDisconnectPhases: UpdateUiPhase[] = ["verifying", "waiting_for_exit", "installing", "restarting"];
+// A fast update can close the app right after the download, before any later phase is polled.
+const expectedDisconnectPhases: UpdateUiPhase[] = ["downloading", "verifying", "waiting_for_exit", "installing", "restarting"];
 
 function phaseLabel(phase: UpdateUiPhase) {
   return {
