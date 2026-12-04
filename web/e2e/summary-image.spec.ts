@@ -162,6 +162,15 @@ test.describe.serial("summary image", () => {
     for (const leak of [SHOP.name, SHOP.code, NEVER.name, NEVER.code]) expect(withoutNames).not.toContain(leak);
     expect(withoutNames.replace(/Tài khoản (\d)/g, "#")).toBe(withNames.replaceAll(`${SHOP.name} — ${SHOP.code}`, "#").replaceAll(`${NEVER.name} — ${NEVER.code}`, "#"));
     expect(createHash("sha256").update(masked.bytes).digest("hex")).not.toBe(createHash("sha256").update(named.bytes).digest("hex"));
+
+    // No account chosen: the API lists every account, but the card keeps the all-accounts label.
+    await openDashboard(page, `/?${MARCH}`);
+    await hideNames(page).check();
+    await recorded.reset();
+    expectPng((await savePng(page)).bytes);
+    const whole = await recorded.drawn();
+    expect(whole).toContain("Tài khoản: Tất cả tài khoản");
+    for (const leak of [SHOP.name, SHOP.code, NEVER.name, NEVER.code]) expect(whole).not.toContain(leak);
   });
 
   test("the card keeps its light colors on a dark page", async ({ page }) => {

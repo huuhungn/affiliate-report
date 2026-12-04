@@ -121,9 +121,14 @@ test("hiding account names numbers the scope first, then the other warned accoun
   assert.deepEqual({ ...model, scope: model.scope.slice(1), warnings: [] }, { ...shown, scope: shown.scope.slice(1), warnings: [] });
 });
 
-test("hiding names on the whole scope keeps the all-accounts label and numbers warned accounts as they come", () => {
-  const data = warned();
-  const model = card({ analytics: { ...data, filters: { ...data.filters, accounts: [] } } }, true);
+test("hiding names on the whole scope keeps the all-accounts label and numbers warned accounts in the API's order", () => {
+  // With no account chosen the API still lists every permitted account in filters.accounts.
+  const model = card({ analytics: warned(), accountLabels: ["Tất cả tài khoản"], selectedAccounts: [] }, true);
   assert.equal(model.scope[0], "Tài khoản: Tất cả tài khoản");
-  assert.deepEqual(model.warnings.map((line) => line.match(/Tài khoản \d/g)), [["Tài khoản 1"], ["Tài khoản 2"], ["Tài khoản 3"]]);
+  assert.deepEqual(model.warnings.map((line) => line.match(/Tài khoản \d/g)), [["Tài khoản 3"], ["Tài khoản 1"], ["Tài khoản 2"]]);
+});
+
+test("a zero target is no target on the card, as on the dashboard", () => {
+  const target = { monthly_target: 0, achievement: null, remaining_days: 11, required_per_remaining_day: 0, projected_month_end: null };
+  assert.equal(card({ analytics: analytics({ target }) }).target, null);
 });

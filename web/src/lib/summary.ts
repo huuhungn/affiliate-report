@@ -15,6 +15,8 @@ export type SummaryInput = {
   /** Label for one account code, used to name in-scope accounts whose data is missing or old. */
   accountLabel: (account: string) => string;
   analytics: Pick<AnalyticsResponse, "filters" | "summary" | "target" | "data_quality">;
+  /** The page's own account choice; empty means every account, which the API still lists one by one in `filters.accounts`. */
+  selectedAccounts?: readonly string[];
   cancelledCommission?: number | null;
   /** Dòng KPI tháng của phạm vi đang xem; target của một tài khoản nằm ở đây, không ở `analytics.target`. */
   kpi?: Pick<MonthlyKpiRow, "monthly_target" | "target_achievement"> | null;
@@ -80,10 +82,11 @@ export type SummaryCardModel = {
  * total the dashboard shows. `hideAccountNames` swaps every account name for "Tài khoản 1..N" in the
  * order the scope lists them, then in the order the warnings first name the rest.
  */
-export function summaryCardModel({ accountLabels, accountLabel, analytics, kpi }: SummaryInput, format: SummaryFormat, hideAccountNames = false): SummaryCardModel {
+export function summaryCardModel({ accountLabels, accountLabel, analytics, kpi, selectedAccounts }: SummaryInput, format: SummaryFormat, hideAccountNames = false): SummaryCardModel {
   const { filters, summary, data_quality: quality } = analytics;
   const masked = maskedAccountLabel(filters.accounts);
-  const scopeLabels = hideAccountNames && filters.accounts.length ? filters.accounts.map(masked) : accountLabels;
+  // Without the page's choice, mask every listed account rather than risk printing a name.
+  const scopeLabels = hideAccountNames && (selectedAccounts ?? filters.accounts).length ? filters.accounts.map(masked) : accountLabels;
   const model: SummaryCardModel = {
     title: TITLE,
     scope: scopeLines(scopeLabels, filters, format),
@@ -105,12 +108,13 @@ export function summaryCardModel({ accountLabels, accountLabel, analytics, kpi }
       { label: "Đơn hàng", value: format.integer.format(summary.orders) },
       { label: "Đã nhận cuối cùng", value: format.formatMoney(summary.final_received) },
     ],
-    target: goal && {
+    // A zero target is no target on the dashboard either; the text summary keeps its wording.
+    target: goal?.amount ? {
       label: goal.label,
       value: format.formatMoney(goal.amount),
       achievement: goal.achievement == null ? null : `đã đạt ${format.percent(goal.achievement)}`,
       progress: goal.achievement == null ? null : Math.max(0, Math.min(goal.achievement, 1)),
-    },
+    } : null,
     warnings: coverageCaveats(quality, hideAccountNames ? masked : accountLabel, format),
     asOf: `Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`,
   };
