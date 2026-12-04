@@ -235,3 +235,111 @@ test.describe.serial("per-day import coverage", () => {
     await expect(tooltip(page)).not.toContainText("0 ₫");
   });
 });
+
+// PR-C of the v2.5.0 plan: a dashed daily-target step line, and a missed day marked by a glyph and
+// text, judged by the API (target_met) only on fully imported, finished days.
+// Unique per run: every spec shares one e2e database. Each order of the sample is 20,000 of
+// commission. TGTA's file holds the 10th and the 12th (so its 11th is a real 0), TGTB's the 11th
+// and the 12th, and the scope's target is 15,000 + 10,000 a day:
+// 9th and 13th not imported, 10th partial (20,000), 11th covered and missed by 5,000, 12th met.
+const RUN = Date.now().toString(36).toUpperCase();
+const TGTA = `TGTA_${RUN}`;
+const TGTB = `TGTB_${RUN}`;
+const TARGET_RANGE = `account=${TGTA}&account=${TGTB}&start=2026-03-09&end=2026-03-13&month=2026-03`;
+
+async function setDailyTarget(page: Page, account: string, daily: number) {
+  const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "csrf_token")?.value ?? "";
+  const response = await page.request.put(`/api/v1/targets/${account}/2026-03`, {
+    data: { daily_target_commission: daily },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function expectTargetRows(rows: Locator) {
+  await expect(rows.filter({ hasText: "2026-03-11" })).toContainText("Chưa đạt");
+  await expect(rows.filter({ hasText: "2026-03-12" })).toContainText("Đạt");
+  // Not imported and partial days are never judged, even below the target.
+  for (const day of ["2026-03-09", "2026-03-10", "2026-03-13"]) {
+    const row = rows.filter({ hasText: day });
+    await expect(row).toContainText("25.000");
+    await expect(row).not.toContainText("Đạt");
+  }
+}
+
+test.describe.serial("daily target line and missed days", () => {
+  test("set up two accounts with March targets", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const account of [TGTA, TGTB]) {
+      await page.goto("/accounts/");
+      await page.getByLabel("Mã tài khoản").fill(account);
+      await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+      await expect(page.getByText(`Đã tạo tài khoản ${account}.`)).toBeVisible();
+    }
+    for (const [account, days] of [[TGTA, ["10/03/2026", "12/03/2026"]], [TGTB, ["11/03/2026", "12/03/2026"]]] as const) {
+      const file = testInfo.outputPath(`affiliate_orders_${account}.xlsx`);
+      execFileSync(PYTHON, [join(ROOT, "tests", "fixtures", "make_shifted_export.py"), file, ...days]);
+      await page.goto("/imports/");
+      await page.getByLabel("Tài khoản TikTok").selectOption(account);
+      await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(file);
+      await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+      await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+    }
+    await setDailyTarget(page, TGTA, 15000);
+    await setDailyTarget(page, TGTB, 10000);
+  });
+
+  test("dashboard: dashed target line, one missed marker with its shortfall, dd/MM ticks", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/?${TARGET_RANGE}`);
+    const panel = page.locator('details[data-widget-id="trend"]');
+    const legend = panel.getByLabel("Chú giải biểu đồ");
+    await expect(legend).toContainText("Mục tiêu ngày");
+    await expect(legend).toContainText("Chưa đạt");
+    await expect(panel.locator('.recharts-area-curve[stroke-dasharray="6 4"]')).toHaveCount(1);
+    // Only the covered day below the target is marked, never the partial 10th.
+    const missed = panel.locator("[data-missed]");
+    await expect(missed).toHaveCount(1);
+    await expect(missed).toHaveAttribute("data-period", "2026-03-11");
+    const ticks = panel.locator(".recharts-xAxis .recharts-cartesian-axis-tick-value");
+    await expect(ticks.first()).toBeVisible();
+    for (const tick of await ticks.allTextContents()) expect(tick).toMatch(/^\d{2}\/\d{2}$/);
+
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      await openSummary(page, "Xu hướng hoa hồng");
+      await expect(async () => {
+        const { x, y } = await dotCenter(missed);
+        await page.mouse.move(x, y);
+        await expect(tooltip(panel)).toContainText("11/03/2026", { timeout: 1_000 });
+        await expect(tooltip(panel)).toContainText("Chưa đạt mục tiêu ngày (thiếu 5.000 ₫)", { timeout: 1_000 });
+        await expect(tooltip(panel).locator(".recharts-tooltip-item-name")).toHaveText(["Hoa hồng", "Đã nhận", "Mục tiêu ngày"], { timeout: 1_000 });
+      }, `missed-day tooltip @${size.width}`).toPass();
+      await expect.poll(() => findClippedElements(page), { message: `missed-day tooltip @${size.width}` }).toEqual([]);
+    }
+    await expectNoAxeViolations(page, "missed-day tooltip");
+
+    // The screen-reader table says the same in text.
+    const table = panel.locator("table", { has: page.locator("caption", { hasText: ESTIMATE }) });
+    await expect(table.locator("thead")).toContainText("Mục tiêu ngày");
+    await expectTargetRows(table.getByRole("row"));
+  });
+
+  test("analytics: target and result columns; the table scrolls inside its box on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/analytics/?${TARGET_RANGE}`);
+    const openTable = async () => {
+      await openSummary(page, "Mở biểu đồ và bảng dữ liệu theo thời gian");
+      await openSummary(page, "Xem bảng dữ liệu biểu đồ");
+    };
+    await expect(page.getByText("Hoa hồng và dòng tiền theo thời gian")).toBeVisible();
+    await openTable();
+    await expect(page.getByLabel("Chú giải biểu đồ")).toContainText("Mục tiêu ngày");
+    const table = page.getByRole("region", { name: "Bảng dữ liệu xu hướng" });
+    await expect(table.locator("thead")).toContainText("Mục tiêu ngày");
+    await expect(table.locator("thead")).toContainText("Kết quả");
+    await expectTargetRows(table.getByRole("row"));
+
+    await expectNoClipping(page, "analytics target columns", openTable);
+  });
+});

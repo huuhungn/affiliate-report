@@ -49,7 +49,7 @@ async function focusChart(page: Page, summaries: string[]) {
 
 // Focus starts on the first day; each ArrowRight moves one day on.
 async function arrowTo10th(page: Page, tooltip: Locator) {
-  for (const day of ["2026-03-09", "2026-03-10"]) {
+  for (const day of ["09/03/2026", "10/03/2026"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tooltip).toContainText(day);
   }
@@ -76,7 +76,7 @@ test.describe.serial("keyboard period navigation on the trend chart", () => {
       const visited: string[] = [];
       page.on("framenavigated", (frame) => visited.push(frame.url()));
       const { tooltip } = await focusChart(page, entry.summaries);
-      await expect(tooltip).toContainText("2026-03-08 · Chưa nhập");
+      await expect(tooltip).toContainText("08/03/2026 · Chưa nhập");
       await page.keyboard.press("Enter");
       await arrowTo10th(page, tooltip);
       await page.keyboard.press("Enter");
@@ -94,7 +94,7 @@ test.describe.serial("keyboard period navigation on the trend chart", () => {
         await expect(chart).toContainText("Dùng phím mũi tên để chọn ngày, Enter để xem đơn");
         // Keyboard users must see where focus is.
         await expect(surface).toHaveCSS("outline-style", "solid");
-        await expect(tooltip).toContainText("2026-03-08");
+        await expect(tooltip).toContainText("08/03/2026");
         await arrowTo10th(page, tooltip);
         await expect.poll(() => findClippedElements(page), { message: `focused chart @${size.width}` }).toEqual([]);
         const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

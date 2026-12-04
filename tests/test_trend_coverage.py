@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
+import pandas as pd
 from sqlalchemy import update
 
 from affiliate_report.accounts import create_account
@@ -167,6 +168,8 @@ def test_golden_daily_report_targets_are_unchanged():
 NUMERIC = ("orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received")
 NOT_IMPORTED = dict.fromkeys(NUMERIC)
 ZERO = dict.fromkeys(NUMERIC, 0)
+# No target in scope: no daily target and no verdict.
+NO_TARGET = {"daily_target": None, "target_met": None}
 
 
 def mar(day: int) -> date:
@@ -195,10 +198,10 @@ def test_days_inside_an_imported_file_are_zero_and_days_outside_it_are_null():
 
     assert list(trend) == [f"2026-03-0{day}" for day in range(1, 7)]
     for day in ("2026-03-01", "2026-03-06"):
-        assert trend[day] == {"period": day, "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED}
+        assert trend[day] == {"period": day, "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED, **NO_TARGET}
     # The file spans the 2nd to the 5th, so the quiet days in between are real zeros, not gaps.
     for day in ("2026-03-03", "2026-03-04"):
-        assert trend[day] == {"period": day, "coverage": "covered", "missing_accounts": [], **ZERO}
+        assert trend[day] == {"period": day, "coverage": "covered", "missing_accounts": [], **ZERO, **NO_TARGET}
     assert trend["2026-03-02"]["coverage"] == "covered"
     assert trend["2026-03-02"]["orders"] == 1 and trend["2026-03-02"]["actual_commission"] == 20000
 
@@ -248,7 +251,7 @@ def test_today_and_later_are_open_and_keep_their_real_rows():
         "2026-03-10": ("open", []),
         "2026-03-12": ("open", []),
     }
-    assert trend["2026-03-09"] == {"period": "2026-03-09", "coverage": "covered", "missing_accounts": [], **ZERO}
+    assert trend["2026-03-09"] == {"period": "2026-03-09", "coverage": "covered", "missing_accounts": [], **ZERO, **NO_TARGET}
     for day in ("2026-03-10", "2026-03-12"):
         assert trend[day]["orders"] == 1 and trend[day]["actual_commission"] == 20000
     assert result["coverage"]["accounts"] == [{"account": "CHIISTORE", "spans": [{"start": "2026-03-08", "end": "2026-03-09"}]}]
@@ -282,7 +285,7 @@ def test_a_day_with_orders_is_never_shown_as_not_imported():
     assert trend["2026-03-02"]["actual_commission"] == 20000
     # A status filter narrows the values, not what was imported: the day stays covered, with no pending orders.
     pending = _by_period(analytics(e, accounts=["CHIISTORE"], start=mar(1), end=mar(3), statuses=["pending"], today=TODAY))
-    assert pending["2026-03-02"] == {"period": "2026-03-02", "coverage": "covered", "missing_accounts": [], **ZERO}
+    assert pending["2026-03-02"] == {"period": "2026-03-02", "coverage": "covered", "missing_accounts": [], **ZERO, **NO_TARGET}
 
 
 def test_coverage_stays_inside_the_scope_and_forgets_an_undone_file():
@@ -340,5 +343,78 @@ def test_api_returns_null_for_not_imported_days_and_hides_other_accounts(tmp_pat
     for params in (march, {**march, "account": "ALL"}, {**march, "account": "CHIISTORE"}):
         response = client.get("/api/v1/analytics", params=params)
         first = response.json()["trend"][0]
-        assert first == {"period": "2026-03-01", "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED}
+        assert first == {"period": "2026-03-01", "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED, **NO_TARGET}
         assert "EMLINHNOIY" not in response.text and "THAOBRA" not in response.text
+
+
+# --- Daily target on the dense day trend ------------------------------------------------------
+
+
+def _day_targets(result: dict) -> dict[str, int | None]:
+    return {row["period"]: row["daily_target"] for row in result["trend"]}
+
+
+def _report_targets(e, **filters) -> dict[str, int | None]:
+    """daily_report's scope (ALL) target per day, the source the day trend must agree with."""
+    report = daily_report(e, start=TARGET_START, end=TARGET_END, **filters)
+    return {row.day: None if row.daily_target is pd.NA else int(row.daily_target) for row in report.itertuples() if row.account == "ALL"}
+
+
+def test_day_rows_carry_the_scope_target_and_step_at_the_month_boundary():
+    e = _target_engine()
+    february = [f"2026-02-{day}" for day in (26, 27, 28)]
+    march = [f"2026-03-0{day}" for day in (1, 2, 3)]
+    cases = {
+        # Full scope: the ALL target of each month.
+        "full_scope": ({}, {**dict.fromkeys(february, 20000), **dict.fromkeys(march, 30000)}),
+        # A subset sums its accounts' targets; EMLINHNOIY has none for February, so neither has the subset.
+        "subset": ({"accounts": ["CHIISTORE", "EMLINHNOIY"]}, {**dict.fromkeys(february, None), **dict.fromkeys(march, 25000)}),
+        "single_account": ({"accounts": ["THAOBRA"]}, {**dict.fromkeys(february, None), **dict.fromkeys(march, 5000)}),
+        # A status filter narrows the commission, so no target is comparable with it.
+        "status_filter": ({"statuses": ["settled"]}, dict.fromkeys(february + march, None)),
+    }
+
+    for name, (filters, expected) in cases.items():
+        targets = _day_targets(analytics(e, start=TARGET_START, end=TARGET_END, today=TODAY, **filters))
+        assert targets == expected, name
+        # Same rule as daily_report: every day it reports has the trend's target.
+        assert {day: targets[day] for day in _report_targets(e, **filters)} == _report_targets(e, **filters), name
+
+
+def _verdicts(result: dict) -> list[tuple[str, str, int | None, bool | None]]:
+    return [(row["period"], row["coverage"], row["daily_target"], row["target_met"]) for row in result["trend"]]
+
+
+def test_target_met_is_judged_only_on_finished_fully_imported_days_with_a_target():
+    e = engine()
+    # One order is 20,000 of commission. CHIISTORE's file spans the 2nd to the 4th, so the 3rd is a real 0.
+    _batch(e, "chii", "CHIISTORE", "02/03/2026", "04/03/2026")
+    _batch(e, "emlinh", "EMLINHNOIY", "02/03/2026")
+    _batch(e, "thao", "THAOBRA", "02/03/2026", "03/03/2026")
+    _batch(e, "anna", "ANNA", "02/03/2026")
+    with e.begin() as conn:
+        conn.execute(monthly_targets.insert(), [
+            {"account": "CHIISTORE", "month": date(2026, 3, 1), "daily_target_commission": 20000},
+            {"account": "EMLINHNOIY", "month": date(2026, 3, 1), "daily_target_commission": 5000},
+            {"account": "THAOBRA", "month": date(2026, 3, 1), "daily_target_commission": 0},
+        ])
+
+    # Actual equal to the target is met; a covered 0 is missed; not imported and today (open) are not judged.
+    assert _verdicts(analytics(e, accounts=["CHIISTORE"], start=mar(1), end=mar(5), today=mar(4))) == [
+        ("2026-03-01", "not_imported", 20000, None),
+        ("2026-03-02", "covered", 20000, True),
+        ("2026-03-03", "covered", 20000, False),
+        ("2026-03-04", "open", 20000, None),
+    ]
+    # A partial day is below the target only because an account is missing, so it is not judged either.
+    assert _verdicts(analytics(e, accounts=["CHIISTORE", "EMLINHNOIY"], start=mar(1), end=mar(3), today=TODAY)) == [
+        ("2026-03-01", "not_imported", 25000, None),
+        ("2026-03-02", "covered", 25000, True),
+        ("2026-03-03", "partial", 25000, None),
+    ]
+    # A target of 0 or no target at all gives no verdict.
+    assert _verdicts(analytics(e, accounts=["THAOBRA"], start=mar(2), end=mar(3), today=TODAY)) == [
+        ("2026-03-02", "covered", 0, None),
+        ("2026-03-03", "covered", 0, None),
+    ]
+    assert _verdicts(analytics(e, accounts=["ANNA"], start=mar(2), end=mar(2), today=TODAY)) == [("2026-03-02", "covered", None, None)]

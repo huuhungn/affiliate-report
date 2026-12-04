@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_WINDOW, coverageText, hasCoverageGaps, isIsolated, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_WINDOW, coverageText, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -43,4 +43,18 @@ test("coverage text never reads a missing day as covered", () => {
   assert.equal(coverageText({}), "Đủ");
   assert.equal(hasCoverageGaps([{ coverage: "covered" }, { coverage: "open" }, {}]), false);
   assert.equal(hasCoverageGaps([{ coverage: "covered" }, { coverage: "partial" }]), true);
+});
+
+test("the result column maps the API's target_met to text and never judges a day itself", () => {
+  assert.equal(targetResultText({ target_met: true }), "Đạt");
+  assert.equal(targetResultText({ target_met: false }), "Chưa đạt");
+  // Partial, not-imported, open and no-target days come with null; week and month rows without the field.
+  assert.equal(targetResultText({ target_met: null }), "—");
+  assert.equal(targetResultText({}), "—");
+});
+
+test("target series, legend and columns show only when some row has a daily target", () => {
+  assert.equal(hasDailyTarget([{ daily_target: null }, {}]), false);
+  assert.equal(hasDailyTarget([]), false);
+  assert.equal(hasDailyTarget([{ daily_target: null }, { daily_target: 0 }]), true);
 });
