@@ -104,6 +104,64 @@ def test_golden_day_rows_keep_their_values_and_still_add_up_to_the_summary():
     assert sum(commission) == day["summary"]["actual_commission"] == 85000
 
 
+# --- Daily targets: daily_report's per-day target must not move ------------------------------
+
+# Crosses February into March, so every scope's target steps at the month boundary.
+TARGET_START, TARGET_END = date(2026, 2, 26), date(2026, 3, 3)
+
+
+def _target_engine():
+    """Three accounts; EMLINHNOIY has no February target, so a subset with it has none either."""
+    e = engine()
+    for account in ("CHIISTORE", "EMLINHNOIY", "THAOBRA"):
+        create_account(e, account)
+    import_rows(e, filename="t-chii.xlsx", file_bytes=b"t-chii", account="CHIISTORE", rows=[
+        raw_row(order="C1", sku="S1", account="CHIISTORE", order_date="27/02/2026 08:00:00"),
+        raw_row(order="C2", sku="S1", account="CHIISTORE", gmv="50.000", commission="5.000", order_date="01/03/2026 09:00:00"),
+        raw_row(order="C2", sku="S2", account="CHIISTORE", status="Không đủ điều kiện", order_date="01/03/2026 09:30:00"),
+        raw_row(order="C3", sku="S1", account="CHIISTORE", status="Đang chờ", settlement_date="", order_date="02/03/2026 10:00:00"),
+    ])
+    import_rows(e, filename="t-emlinh.xlsx", file_bytes=b"t-emlinh", account="EMLINHNOIY", rows=[
+        raw_row(order="E1", sku="S1", account="EMLINHNOIY", order_date="28/02/2026 11:00:00"),
+        raw_row(order="E2", sku="S1", account="EMLINHNOIY", gmv="200.000", commission="20.000", order_date="02/03/2026 11:00:00"),
+    ])
+    import_rows(e, filename="t-thao.xlsx", file_bytes=b"t-thao", account="THAOBRA", rows=[
+        raw_row(order="T1", sku="S1", account="THAOBRA", order_date="01/03/2026 12:00:00"),
+    ])
+    with e.begin() as conn:
+        conn.execute(update(import_batches).values(created_at=IMPORTED_AT))
+        conn.execute(monthly_targets.insert(), [
+            {"account": "ALL", "month": date(2026, 2, 1), "daily_target_commission": 20000},
+            {"account": "ALL", "month": date(2026, 3, 1), "daily_target_commission": 30000},
+            {"account": "CHIISTORE", "month": date(2026, 2, 1), "daily_target_commission": 8000},
+            {"account": "CHIISTORE", "month": date(2026, 3, 1), "daily_target_commission": 10000},
+            {"account": "EMLINHNOIY", "month": date(2026, 3, 1), "daily_target_commission": 15000},
+            {"account": "THAOBRA", "month": date(2026, 3, 1), "daily_target_commission": 5000},
+        ])
+    return e
+
+
+def _daily_report_frames(e) -> dict:
+    def frame(**filters):
+        return json.loads(daily_report(e, start=TARGET_START, end=TARGET_END, **filters).to_json(orient="records"))
+
+    return {
+        "full_scope": frame(),
+        "subset": frame(accounts=["CHIISTORE", "EMLINHNOIY"]),
+        "single_account": frame(accounts=["THAOBRA"]),
+        "status_filter": frame(statuses=["settled"]),
+    }
+
+
+# Captured from main (8ea07c5) with _daily_report_frames, before daily_report's target lookup moved
+# into _daily_target_resolver: every per-day target and achievement must stay as it was.
+DAILY_TARGET_GOLDEN = json.loads((Path(__file__).parent / "fixtures" / "daily_target_golden.json").read_text(encoding="utf-8"))
+
+
+def test_golden_daily_report_targets_are_unchanged():
+    assert _daily_report_frames(_target_engine()) == DAILY_TARGET_GOLDEN
+
+
 # --- Per-day import coverage of the day trend -------------------------------------------------
 
 NUMERIC = ("orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received")
