@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui";
 import { errorMessage } from "@/lib/format";
 import styles from "./saved-views.module.css";
 
-const ARRAY_FILTERS = new Set(["account", "status"]);
+const ARRAY_FILTERS = new Set(["account", "status", "product_id", "shop_id"]);
 const NUMBER_FILTERS = new Set(["size", "top"]);
 const COMMON_FILTERS = ["account", "status", "start", "end", "month"];
 
@@ -131,7 +131,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
 
 function captureFilters(params: URLSearchParams, route: SavedViewRoute): Record<string, unknown> {
   const output: Record<string, unknown> = { schema: 1 };
-  const allowed = new Set([...COMMON_FILTERS, ...(route === "orders" ? ["search", "sort", "direction", "size"] : route === "analytics" ? ["group_by", "top"] : [])]);
+  const allowed = new Set([...COMMON_FILTERS, ...(route === "orders" ? ["search", "sort", "direction", "size", "product_id", "shop_id"] : route === "analytics" ? ["group_by", "top"] : [])]);
   const keys = new Set(Array.from(params.keys()).filter((key) => allowed.has(key)));
   for (const key of keys) {
     if (ARRAY_FILTERS.has(key)) output[key] = params.getAll(key);

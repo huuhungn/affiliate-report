@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Columns3, Download, FileDown, PackageSearch } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns3, Download, FileDown, PackageSearch, X } from "lucide-react";
 import { DataRange, OrderRow, OrderVersionRow, PageResponse, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
@@ -105,13 +105,15 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
   const { data, error, loading } = useApi<PageResponse<OrderRow> & { data_range: DataRange | null }>(
-    `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.page, filters.size, filters.sort, filters.direction])}`,
+    `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
       statuses: filters.statuses,
       start: filters.start,
       end: filters.end,
       search: filters.search,
+      productIds: filters.productIds,
+      shopIds: filters.shopIds,
       limit: filters.size,
       offset: (filters.page - 1) * filters.size,
       sort: filters.sort || undefined,
@@ -123,6 +125,15 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   function navigate(changes: Record<string, string | null>) {
     const query = new URLSearchParams(searchParams.toString());
     Object.entries(changes).forEach(([key, value]) => (value === null ? query.delete(key) : query.set(key, value)));
+    router.push(`${pathname}?${query.toString()}`);
+  }
+
+  function removeIdFilter(key: "product_id" | "shop_id", id: string) {
+    const query = new URLSearchParams(searchParams.toString());
+    const kept = query.getAll(key).filter((value) => value.trim() !== id);
+    query.delete(key);
+    kept.forEach((value) => query.append(key, value));
+    query.set("page", "1");
     router.push(`${pathname}?${query.toString()}`);
   }
 
@@ -159,7 +170,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         </div>
         <div className={styles.headingActions}>
           {total ? (
-            <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search })}>
+            <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds })}>
               <Download size={17} aria-hidden="true" />
               Xuất Excel
             </a>
@@ -184,6 +195,15 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <span className={styles.toolbarLabel}>Phạm vi</span>
           <div className={styles.chipList}>
             {filterSummary(filters).map((item) => <span className={styles.chip} key={item}>{item}</span>)}
+            {[
+              ...filters.productIds.map((id) => ({ key: "product_id" as const, id, label: "Sản phẩm" })),
+              ...filters.shopIds.map((id) => ({ key: "shop_id" as const, id, label: "Cửa hàng" })),
+            ].map(({ key, id, label }) => (
+              <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${id}`} onClick={() => removeIdFilter(key, id)}>
+                {label} {id}
+                <X size={14} aria-hidden="true" />
+              </button>
+            ))}
           </div>
         </div>
         <div className={styles.toolbarActions}>

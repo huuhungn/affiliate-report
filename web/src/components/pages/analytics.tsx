@@ -49,14 +49,11 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
   const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses });
   const trendState = trendWindowState(data.trend);
   const neverImported = (data.coverage?.never_imported ?? []).map(directory.label).join(", ");
-  // Order search matches product and shop names (reports.SEARCH_COLUMNS), so a name opens its own
-  // orders. shortcut: it is a case-insensitive substring match over order id, SKU id, product and
-  // shop name, so the list can also hold a longer name containing this one, a product named after
-  // this shop, or another product id with the same title; add exact product_id/shop_id order
-  // filters if those ever matter.
-  // "unknown" is reports._dimension's placeholder for a missing name, which search cannot find.
-  // Content rows get no link: order search does not look at content_id.
-  const nameHref = (row: AnalyticsDimensionRow) => (row.label === "unknown" ? undefined : rowOrdersHref(filters, { search: row.label }));
+  // Product and shop rows open their orders by exact id, so a longer name containing this one or a
+  // product named after this shop stays out of the list.
+  // "unknown" is reports._dimension's placeholder for a missing id, which no order filter can match.
+  // Content rows get no link: the orders list has no content_id filter.
+  const idHref = (key: "product_id" | "shop_id") => (row: AnalyticsDimensionRow) => (row.id === "unknown" ? undefined : rowOrdersHref(filters, { [key]: row.id }));
 
   return (
     <div className={styles.page}>
@@ -131,8 +128,8 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </Tabs.Content>
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
-          <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={nameHref} />
-          <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={nameHref} />
+          <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={idHref("product_id")} />
+          <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
           {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
               được; title cho phép xem đủ khi ô bị cắt; labelPrefix + footnote nói rõ đó là MÃ,
               không phải chọn nhầm hiển thị lỗi, và chỉ người dùng tra được ở đâu. */}

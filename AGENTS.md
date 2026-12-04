@@ -156,6 +156,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
 - `kpi-help.spec.ts` — KPI "how calculated" triggers and one open popover each on the pulse rail, pace list and analytics rail (1440/1024/768/390/320 px)
 - `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages (1440/1024/768/390/320 px)
+- `id-filter-links.spec.ts` — removable product and shop id chips on the orders toolbar, including a 19-digit id, plus axe (1440/1024/768/390/320 px)
 
 Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
 thì phải tự quét trạng thái đó.

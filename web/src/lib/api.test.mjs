@@ -93,7 +93,7 @@ test("trend period links open the orders page for exactly that day, week or mont
   assert.equal(periodOrdersHref("2028-02", "month"), "/orders?month=2028-02&start=2028-02-01&end=2028-02-29");
 });
 
-test("ranked row links keep the date scope and narrow the orders to that account, status or name", () => {
+test("ranked row links keep the date scope and narrow the orders to that account or status", () => {
   const scope = { month: "2026-03", start: "2026-03-01", end: "2026-03-31", accounts: ["CHIISTORE", "EMLINH"], statuses: ["settled", "pending"] };
   assert.equal(
     rowOrdersHref(scope, { account: "EMLINH" }),
@@ -103,8 +103,16 @@ test("ranked row links keep the date scope and narrow the orders to that account
     rowOrdersHref(scope, { status: "pending" }),
     "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&account=CHIISTORE&account=EMLINH&status=pending",
   );
-  const name = "Set 2+1 & quà 100% #cotton";
-  const href = rowOrdersHref({ ...scope, accounts: [], statuses: [] }, { search: name });
-  assert.equal(href, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&search=Set+2%2B1+%26+qu%C3%A0+100%25+%23cotton");
-  assert.equal(new URLSearchParams(href.split("?")[1]).get("search"), name);
+});
+
+test("product and shop rows link to their orders by exact id, not by name", () => {
+  const scope = { month: "2026-03", start: "2026-03-01", end: "2026-03-31", accounts: ["CHIISTORE"], statuses: [] };
+  assert.equal(
+    rowOrdersHref(scope, { product_id: "1729384756" }),
+    "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&account=CHIISTORE&product_id=1729384756",
+  );
+  const id = "Set 2+1 & quà 100% #cotton";
+  const shop = rowOrdersHref({ ...scope, accounts: [] }, { shop_id: id });
+  assert.equal(shop, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&shop_id=Set+2%2B1+%26+qu%C3%A0+100%25+%23cotton");
+  assert.equal(new URLSearchParams(shop.split("?")[1]).get("shop_id"), id);
 });

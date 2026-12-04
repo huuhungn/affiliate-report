@@ -52,7 +52,7 @@ def _like_needle(search: str) -> str:
     return f"%{escaped}%"
 
 
-def _current_filters(accounts=None, start=None, end=None, statuses=None, search=None) -> list:
+def _current_filters(accounts=None, start=None, end=None, statuses=None, search=None, product_ids=None, shop_ids=None) -> list:
     clauses = [order_line_versions.c.is_current.is_(True)]
     if accounts is not None:
         clauses.append(order_line_versions.c.account.in_(accounts))
@@ -65,6 +65,11 @@ def _current_filters(accounts=None, start=None, end=None, statuses=None, search=
     if search:
         needle = _like_needle(search)
         clauses.append(or_(*(column.ilike(needle, escape="\\") for column in SEARCH_COLUMNS)))
+    # Exact ids, unlike the substring search: a product named after another one is not included.
+    if product_ids:
+        clauses.append(order_line_versions.c.product_id.in_(product_ids))
+    if shop_ids:
+        clauses.append(order_line_versions.c.shop_id.in_(shop_ids))
     return clauses
 
 
@@ -152,14 +157,16 @@ def _coverage_gaps(spans: list[tuple[date, date]], start: date, end: date) -> li
     return gaps
 
 
-def data_range(engine: Engine, accounts: list[str], statuses=None, search=None) -> dict[str, str | None]:
+def data_range(engine: Engine, accounts: list[str], statuses=None, search=None, product_ids=None, shop_ids=None) -> dict[str, str | None]:
     """First and last order day of the current rows for the scope, ignoring the date filter.
 
     Lets the UI point at where imported data lives when the viewed date range is empty.
     `accounts` is required (no "all accounts" default): callers pass the authorized list.
     """
     order_date = order_line_versions.c.order_date
-    stmt = select(func.min(order_date), func.max(order_date)).where(*_current_filters(accounts, statuses=statuses, search=search))
+    stmt = select(func.min(order_date), func.max(order_date)).where(
+        *_current_filters(accounts, statuses=statuses, search=search, product_ids=product_ids, shop_ids=shop_ids)
+    )
     with engine.connect() as conn:
         first, last = conn.execute(stmt).one()
     return {
@@ -302,10 +309,10 @@ def _order_by(sort: str | None, direction: str):
     return (ordered.nulls_last(), order_line_versions.c.id.asc())
 
 
-def orders(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None, limit=None, offset=0, sort=None, direction="desc") -> pd.DataFrame:
+def orders(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None, limit=None, offset=0, sort=None, direction="desc", product_ids=None, shop_ids=None) -> pd.DataFrame:
     stmt = (
         select(*ORDER_ROW_COLUMNS)
-        .where(*_current_filters(accounts, start, end, statuses, search))
+        .where(*_current_filters(accounts, start, end, statuses, search, product_ids, shop_ids))
         .order_by(*_order_by(sort, direction))
     )
     if limit is not None:
@@ -317,9 +324,9 @@ def orders(engine: Engine, accounts=None, start=None, end=None, statuses=None, s
     return _with_actuals(df)[ORDER_COLUMNS]
 
 
-def count_orders(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None) -> int:
+def count_orders(engine: Engine, accounts=None, start=None, end=None, statuses=None, search=None, product_ids=None, shop_ids=None) -> int:
     stmt = select(func.count()).select_from(order_line_versions).where(
-        *_current_filters(accounts, start, end, statuses, search)
+        *_current_filters(accounts, start, end, statuses, search, product_ids, shop_ids)
     )
     with engine.connect() as conn:
         return int(conn.execute(stmt).scalar_one())

@@ -740,7 +740,7 @@ export function periodOrdersHref(
 /** Orders page link for one ranked row: keeps the date, account and status scope, then narrows it to that row. */
 export function rowOrdersHref(
   scope: { month: string; start: string; end: string; accounts: string[]; statuses: string[] },
-  row: { account?: string; status?: string; search?: string },
+  row: { account?: string; status?: string; product_id?: string; shop_id?: string },
 ) {
   return `/orders${queryString({
     month: scope.month,
@@ -748,7 +748,8 @@ export function rowOrdersHref(
     end: scope.end,
     account: row.account ? [row.account] : scope.accounts,
     status: row.status ? [row.status] : scope.statuses,
-    search: row.search,
+    product_id: row.product_id,
+    shop_id: row.shop_id,
   })}`;
 }
 
@@ -760,7 +761,10 @@ export type ReportFilters = {
   month?: string;
 };
 
-function reportQuery(filters: ReportFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: string } = {}) {
+/** Exact product and shop ids for the orders list and its export. */
+export type OrderIdFilters = { productIds?: string[]; shopIds?: string[] };
+
+function reportQuery(filters: ReportFilters & OrderIdFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: string } = {}) {
   return queryString({
     account: filters.accounts,
     status: filters.statuses,
@@ -768,6 +772,8 @@ function reportQuery(filters: ReportFilters & { search?: string; limit?: number;
     end: filters.end,
     month: filters.month,
     search: filters.search,
+    product_id: filters.productIds,
+    shop_id: filters.shopIds,
     limit: filters.limit,
     offset: filters.offset,
     sort: filters.sort,
@@ -865,11 +871,11 @@ export async function loadAnalytics(filters: ReportFilters) {
   return request<AnalyticsResponse>(`/api/v1/analytics${reportQuery(filters)}`);
 }
 
-export async function loadOrders(filters: ReportFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
+export async function loadOrders(filters: ReportFilters & OrderIdFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
   return request<PageResponse<OrderRow> & { data_range: DataRange | null }>(`/api/v1/orders${reportQuery(filters)}`);
 }
 
-export function ordersExportUrl(filters: ReportFilters & { search?: string }) {
+export function ordersExportUrl(filters: ReportFilters & OrderIdFilters & { search?: string }) {
   return `${apiUrl()}/api/v1/orders/export.xlsx${reportQuery(filters)}`;
 }
 
