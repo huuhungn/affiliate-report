@@ -885,8 +885,21 @@ export async function loadAnalytics(filters: ReportFilters) {
   return request<AnalyticsResponse>(`/api/v1/analytics${reportQuery(filters)}`);
 }
 
+// Sums over every line of the filter, not one page. The API applies the KPI rule; the page only formats them.
+export type OrderTotals = {
+  actual_commission: number;
+  actual_gmv: number;
+  units_sold: number;
+  ineligible_lines: number;
+};
+
 export async function loadOrders(filters: ReportFilters & OrderIdFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
-  return request<PageResponse<OrderRow> & { data_range: DataRange | null }>(`/api/v1/orders${reportQuery(filters)}`);
+  return request<PageResponse<OrderRow> & { data_range: DataRange | null; totals: OrderTotals }>(`/api/v1/orders${reportQuery(filters)}`);
+}
+
+// Distinct order ids of the filter, newest first; `ids` stops at `limit` while `total` counts them all.
+export async function loadOrderIds(filters: ReportFilters & OrderIdFilters & { search?: string }) {
+  return request<{ ids: string[]; total: number; limit: number }>(`/api/v1/orders/ids${reportQuery(filters)}`);
 }
 
 export function ordersExportUrl(filters: ReportFilters & OrderIdFilters & { search?: string }) {

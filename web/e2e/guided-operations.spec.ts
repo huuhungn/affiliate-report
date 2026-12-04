@@ -281,6 +281,7 @@ test("orders và targets đổi composition theo desktop/mobile thay vì co nh�
       total: 1,
       limit: 100,
       offset: 0,
+      totals: { actual_commission: 50000, actual_gmv: 500000, units_sold: 2, ineligible_lines: 0 },
     },
   }));
   await page.route("**/api/v1/targets**", (route) => route.fulfill({

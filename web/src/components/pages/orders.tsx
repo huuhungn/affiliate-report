@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Columns3, Download, FileDown, PackageSearch, X } from "lucide-react";
-import { DataRange, OrderRow, OrderVersionRow, PageResponse, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
+import { ChevronLeft, ChevronRight, Columns3, Copy, Download, FileDown, PackageSearch, X } from "lucide-react";
+import { OrderRow, OrderTotals, OrderVersionRow, loadOrderIds, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
 import { DataRangeHint } from "@/components/data-range-hint";
 import { Notice, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
+import { copyText } from "@/lib/clipboard";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -104,7 +105,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading } = useApi<PageResponse<OrderRow> & { data_range: DataRange | null }>(
+  const { data, error, loading } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -159,6 +160,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const page = Math.min(filters.page, totalPages);
   const startRow = total ? data.offset + 1 : 0;
   const endRow = Math.min(data.offset + orders.length, total);
+  const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds };
 
   return (
     <section className={`${styles.page} orders-workflow-page`}>
@@ -166,11 +168,12 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         <div>
           <p className="section-label">Danh sách đơn hàng</p>
           <h2>{integer.format(total)} đơn trong bộ lọc</h2>
+          {total ? <FilterTotals totals={data.totals} /> : null}
           <p className="subtle">Dòng {integer.format(startRow)}–{integer.format(endRow)} · Trang {integer.format(page)}/{integer.format(totalPages)}</p>
         </div>
         <div className={styles.headingActions}>
           {total ? (
-            <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds })}>
+            <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl(scope)}>
               <Download size={17} aria-hidden="true" />
               Xuất Excel
             </a>
@@ -185,6 +188,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
               <small className={styles.exportReason} id="orders-export-reason">Không có đơn trong bộ lọc để xuất.</small>
             </>
           )}
+          <CopyOrderIds scope={scope} empty={!total} />
         </div>
       </div>
 
@@ -287,6 +291,76 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)), size: String(filters.size) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={17} aria-hidden="true" /></button>
       </nav>
     </section>
+  );
+}
+
+function FilterTotals({ totals }: { totals: OrderTotals }) {
+  return (
+    <dl className={styles.totals} data-testid="orders-totals">
+      <div><dt>Hoa hồng thực tế</dt><dd>{formatMoney(totals.actual_commission)}</dd></div>
+      <div><dt>GMV thực tế</dt><dd>{formatMoney(totals.actual_gmv)}</dd></div>
+      <div><dt>SL bán</dt><dd>{integer.format(totals.units_sold)}</dd></div>
+      <div data-tone={totals.ineligible_lines ? "warning" : undefined}><dt>Không đủ điều kiện</dt><dd>{integer.format(totals.ineligible_lines)} đơn</dd></div>
+    </dl>
+  );
+}
+
+type CopyResult = { tone: "success" | "danger"; message: string; fallback?: string };
+
+function CopyOrderIds({ scope, empty }: { scope: Parameters<typeof loadOrderIds>[0]; empty: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CopyResult | null>(null);
+
+  async function copy(button: HTMLButtonElement) {
+    if (empty || busy) return;
+    setBusy(true);
+    // Cleared first so copying the same list again is announced again.
+    setResult(null);
+    try {
+      const { ids, total, limit } = await loadOrderIds(scope);
+      if (!ids.length) {
+        setResult({ tone: "danger", message: "Các dòng trong bộ lọc chưa có mã đơn để sao chép." });
+        return;
+      }
+      const text = ids.join("\n");
+      const cap = total > ids.length ? ` Bộ lọc có ${integer.format(total)} mã, danh sách dừng ở ${integer.format(limit)} mã mới nhất.` : "";
+      setResult(await copyText(text, button)
+        ? { tone: "success", message: `Đã sao chép ${integer.format(ids.length)} mã đơn, mỗi mã một dòng.${cap}` }
+        : { tone: "danger", message: `Không tự sao chép được. Hãy chọn danh sách dưới đây rồi sao chép.${cap}`, fallback: text });
+    } catch (reason) {
+      setResult({ tone: "danger", message: errorMessage(reason, "Không tải được mã đơn để sao chép.") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {/* Same as the empty export: aria-disabled keeps it focusable so the reason can be heard. */}
+      <button
+        className={styles.secondaryAction}
+        type="button"
+        aria-disabled={empty ? "true" : undefined}
+        aria-describedby={empty ? "orders-copy-reason" : undefined}
+        aria-busy={busy || undefined}
+        onClick={(event) => void copy(event.currentTarget)}
+      >
+        <Copy size={16} aria-hidden="true" />
+        Sao chép mã đơn
+      </button>
+      {empty ? <small className={styles.exportReason} id="orders-copy-reason">Không có đơn trong bộ lọc để sao chép mã.</small> : null}
+      <span className={styles.copyStatus} role="status" data-tone={result?.tone}>{result?.message ?? ""}</span>
+      {result?.fallback ? (
+        <textarea
+          className={styles.copyFallback}
+          readOnly
+          rows={Math.min(result.fallback.split("\n").length, 6)}
+          value={result.fallback}
+          aria-label="Mã đơn để tự sao chép"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      ) : null}
+    </>
   );
 }
 
