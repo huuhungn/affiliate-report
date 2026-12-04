@@ -14,11 +14,14 @@ const RUN = Date.now().toString(36).toUpperCase();
 const ACCOUNT = `OTOTAL_${RUN}`;
 const RANGE = `account=${ACCOUNT}&start=2026-03-01&end=2026-03-31&month=2026-03`;
 const EMPTY = `account=${ACCOUNT}&start=2026-12-01&end=2026-12-31&month=2026-12`;
-// 502 one-line orders BULK-O0001..BULK-O0502 at the same time, every fifth one ineligible; each
-// line is 100.000 GMV, 20.000 commission and one unit (tests/fixtures/make_many_orders_export.py).
+// 502 one-line orders BULK-O0001..BULK-O0502, each a second newer than the one before, every fifth
+// one ineligible; each line is 100.000 GMV, 20.000 commission and one unit
+// (tests/fixtures/make_many_orders_export.py).
 const ORDERS = 502;
 const ELIGIBLE = ORDERS - Math.floor(ORDERS / 5);
 const bulkId = (n: number) => `BULK-O${String(n).padStart(4, "0")}`;
+// The cap keeps the newest 500: BULK-O0502 down to BULK-O0003.
+const NEWEST_500 = Array.from({ length: 500 }, (_, index) => bulkId(ORDERS - index)).join("\n");
 const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 const CAPPED = "Đã sao chép 500 mã đơn, mỗi mã một dòng. Bộ lọc có 502 mã, danh sách dừng ở 500 mã mới nhất.";
 const FAILED = "Không tự sao chép được. Hãy chọn danh sách dưới đây rồi sao chép. Bộ lọc có 502 mã, danh sách dừng ở 500 mã mới nhất.";
@@ -38,6 +41,30 @@ function copyButton(page: Page) {
 /** The clipboard as written: the Windows clipboard hands newlines back as CRLF. */
 async function clipboardText(page: Page) {
   return (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
+}
+
+/** Neither the clipboard API nor execCommand works (an http LAN address on some browsers). */
+async function breakClipboard(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("blocked")) } });
+    document.execCommand = () => false;
+  });
+}
+
+/** Records every copy the page attempts, so a check does not depend on the clipboard other workers share. */
+async function recordCopies(page: Page) {
+  await page.addInitScript(() => {
+    const copies: string[] = [];
+    (window as unknown as { __copies: string[] }).__copies = copies;
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text: string) => { copies.push(text); return write(text); };
+    const exec = document.execCommand.bind(document);
+    document.execCommand = (command: string, ...rest: [boolean?, string?]) => {
+      if (command === "copy") copies.push("execCommand");
+      return exec(command, ...rest);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { __copies: string[] }).__copies);
 }
 
 async function expectNoAxeViolations(page: Page) {
@@ -100,11 +127,12 @@ test.describe.serial("orders filter totals and copyable order ids", () => {
     await copyButton(page).click();
     await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toHaveText(CAPPED);
     expect(ids).toHaveLength(1);
-    expect(await clipboardText(page)).toBe(Array.from({ length: 500 }, (_, index) => bulkId(index + 1)).join("\n"));
+    expect(await clipboardText(page)).toBe(NEWEST_500);
   });
 
   test("a narrower filter copies exactly its ids without the cap note", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    const copies = await recordCopies(page);
     await page.goto(`/orders/?${RANGE}&search=BULK-O000`);
     await expect(page.getByRole("heading", { level: 2 })).toHaveText("9 đơn trong bộ lọc");
     // BULK-O0005 is the ineligible one.
@@ -112,12 +140,13 @@ test.describe.serial("orders filter totals and copyable order ids", () => {
     await expect(totalValue(page, "SL bán")).toHaveText("9");
     await copyButton(page).click();
     await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toHaveText("Đã sao chép 9 mã đơn, mỗi mã một dòng.");
-    expect(await clipboardText(page)).toBe(Array.from({ length: 9 }, (_, index) => bulkId(index + 1)).join("\n"));
+    expect(await copies()).toEqual([Array.from({ length: 9 }, (_, index) => bulkId(9 - index)).join("\n")]);
   });
 
   test("an empty filter keeps the copy button focusable, explains it and copies nothing", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const ids = idRequests(page);
+    const copies = await recordCopies(page);
     await page.goto(`/orders/?${EMPTY}`);
     const heading = page.getByRole("heading", { level: 2 });
     await expect(heading).toHaveText("0 đơn trong bộ lọc");
@@ -131,15 +160,33 @@ test.describe.serial("orders filter totals and copyable order ids", () => {
     await expect(page.getByRole("button", { name: "Xuất Excel", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(button).toBeFocused();
-    await page.evaluate(() => navigator.clipboard.writeText("untouched"));
     await page.keyboard.press("Enter");
     await page.keyboard.press("Space");
     // force: Playwright treats aria-disabled as disabled and would otherwise wait instead of clicking.
     await button.click({ force: true });
+    // Give a late (awaited) copy a moment to show up instead of asserting right after the clicks.
     await page.waitForTimeout(500);
     expect(ids).toEqual([]);
+    expect(await copies()).toEqual([]);
     await expect(button).toBeFocused();
-    expect(await clipboardText(page)).toBe("untouched");
+  });
+
+  test("a copy result never stays on screen for another filter", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await breakClipboard(page);
+    const fallback = page.getByRole("textbox", { name: "Mã đơn để tự sao chép" });
+    // Open the shop scope first so the page has it cached, then drop the chip (a client-side navigation).
+    await page.goto(`/orders/?${RANGE}&shop_id=SHOPE2E`);
+    const chip = page.getByRole("button", { name: "Bỏ lọc cửa hàng SHOPE2E" });
+    await chip.click();
+    await expect(page).not.toHaveURL(/shop_id=/);
+    await copyButton(page).click();
+    await expect(fallback).toHaveValue(NEWEST_500);
+    // Back on the cached scope the page renders at once; the list copied for the other scope must go.
+    await page.goBack();
+    await expect(chip).toBeVisible();
+    await expect(fallback).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Không tự sao chép" })).toHaveCount(0);
   });
 
   for (const viewport of WIDTHS) {
@@ -153,16 +200,13 @@ test.describe.serial("orders filter totals and copyable order ids", () => {
       await expect.poll(() => findClippedElements(page), { message: `copied @${viewport.width}` }).toEqual([]);
       await expectNoAxeViolations(page);
 
-      // Neither the clipboard API nor execCommand works (an http LAN address on some browsers): the ids are shown to copy by hand.
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("blocked")) } });
-        document.execCommand = () => false;
-      });
+      // Copying fails: the ids are shown to copy by hand.
+      await breakClipboard(page);
       await page.reload();
       await copyButton(page).click();
       await expect(page.getByRole("status").filter({ hasText: "Không tự sao chép" })).toHaveText(FAILED);
       const fallback = page.getByRole("textbox", { name: "Mã đơn để tự sao chép" });
-      await expect(fallback).toHaveValue(Array.from({ length: 500 }, (_, index) => bulkId(index + 1)).join("\n"));
+      await expect(fallback).toHaveValue(NEWEST_500);
       await expect.poll(() => findClippedElements(page), { message: `copy failed @${viewport.width}` }).toEqual([]);
       await expectNoAxeViolations(page);
 
@@ -181,10 +225,7 @@ test.describe.serial("orders filter totals and copyable order ids", () => {
     await copyButton(page).click();
     await expect(page.getByRole("status").filter({ hasText: "Đã sao chép" })).toHaveText(CAPPED);
     await expectNoAxeViolations(page);
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("blocked")) } });
-      document.execCommand = () => false;
-    });
+    await breakClipboard(page);
     await page.reload();
     await copyButton(page).click();
     await expect(page.getByRole("status").filter({ hasText: "Không tự sao chép" })).toHaveText(FAILED);
