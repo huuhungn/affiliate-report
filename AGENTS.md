@@ -181,7 +181,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `compare-imported.spec.ts` — partly imported comparison link, truncated missing list, touch wrap (1440/1024/768/390/320 px)
 - `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
 - `kpi-help.spec.ts` — KPI "how calculated" triggers and one open popover each on the pulse rail, pace list and analytics rail (1440/1024/768/390/320 px)
-- `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages (1440/1024/768/390/320 px)
+- `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages; daily target line with its legend, the missed-day tooltip and the analytics target columns (1440/1024/768/390/320 px)
 - `id-filter-links.spec.ts` — removable product and shop id chips on the orders toolbar, including a 19-digit id, plus axe (1440/1024/768/390/320 px)
 - `coverage-freshness.spec.ts` — accounts not fully imported for the viewed range in the data trust widget, with the never-imported badge and the estimate note, and a stale account with a cut gap list (1440/1024/768/390/320 px)
 - `orders-totals-copy.spec.ts` — orders filter totals, the copied (capped at 500) and copy-failed messages with the manual-copy list, and the empty-scope copy button, plus axe (1440/1024/768/390/320 px)
