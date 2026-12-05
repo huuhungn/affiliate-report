@@ -455,6 +455,26 @@ def test_one_account_named_reads_its_own_target_even_as_the_only_active_one(tmp_
     one_of_two = daily_targets({**march, "account": "CHIISTORE"})
     assert {key: one_of_two[key] for key in ("pace", "scope row", "trend", "daily")} == {"pace": 100, "scope row": 100, "trend": {100}, "daily": 100}
 
+def test_one_named_account_falls_back_to_the_all_target_month_by_month(tmp_path):
+    """Across months, each month reads the named account's own target if it has one, else the ALL target."""
+    client, engine = api(tmp_path)
+    update_account(engine, "THAOBRA", active=False)
+    update_account(engine, "EMLINHNOIY", active=False)
+    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
+        conn.execute(monthly_targets.insert().values(account="ALL", month=date(2026, 4, 1), daily_target_commission=300))
+    scope = {"account": "CHIISTORE", "start": "2026-03-01", "end": "2026-04-30"}
+
+    items = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"]}
+    trend = client.get("/api/v1/analytics", params=scope).json()["trend"]
+
+    # 100 x 31 days of March (its own target) + 300 x 30 days of April (none of its own, so the ALL target).
+    assert items["ALL"]["monthly_target"] == 3_100 + 9_000
+    assert {row["period"][:7]: row["daily_target"] for row in trend} == {"2026-03": 100, "2026-04": 300}
+    # The account's own row still has no April target.
+    assert items["CHIISTORE"]["monthly_target"] is None
+
 def test_copy_previous_targets_fills_only_missing_accounts(tmp_path):
     """Chép KPI sang tháng mới, nhưng không đè lên tài khoản đã đặt cho tháng đó."""
     client, engine = api(tmp_path)
