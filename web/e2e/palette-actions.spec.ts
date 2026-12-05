@@ -37,8 +37,9 @@ const searchBox = (page: Page) => palette(page).getByRole("textbox", { name: "TÃ
 const items = (page: Page) => palette(page).locator("[data-command-item]");
 
 async function openPalette(page: Page) {
-  // The shortcut listener exists once the shell has rendered.
-  await expect(trigger(page)).toBeVisible();
+  // The shortcut listener exists once the signed-in shell has rendered; the static pending shell shows the
+  // same button disabled.
+  await expect(trigger(page)).toBeEnabled();
   await page.keyboard.press("Control+KeyK");
   await expect(searchBox(page)).toBeFocused();
 }

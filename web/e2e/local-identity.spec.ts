@@ -19,6 +19,8 @@ test("bản cài cục bộ không bày Đăng xuất, Người dùng hay chip v
 
   await page.goto("/");
   await expect(page.locator(".sidebar-brand")).toBeVisible();
+  // The static pending shell has no account controls either: wait for the signed-in one before the absence checks.
+  await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true })).toBeEnabled();
 
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toHaveCount(0);
   await expect(page.locator(".user-menu")).toHaveCount(0);

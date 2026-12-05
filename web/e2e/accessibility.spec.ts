@@ -47,6 +47,11 @@ function contrastRatio(foreground: string, background: string) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+// The prerendered pending shell already has the navigation and a disabled quick search; wait for the signed-in one.
+async function expectSignedInShell(page: Page) {
+  await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true })).toBeEnabled();
+}
+
 async function focusWithTab(page: Page, target: Locator) {
   // At most one pass through the tab order, counted as the page renders. A fixed count broke as the dashboard's
   // stops grew with the shared e2e data (targets, imports, a data trust widget that opens when an account is not
@@ -91,6 +96,7 @@ for (const viewport of ACCESSIBILITY_VIEWPORTS) {
     for (const route of ROUTES) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
+      await expectSignedInShell(page);
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
@@ -116,6 +122,7 @@ for (const viewport of ACCESSIBILITY_VIEWPORTS) {
     test(`bàn phím và focus ${viewport.name}/${theme} rõ, không bị cắt`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto("/");
+      await expectSignedInShell(page);
       await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
 
       const primaryControl = viewport.width >= 981
@@ -148,6 +155,7 @@ test("prefers-reduced-motion tắt animation của sheet", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
+  await expectSignedInShell(page);
   const more = page.getByRole("button", { name: "Thêm" });
   await focusWithTab(page, more);
   await page.keyboard.press("Enter");
