@@ -75,10 +75,10 @@ function historyRow(id: number) {
 }
 
 /**
- * Mocks the signed-in shell, the history list and the per-batch changes; the rest stays on the real API.
- * A mocked upload adds batch 9001 to the list. Returns the number of changes requests per batch.
+ * Mocks the signed-in shell, the history list, the per-batch changes and undo; the rest stays on the real API.
+ * A mocked upload adds batch 9001 to the list and an undo removes its batch. Returns the number of changes requests per batch.
  */
-async function mockImports(page: Page, ids: number[], changesFor: (id: number) => object | null) {
+async function mockImports(page: Page, ids: number[], changesFor: (id: number) => object | null | Promise<object | null>) {
   const calls: Record<number, number> = {};
   let listed = ids;
   await page.route("**/auth/me", (route) => route.fulfill({ json: { email: "owner@example.test", role: "owner", accounts: [MOCK_ACCOUNT.code], auth_method: "local", desktop_app: false } }));
@@ -108,11 +108,21 @@ async function mockImports(page: Page, ids: number[], changesFor: (id: number) =
     }
     return route.fulfill({ json: { items: listed.map(historyRow), count: listed.length, limit: 20 } });
   });
-  await page.route(/\/api\/v1\/imports\/\d+\/changes$/, (route) => {
+  await page.route(/\/api\/v1\/imports\/\d+\/changes$/, async (route) => {
     const id = Number(new URL(route.request().url()).pathname.split("/")[4]);
     calls[id] = (calls[id] ?? 0) + 1;
-    const body = changesFor(id);
+    const body = await changesFor(id);
     return body ? route.fulfill({ json: { batch_id: id, ...body } }) : route.fulfill({ status: 500, json: { detail: "Lỗi máy chủ" } });
+  });
+  await page.route(/\/api\/v1\/imports\/\d+(\/undo-preview)?$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split("/")[4]);
+    const { filename } = historyRow(id);
+    const counts = { removed_versions: 1, removed_raw_rows: 1, removed_lines: 1, restored_lines: 0 };
+    if (route.request().method() !== "DELETE") {
+      return route.fulfill({ json: { batch_id: id, account: MOCK_ACCOUNT.code, filename, created_at: null, uploaded_by_label: null, is_latest: false, newer_batches: 0, ...counts, confirmation: `HOAN TAC ${id}`, warning: null } });
+    }
+    listed = listed.filter((item) => item !== id);
+    return route.fulfill({ json: { batch_id: id, account: MOCK_ACCOUNT.code, filename, ...counts, backup_path: null } });
   });
   return calls;
 }
@@ -214,4 +224,34 @@ test("change summaries keep long, empty, failed and after-undo states readable",
   await expect(list.locator("details").filter({ hasText: "123.456 dòng mới" }).first()).toHaveJSProperty("open", true);
   await expectNoClipping(page);
   await expectAxeClean(page, '[aria-labelledby="import-result-title"]');
+});
+
+test("open change summaries refresh after an import and an undo and stay open", async ({ page }) => {
+  // 101's "replaced by a later import" line depends on the imports after it.
+  let superseded = 1023;
+  const calls = await mockImports(page, [101, 102], (id) => (id === 101 ? { ...LONG_CHANGES, superseded_lines: superseded } : NO_CHANGES));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/imports/");
+  const list = historyList(page);
+  const row = list.locator(".import-item").filter({ hasText: "affiliate_orders_101_" });
+  await changeToggles(row).click();
+  await expect(row).toContainText("Lần nhập sau đã thay 1.023 dòng");
+
+  superseded = 2046;
+  await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(SAMPLE);
+  await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+  await expect(list.locator(".import-item")).toHaveCount(3);
+  await expect(row).toContainText("Lần nhập sau đã thay 2.046 dòng");
+  expect(calls[101]).toBe(2);
+  await expect(row.locator("details")).toHaveJSProperty("open", true);
+
+  superseded = 3069;
+  await list.locator(".import-item").filter({ hasText: "affiliate_orders_102_" }).getByRole("button", { name: "Hoàn tác lần nhập này" }).click();
+  const dialog = page.locator("dialog.confirm-dialog[open]");
+  await dialog.getByLabel(/Nhập chính xác/).fill(await dialog.locator("label strong").innerText());
+  await dialog.getByRole("button", { name: "Hoàn tác lần nhập" }).click();
+  await expect(list.locator(".import-item")).toHaveCount(2);
+  await expect(row).toContainText("Lần nhập sau đã thay 3.069 dòng");
+  expect(calls[101]).toBe(3);
+  await expect(row.locator("details")).toHaveJSProperty("open", true);
 });
