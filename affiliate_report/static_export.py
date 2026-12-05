@@ -43,7 +43,10 @@ class StaticExportFiles(StaticFiles):
         # duyệt giữ bản đã tải để so sánh ETag/Last-Modified, chỉ bắt buộc hỏi lại server trước
         # khi dùng — không tốn băng thông tải lại toàn bộ mỗi lần như no-store.
         response = await self._resolve_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
+        # Next.js names every file under _next/static/ by its content hash or the per-build id, so a
+        # new build never serves different bytes at an old URL: those can skip revalidation for a year.
+        hashed = Path(path).parts[:2] == ("_next", "static") and response.status_code in (200, 304)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
         return response
 
     async def _resolve_response(self, path: str, scope: Scope) -> Response:

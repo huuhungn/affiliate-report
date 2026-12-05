@@ -904,6 +904,31 @@ def test_static_export_mount_resolves_flattened_rsc_payloads_without_open_rewrit
     assert client.get("/analytics/__next.analytics...secret.txt").status_code == 404
 
 
+def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monkeypatch):
+    static_dir = tmp_path / "web"
+    chunks = static_dir / "_next" / "static" / "chunks"
+    chunks.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<h1>Ops Cockpit</h1>", encoding="utf-8")
+    (chunks / "0abc123.js").write_text("export {};", encoding="utf-8")
+    monkeypatch.setenv("WEB_STATIC_DIR", str(static_dir))
+    client, _ = api(tmp_path)
+    year = "public, max-age=31536000, immutable"
+
+    # Next.js names every file under /_next/static/ by its content hash or the per-build id,
+    # so a new build never serves different bytes at an old URL.
+    asset = client.get("/_next/static/chunks/0abc123.js")
+    assert asset.status_code == 200
+    assert asset.headers["cache-control"] == year
+    revalidated = client.get("/_next/static/chunks/0abc123.js", headers={"If-None-Match": asset.headers["etag"]})
+    assert revalidated.status_code == 304
+    assert revalidated.headers["cache-control"] == year
+    # A missing asset is not pinned, and HTML keeps revalidating so an update shows at once.
+    missing = client.get("/_next/static/chunks/not-built-yet.js")
+    assert missing.status_code == 404
+    assert missing.headers.get("cache-control") != year
+    assert client.get("/").headers["cache-control"] == "no-cache"
+
+
 def test_owner_account_crud_hard_delete_with_backup_and_restore(tmp_path):
     client, engine = api(tmp_path)
     created = client.post(
