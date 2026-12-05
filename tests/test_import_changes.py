@@ -350,3 +350,29 @@ def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypa
     assert "affiliate_orders_b" not in response.text
     with engine.connect() as conn:
         assert conn.execute(select(import_batches.c.account).where(import_batches.c.id == mine)).scalar_one() == "EMLINHNOIY"
+
+
+def test_undo_preview_refuses_when_the_id_moves_to_another_import_mid_read(tmp_path, monkeypatch):
+    # The preview reads the batch row and its counts in separate statements; an undo plus a new import
+    # for another account in between (SQLite reuses the id) must not show that import's counts.
+    client, engine, auth = oidc_api(tmp_path)
+    mine = batch(engine, "a", [line("O1")])
+    operator, _ = login(client, auth, "viewer@example.test", "operator")
+    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
+    batch_keys = imports_module._batch_keys
+    swapped = []
+
+    def keys_then_swap(conn, batch_id):
+        keys = batch_keys(conn, batch_id)
+        if not swapped:
+            swapped.append(None)  # the undo below reads the keys too
+            undo_import(engine, batch_id, f"HOAN TAC {batch_id}")
+            swapped[0] = batch(engine, "b", [line("O7", account="EMLINHNOIY"), line("O8", account="EMLINHNOIY")], account="EMLINHNOIY")
+        return keys
+
+    monkeypatch.setattr(imports_module, "_batch_keys", keys_then_swap)
+    response = client.get(f"/api/v1/imports/{mine}/undo-preview")
+
+    assert swapped == [mine]
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Không tìm thấy lần nhập."}
