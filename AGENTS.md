@@ -182,7 +182,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
 - `kpi-help.spec.ts` — KPI "how calculated" triggers and one open popover each on the pulse rail, pace list and analytics rail (1440/1024/768/390/320 px)
 - `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages; daily target line with its legend, the missed-day tooltip and the analytics target columns (1440/1024/768/390/320 px)
-- `kpi-tile-series.spec.ts` — KPI tiles over the trend chart, one scan per series (actual commission, GMV, orders, received) on the dashboard and analytics, with the tile touch height, plus axe (1440/1024/768/390/320 px)
+- `kpi-tile-series.spec.ts` — KPI tiles over the trend chart, one scan per series (actual commission, GMV, orders, received) on the dashboard and analytics, with the tile touch height, plus axe light and dark (1440/1024/768/390/320 px)
 - `id-filter-links.spec.ts` — removable product and shop id chips on the orders toolbar, including a 19-digit id, plus axe (1440/1024/768/390/320 px)
 - `palette-actions.spec.ts` — the open command palette with its actions and with the order id option, plus axe light and dark (1440/1024/768/390/320 px)
 - `coverage-freshness.spec.ts` — accounts not fully imported for the viewed range in the data trust widget, with the never-imported badge and the estimate note, and a stale account with a cut gap list (1440/1024/768/390/320 px)

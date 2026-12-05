@@ -86,11 +86,16 @@ async function setDailyTarget(page: Page, account: string, daily: number) {
   expect(response.status()).toBe(200);
 }
 
+// In the light and the dark theme: the tiles and the chart use their own tokens for each.
 async function expectNoAxeViolations(page: Page, state: string) {
-  // Measure colors at rest: the series fade and the colour transitions lower contrast while they run.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), state).toEqual([]);
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+    // Measure colors at rest: the series fade and the colour transitions lower contrast while they run.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), `${state} ${theme}`).toEqual([]);
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
 }
 
 async function expectTarget(chart: Locator, shown: boolean) {
