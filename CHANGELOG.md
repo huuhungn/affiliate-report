@@ -12,28 +12,34 @@ the whole range. The tiles are a tab list: the arrow keys, Home and End move bet
 selected tile is marked by a bar, not by color alone.
 
 **Actions and order ids in quick search.** Quick search (Ctrl+K, or the search button in the
-header) now lists actions above the pages: import a TikTok file (for users who can import) and,
-on the dashboard, Analytics and Orders, export the orders of the current filter to Excel or move
-to this month or the previous month while keeping the other filters. On the dashboard it can also
-copy the summary. Pasting a full order id (15 to 20 digits) offers to open Orders searching for
-it in the viewed period. The arrow keys move through the search box and the results, Enter runs
+header) now lists actions above the pages: open the import page with the file picker ready (for
+users who can import) and, on the dashboard, Analytics and Orders, export the orders of the
+current filter to Excel or move to this month or the previous month while keeping the other
+filters. On the dashboard, while the summary block is shown, it can also copy the summary.
+Pasting an order or SKU id (15 to 20 digits, spaces ignored) offers to open Orders searching for
+it: the viewed period is kept, but account and status filters are not, so the order is found in
+any account. The arrow keys move through the search box and the results, once you type Enter runs
 the first result, and closing returns focus to where quick search was opened.
 
 **When buyers order.** Analytics has a new order time tab: a grid of the hour of day by weekday
 with the number of orders or the actual commission in each cell, darker for more, and the busiest
-hour named above it. Times are as written in the TikTok export. The grid scrolls sideways inside
-its frame on a phone and says so.
+weekday and hour named above it. It follows the page's account, date and status filters. Times
+are the export's own local time, with no time zone conversion, and orders without a time are
+counted below the grid. When the grid is wider than the screen it scrolls sideways inside its
+frame and says so.
 
 **Share the summary as an image.** Next to copy summary, the dashboard can save the summary as a
 PNG card to post in a chat group, or share it from the browser's share sheet where the browser
 supports sharing files. In the Android app the button opens the Android share sheet. The card
-shows the four headline figures, the target and the same coverage warnings as the copied summary.
+shows the four headline figures, the target when one is set and the same coverage warnings as the
+copied summary.
 An option replaces the account names in the image with numbered accounts.
 
 **Fixes.**
 
 - The Windows build ships cryptography 50, which closes three security advisories in that library
-  (X.509 certificate checks and PKCS#7 decryption). The app does not use those parts of it.
+  (X.509 certificate checks and PKCS#7 decryption). The app does not use those parts of it. The
+  Android app keeps the version its Python runtime provides.
 - The screen-reader table behind the dashboard trend chart gains the orders and GMV columns, so it
   covers every series the chart can show.
 
