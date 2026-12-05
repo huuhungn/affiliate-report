@@ -88,6 +88,7 @@ for (const collapsed of [true, false]) {
     await page.reload();
     await expect(page.getByRole("status", { name: "Đang tải trung tâm vận hành…" })).toBeVisible();
     expect(await frameLeft()).toBe(signedInLeft);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 }
 

@@ -48,8 +48,12 @@ function contrastRatio(foreground: string, background: string) {
 }
 
 // The prerendered pending shell already has the navigation and a disabled quick search; wait for the signed-in one.
+// It updates in place, so a nav item that just became current may still be fading to its colors.
 async function expectSignedInShell(page: Page) {
   await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true })).toBeEnabled();
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+    .map((animation) => animation.finished.catch(() => undefined))));
 }
 
 async function focusWithTab(page: Page, target: Locator) {
