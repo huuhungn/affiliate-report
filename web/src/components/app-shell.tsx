@@ -12,6 +12,8 @@ import { useUrlFilters } from "@/components/filters";
 import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
+import { routeMeta, type RouteKind } from "@/lib/route-meta";
+import { LoadingState, PageHeader } from "@/components/ui-system";
 import { cn } from "@/lib/cn";
 import styles from "./app-shell.module.css";
 
@@ -54,12 +56,13 @@ export function isSharedDeployment(user: CurrentUser) {
   return user.auth_method !== "local";
 }
 
-function allowedItems(user: CurrentUser) {
-  const shared = isSharedDeployment(user);
+// Before the session loads (user null) only the links every role has, so nobody briefly sees a link they lack.
+function allowedItems(user: CurrentUser | null) {
+  const shared = user ? isSharedDeployment(user) : false;
   return navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => (!item.roles || item.roles.includes(user.role)) && (shared || !item.sharedDeploymentOnly)),
+      items: group.items.filter((item) => (!item.roles || (user ? item.roles.includes(user.role) : false)) && (shared || !item.sharedDeploymentOnly)),
     }))
     .filter((group) => group.items.length);
 }
@@ -96,35 +99,11 @@ function NavLink({ item, active, onClick, compact = false, iconOnly = false }: {
   );
 }
 
-export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
-  const pathname = usePathname();
-  const groups = useMemo(() => allowedItems(user), [user]);
-  const allItems = groups.flatMap((group) => group.items);
-  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
-  const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));
-  const moreActive = moreItems.some((item) => routeIsActive(pathname, item.href));
-  const settingsItems = groups.find((group) => group.title === "Hệ thống")?.items ?? [];
-  const settingsActive = pathname.startsWith("/settings/");
-  const currentSetting = settingsItems.find((item) => routeIsActive(pathname, item.href));
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [exiting, setExiting] = useState(false);
-  const [exitError, setExitError] = useState("");
-  const [askExit, setAskExit] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [commandQuery, setCommandQuery] = useState("");
-  const [savingSidebar, setSavingSidebar] = useState(false);
-  const moreButtonRef = useRef<HTMLButtonElement>(null);
-  const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const sharedDeployment = isSharedDeployment(user);
+// Reads the URL only here, inside the open palette, so the shell itself prerenders into the static export.
+function CommandResults({ user, items, pathname, commandQuery, summaryReady, onSelect }: { user: CurrentUser; items: NavItem[]; pathname: string; commandQuery: string; summaryReady: boolean; onSelect: (entry: CommandEntry) => void }) {
   const searchParams = useSearchParams();
   const filters = useUrlFilters();
   const commandGroupId = useId();
-  const commandInputRef = useRef<HTMLInputElement>(null);
-  const commandTriggerRef = useRef<HTMLButtonElement>(null);
-  const afterCommandClose = useRef<(() => void) | null>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-  const [summaryReady, setSummaryReady] = useState(false);
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
@@ -144,12 +123,55 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     }
   }
   if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
-  const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
+  const pages: CommandEntry[] = items.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));
   const commandGroups = [
     { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId, searchParams.toString()) }] : []), ...actions.filter(matches)] },
     { title: "Trang", entries: pages.filter(matches) },
   ].filter((group) => group.entries.length);
+
+  return (
+    <div className={cn("command-results", styles.commandResults)}>
+      {commandGroups.map((group, index) => (
+        <div key={group.title} className={styles.commandGroup} role="group" aria-labelledby={`${commandGroupId}-${index}`}>
+          <p id={`${commandGroupId}-${index}`} className={styles.commandGroupTitle}>{group.title}</p>
+          {group.entries.map((entry) => <CommandItem key={entry.key} entry={entry} isDefault={Boolean(commandQuery.trim()) && entry === commandGroups[0].entries[0]} onSelect={() => onSelect(entry)} />)}
+        </div>
+      ))}
+      {!commandGroups.length ? <p className="empty">Không có trang hay hành động nào khớp. Muốn tìm đơn, hãy dán đủ mã đơn (chỉ gồm chữ số).</p> : null}
+    </div>
+  );
+}
+
+// user null: the session has not loaded yet, so the shell shows only the links every role has, keeps the
+// command palette and sidebar toggle disabled and has no account or exit controls.
+export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser | null; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
+  const pathname = usePathname();
+  const groups = useMemo(() => allowedItems(user), [user]);
+  const allItems = groups.flatMap((group) => group.items);
+  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
+  const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));
+  const moreActive = moreItems.some((item) => routeIsActive(pathname, item.href));
+  const settingsItems = groups.find((group) => group.title === "Hệ thống")?.items ?? [];
+  const settingsActive = pathname.startsWith("/settings/");
+  const currentSetting = settingsItems.find((item) => routeIsActive(pathname, item.href));
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const [exitError, setExitError] = useState("");
+  const [askExit, setAskExit] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
+  const [savingSidebar, setSavingSidebar] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const sharedDeployment = user ? isSharedDeployment(user) : false;
+  const commandInputRef = useRef<HTMLInputElement>(null);
+  const commandTriggerRef = useRef<HTMLButtonElement>(null);
+  const afterCommandClose = useRef<(() => void) | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const [summaryReady, setSummaryReady] = useState(false);
+  const signedIn = Boolean(user);
 
   function selectCommand(entry: CommandEntry) {
     afterCommandClose.current = entry.afterClose ?? null;
@@ -176,6 +198,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   }
 
   useEffect(() => {
+    if (!signedIn) return;
     function onKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -184,7 +207,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [signedIn]);
 
   async function toggleSidebar() {
     if (!onCollapsedChange || savingSidebar) return;
@@ -205,7 +228,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   }
 
   async function handleExit() {
-    if (!user.desktop_control_token) return;
+    if (!user?.desktop_control_token) return;
     setAskExit(false);
     setExiting(true);
     setExitError("");
@@ -226,7 +249,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
             <strong>Affiliate Report</strong>
             <span>{appVersion ? `Phiên bản ${appVersion}` : "Báo cáo vận hành"}</span>
           </div>
-          <button className={cn("sidebar-collapse", styles.sidebarCollapse)} type="button" onClick={() => void toggleSidebar()} disabled={savingSidebar} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"} title={collapsed ? "Mở rộng" : "Thu gọn"}>
+          <button className={cn("sidebar-collapse", styles.sidebarCollapse)} type="button" onClick={() => void toggleSidebar()} disabled={savingSidebar || !onCollapsedChange} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"} title={collapsed ? "Mở rộng" : "Thu gọn"}>
             {collapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
           </button>
         </div>
@@ -242,7 +265,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           {exitError ? <span className="exit-error" role="alert">{exitError}</span> : null}
           <div className="sidebar-actions">
             {sharedDeployment ? <button type="button" onClick={handleLogout} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
-            {runtimePlatform !== "android" && user.desktop_app && user.desktop_control_token ? <button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
+            {runtimePlatform !== "android" && user?.desktop_app && user.desktop_control_token ?<button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
           </div>
         </div>
       </aside>
@@ -252,10 +275,10 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
-              <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
+              <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} disabled={!signedIn} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
-              {sharedDeployment ? (
+              {user && sharedDeployment ? (
                 <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">
                   <Shield size={16} aria-hidden="true" />
                   <span className="user-email" title={user.email}>{user.email}</span>
@@ -328,15 +351,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
             <Dialog.Title><Command size={18} aria-hidden="true" />Đi đến nhanh</Dialog.Title>
             <Dialog.Description>Tìm trang, hành động bạn có quyền dùng, hoặc dán mã đơn hàng.</Dialog.Description>
             <label className={cn("command-search", styles.commandSearch)}><Search size={18} aria-hidden="true" /><span className="sr-only">Tìm trang, hành động hoặc mã đơn</span><input ref={commandInputRef} value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Tên trang, hành động hoặc mã đơn…" /></label>
-            <div className={cn("command-results", styles.commandResults)}>
-              {commandGroups.map((group, index) => (
-                <div key={group.title} className={styles.commandGroup} role="group" aria-labelledby={`${commandGroupId}-${index}`}>
-                  <p id={`${commandGroupId}-${index}`} className={styles.commandGroupTitle}>{group.title}</p>
-                  {group.entries.map((entry) => <CommandItem key={entry.key} entry={entry} isDefault={Boolean(commandQuery.trim()) && entry === commandGroups[0].entries[0]} onSelect={() => selectCommand(entry)} />)}
-                </div>
-              ))}
-              {!commandGroups.length ? <p className="empty">Không có trang hay hành động nào khớp. Muốn tìm đơn, hãy dán đủ mã đơn (chỉ gồm chữ số).</p> : null}
-            </div>
+            {user ? <CommandResults user={user} items={allItems} pathname={pathname} commandQuery={commandQuery} summaryReady={summaryReady} onSelect={selectCommand} /> : null}
             <Dialog.Close className={cn("command-close", styles.commandClose)} aria-label="Đóng"><X size={18} aria-hidden="true" /></Dialog.Close>
           </Dialog.Content>
         </Dialog.Portal>
@@ -353,6 +368,18 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         <p>Ứng dụng sẽ đóng hoàn toàn. Bạn có thể mở lại từ Desktop hoặc Start Menu bất cứ lúc nào.</p>
       </ConfirmDialog>
     </div>
+  );
+}
+
+// Each page.tsx prerenders this as its Suspense fallback (useSearchParams cannot render at build time) and the
+// operations pages keep it while the session and config load, so the first paint already has the navigation
+// and the page title instead of a bare loading card.
+export function PendingShell({ route }: { route: RouteKind }) {
+  const meta = routeMeta[route];
+  return (
+    <AppShell user={null} heading={<PageHeader title={meta.title} description={meta.copy} />}>
+      <LoadingState label="Đang tải trung tâm vận hành…" />
+    </AppShell>
   );
 }
 

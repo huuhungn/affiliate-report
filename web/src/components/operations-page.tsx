@@ -1,9 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo } from "react";
+import { Suspense, useMemo } from "react";
 import { dailyReportExportUrl } from "@/lib/api";
-import { AppShell, ConnectionErrorCard, SignInCard } from "@/components/app-shell";
+import { AppShell, ConnectionErrorCard, PendingShell, SignInCard } from "@/components/app-shell";
 import { FilterBar, useUrlFilters } from "@/components/filters";
 import { Notice, canWrite, isOwner } from "@/components/ui";
 import { UpdateBanner } from "@/components/update-banner";
@@ -13,6 +13,7 @@ import { SavedViews } from "@/components/saved-views";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { LoadingState, PageHeader } from "@/components/ui-system";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
+import { routeMeta, type RouteKind } from "@/lib/route-meta";
 
 function RouteLoading() {
   return <LoadingState label="Đang tải nội dung trang…" />;
@@ -30,23 +31,14 @@ const UpdateSettingsPage = dynamic(() => import("@/components/pages/update-setti
 const UsersSettingsPage = dynamic(() => import("@/components/pages/users-settings").then((module) => module.UsersSettingsPage), { loading: RouteLoading, ssr: false });
 const SyncSettingsPage = dynamic(() => import("@/components/pages/sync-settings").then((module) => module.SyncSettingsPage), { loading: RouteLoading, ssr: false });
 
-type RouteKind = "dashboard" | "analytics" | "orders" | "imports" | "targets" | "accounts" | "preferences" | "data" | "sync" | "update" | "users";
-
-const routeMeta: Record<RouteKind, { label: string; title: string; copy: string; needsWrite?: boolean; needsOwner?: boolean; filters?: boolean; search?: boolean }> = {
-  dashboard: { label: "Tổng quan", title: "Tổng quan hiệu suất", copy: "Theo dõi hoa hồng, tiến độ mục tiêu và phạm vi dữ liệu hiện tại.", filters: true },
-  analytics: { label: "Phân tích", title: "Phân tích xu hướng", copy: "Phân tích tài chính, sản phẩm, cửa hàng, nội dung, quyết toán và chất lượng dữ liệu.", filters: true },
-  orders: { label: "Đơn hàng", title: "Tra cứu đơn hàng", copy: "Tìm kiếm, lọc và xuất Excel toàn bộ đơn hàng theo phạm vi hiện tại.", filters: true, search: true },
-  imports: { label: "Nhập dữ liệu", title: "Nhập tệp TikTok", copy: "Chọn tài khoản TikTok và nhập nhiều tệp Excel tuần tự; hệ thống báo kết quả từng tệp.", needsWrite: true },
-  targets: { label: "Mục tiêu", title: "Mục tiêu theo tài khoản", copy: "Điều chỉnh KPI mỗi ngày theo tháng; mục tiêu tháng được hệ thống tự tính.", filters: true },
-  accounts: { label: "Tài khoản", title: "Quản lý tài khoản TikTok", copy: "Thêm, sửa, lưu trữ và xóa tài khoản TikTok dùng để nhập dữ liệu.", needsOwner: true },
-  preferences: { label: "Giao diện", title: "Giao diện ứng dụng", copy: "Cá nhân hóa chế độ màu và cách hiển thị báo cáo." },
-  data: { label: "Dữ liệu", title: "Xóa và khôi phục dữ liệu", copy: "Chỉ chủ sở hữu được thao tác; hệ thống luôn tạo bản sao lưu an toàn trước khi thay đổi.", needsOwner: true },
-  sync: { label: "Thiết bị & đồng bộ", title: "Thiết bị & đồng bộ", copy: "Xuất hoặc hợp nhất gói dữ liệu mã hóa giữa máy tính và điện thoại mà không dùng cloud database.", needsOwner: true },
-  update: { label: "Cập nhật", title: "Cập nhật ứng dụng", copy: "Kiểm tra nguồn phát hành công khai đã ký và cài đúng gói dành cho thiết bị này.", needsOwner: true },
-  users: { label: "Người dùng", title: "Quản lý người dùng", copy: "Phân quyền vai trò và phạm vi tài khoản cho từng người dùng.", needsOwner: true },
-};
-
+// useSearchParams needs this boundary to prerender. Its fallback lives in this client module on purpose: passed
+// in from a server page.tsx it is a lazy reference that can suspend while the boundary renders on the client,
+// which hid the static shell behind the root loading card.
 export function OperationsPage({ route }: { route: RouteKind }) {
+  return <Suspense fallback={<PendingShell route={route} />}><RouteContent route={route} /></Suspense>;
+}
+
+function RouteContent({ route }: { route: RouteKind }) {
   const filters = useUrlFilters();
   const { authError, connectionError, loading, metaData, preferences, refreshAccountMetadata, retry, updatePreferences, user } = useOperationsBootstrap();
   const accountDirectory = useMemo(
@@ -54,7 +46,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
     [metaData],
   );
 
-  if (loading) return <main className="auth-shell"><section className="auth-card panel"><div className="brand-badge">AFF</div><h1>Đang tải trung tâm vận hành…</h1><p className="hint">Đang kiểm tra phiên đăng nhập và kết nối dữ liệu.</p></section></main>;
+  if (loading) return <PendingShell route={route} />;
   if (authError) return <SignInCard message={authError} />;
   if (connectionError || !user) return <ConnectionErrorCard message={connectionError || "Không thể tải cấu hình ứng dụng."} onRetry={retry} />;
   if (!preferences || !metaData) return <ConnectionErrorCard message="Không thể tải cấu hình ứng dụng." onRetry={retry} />;
