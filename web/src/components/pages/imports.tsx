@@ -141,6 +141,12 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     // dialog's own close effect, since child effects run first.
     if (!notice && document.activeElement === document.body) resultTitleRef.current?.focus();
   }, [notice]);
+  // Set by an undo: the history refresh removes its row, and with it the button the dialog returned focus to.
+  const undoneRow = useRef(false);
+  useEffect(() => {
+    if (undoneRow.current && document.activeElement === document.body) document.getElementById("recent-imports-title")?.focus();
+    undoneRow.current = false;
+  }, [history]);
   const hasSuccessfulResult = results.some((result) => result.outcome === "imported" || result.outcome === "duplicate");
   const invalidFiles = fileQueue.filter((file) => !EXPORT_FILENAME_RE.test(file.name)).length;
   const completedWithWarnings = results.some((result) => result.warnings.length || result.rejectedTotal || result.outcome === "failed" || result.outcome === "skipped");
@@ -254,6 +260,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       if (notice?.batches.includes(result.batch_id)) setNotice(null);
       // The undone batch no longer exists, so its result row stops showing a change summary.
       setResults((items) => items.map((item) => (item.batchId === result.batch_id ? { ...item, batchId: undefined } : item)));
+      undoneRow.current = true;
       await refreshAfterImportChange();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));

@@ -298,6 +298,8 @@ test("open change summaries refresh after an import and an undo and stay open", 
   await dialog.getByLabel(/Nhập chính xác/).fill(await dialog.locator("label strong").innerText());
   await dialog.getByRole("button", { name: "Hoàn tác lần nhập" }).click();
   await expect(list.locator(".import-item")).toHaveCount(2);
+  // The undo removed the row whose button had focus, so focus lands on the history heading, not the page.
+  await expect(page.getByRole("heading", { name: "Các lần nhập gần đây" })).toBeFocused();
   await expectQuietRefresh(3, "Lần nhập sau đã thay 2.046 dòng", "Lần nhập sau đã thay 3.069 dòng");
 });
 
