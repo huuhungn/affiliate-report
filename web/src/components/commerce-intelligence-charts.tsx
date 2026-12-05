@@ -47,7 +47,7 @@ const tooltipStyle = {
 
 // Not-imported days are null, so each series breaks there instead of dropping to 0. A day with
 // no value on either side would draw nothing, so it gets a dot (data-period names its day).
-function isolatedDot(data: AnalyticsTrendRow[], key: TrendSeriesKey | "daily_target", color: string) {
+function isolatedDot(data: AnalyticsTrendRow[], key: "daily_target", color: string) {
   const values = data.map((row) => row[key]);
   return function renderDot({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) {
     if (cx == null || cy == null || index == null || !isIsolated(values, index)) return null;
@@ -62,6 +62,21 @@ function missedMark(period: string) {
   return function renderMark({ cx, cy }: { cx?: number; cy?: number }) {
     if (cx == null || cy == null) return <g />;
     return <path d={`M${cx - 7},${cy - 6}h14l-7,12z`} fill="var(--chart-coral)" stroke="var(--surface-primary)" strokeWidth={1.5} data-period={period} data-missed="" />;
+  };
+}
+
+function isolatedRows(data: AnalyticsTrendRow[], key: TrendSeriesKey) {
+  const values = data.map((row) => row[key]);
+  return data.filter((_, index) => isIsolated(values, index));
+}
+
+// A series' lone days are reference dots, so they sit above every line (the dashed target too). The
+// received dot is smaller, ringed and drawn last: on a day where it equals commission both stay
+// visible, as a lime centre in the commission dot or on the missed triangle.
+function isolatedMark(period: string, color: string, radius: number, ringed = false) {
+  return function renderMark({ cx, cy }: { cx?: number; cy?: number }) {
+    if (cx == null || cy == null) return <g />;
+    return <circle cx={cx} cy={cy} r={radius} fill={color} stroke={ringed ? "var(--surface-primary)" : undefined} strokeWidth={ringed ? 1 : undefined} data-period={period} />;
   };
 }
 
@@ -140,9 +155,12 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           {/* filterNull off: a not-imported day must still open its tooltip to say so. */}
           {/* Wraps: a partial day's label names its missing accounts and must fit a 320px screen. */}
           <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} itemSorter={(item) => SERIES_ORDER.indexOf(String(item.dataKey))} formatter={(value, _name, item) => [value == null ? "—" : count ? formatCount(Number(value)) : formatMoney(Number(value)), SERIES_NAMES[String(item.dataKey)]]} labelFormatter={(label, payload) => tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref), commission)} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
-          <Area key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={color} fill={series.key === "final_received" ? "var(--chart-lime)" : "var(--chart-cyan-soft)"} fillOpacity={series.key === "final_received" ? 0.16 : undefined} strokeWidth={2.5} dot={isolatedDot(data, series.key, color)} activeDot={{ r: 4 }} isAnimationActive={false} />
-          {commission ? <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} dot={isolatedDot(data, "final_received", "var(--chart-lime)")} isAnimationActive={false} /> : null}
+          <Area key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={color} fill={series.key === "final_received" ? "var(--chart-lime)" : "var(--chart-cyan-soft)"} fillOpacity={series.key === "final_received" ? 0.16 : undefined} strokeWidth={2.5} activeDot={{ r: 4 }} isAnimationActive={false} />
+          {commission ? <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} isAnimationActive={false} /> : null}
           {missed.map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} shape={missedMark(row.period)} />)}
+          {/* On a missed day the triangle is the commission point, so no dot peeks out from under it. */}
+          {isolatedRows(data, series.key).filter((row) => !missed.includes(row)).map((row) => <ReferenceDot key={`${series.key}:${row.period}`} x={row.period} y={Number(row[series.key])} shape={isolatedMark(row.period, color, 5)} />)}
+          {commission ? isolatedRows(data, "final_received").map((row) => <ReferenceDot key={`final_received:${row.period}`} x={row.period} y={Number(row.final_received)} shape={isolatedMark(row.period, "var(--chart-lime)", 2.5, true)} />) : null}
           {showTarget ? <Area type="step" dataKey="daily_target" name="Mục tiêu ngày" stroke="var(--text-muted)" fill="none" strokeWidth={1.5} strokeDasharray="6 4" dot={isolatedDot(data, "daily_target", "var(--text-muted)")} activeDot={false} isAnimationActive={false} /> : null}
         </AreaChart>
       </ResponsiveContainer>
