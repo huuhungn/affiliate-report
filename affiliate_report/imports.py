@@ -35,6 +35,7 @@ class ImportChangedError(Exception):
 
 def batch_identity(batch: dict[str, Any]) -> str:
     # The id alone is not enough: SQLite gives an undone newest batch's id to the next import.
+    # shortcut: the same file re-imported into the same account within the same second matches; its content is identical.
     return f"{batch['file_sha']}@{utc_isoformat(batch['created_at'])}"
 
 
@@ -188,8 +189,9 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
 
 
 def undo_import(
-    engine: Engine, batch_id: int, confirmation: str, account: str | None = None, identity: str | None = None
+    engine: Engine, batch_id: int, confirmation: str, *, account: str | None = None, identity: str | None = None
 ) -> dict[str, Any]:
+    """`account` and `identity` are what the caller checked; None skips that check (trusted callers only)."""
     expected = undo_confirmation_phrase(batch_id)
     if confirmation != expected:
         raise ValueError(f"confirmation must be {expected!r}")

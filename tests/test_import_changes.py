@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import datetime
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import OperationalError
 
 import affiliate_report.imports as imports_module
@@ -467,3 +468,21 @@ def test_undo_rechecks_the_identity_inside_its_write_transaction(tmp_path, monke
     assert response.json() == {"detail": STALE_UNDO}
     assert batch_state(engine, old) == swapped[0]
     assert swapped[0][:2] == ("affiliate_orders_b.xlsx", 1)
+
+
+def test_undo_refuses_the_same_file_imported_again_under_the_same_id(tmp_path):
+    # Same file and account, so only the import time tells the two imports apart.
+    client, engine = api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    with engine.begin() as conn:
+        conn.execute(update(import_batches).where(import_batches.c.id == old).values(created_at=datetime(2026, 12, 1, 3, 10)))
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    undo_import(engine, old, f"HOAN TAC {old}")
+    assert batch(engine, "a", [line("O1")]) == old
+    before = batch_state(engine, old)
+
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
+
+    assert response.status_code == 409
+    assert batch_state(engine, old) == before
+    assert before[:2] == ("affiliate_orders_a.xlsx", 1)

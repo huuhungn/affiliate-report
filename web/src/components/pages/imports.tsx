@@ -251,25 +251,28 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
 
   async function confirmUndo() {
     if (!undo) return;
+    const batchId = undo.batch_id;
+    // After an undo, or when the id no longer holds the previewed import, nothing on the page may point at it.
+    function forgetBatch() {
+      invalidateApiCache();
+      setUndo(null);
+      if (notice?.batches.includes(batchId)) setNotice(null);
+      // Its result row stops showing a change summary.
+      setResults((items) => items.map((item) => (item.batchId === batchId ? { ...item, batchId: undefined } : item)));
+      undoneRow.current = true;
+    }
     setBusy(true);
     try {
-      const result = await undoImport(undo.batch_id, undo.confirmation, undo.identity);
-      invalidateApiCache();
+      const result = await undoImport(batchId, undo.confirmation, undo.identity);
+      forgetBatch();
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
-      setUndo(null);
-      if (notice?.batches.includes(result.batch_id)) setNotice(null);
-      // The undone batch no longer exists, so its result row stops showing a change summary.
-      setResults((items) => items.map((item) => (item.batchId === result.batch_id ? { ...item, batchId: undefined } : item)));
-      undoneRow.current = true;
       await refreshAfterImportChange();
     } catch (reason) {
       setMessage(errorMessage(reason, "Hoàn tác thất bại."));
-      // 409: the id now holds another import; 404: the previewed one is gone. Drop the stale preview.
+      // 409: the id now holds another import; 404: the previewed one is gone.
       if (reason instanceof ApiError && (reason.status === 409 || reason.status === 404)) {
-        setUndo(null);
-        invalidateApiCache();
-        undoneRow.current = true;
-        await refreshAfterImportChange().catch(() => undefined);
+        forgetBatch();
+        await refreshAfterImportChange().catch(() => { undoneRow.current = false; });
       }
     } finally {
       setBusy(false);
