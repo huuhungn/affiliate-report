@@ -40,6 +40,7 @@ export function Button({
       aria-disabled={loading || undefined}
       className={cn(styles.button, className)}
       disabled={asChild ? undefined : disabled}
+      // shortcut: an asChild child's own onClick still runs while loading; stop it here once an asChild button loads.
       onClick={loading ? (event) => event.preventDefault() : onClick}
       {...props}
     >

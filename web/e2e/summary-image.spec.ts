@@ -196,7 +196,7 @@ test.describe.serial("summary image", () => {
     await page.addInitScript(() => {
       const toBlob = HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob = function (...args: Parameters<HTMLCanvasElement["toBlob"]>) {
-        window.setTimeout(() => toBlob.apply(this, args), 1_000);
+        window.setTimeout(() => toBlob.apply(this, args), 2_000);
       };
     });
     await openDashboard(page, ONE);
@@ -208,8 +208,19 @@ test.describe.serial("summary image", () => {
     // Checked while it is busy, then again when it is done.
     await expect(button).toHaveAttribute("aria-busy", "true");
     await expect(button).toBeFocused();
-    // Still focused, so a second press reaches it: a busy button refuses it.
+    // Still focused, so a second press reaches it, and it makes no second image.
     await page.keyboard.press("Enter");
+    // Not faded like a disabled button, but no hover fill or press either: it does nothing yet. (The
+    // global button:hover border applies to every button, disabled ones too.)
+    const look = () => button.evaluate((element) => { const style = getComputedStyle(element); return { background: style.backgroundColor, transform: style.transform }; });
+    const idle = await look();
+    await button.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    expect(await look()).toEqual(idle);
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect(button).toHaveAttribute("aria-busy", "true");
     await expect(status(page)).toHaveText(`Đã tải ảnh ${FILENAME}.`);
     await expect(button).not.toHaveAttribute("aria-busy");
     await expect(button).toBeFocused();
