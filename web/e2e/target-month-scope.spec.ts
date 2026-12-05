@@ -86,6 +86,24 @@ test("a cross-month range shows the whole range's target and links each month, w
     expect(copied).toMatch(/\nMục tiêu cả phạm vi: 4\.350\.000\s₫, đã đạt /);
   });
 
+  await test.step("one named account follows the scope row's target, as the pace rows do", async () => {
+    // As the only active account, a named account without its own target keeps the ALL target on the scope
+    // row while its own row has none (reports._daily_target_resolver). The e2e database has other active
+    // accounts, so blank the account's own row to reach that state; the ring must still read the scope row.
+    await page.route("**/api/v1/monthly-kpi**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const item of body.items) {
+        if (item.account === ACCOUNT) Object.assign(item, { daily_target: null, monthly_target: null, target_achievement: null });
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(CROSS_MONTH);
+    await expect(target.getByRole("progressbar")).toHaveCount(1);
+    await expect(target).toContainText("trên 4.350.000 ₫ mục tiêu của 2 tháng");
+    await page.unroute("**/api/v1/monthly-kpi**");
+  });
+
   await test.step("a single month keeps the month title, pace rows and its own target", async () => {
     await page.goto(`/?account=${ACCOUNT}&start=2026-03-01&end=2026-03-31&month=2026-03`);
     await expect(target.getByRole("heading", { level: 2 })).toHaveText("Khả năng cán đích tháng này");

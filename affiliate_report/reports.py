@@ -213,12 +213,13 @@ def overview(engine: Engine, accounts=None, start=None, end=None, statuses=None)
     return pd.concat([result, pd.DataFrame([total])], ignore_index=True)
 
 
-def _daily_target_resolver(engine: Engine, accounts=None, statuses=None) -> Callable[[str, str], int | pd.NA]:
+def _daily_target_resolver(engine: Engine, accounts=None, statuses=None, explicit_accounts=False) -> Callable[[str, str], int | pd.NA]:
     """The daily target of an account, or of the scope as "ALL", for a "YYYY-MM" month.
 
     The scope's target is the ALL target when the accounts are every active account, otherwise the
-    sum of their own targets (NA if one is missing). A status filter narrows the commission, so no
-    target compares with it: NA.
+    sum of their own targets (NA if one is missing). One account the request names (explicit_accounts)
+    reads its own target when it has one, even as the only active account, so the scope matches that
+    account's own KPI row. A status filter narrows the commission, so no target compares with it: NA.
     """
     targets = pd.read_sql(select(monthly_targets), engine)
     target_map = {
@@ -228,12 +229,15 @@ def _daily_target_resolver(engine: Engine, accounts=None, statuses=None) -> Call
     active_accounts = _active_account_codes(engine)
     selected_accounts = active_accounts if accounts is None else accounts
     full_scope = set(selected_accounts) == set(active_accounts)
+    named_account = selected_accounts[0] if explicit_accounts and len(selected_accounts) == 1 else None
 
     def daily_target(account: str, month_key: str) -> int | pd.NA:
         if statuses:
             return pd.NA
         if account != "ALL":
             return target_map.get((account, month_key), pd.NA)
+        if (named_account, month_key) in target_map:
+            return target_map[(named_account, month_key)]
         if full_scope:
             return target_map.get(("ALL", month_key), pd.NA)
         account_targets = [target_map.get((account, month_key)) for account in selected_accounts]
@@ -242,7 +246,7 @@ def _daily_target_resolver(engine: Engine, accounts=None, statuses=None) -> Call
     return daily_target
 
 
-def daily_report(engine: Engine, accounts=None, start=None, end=None, statuses=None) -> pd.DataFrame:
+def daily_report(engine: Engine, accounts=None, start=None, end=None, statuses=None, explicit_accounts=False) -> pd.DataFrame:
     df = _current_rows(engine, accounts, start, end, statuses)
     if df.empty:
         return pd.DataFrame(columns=["day", "account", "orders", "order_lines", "gross_gmv", "units_sold", "units_refunded", "initial_commission", "cancelled_rows", "cancelled_gmv", "cancelled_commission", "actual_gmv", "actual_commission", "final_received", "daily_target", "target_achievement"])
@@ -274,7 +278,7 @@ def daily_report(engine: Engine, accounts=None, start=None, end=None, statuses=N
     totals["account"] = "ALL"
     result = pd.concat([per_account, totals], ignore_index=True)
 
-    daily_target = _daily_target_resolver(engine, accounts, statuses)
+    daily_target = _daily_target_resolver(engine, accounts, statuses, explicit_accounts)
     result["daily_target"] = pd.Series([daily_target(row["account"], row["day"][:7]) for _, row in result.iterrows()], index=result.index, dtype="Int64")
     denominator = pd.to_numeric(result["daily_target"], errors="coerce").where(lambda values: values > 0)
     result["target_achievement"] = result["actual_commission"].div(denominator)
@@ -387,7 +391,7 @@ def import_history(engine: Engine) -> pd.DataFrame:
     return pd.read_sql(select(import_batches).order_by(import_batches.c.id.desc()), engine)
 
 
-def monthly_kpi(engine: Engine, accounts=None, start=None, end=None, statuses=None) -> pd.DataFrame:
+def monthly_kpi(engine: Engine, accounts=None, start=None, end=None, statuses=None, explicit_accounts=False) -> pd.DataFrame:
     active_accounts = _active_account_codes(engine)
     selected_accounts = list(active_accounts if accounts is None else accounts)
     full_scope = set(selected_accounts) == set(active_accounts)
@@ -398,20 +402,18 @@ def monthly_kpi(engine: Engine, accounts=None, start=None, end=None, statuses=No
         .order_by(monthly_targets.c.month, monthly_targets.c.account),
         engine,
     )[["month", "account", "daily_target_commission"]].rename(columns={"daily_target_commission": "daily_target"})
-    subset = not full_scope and not statuses
+    # One named account may read its own target instead of the ALL target (_daily_target_resolver).
+    subset = (not full_scope or (explicit_accounts and len(selected_accounts) == 1)) and not statuses
     if subset:
-        target_lookup = {
-            (account, pd.Timestamp(month).date()): int(target)
-            for account, month, target in zip(targets["account"], targets["month"], targets["daily_target"])
-        }
+        scope_target = _daily_target_resolver(engine, selected_accounts, statuses, explicit_accounts)
 
         def subset_target(month: date) -> int | pd.NA:
-            account_targets = [target_lookup.get((account, month)) for account in selected_accounts]
-            return sum(account_targets) if all(target is not None for target in account_targets) else pd.NA
+            return scope_target("ALL", month.strftime("%Y-%m"))
 
         # A month where every selected account has a target but none has an order still gets its
         # combined row, as the full scope does from its ALL target.
         target_months = [month for month in targets["month"].drop_duplicates() if subset_target(pd.Timestamp(month).date()) is not pd.NA]
+        targets = targets[targets["account"] != "ALL"]
         if target_months:
             targets = pd.concat([targets, pd.DataFrame({"month": target_months, "account": "ALL"})], ignore_index=True)
     df = _current_rows(engine, accounts, start, end, statuses)
@@ -531,7 +533,7 @@ def collapse_kpi_to_scope(df: pd.DataFrame, start: date | None = None, end: date
     return pd.DataFrame(rows, columns=MONTHLY_KPI_COLUMNS)
 
 
-def sheets_output(engine: Engine, accounts=None, start=None, end=None, statuses=None) -> pd.DataFrame:
+def sheets_output(engine: Engine, accounts=None, start=None, end=None, statuses=None, explicit_accounts=False) -> pd.DataFrame:
     active_accounts = _active_account_codes(engine)
     account_order = list(active_accounts if accounts is None else accounts)
     columns = ["Ngày"]
@@ -565,13 +567,9 @@ def sheets_output(engine: Engine, accounts=None, start=None, end=None, statuses=
     totals = daily[daily["account"] == "ALL"].set_index("day")
     output["Tổng DT thực tế"] = output["Ngày"].map(totals["actual_gmv"]).fillna(0).astype("int64")
     output["Tổng HH thực tế"] = output["Ngày"].map(totals["actual_commission"]).fillna(0).astype("int64")
-    targets = pd.read_sql(select(monthly_targets).where(monthly_targets.c.account == "ALL"), engine)
-    target_map = {
-        pd.Timestamp(month).strftime("%Y-%m"): int(target)
-        for month, target in zip(targets["month"], targets["daily_target_commission"])
-    }
     if set(account_order) == set(active_accounts) and not statuses:
-        output["KPI/ngày"] = output["Ngày"].str[:7].map(target_map).astype("Int64")
+        daily_target = _daily_target_resolver(engine, account_order, statuses, explicit_accounts)
+        output["KPI/ngày"] = pd.Series([daily_target("ALL", day[:7]) for day in output["Ngày"]], index=output.index, dtype="Int64")
     else:
         output["KPI/ngày"] = pd.Series(pd.NA, index=output.index, dtype="Int64")
     denominator = pd.to_numeric(output["KPI/ngày"], errors="coerce").where(lambda values: values > 0)
@@ -1022,10 +1020,11 @@ def _target_snapshot(
     statuses: list[str] | None,
     actual_commission: int,
     today: date,
+    explicit_accounts: bool = False,
 ) -> dict[str, object] | None:
     if statuses or not start or not end or (start.year, start.month) != (end.year, end.month):
         return None
-    rows = monthly_kpi(engine, accounts, start, end, statuses)
+    rows = monthly_kpi(engine, accounts, start, end, statuses, explicit_accounts)
     if rows.empty:
         return None
     total = rows[(rows["account"] == "ALL") & (rows["month"] == date(start.year, start.month, 1))]
@@ -1113,6 +1112,7 @@ def analytics(
     group_by: str = "day",
     top: int = 20,
     today: date | None = None,
+    explicit_accounts: bool = False,
 ) -> dict[str, object]:
     if group_by not in {"day", "week", "month"}:
         raise ValueError("group_by must be day, week or month")
@@ -1162,7 +1162,7 @@ def analytics(
         # nothing that could be "not imported": both keep the sparse trend, as before coverage existed.
         if group_by == "day" and (end - start).days + 1 <= DENSE_TREND_MAX_DAYS and scope_accounts:
             trend, trend_coverage = _day_trend_coverage(trend, scope_accounts, counted, spans, covered, start, end, today)
-            trend = _with_daily_targets(trend, _daily_target_resolver(engine, accounts, statuses), trend_coverage["never_imported"])
+            trend = _with_daily_targets(trend, _daily_target_resolver(engine, accounts, statuses, explicit_accounts), trend_coverage["never_imported"])
     return {
         "filters": {
             "accounts": list(accounts or []),
@@ -1174,7 +1174,7 @@ def analytics(
         },
         "summary": summary,
         "previous_period": previous_period,
-        "target": _target_snapshot(engine, accounts, start, end, statuses, int(summary["actual_commission"]), today),
+        "target": _target_snapshot(engine, accounts, start, end, statuses, int(summary["actual_commission"]), today, explicit_accounts),
         "trend": trend,
         # Per-day import coverage of a dated day trend; None for week/month or an open range.
         "coverage": trend_coverage,

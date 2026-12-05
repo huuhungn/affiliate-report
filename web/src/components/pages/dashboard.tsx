@@ -126,9 +126,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const total = filters.accounts.length === 1
     ? overview.find((row) => row.account === filters.accounts[0])
     : overview.find((row) => row.account === "ALL");
-  const activeKpi = filters.accounts.length === 1
-    ? kpi.find((row) => row.account === filters.accounts[0])
-    : kpi.find((row) => row.account === "ALL");
+  // The ALL row carries the scope's target for one named account too, by the same rule as the pace rows
+  // (reports._daily_target_resolver), so the ring never reads a different target from the pace.
+  const activeKpi = kpi.find((row) => row.account === "ALL");
   const accountLabels = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)) : [directory.label("ALL")];
   const selectedLabel = accountLabels.join(" + ");
   const wholeScope = filters.accounts.length === 0 || filters.accounts.length === accounts.length;
