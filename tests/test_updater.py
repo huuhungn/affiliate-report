@@ -29,10 +29,6 @@ TEST_PUBLIC_B64 = base64.b64encode(
         format=serialization.PublicFormat.Raw,
     )
 ).decode("ascii")
-# Windows PowerShell 5.1 can take more than 10 s to start on a cold CI runner: 10 s run timeouts and a
-# 5 s readiness wait failed six times on 2026-12-04, each cleared by a rerun. The app gives the helper
-# the same 30 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
-POWERSHELL_START_SECONDS = 30
 NEXT_PRIVATE = Ed25519PrivateKey.from_private_bytes(bytes(range(33, 65)))
 NEXT_PUBLIC_B64 = base64.b64encode(
     NEXT_PRIVATE.public_key().public_bytes(
@@ -40,6 +36,10 @@ NEXT_PUBLIC_B64 = base64.b64encode(
         format=serialization.PublicFormat.Raw,
     )
 ).decode("ascii")
+# Windows PowerShell 5.1 can take more than 10 s to start on a cold CI runner: 10 s run timeouts and a
+# 5 s readiness wait failed six times on 2026-12-04, each cleared by a rerun. The app gives the helper
+# the same 30 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
+POWERSHELL_START_SECONDS = 30
 
 
 class Response(io.BytesIO):
@@ -878,6 +878,7 @@ def test_wait_app_healthy_polls_instance_state_and_health_endpoint(tmp_path):
         )
 
     # No instance.json yet at all -> gives up around its own timeout, no exception.
+    run_probe(300)  # untimed first start, so the timing below measures the probe rather than a cold start
     started = time.monotonic()
     missing = run_probe(300)
     elapsed = time.monotonic() - started
@@ -1183,7 +1184,7 @@ $json = '{"schema":"tiktok-affiliate-report.update-bootstrap-ack.v1","phase":"re
             bootstrap_protocol=1,
             bootstrap_version="1.0.0",
             bootstrap_log=tmp_path / "bootstrap.log",
-            timeout_seconds=15,
+            timeout_seconds=POWERSHELL_START_SECONDS + 15,
         )
     finally:
         if process.poll() is None:
@@ -1191,7 +1192,7 @@ $json = '{"schema":"tiktok-affiliate-report.update-bootstrap-ack.v1","phase":"re
         process.wait(timeout=5)
 
     elapsed = time.monotonic() - started
-    assert 8 <= elapsed < 15
+    assert 8 <= elapsed < POWERSHELL_START_SECONDS + 15
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell")
