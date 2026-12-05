@@ -46,9 +46,7 @@ async function expectNoClipping(page: Page) {
 }
 
 async function expectAxeClean(page: Page, selector: string) {
-  // The overlap warning shows up when another spec imported the same sample first. Its pre-existing
-  // `<aside role="alert">` fails aria-allowed-role; it is not part of this change, so it is left out here.
-  const axe = await new AxeBuilder({ page }).include(selector).exclude(".import-overlap-warning").analyze();
+  const axe = await new AxeBuilder({ page }).include(selector).analyze();
   expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 

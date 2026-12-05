@@ -13,7 +13,8 @@ export function ImportOverlapWarning({
   if (!warnings.length) return null;
 
   return (
-    <aside className={`${styles.overlapWarning} import-overlap-warning`} role="alert" aria-label="Cảnh báo trùng dữ liệu giữa các tài khoản">
+    // A div, not <aside>: the alert role is not allowed on an aside (axe aria-allowed-role).
+    <div className={`${styles.overlapWarning} import-overlap-warning`} role="alert" aria-label="Cảnh báo trùng dữ liệu giữa các tài khoản">
       <div className={styles.overlapHeading}>
         <AlertTriangle size={19} aria-hidden="true" />
         <div>
@@ -36,6 +37,6 @@ export function ImportOverlapWarning({
         ))}
       </ul>
       <p className={styles.overlapFooter}>{footer}</p>
-    </aside>
+    </div>
   );
 }

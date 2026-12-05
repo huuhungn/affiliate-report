@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -30,4 +31,8 @@ test("cảnh báo khi cùng order và SKU bị nhập vào hai account", async (
   await expect(warning).toContainText("Cảnh báo dữ liệu có thể bị gắn nhầm tài khoản");
   await expect(warning).toContainText(`2/2 dòng đơn hàng + SKU (100,0%) cũng đang tồn tại trong ${SOURCE}`);
   await expect(warning).toContainText("File vẫn được nhập để không làm mất dữ liệu");
+  // Still announced as an alert, with markup that axe accepts.
+  await expect(page.getByRole("alert", { name: "Cảnh báo trùng dữ liệu giữa các tài khoản" })).toContainText("Cảnh báo dữ liệu có thể bị gắn nhầm tài khoản");
+  const axe = await new AxeBuilder({ page }).include(".import-overlap-warning").analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
 });
