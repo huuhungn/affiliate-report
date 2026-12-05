@@ -22,6 +22,7 @@ function HistoryChanges({ batchId, filename, revision }: { batchId: number; file
 
 export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistoryRow[]; directory: AccountDirectory; onUndo?: (row: ImportHistoryRow) => void }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [scrollable, setScrollable] = useState(false);
   const batchList = rows.map((row) => row.id).join(",");
   useEffect(() => {
@@ -29,7 +30,12 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
     if (!list) return;
     // Rows and expanded change summaries resize the children, not the capped list, so watch both.
     // 1 px of slack: fractional zoom can round scrollHeight up on a list that does not scroll.
-    const observer = new ResizeObserver(() => setScrollable(list.scrollHeight > list.clientHeight + 1));
+    const observer = new ResizeObserver(() => {
+      const next = list.scrollHeight > list.clientHeight + 1;
+      // The list is about to lose its tab stop: move focus it holds to the heading, not the page body.
+      if (!next && document.activeElement === list) headingRef.current?.focus();
+      setScrollable(next);
+    });
     observer.observe(list);
     for (const child of Array.from(list.children)) observer.observe(child);
     return () => observer.disconnect();
@@ -37,7 +43,7 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
   return (
     <section className={styles.historyPanel} id="recent-imports" aria-labelledby="recent-imports-title">
       <div className={styles.sectionHeading}>
-        <div><p className="section-label">Lịch sử nhập dữ liệu</p><h2 id="recent-imports-title">Các lần nhập gần đây</h2></div>
+        <div><p className="section-label">Lịch sử nhập dữ liệu</p><h2 id="recent-imports-title" ref={headingRef} tabIndex={-1}>Các lần nhập gần đây</h2></div>
         <span className={styles.historyCount}>{integer.format(rows.length)} lần</span>
       </div>
       {/* Only a list that actually scrolls needs its own tab stop, so keyboard users can scroll it (#69). */}

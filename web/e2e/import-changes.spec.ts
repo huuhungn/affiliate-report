@@ -191,6 +191,23 @@ test("the history list takes a tab stop only while it scrolls", async ({ page })
   await expectTouchTargets(changeToggles(list));
 });
 
+test("focus moves to the history heading when the focused list stops scrolling", async ({ page }) => {
+  await mockImports(page, Array.from({ length: 20 }, (_, index) => 500 + index), () => NO_CHANGES);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/imports/");
+  const list = historyList(page);
+  await expect(list).toHaveAttribute("tabindex", "0");
+  await list.focus();
+  await expect(list).toBeFocused();
+
+  // The list loses its tab stop, so focus must land somewhere sensible instead of falling back to the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(list).not.toHaveAttribute("tabindex");
+  await expect(page.getByRole("heading", { name: "Các lần nhập gần đây" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(changeToggles(list).first()).toBeFocused();
+});
+
 test("change summaries keep long, empty, failed and after-undo states readable", async ({ page }) => {
   // 9001 is the batch the mocked upload returns.
   const states: Record<number, object | null> = { 101: LONG_CHANGES, 102: NO_CHANGES, 103: null, 104: UNDONE_CHANGES, 9001: LONG_CHANGES };
