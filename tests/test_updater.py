@@ -36,6 +36,10 @@ NEXT_PUBLIC_B64 = base64.b64encode(
         format=serialization.PublicFormat.Raw,
     )
 ).decode("ascii")
+# Windows PowerShell 5.1 can take more than 10 s to start on a cold CI runner: 10 s run timeouts and a
+# 5 s readiness wait failed six times on 2026-12-04, each cleared by a rerun. The app gives the helper
+# the same 30 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
+POWERSHELL_START_SECONDS = 30
 
 
 class Response(io.BytesIO):
@@ -679,7 +683,7 @@ def test_windows_update_helper_replaces_existing_status_file(tmp_path):
         ],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=POWERSHELL_START_SECONDS + 10,
         check=False,
     )
 
@@ -745,8 +749,8 @@ $stream.Dispose()
         ],
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    deadline = time.monotonic() + 5
-    while not lock_ready.exists() and time.monotonic() < deadline:
+    deadline = time.monotonic() + POWERSHELL_START_SECONDS
+    while not lock_ready.exists() and holder.poll() is None and time.monotonic() < deadline:
         time.sleep(0.02)
     assert lock_ready.exists(), "status-file lock holder did not start"
 
@@ -763,7 +767,7 @@ $stream.Dispose()
             ],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=POWERSHELL_START_SECONDS + 15,
             check=False,
         )
     finally:
@@ -799,7 +803,7 @@ def test_windows_bootstrap_executes_a_newer_asset_version_on_same_protocol(tmp_p
         ],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=POWERSHELL_START_SECONDS + 10,
         check=False,
     )
 
@@ -831,7 +835,7 @@ def test_wait_file_unlocked_detects_a_file_still_held_open_by_another_process(tm
             [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe), str(target), str(timeout_ms)],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=POWERSHELL_START_SECONDS + 10,
             check=False,
         )
 
@@ -869,11 +873,12 @@ def test_wait_app_healthy_polls_instance_state_and_health_endpoint(tmp_path):
             [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe), str(state_path), "2.0.7", str(timeout_ms)],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=POWERSHELL_START_SECONDS + 15,
             check=False,
         )
 
     # No instance.json yet at all -> gives up around its own timeout, no exception.
+    run_probe(300)  # untimed first start, so the timing below measures the probe rather than a cold start
     started = time.monotonic()
     missing = run_probe(300)
     elapsed = time.monotonic() - started
@@ -1179,7 +1184,7 @@ $json = '{"schema":"tiktok-affiliate-report.update-bootstrap-ack.v1","phase":"re
             bootstrap_protocol=1,
             bootstrap_version="1.0.0",
             bootstrap_log=tmp_path / "bootstrap.log",
-            timeout_seconds=15,
+            timeout_seconds=POWERSHELL_START_SECONDS + 15,
         )
     finally:
         if process.poll() is None:
@@ -1187,7 +1192,7 @@ $json = '{"schema":"tiktok-affiliate-report.update-bootstrap-ack.v1","phase":"re
         process.wait(timeout=5)
 
     elapsed = time.monotonic() - started
-    assert 8 <= elapsed < 15
+    assert 8 <= elapsed < POWERSHELL_START_SECONDS + 15
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell")

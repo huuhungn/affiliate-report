@@ -4,7 +4,7 @@ import os
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import inspect, select, text
+from sqlalchemy import func, inspect, select, text
 
 from affiliate_report import migrations as migration_module
 from affiliate_report.api import _runtime_capabilities
@@ -63,7 +63,7 @@ def test_init_db_runs_versioned_migrations_and_seeds_targets():
     assert {i["name"] for i in inspector.get_indexes("raw_import_rows")} >= {"ix_raw_import_rows_batch_id"}
     assert {i["name"] for i in inspector.get_indexes("import_batches")} >= {"ix_import_batches_account_created_at"}
     with e.connect() as conn:
-        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         assert conn.execute(select(monthly_targets.c.id)).first() is None
         assert conn.execute(select(accounts)).first() is None
     assert {"app_users", "user_account_access", "auth_sessions", "oidc_login_states"} <= set(inspector.get_table_names())
@@ -117,9 +117,64 @@ def test_migrations_adopt_existing_sqlite_and_preserve_data():
     with e.connect() as conn:
         old = conn.execute(text("select file_sha, filename, account, inserted from import_batches where id = 1")).mappings().one()
         assert dict(old) == {"file_sha": "abc", "filename": "old.xlsx", "account": "CHIISTORE", "inserted": 3}
-        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         assert conn.execute(select(accounts.c.code)).scalar_one() == "CHIISTORE"
         assert conn.execute(select(accounts.c.sync_id)).scalar_one()
+
+
+def batch_id_indexed(e) -> bool:
+    return "ix_order_line_versions_batch_id" in {index["name"] for index in inspect(e).get_indexes("order_line_versions")}
+
+
+def downgrade_to_v2_6_0(e) -> None:
+    # The v2.6.0 schema is the current one without this index and without migration 11 on record.
+    with e.begin() as conn:
+        conn.execute(text("DROP INDEX ix_order_line_versions_batch_id"))
+        conn.execute(schema_migrations.delete().where(schema_migrations.c.version == 11))
+
+
+def test_batch_id_index_exists_on_fresh_and_upgraded_sqlite():
+    fresh = engine()
+    init_db(fresh)
+    assert batch_id_indexed(fresh)
+
+    e = engine()
+    init_db(e)
+    batch_id = import_rows(e, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[raw_row()])["batch_id"]
+    downgrade_to_v2_6_0(e)
+    assert not batch_id_indexed(e)
+
+    init_db(e)
+    init_db(e)
+
+    assert batch_id_indexed(e)
+    with e.connect() as conn:
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        assert conn.execute(select(order_line_versions.c.batch_id)).scalars().all() == [batch_id]
+        plan = " ".join(row[3] for row in conn.execute(
+            text("EXPLAIN QUERY PLAN SELECT business_key FROM order_line_versions WHERE batch_id = :id"), {"id": batch_id}
+        ))
+    assert "ix_order_line_versions_batch_id" in plan
+
+
+@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_URL"), reason="POSTGRES_TEST_URL not set")
+def test_batch_id_index_exists_on_fresh_and_upgraded_postgres():
+    e = get_engine(os.environ["POSTGRES_TEST_URL"])
+    try:
+        with e.begin() as conn:
+            conn.execute(text("drop schema public cascade; create schema public"))
+        init_db(e)
+        assert batch_id_indexed(e)
+
+        downgrade_to_v2_6_0(e)
+        assert not batch_id_indexed(e)
+        init_db(e)
+
+        assert batch_id_indexed(e)
+        with e.connect() as conn:
+            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 11
+    finally:
+        e.dispose()
 
 
 def test_import_rows_stores_optional_identity_audit():

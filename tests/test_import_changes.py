@@ -160,6 +160,34 @@ def test_changes_report_superseded_lines_and_an_import_without_changes(tmp_path)
     assert unchanged["still_current_lines"] == 0
 
 
+def test_batch_id_index_serves_the_changes_without_changing_them(tmp_path):
+    client, engine = api(tmp_path)
+    first = batch(engine, "1", [line("O1", "pending"), line("O2"), line("O3", "pending", gmv="80.000")])
+    middle = batch(engine, "2", [line("O1", "ineligible"), line("O2", final="9.000"), line("O4")])
+    last = batch(engine, "3", [line("O1", "settled"), line("O3", "settled"), line("O5", "pending", gmv="40.000")])
+    undo_import(engine, middle, f"HOAN TAC {middle}")
+    with engine.connect() as conn:
+        plan = " ".join(row[3] for row in conn.execute(
+            text("EXPLAIN QUERY PLAN SELECT business_key FROM order_line_versions WHERE batch_id = :id"), {"id": last}
+        ))
+    assert "ix_order_line_versions_batch_id" in plan
+
+    def bodies():
+        responses = [
+            client.get(f"/api/v1/imports/{batch_id}/{route}")
+            for batch_id in (first, last)
+            for route in ("changes", "undo-preview")
+        ]
+        assert [response.status_code for response in responses] == [200] * 4
+        return [response.content for response in responses]
+
+    indexed = bodies()
+    with engine.begin() as conn:
+        conn.execute(text("DROP INDEX ix_order_line_versions_batch_id"))
+
+    assert bodies() == indexed
+
+
 def _state(engine):
     with engine.connect() as conn:
         counts = tuple(

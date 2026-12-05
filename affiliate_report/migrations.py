@@ -33,6 +33,7 @@ _PACKAGED_CHECKSUMS = {
     8: "498a271a1e2140f91870445c0181d6a2a5d6639bbbb6f5e0b34d27da14f3e080",
     9: "5421861e463299902337d2b7ab06455621361f31cd7f55001e4790787cda273b",
     10: "2f40e4529801e4e21dde58acaaadf0f88497d0fe2e63bd978004cfc5c357b404",
+    11: "87320258924a4d327eead90ad74c352df33b3cabedea4797faa387831923e2ba",
 }
 
 
@@ -351,6 +352,12 @@ def _migration_0010_deterministic_sync_identity(conn: Connection) -> None:
         conn.execute(import_batches.update().where(import_batches.c.id == row.id).values(sync_id=stable_id))
 
 
+def _migration_0011_order_line_versions_batch_id_index(conn: Connection) -> None:
+    # Import changes, undo preview and undo read one batch's versions; without this they scan the table.
+    if "ix_order_line_versions_batch_id" not in _indexes(conn, "order_line_versions"):
+        conn.execute(text("CREATE INDEX ix_order_line_versions_batch_id ON order_line_versions (batch_id)"))
+
+
 MIGRATIONS = [
     Migration(1, "baseline_create_or_adopt", _migration_0001_baseline),
     Migration(2, "import_audit_columns_and_indexes", _migration_0002_import_audit_columns_and_indexes),
@@ -362,6 +369,7 @@ MIGRATIONS = [
     Migration(8, "drop_duplicate_raw_json", _migration_0008_drop_duplicate_raw_json),
     Migration(9, "local_device_sync", _migration_0009_local_device_sync),
     Migration(10, "deterministic_sync_identity", _migration_0010_deterministic_sync_identity),
+    Migration(11, "order_line_versions_batch_id_index", _migration_0011_order_line_versions_batch_id_index),
 ]
 
 
