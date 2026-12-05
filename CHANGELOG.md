@@ -1,5 +1,34 @@
 # Changelog
 
+## v2.6.3 - 2026-12-05
+
+**Faster first load over slow connections.** As soon as the first screen is drawn, the page now asks
+for the signed-in user, the app information and the display settings while the app code is still
+downloading, and the app uses those answers instead of asking again once it starts. In the same lab
+test as v2.6.2 (processor slowed 4x, slow 4G network), the dashboard, orders and analytics content
+appeared earlier in every run, typically by about 0.4 to 1.1 seconds (single runs ranged from 0.2 to
+2.0 seconds earlier), and the first screen appeared at about the same time as before. On a slow
+connection the app's loading card is now often skipped. As with v2.6.2, this helps when the page is
+opened over a network, such as the optional shared web on a phone. On a fast computer the same test
+showed no clear gain, and the Windows and Android apps, which load the page from the same device,
+were not measured. If one of these early requests fails, for example because the sign-in has
+expired, the app asks again as it did before.
+
+**Repeat visits.** The app's script, style and font files now stay in the browser cache without being
+checked again on every load. A file that changes in a new version gets a new name, and the pages
+themselves are still checked on every load, so an update still shows at once. The saving was not
+measured.
+
+**Orders page.** A link to a page number past the last page, such as an old bookmark or a page that
+an undo emptied, now opens the last page with its orders instead of an empty page. Back then returns
+to where you came from. This replaces the last sentence of the v2.6.2 orders note: the button that
+downloads the page as CSV now says why it does nothing only when the filter has no orders at all.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.6.2 - 2026-12-05
 
 **Faster first load over slow connections.** The first screen now preloads only the one bold font
