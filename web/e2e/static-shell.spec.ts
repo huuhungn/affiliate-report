@@ -92,6 +92,30 @@ for (const collapsed of [true, false]) {
   });
 }
 
+test("a sidebar toggled on one page keeps its width while the next page loads", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Preferences stay in this test, so the shared e2e database keeps an expanded sidebar.
+  let saved: Record<string, unknown> | null = null;
+  await page.route("**/api/v1/ui/preferences", async (route) => {
+    if (route.request().method() === "PATCH") saved = { ...saved, ...route.request().postDataJSON() };
+    else saved ??= { ...(await (await route.fetch()).json()), sidebar_collapsed: false };
+    await route.fulfill({ json: saved });
+  });
+  const frameLeft = () => page.locator(".workspace-frame").evaluate((element) => element.getBoundingClientRect().left);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true })).toBeEnabled();
+  const expandedLeft = await frameLeft();
+  await page.getByRole("button", { name: /thanh điều hướng/ }).click();
+  await expect.poll(frameLeft).toBeLessThan(expandedLeft);
+  const collapsedLeft = await frameLeft();
+  // Hold the next page's session so its pending shell stays on screen.
+  await page.route("**/auth/me", () => undefined);
+  await page.locator(".sidebar").getByRole("link", { name: "Đơn hàng" }).click();
+  await expect(page.getByRole("status", { name: "Đang tải trung tâm vận hành…" })).toBeVisible();
+  expect(await frameLeft()).toBe(collapsedLeft);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("every page renders on the client from the static shell without errors", async ({ page }) => {
   await page.route("**/api/v1/admin/update", (route) => route.fulfill({
     json: { current_version: "2.2.0", latest_version: "2.2.0", available: false, installable: false, release_url: null, message: "Bạn đang dùng bản mới nhất." },

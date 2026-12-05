@@ -211,8 +211,11 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
 
   // Mirrors the saved sidebar width for layout.tsx, which applies it to the pending shell before the first paint
   // so a collapsed sidebar does not open and close again on every load. The database stays the source of truth.
+  // The root attribute is kept current too: a client-side navigation shows the pending shell without that script.
   useEffect(() => {
     if (!signedIn) return;
+    if (collapsed) document.documentElement.setAttribute("data-sidebar", "collapsed");
+    else document.documentElement.removeAttribute("data-sidebar");
     try {
       window.localStorage.setItem("tiktok-affiliate-sidebar", collapsed ? "collapsed" : "expanded");
     } catch {
