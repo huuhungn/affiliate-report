@@ -486,3 +486,23 @@ def test_undo_refuses_the_same_file_imported_again_under_the_same_id(tmp_path):
     assert response.status_code == 409
     assert batch_state(engine, old) == before
     assert before[:2] == ("affiliate_orders_a.xlsx", 1)
+
+
+def test_undo_refuses_the_same_file_imported_into_another_account_in_the_same_second(tmp_path):
+    # Same file and import second, so only the account tells the two imports apart, for a user who may see both.
+    client, engine = api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    undo_import(engine, old, f"HOAN TAC {old}")
+    assert batch(engine, "a", [line("O1", account="EMLINHNOIY")], account="EMLINHNOIY") == old
+    with engine.begin() as conn:
+        conn.execute(update(import_batches).where(import_batches.c.id == old).values(
+            created_at=datetime.fromisoformat(preview["created_at"]).replace(tzinfo=None)
+        ))
+    before = batch_state(engine, old)
+
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
+
+    assert response.status_code == 409
+    assert batch_state(engine, old) == before
+    assert before[:2] == ("affiliate_orders_a.xlsx", 1)

@@ -36,7 +36,7 @@ class ImportChangedError(Exception):
 def batch_identity(batch: dict[str, Any]) -> str:
     # The id alone is not enough: SQLite gives an undone newest batch's id to the next import.
     # shortcut: the same file re-imported into the same account within the same second matches; its content is identical.
-    return f"{batch['file_sha']}@{utc_isoformat(batch['created_at'])}"
+    return f"{batch['account']}:{batch['file_sha']}@{utc_isoformat(batch['created_at'])}"
 
 
 def _chunks(values: list[str]) -> list[list[str]]:
