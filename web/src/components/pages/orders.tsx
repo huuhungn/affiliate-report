@@ -153,17 +153,18 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   );
 
   // A link past the last page (stale bookmark, rows undone since) moves to the last page; replace keeps Back usable.
-  // Only a fresh response moves the page: a cached one may predate orders another client added since.
+  // Only a fresh response moves the page: a cached one may predate orders another client added since, and when
+  // the refresh fails the error shows instead of a move based on the cache.
   const lastPage = data?.total ? Math.ceil(data.total / filters.size) : 0;
   const pastLastPage = lastPage > 0 && filters.page > lastPage;
   useEffect(() => {
-    if (!pastLastPage || stale) return;
+    if (!pastLastPage || stale || error) return;
     const query = new URLSearchParams(searchParams.toString());
     query.set("page", String(lastPage));
     // Pin the size the page count was computed with, like the pager buttons do.
     query.set("size", String(filters.size));
     router.replace(`${pathname}?${query.toString()}`);
-  }, [pastLastPage, stale, lastPage, filters.size, pathname, router, searchParams]);
+  }, [pastLastPage, stale, error, lastPage, filters.size, pathname, router, searchParams]);
 
   if (error) return <Notice text={error} />;
   if (loading || !data || pastLastPage) return <Skeleton rows={1} tall label="Đang tải đơn hàng" />;
