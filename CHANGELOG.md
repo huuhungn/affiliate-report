@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.6.2 - 2026-12-05
+
+**Faster first load over slow connections.** The first screen now preloads only the one bold font
+weight it uses (2 font files instead of 10), so the page styles finish loading sooner and the app
+code can start sooner. In a lab test that emulates a slow phone (processor slowed 4x, slow 4G
+network), the first screen and the dashboard, orders and analytics content appeared about 0.7 to
+0.9 seconds earlier. This helps most when the page is opened over a network, such as the optional
+shared web on a phone; the Windows and Android apps load the page from the same device, where the
+gain was not measured. The other font weights load when they are first needed, shown in a similar
+stand-in font until then; the measured layout shift stayed as small as before.
+
+**Orders page.** On a page with no rows, the button that downloads the page as CSV is now reachable
+by keyboard and screen readers and says why it does nothing, like the Excel export and copy order
+ids buttons above it. This also covers a page number past the last page.
+
+**Windows updates.** The app now waits up to 60 seconds, not 30, for the update helper to confirm
+that it started, so a slow machine is less likely to stop the update at that step. If the helper
+really does not start, the error now appears after about a minute instead of 30 seconds. The wait
+runs in the version being replaced, so it applies when the machine is already on v2.6.2 or later;
+the update to v2.6.2 itself still waits 30 seconds.
+
+**Maintenance.**
+
+- The app information the page loads at start no longer includes two internal fields behind the
+  KPI help text that were never shown. Nothing on screen changes.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.6.1 - 2026-12-05
 
 **Target pace counts the right days and the right target.**
