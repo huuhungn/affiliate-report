@@ -187,6 +187,34 @@ test.describe.serial("summary image", () => {
     keep("summary-dark-page-masked.png", (await savePng(page)).bytes);
   });
 
+  test("the busy button keeps the keyboard focus while the image is made", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await record(page);
+    // A slow PNG encoder keeps the button busy long enough to look at it.
+    await page.addInitScript(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args: Parameters<HTMLCanvasElement["toBlob"]>) {
+        window.setTimeout(() => toBlob.apply(this, args), 1_000);
+      };
+    });
+    await openDashboard(page, ONE);
+    const button = saveButton(page);
+    await button.focus();
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.suggestedFilename()));
+    await page.keyboard.press("Enter");
+    // Checked while it is busy, then again when it is done.
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toBeFocused();
+    // Still focused, so a second press reaches it: a busy button refuses it.
+    await page.keyboard.press("Enter");
+    await expect(status(page)).toHaveText(`Đã tải ảnh ${FILENAME}.`);
+    await expect(button).not.toHaveAttribute("aria-busy");
+    await expect(button).toBeFocused();
+    await page.waitForTimeout(1_500);
+    expect(downloads).toEqual([FILENAME]);
+  });
+
   test("a browser with a share sheet offers to share the PNG, and closing the sheet is no error", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const recorded = await record(page, { webShare: "ok" });

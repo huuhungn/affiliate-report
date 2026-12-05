@@ -24,6 +24,8 @@
 .button:hover:not(:disabled) { border-color: var(--interactive-primary); background: var(--control-hover); }
 .button:active:not(:disabled) { transform: translateY(1px); background: var(--control-active); }
 .button:disabled { cursor: not-allowed; opacity: .56; }
+/* Not faded: a busy button keeps the focus, and fading would take its focus ring below 3:1. */
+.button[aria-busy="true"] { cursor: progress; }
 .button[data-size="sm"] { min-height: 36px; padding-inline: var(--space-3); font-size: .82rem; }
 .button[data-size="lg"] { min-height: 48px; padding-inline: var(--space-5); }
 .button[data-tone="primary"] { border-color: var(--interactive-primary); background: var(--interactive-primary); color: var(--text-on-accent); }
