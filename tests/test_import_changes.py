@@ -299,3 +299,80 @@ def test_changes_recheck_the_account_of_the_computed_batch(tmp_path, monkeypatch
     denied = client.get(f"/api/v1/imports/{mine}/changes")
     assert denied.status_code == 403
     assert denied.json() == {"detail": "Account access denied"}
+
+
+def test_a_reused_batch_id_answers_for_the_import_that_holds_it_now(tmp_path):
+    # SQLite gives an undone newest batch's id to the next import. For a user of the old account the
+    # id now belongs to another account: every batch route refuses with no data (404 before 403, Q4).
+    client, engine, auth = oidc_api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    undo_import(engine, old, f"HOAN TAC {old}")
+    reused = batch(engine, "b", [line("O7", gmv="555.000", account="EMLINHNOIY")], account="EMLINHNOIY")
+    assert reused == old
+    operator, tokens = login(client, auth, "viewer@example.test", "operator")
+    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
+
+    refused = [
+        client.get(f"/api/v1/imports/{old}/changes"),
+        client.get(f"/api/v1/imports/{old}/undo-preview"),
+        client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": f"HOAN TAC {old}"}, headers={"X-CSRF-Token": tokens.csrf_token}),
+    ]
+
+    assert [response.status_code for response in refused] == [403, 403, 403]
+    assert [response.json() for response in refused] == [{"detail": "Account access denied"}] * 3
+    auth.update_user(operator.user_id or 0, accounts=["CHIISTORE", "EMLINHNOIY"])
+    body = changes(client, old)
+    assert (body["account"], body["filename"], body["inserted"]["lines"]) == ("EMLINHNOIY", "affiliate_orders_b.xlsx", 1)
+
+
+def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypatch):
+    # Undo plus a new import for another account can reuse the id between the route's account check
+    # and the undo itself (SQLite); the undo must then refuse instead of removing that import.
+    client, engine, auth = oidc_api(tmp_path)
+    mine = batch(engine, "a", [line("O1")])
+    operator, tokens = login(client, auth, "viewer@example.test", "operator")
+    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
+    swapped = []
+
+    def check_then_swap(engine_, batch_id):
+        preview = imports_module.undo_preview(engine_, batch_id)
+        if not swapped:
+            undo_import(engine_, batch_id, f"HOAN TAC {batch_id}")
+            swapped.append(batch(engine_, "b", [line("O7", account="EMLINHNOIY")], account="EMLINHNOIY"))
+        return preview
+
+    monkeypatch.setattr("affiliate_report.api.undo_preview", check_then_swap)
+    response = client.request("DELETE", f"/api/v1/imports/{mine}", json={"confirmation": f"HOAN TAC {mine}"}, headers={"X-CSRF-Token": tokens.csrf_token})
+
+    assert swapped == [mine]
+    assert response.status_code == 404
+    assert "EMLINHNOIY" not in response.text
+    assert "affiliate_orders_b" not in response.text
+    with engine.connect() as conn:
+        assert conn.execute(select(import_batches.c.account).where(import_batches.c.id == mine)).scalar_one() == "EMLINHNOIY"
+
+
+def test_undo_preview_refuses_when_the_id_moves_to_another_import_mid_read(tmp_path, monkeypatch):
+    # The preview reads the batch row and its counts in separate statements; an undo plus a new import
+    # for another account in between (SQLite reuses the id) must not show that import's counts.
+    client, engine, auth = oidc_api(tmp_path)
+    mine = batch(engine, "a", [line("O1")])
+    operator, _ = login(client, auth, "viewer@example.test", "operator")
+    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
+    batch_keys = imports_module._batch_keys
+    swapped = []
+
+    def keys_then_swap(conn, batch_id):
+        keys = batch_keys(conn, batch_id)
+        if not swapped:
+            swapped.append(None)  # the undo below reads the keys too
+            undo_import(engine, batch_id, f"HOAN TAC {batch_id}")
+            swapped[0] = batch(engine, "b", [line("O7", account="EMLINHNOIY"), line("O8", account="EMLINHNOIY")], account="EMLINHNOIY")
+        return keys
+
+    monkeypatch.setattr(imports_module, "_batch_keys", keys_then_swap)
+    response = client.get(f"/api/v1/imports/{mine}/undo-preview")
+
+    assert swapped == [mine]
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Không tìm thấy lần nhập."}

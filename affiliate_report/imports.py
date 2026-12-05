@@ -174,7 +174,7 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
     }
 
 
-def undo_import(engine: Engine, batch_id: int, confirmation: str) -> dict[str, Any]:
+def undo_import(engine: Engine, batch_id: int, confirmation: str, account: str | None = None) -> dict[str, Any]:
     expected = undo_confirmation_phrase(batch_id)
     if confirmation != expected:
         raise ValueError(f"confirmation must be {expected!r}")
@@ -187,6 +187,9 @@ def undo_import(engine: Engine, batch_id: int, confirmation: str) -> dict[str, A
             conn.exec_driver_sql("BEGIN IMMEDIATE")
         try:
             batch = _batch(conn, batch_id)
+            # SQLite can give an undone batch's id to another account's import after the caller's check.
+            if account is not None and batch["account"] != account:
+                raise LookupError("Không tìm thấy lần nhập.")
             keys = _batch_keys(conn, batch_id)
             removed_versions = conn.execute(
                 delete(order_line_versions).where(order_line_versions.c.batch_id == batch_id)

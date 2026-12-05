@@ -1413,6 +1413,13 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         permitted_accounts(current, [str(preview["account"])])
+        # The preview reads in several statements and SQLite can give the id to a new import in between.
+        with _engine(app).connect() as conn:
+            row = conn.execute(
+                select(import_batches.c.account, import_batches.c.created_at).where(import_batches.c.id == batch_id)
+            ).first()
+        if row is None or (row.account, utc_isoformat(row.created_at)) != (preview["account"], preview["created_at"]):
+            raise HTTPException(status_code=404, detail="Không tìm thấy lần nhập.")
         return preview
 
     @app.get("/api/v1/imports/{batch_id}/undo-preview")
@@ -1442,9 +1449,9 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         _: None = Depends(csrf),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
-        writable_batch(current, batch_id)
+        checked = writable_batch(current, batch_id)
         try:
-            return _clean_nested(undo_import(_engine(app), batch_id, request.confirmation))
+            return _clean_nested(undo_import(_engine(app), batch_id, request.confirmation, account=str(checked["account"])))
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
