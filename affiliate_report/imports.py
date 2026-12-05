@@ -26,6 +26,18 @@ def undo_confirmation_phrase(batch_id: int) -> str:
     return f"{UNDO_CONFIRMATION_PREFIX} {batch_id}"
 
 
+class ImportChangedError(Exception):
+    """The id now holds another import than the one the user previewed."""
+
+    def __init__(self) -> None:
+        super().__init__("Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.")
+
+
+def batch_identity(batch: dict[str, Any]) -> str:
+    # The id alone is not enough: SQLite gives an undone newest batch's id to the next import.
+    return f"{batch['file_sha']}@{utc_isoformat(batch['created_at'])}"
+
+
 def _chunks(values: list[str]) -> list[list[str]]:
     return [values[offset : offset + _KEY_CHUNK] for offset in range(0, len(values), _KEY_CHUNK)]
 
@@ -94,6 +106,7 @@ def undo_preview(engine: Engine, batch_id: int) -> dict[str, Any]:
         "removed_lines": removed_lines,
         "restored_lines": restored_lines,
         "confirmation": undo_confirmation_phrase(batch_id),
+        "identity": batch_identity(batch),
         "warning": None if newer_batches == 0 else (
             f"Đây không phải lần nhập mới nhất của {batch['account']}; còn {newer_batches} lần nhập mới hơn. "
             "Hoàn tác chỉ gỡ đúng các phiên bản của lần nhập này, số liệu hiện tại do lần nhập mới hơn quyết định."
@@ -174,12 +187,16 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
     }
 
 
-def undo_import(engine: Engine, batch_id: int, confirmation: str, account: str | None = None) -> dict[str, Any]:
+def undo_import(
+    engine: Engine, batch_id: int, confirmation: str, account: str | None = None, identity: str | None = None
+) -> dict[str, Any]:
     expected = undo_confirmation_phrase(batch_id)
     if confirmation != expected:
         raise ValueError(f"confirmation must be {expected!r}")
 
     preview = undo_preview(engine, batch_id)
+    if identity is not None and preview["identity"] != identity:
+        raise ImportChangedError()
     backup_path = backup_sqlite_before_change(engine, f"undo-import-{batch_id}")
 
     with engine.connect() as conn:
@@ -190,6 +207,9 @@ def undo_import(engine: Engine, batch_id: int, confirmation: str, account: str |
             # SQLite can give an undone batch's id to another account's import after the caller's check.
             if account is not None and batch["account"] != account:
                 raise LookupError("Không tìm thấy lần nhập.")
+            # Checked again under the write lock: the id may have moved to a newer import of this account.
+            if identity is not None and batch_identity(batch) != identity:
+                raise ImportChangedError()
             keys = _batch_keys(conn, batch_id)
             removed_versions = conn.execute(
                 delete(order_line_versions).where(order_line_versions.c.batch_id == batch_id)

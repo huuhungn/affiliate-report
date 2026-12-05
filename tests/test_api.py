@@ -572,7 +572,7 @@ def test_undo_import_endpoint_previews_then_removes_the_batch(tmp_path):
 
     assert client.request("DELETE", f"/api/v1/imports/{batch_id}", json={"confirmation": "sai"}).status_code == 422
 
-    removed = client.request("DELETE", f"/api/v1/imports/{batch_id}", json={"confirmation": preview["confirmation"]})
+    removed = client.request("DELETE", f"/api/v1/imports/{batch_id}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
     assert removed.status_code == 200
     assert removed.json()["removed_versions"] == 2
 

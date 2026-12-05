@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from hashlib import sha256
 
 import pytest
 from sqlalchemy import update
@@ -144,7 +145,7 @@ def test_undo_preview_and_line_history_golden_outputs(tmp_path):
         "batch_id": b1["batch_id"], "account": "CHIISTORE", "filename": "affiliate_orders_1.xlsx",
         "created_at": created_at, "uploaded_by_label": None, "is_latest": False, "newer_batches": 1,
         "removed_versions": 2, "removed_raw_rows": 2, "removed_lines": 1, "restored_lines": 0,
-        "confirmation": f"HOAN TAC {b1['batch_id']}",
+        "confirmation": f"HOAN TAC {b1['batch_id']}", "identity": f"{sha256(b'1').hexdigest()}@{created_at}",
         "warning": "Đây không phải lần nhập mới nhất của CHIISTORE; còn 1 lần nhập mới hơn. Hoàn tác chỉ gỡ đúng các phiên bản "
         "của lần nhập này, số liệu hiện tại do lần nhập mới hơn quyết định.",
     }
@@ -152,7 +153,7 @@ def test_undo_preview_and_line_history_golden_outputs(tmp_path):
         "batch_id": b2["batch_id"], "account": "CHIISTORE", "filename": "affiliate_orders_2.xlsx",
         "created_at": created_at, "uploaded_by_label": None, "is_latest": True, "newer_batches": 0,
         "removed_versions": 2, "removed_raw_rows": 3, "removed_lines": 1, "restored_lines": 1,
-        "confirmation": f"HOAN TAC {b2['batch_id']}", "warning": None,
+        "confirmation": f"HOAN TAC {b2['batch_id']}", "identity": f"{sha256(b'2').hexdigest()}@{created_at}", "warning": None,
     }
     line = {
         "account": "CHIISTORE", "order_id": "O1", "sku_id": "S1", "gmv": 100000, "units_sold": 2, "units_refunded": 0,

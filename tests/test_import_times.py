@@ -93,7 +93,7 @@ def test_upload_history_undo_preview_and_undo_all_report_the_same_utc_time(tmp_p
     preview = client.get(f"/api/v1/imports/{first['batch_id']}/undo-preview").json()
     assert preview["created_at"] == created_at
 
-    removed = client.request("DELETE", f"/api/v1/imports/{first['batch_id']}", json={"confirmation": preview["confirmation"]})
+    removed = client.request("DELETE", f"/api/v1/imports/{first['batch_id']}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
     assert removed.status_code == 200
     assert removed.json()["created_at"] == created_at
 
