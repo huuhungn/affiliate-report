@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
+import { findClippedElements } from "./clipping";
 
 const SAMPLE = resolve(__dirname, "..", "..", "tests", "fixtures", "affiliate_orders_e2e-sample.xlsx");
 const SOURCE = "OVERLAPSOURCE";
@@ -35,4 +36,8 @@ test("cảnh báo khi cùng order và SKU bị nhập vào hai account", async (
   await expect(page.getByRole("alert", { name: "Cảnh báo trùng dữ liệu giữa các tài khoản" })).toContainText("Cảnh báo dữ liệu có thể bị gắn nhầm tài khoản");
   const axe = await new AxeBuilder({ page }).include(".import-overlap-warning").analyze();
   expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => findClippedElements(page), { message: `${viewport.width}px` }).toEqual([]);
+  }
 });

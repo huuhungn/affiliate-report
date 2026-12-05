@@ -204,6 +204,8 @@ test("focus moves to the history heading when the focused list stops scrolling",
   await expect(page.getByRole("heading", { name: "Các lần nhập gần đây" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(changeToggles(list).first()).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expectNoClipping(page);
 });
 
 test("change summaries keep long, empty, failed and after-undo states readable", async ({ page }) => {
