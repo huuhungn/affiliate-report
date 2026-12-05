@@ -61,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_CI_NAME }}
-          path: artifacts/android/AffiliateReport-v2.6.0-x86_64-debug.apk
+          path: artifacts/android/AffiliateReport-v2.6.1-x86_64-debug.apk
           if-no-files-found: error
           retention-days: 3
 
@@ -172,12 +172,12 @@ jobs:
             .\scripts\ci\build_android_candidate.ps1 -Variant arm64Release -SkipWebBuild
             .\scripts\ci\build_android_candidate.ps1 -Variant ciRelease -SkipWebBuild
 
-            if ($versionPy -notmatch 'APP_VERSION = "2\.6\.0"' -or $gradle -notmatch 'versionCode 2006000' -or $gradle -notmatch 'versionName "2\.6\.0"') {
-              throw "Synthetic Android upgrade source is not the exact 2.6.0 candidate"
+            if ($versionPy -notmatch 'APP_VERSION = "2\.6\.1"' -or $gradle -notmatch 'versionCode 2006001' -or $gradle -notmatch 'versionName "2\.6\.1"') {
+              throw "Synthetic Android upgrade source is not the exact 2.6.1 candidate"
             }
-            $versionPy.Replace('APP_VERSION = "2.6.0"', 'APP_VERSION = "2.6.1"') | Set-Content -Encoding utf8 $versionPath
-            $gradle.Replace('versionCode 2006000', 'versionCode 2006001').Replace('versionName "2.6.0"', 'versionName "2.6.1"') | Set-Content -Encoding utf8 $gradlePath
-            $builder.Replace('$version = "2.6.0"', '$version = "2.6.1"').Replace('$versionCode = "2006000"', '$versionCode = "2006001"') | Set-Content -Encoding utf8 $builderPath
+            $versionPy.Replace('APP_VERSION = "2.6.1"', 'APP_VERSION = "2.6.2"') | Set-Content -Encoding utf8 $versionPath
+            $gradle.Replace('versionCode 2006001', 'versionCode 2006002').Replace('versionName "2.6.1"', 'versionName "2.6.2"') | Set-Content -Encoding utf8 $gradlePath
+            $builder.Replace('$version = "2.6.1"', '$version = "2.6.2"').Replace('$versionCode = "2006001"', '$versionCode = "2006002"') | Set-Content -Encoding utf8 $builderPath
             .\scripts\ci\build_android_candidate.ps1 -Variant ciRelease -SkipWebBuild
           }
           finally {
@@ -203,8 +203,8 @@ jobs:
           if ($cert -ne $env:ANDROID_CERT_SHA256) { throw "Android signing certificate does not match the pinned release key" }
           $aapt2 = Join-Path $env:ANDROID_HOME "build-tools\36.0.0\aapt2.exe"
           $badging = (& $aapt2 dump badging $apk) -join "`n"
-          if ($LASTEXITCODE -ne 0 -or $badging -notmatch "package: name='vn\.io\.huuhungn\.affiliatereport'.*versionCode='2006000'.*versionName='2\.6\.0'") {
-            throw "APK package/version metadata is not the v2.6.0 release contract"
+          if ($LASTEXITCODE -ne 0 -or $badging -notmatch "package: name='vn\.io\.huuhungn\.affiliatereport'.*versionCode='2006001'.*versionName='2\.6\.1'") {
+            throw "APK package/version metadata is not the v2.6.1 release contract"
           }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
           $size = (Get-Item -LiteralPath $apk).Length
@@ -220,15 +220,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_CANDIDATE_NAME }}
-          path: artifacts/android/AffiliateReport-v2.6.0-arm64.apk
+          path: artifacts/android/AffiliateReport-v2.6.1-arm64.apk
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: affiliate-report-android-upgrade-${{ github.sha }}
           path: |
-            artifacts/android/AffiliateReport-v2.6.0-x86_64-release.apk
             artifacts/android/AffiliateReport-v2.6.1-x86_64-release.apk
+            artifacts/android/AffiliateReport-v2.6.2-x86_64-release.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -254,7 +254,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Same-key synthetic 2.6.0 to 2.6.1 upgrade preserves SQLite
+      - name: Same-key synthetic 2.6.1 to 2.6.2 upgrade preserves SQLite
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
