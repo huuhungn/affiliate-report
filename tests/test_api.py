@@ -909,6 +909,8 @@ def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monke
     chunks = static_dir / "_next" / "static" / "chunks"
     chunks.mkdir(parents=True)
     (static_dir / "index.html").write_text("<h1>Ops Cockpit</h1>", encoding="utf-8")
+    # The real export ships a 404 page, which Starlette serves through get_response with status 404.
+    (static_dir / "404.html").write_text("<h1>Not found</h1>", encoding="utf-8")
     (chunks / "0abc123.js").write_text("export {};", encoding="utf-8")
     monkeypatch.setenv("WEB_STATIC_DIR", str(static_dir))
     client, _ = api(tmp_path)
@@ -925,7 +927,7 @@ def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monke
     # A missing asset is not pinned, and HTML keeps revalidating so an update shows at once.
     missing = client.get("/_next/static/chunks/not-built-yet.js")
     assert missing.status_code == 404
-    assert missing.headers.get("cache-control") != year
+    assert missing.headers["cache-control"] == "no-cache"
     assert client.get("/").headers["cache-control"] == "no-cache"
 
 

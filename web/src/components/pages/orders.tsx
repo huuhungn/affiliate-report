@@ -153,14 +153,17 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   );
 
   // A link past the last page (stale bookmark, rows undone since) moves to the last page; replace keeps Back usable.
+  // shortcut: decides on cached data too, so if another client grew the total since, one Next click can bounce back once; gate on a fresh flag from useApi if that is reported.
   const lastPage = data?.total ? Math.ceil(data.total / filters.size) : 0;
   const pastLastPage = lastPage > 0 && filters.page > lastPage;
   useEffect(() => {
     if (!pastLastPage) return;
     const query = new URLSearchParams(searchParams.toString());
     query.set("page", String(lastPage));
+    // Pin the size the page count was computed with, like the pager buttons do.
+    query.set("size", String(filters.size));
     router.replace(`${pathname}?${query.toString()}`);
-  }, [pastLastPage, lastPage, pathname, router, searchParams]);
+  }, [pastLastPage, lastPage, filters.size, pathname, router, searchParams]);
 
   if (error) return <Notice text={error} />;
   if (loading || !data || pastLastPage) return <Skeleton rows={1} tall label="Đang tải đơn hàng" />;

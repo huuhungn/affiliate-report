@@ -144,13 +144,15 @@ test.describe.serial("data trust states", () => {
     expect(download.suggestedFilename()).toBe("orders-2026-03-10-2026-03-10.csv");
 
     // A link past the last page (stale bookmark, rows undone since) lands on the last page with its rows, not an empty page.
-    await page.goto(`${page.url()}&page=999`);
+    const beforeOutOfRange = page.url();
+    await page.goto(`${beforeOutOfRange}&page=999`);
     await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+    await expect(page).toHaveURL(/[?&]size=\d+(&|$)/);
     await expect(page.getByText(/Dòng 1–2 · Trang 1\/1/)).toBeVisible();
     await expect(csvButton).not.toHaveAttribute("aria-disabled");
     await page.goBack();
-    // replace, not push: Back leaves the page instead of returning to the out-of-range link.
-    await expect(page).not.toHaveURL(/page=999/);
+    // replace, not push: Back goes to the page before the link (a push would land on page=999 and bounce forward again).
+    await expect(page).toHaveURL(beforeOutOfRange);
   });
 
   test("analytics shows no comparison when the previous range was never imported", async ({ page }) => {
