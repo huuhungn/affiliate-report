@@ -179,6 +179,7 @@ Index("ix_order_line_versions_sku_id", order_line_versions.c.sku_id)
 Index("ix_order_line_versions_product_id", order_line_versions.c.product_id)
 Index("ix_order_line_versions_shop_id", order_line_versions.c.shop_id)
 Index("ix_order_line_versions_content_id", order_line_versions.c.content_id)
+Index("ix_order_line_versions_batch_id", order_line_versions.c.batch_id)
 
 monthly_targets = Table(
     "monthly_targets", metadata,
