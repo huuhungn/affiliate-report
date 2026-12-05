@@ -24,7 +24,7 @@ const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND
 type Recorded = { drawn: string[]; shared: { name: string; type: string; size: number }[]; android: { base64: string; filename: string }[] };
 
 /** Records every string the card draws (and what it hands to a share sheet), so checks read the image's content. */
-async function record(page: Page, options: { webShare?: "ok" | "abort"; android?: boolean } = {}) {
+async function record(page: Page, options: { webShare?: "ok" | "abort" | "denied"; android?: boolean } = {}) {
   await page.addInitScript((opts) => {
     const recorded: Recorded = { drawn: [], shared: [], android: [] };
     (window as unknown as { __recorded: Recorded }).__recorded = recorded;
@@ -40,6 +40,8 @@ async function record(page: Page, options: { webShare?: "ok" | "abort"; android?
         value: async (data: ShareData) => {
           for (const file of data.files ?? []) recorded.shared.push({ name: file.name, type: file.type, size: file.size });
           if (opts.webShare === "abort") throw new DOMException("Share canceled", "AbortError");
+          // What Chrome throws when the tap that started the share is too long ago.
+          if (opts.webShare === "denied") throw new DOMException("Must be handling a user gesture to perform a share request.", "NotAllowedError");
         },
       });
     } else {
@@ -231,6 +233,20 @@ test.describe.serial("summary image", () => {
     await page.getByRole("button", { name: "Chia sẻ ảnh", exact: true }).click();
     await expect.poll(() => cancelled.shared().then((files) => files.length)).toBe(1);
     await expect(status(page)).toHaveCount(0);
+  });
+
+  test("a share the browser refuses says to tap again or save, not that the image failed", async ({ page }) => {
+    const recorded = await record(page, { webShare: "denied" });
+    for (const viewport of WIDTHS) {
+      await page.setViewportSize(viewport);
+      await openDashboard(page, ONE);
+      await page.getByRole("button", { name: "Chia sẻ ảnh", exact: true }).click();
+      await expect.poll(() => recorded.shared().then((files) => files.length)).toBe(1);
+      await expect(status(page)).toHaveText("Trình duyệt chưa cho mở bảng chia sẻ. Hãy bấm Chia sẻ ảnh lần nữa hoặc dùng Lưu ảnh tóm tắt.");
+      await expect(status(page)).toHaveAttribute("data-tone", "danger");
+      await expect.poll(() => findClippedElements(page), { message: `refused share @${viewport.width}` }).toEqual([]);
+    }
+    await expectNoAxeViolations(page);
   });
 
   test("the Android app shares through its bridge instead of a download, and says so once its sheet is open", async ({ page }) => {

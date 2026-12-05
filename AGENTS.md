@@ -188,7 +188,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `coverage-freshness.spec.ts` — accounts not fully imported for the viewed range in the data trust widget, with the never-imported badge and the estimate note, and a stale account with a cut gap list (1440/1024/768/390/320 px)
 - `orders-totals-copy.spec.ts` — orders filter totals, the copied (capped at 500) and copy-failed messages with the manual-copy list, and the empty-scope copy button, plus axe (1440/1024/768/390/320 px)
 - `order-hours.spec.ts` — hour by weekday grid on Analytics: orders and commission views, the scroll hint when the grid is wider than its wrapper, the empty state and the six-tab bar fit, with axe in light and dark (1440/1024/768/390/320 px)
-- `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message, plus axe (1440/1024/768/390/320 px)
+- `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message and the refused-share message, plus axe (1440/1024/768/390/320 px)
 
 Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
 thì phải tự quét trạng thái đó.

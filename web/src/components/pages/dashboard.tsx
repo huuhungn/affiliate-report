@@ -526,7 +526,7 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
       const text = action === "download" ? await download(canvas, card.filename) : await shareCard(canvas, card.filename);
       if (text) setResult({ scope, failed: false, text });
     } catch (reason) {
-      setResult({ scope, failed: true, text: reason instanceof AndroidShareError ? reason.message : "Không tạo được ảnh tóm tắt. Hãy thử lại." });
+      setResult({ scope, failed: true, text: failureText(reason) });
     } finally {
       setBusy(false);
     }
@@ -573,6 +573,13 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
 const SUMMARY_IMAGE_SOURCE = "summary-image";
 
 class AndroidShareError extends Error {}
+
+function failureText(reason: unknown) {
+  if (reason instanceof AndroidShareError) return reason.message;
+  // The share sheet needs a recent tap, and drawing the card (fonts, PNG) can outlast it.
+  if (reason instanceof DOMException && reason.name === "NotAllowedError") return "Trình duyệt chưa cho mở bảng chia sẻ. Hãy bấm Chia sẻ ảnh lần nữa hoặc dùng Lưu ảnh tóm tắt.";
+  return "Không tạo được ảnh tóm tắt. Hãy thử lại.";
+}
 
 /**
  * Hands the PNG to the app, which writes it before it opens its share sheet. It answers through the
