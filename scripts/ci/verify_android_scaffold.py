@@ -65,6 +65,8 @@ require(
     'addJavascriptInterface(',
     '"AffiliateReportAndroid"',
     "public void shareImage(String pngBase64, String filename)",
+    # The dashboard waits for this before it says the share sheet is open.
+    'dispatchDownloadEvent("affiliate-report-download-ready", SHARED_IMAGE_SOURCE, 0, null)',
 )
 require_valid_android_resources()
 native_bootstrap = (ROOT / "android/native/app/src/main/assets/public/index.html").read_text(encoding="utf-8")

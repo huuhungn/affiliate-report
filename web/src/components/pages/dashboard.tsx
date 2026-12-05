@@ -513,14 +513,7 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
     // Browser and app features are only known on the client.
     const detect = () => setShare(androidImageShare() ? "android" : canShareImage() ? "web" : null);
     detect();
-    // The app reports a share it could not start through the same event as its downloads.
-    const onError = (event: Event) => {
-      const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
-      if (detail?.source === SUMMARY_IMAGE_SOURCE) setResult({ scope, failed: true, text: detail.message || "Android không mở được bảng chia sẻ." });
-    };
-    window.addEventListener("affiliate-report-download-error", onError);
-    return () => window.removeEventListener("affiliate-report-download-error", onError);
-  }, [scope]);
+  }, []);
 
   async function run(action: "download" | "share") {
     if (busy) return;
@@ -532,8 +525,8 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
       const canvas = await renderSummaryCard(card);
       const text = action === "download" ? await download(canvas, card.filename) : await shareCard(canvas, card.filename);
       if (text) setResult({ scope, failed: false, text });
-    } catch {
-      setResult({ scope, failed: true, text: "Không tạo được ảnh tóm tắt. Hãy thử lại." });
+    } catch (reason) {
+      setResult({ scope, failed: true, text: reason instanceof AndroidShareError ? reason.message : "Không tạo được ảnh tóm tắt. Hãy thử lại." });
     } finally {
       setBusy(false);
     }
@@ -547,7 +540,7 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
   async function shareCard(canvas: HTMLCanvasElement, filename: string) {
     const android = androidImageShare();
     if (android) {
-      android(canvas.toDataURL("image/png").split(",")[1] ?? "", filename);
+      await shareThroughAndroid(android, canvas.toDataURL("image/png").split(",")[1] ?? "", filename);
       return "Đã mở bảng chia sẻ của Android.";
     }
     try {
@@ -578,6 +571,42 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
 }
 
 const SUMMARY_IMAGE_SOURCE = "summary-image";
+
+class AndroidShareError extends Error {}
+
+/**
+ * Hands the PNG to the app, which writes it before it opens its share sheet. It answers through the
+ * same events as its downloads: ready once the sheet is open, error with the reason it could not.
+ */
+function shareThroughAndroid(share: (pngBase64: string, filename: string) => void, pngBase64: string, filename: string) {
+  return new Promise<void>((resolve, reject) => {
+    let timer = 0;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("affiliate-report-download-ready", settle);
+      window.removeEventListener("affiliate-report-download-error", settle);
+    };
+    const settle = (event: Event) => {
+      const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
+      if (detail?.source !== SUMMARY_IMAGE_SOURCE) return;
+      cleanup();
+      if (event.type === "affiliate-report-download-ready") resolve();
+      else reject(new AndroidShareError(detail.message || "Android không mở được bảng chia sẻ."));
+    };
+    window.addEventListener("affiliate-report-download-ready", settle);
+    window.addEventListener("affiliate-report-download-error", settle);
+    timer = window.setTimeout(() => {
+      cleanup();
+      reject(new AndroidShareError("Android chưa mở được bảng chia sẻ. Hãy thử lại."));
+    }, 30_000);
+    try {
+      share(pngBase64, filename);
+    } catch (reason) {
+      cleanup();
+      reject(reason);
+    }
+  });
+}
 
 function canShareImage() {
   try {

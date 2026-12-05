@@ -179,7 +179,14 @@ public final class MainActivity extends BridgeActivity {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     // The chooser's preview reads the image through ClipData, which carries the same grant.
                     send.setClipData(ClipData.newRawUri(name, uri));
-                    startActivity(Intent.createChooser(send, "Chia sẻ ảnh tóm tắt"));
+                    try {
+                        startActivity(Intent.createChooser(send, "Chia sẻ ảnh tóm tắt"));
+                    } catch (RuntimeException error) {
+                        reportShareImageError("Không mở được bảng chia sẻ của Android. Hãy thử lại.");
+                        return;
+                    }
+                    // The page says the sheet is open only now, not when it handed the image over.
+                    dispatchDownloadEvent("affiliate-report-download-ready", SHARED_IMAGE_SOURCE, 0, null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> reportShareImageError("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại."));

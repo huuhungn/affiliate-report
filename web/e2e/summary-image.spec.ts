@@ -205,7 +205,7 @@ test.describe.serial("summary image", () => {
     await expect(status(page)).toHaveCount(0);
   });
 
-  test("the Android app shares through its bridge instead of a download", async ({ page }) => {
+  test("the Android app shares through its bridge instead of a download, and says so once its sheet is open", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const recorded = await record(page, { android: true });
     await page.goto(ONE);
@@ -213,13 +213,24 @@ test.describe.serial("summary image", () => {
     await expect(share).toBeVisible();
     await expect(saveButton(page)).toHaveCount(0);
     await share.click();
-    await expect(status(page)).toHaveText("Đã mở bảng chia sẻ của Android.");
+    await expect.poll(() => recorded.android().then((sent) => sent.length)).toBe(1);
     const [sent] = await recorded.android();
     expect(sent.filename).toBe(FILENAME);
     expectPng(Buffer.from(sent.base64, "base64"));
+    // Handed over is not opened: the app still writes the file and starts its sheet. Give a wrong
+    // early message time to show before checking that none did.
+    await page.waitForTimeout(500);
+    expect(await status(page).count()).toBe(0);
+    expect(await share.getAttribute("aria-busy")).toBe("true");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-ready", { detail: { source: "summary-image" } })));
+    await expect(status(page)).toHaveText("Đã mở bảng chia sẻ của Android.");
+    await expect(share).not.toHaveAttribute("aria-busy");
     // The app reports a share it could not start.
+    await share.click();
+    await expect.poll(() => recorded.android().then((sent) => sent.length)).toBe(2);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-error", { detail: { source: "summary-image", message: "Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại." } })));
     await expect(status(page)).toHaveText("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại.");
+    await expect(share).not.toHaveAttribute("aria-busy");
   });
 
   for (const viewport of WIDTHS) {
