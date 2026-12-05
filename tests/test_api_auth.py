@@ -133,7 +133,8 @@ def test_undo_import_is_role_and_account_scoped(tmp_path):
 
     auth.update_user(viewer.user_id or 0, role="operator", accounts=["CHIISTORE"])
 
-    assert client.get(f"/api/v1/imports/{mine['batch_id']}/undo-preview").status_code == 200
+    mine_preview = client.get(f"/api/v1/imports/{mine['batch_id']}/undo-preview")
+    assert mine_preview.status_code == 200
     assert client.get(f"/api/v1/imports/{other['batch_id']}/undo-preview").status_code == 403
     assert client.request(
         "DELETE",
@@ -149,7 +150,7 @@ def test_undo_import_is_role_and_account_scoped(tmp_path):
     assert client.request(
         "DELETE",
         f"/api/v1/imports/{mine['batch_id']}",
-        json={"confirmation": f"HOAN TAC {mine['batch_id']}"},
+        json={"confirmation": f"HOAN TAC {mine['batch_id']}", "identity": mine_preview.json()["identity"]},
         headers={"X-CSRF-Token": tokens.csrf_token},
     ).status_code == 200
 

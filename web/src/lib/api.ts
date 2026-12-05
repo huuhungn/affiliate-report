@@ -89,6 +89,8 @@ export type UndoImportPreview = {
   removed_lines: number;
   restored_lines: number;
   confirmation: string;
+  /** Sent back with the confirmation: SQLite can give an undone batch's id to a newer import. */
+  identity: string;
   warning: string | null;
 };
 
@@ -1040,10 +1042,10 @@ export async function loadImportChanges(batchId: number) {
   return request<ImportChanges>(`/api/v1/imports/${batchId}/changes`);
 }
 
-export async function undoImport(batchId: number, confirmation: string) {
+export async function undoImport(batchId: number, confirmation: string, identity: string) {
   return request<UndoImportResult>(`/api/v1/imports/${batchId}`, {
     method: "DELETE",
-    body: JSON.stringify({ confirmation }),
+    body: JSON.stringify({ confirmation, identity }),
   });
 }
 

@@ -117,7 +117,7 @@ async function mockImports(page: Page, ids: number[], changesFor: (id: number) =
     const { filename } = historyRow(id);
     const counts = { removed_versions: 1, removed_raw_rows: 1, removed_lines: 1, restored_lines: 0 };
     if (route.request().method() !== "DELETE") {
-      return route.fulfill({ json: { batch_id: id, account: MOCK_ACCOUNT.code, filename, created_at: null, uploaded_by_label: null, is_latest: false, newer_batches: 0, ...counts, confirmation: `HOAN TAC ${id}`, warning: null } });
+      return route.fulfill({ json: { batch_id: id, account: MOCK_ACCOUNT.code, filename, created_at: null, uploaded_by_label: null, is_latest: false, newer_batches: 0, ...counts, confirmation: `HOAN TAC ${id}`, identity: `mock-${id}@2026-12-01T03:10:00+00:00`, warning: null } });
     }
     listed = listed.filter((item) => item !== id);
     return route.fulfill({ json: { batch_id: id, account: MOCK_ACCOUNT.code, filename, ...counts, backup_path: null } });

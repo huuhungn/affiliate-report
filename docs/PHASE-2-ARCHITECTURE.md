@@ -87,7 +87,7 @@ Base path: `/api/v1`. Date dùng `YYYY-MM-DD`; tiền là integer VND; null đư
 | POST | `/api/v1/imports` | Multipart `.xlsx` + account bắt buộc |
 | GET | `/api/v1/imports/{id}/undo-preview` | Ảnh hưởng khi hoàn tác một lần nhập |
 | GET | `/api/v1/imports/{id}/changes` | Read-only summary of what one import changed against the versions still on record; every role, account-scoped |
-| DELETE | `/api/v1/imports/{id}` | Hoàn tác một lần nhập; cần cụm xác nhận `HOAN TAC <id>` |
+| DELETE | `/api/v1/imports/{id}` | Hoàn tác một lần nhập; cần cụm xác nhận `HOAN TAC <id>` and the preview's `identity` (missing: 422; the id now holds another import: 409, nothing removed) |
 | GET | `/auth/login`, `/auth/callback`, `/auth/me` | OIDC/session lifecycle |
 | POST | `/auth/logout` | Revoke session; yêu cầu CSRF trong OIDC mode |
 | GET/PATCH | `/api/v1/admin/users` | Owner quản lý role/account access |

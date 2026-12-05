@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import datetime
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import OperationalError
 
 import affiliate_report.imports as imports_module
@@ -12,6 +13,7 @@ from affiliate_report.accounts import create_account
 from affiliate_report.db import get_engine, import_batches, import_rows, init_db, order_line_versions, raw_import_rows
 from affiliate_report.imports import import_changes, undo_import
 from affiliate_report.reports import analytics
+from affiliate_report.reset_data import list_sqlite_backups
 from tests.test_api import api, normalized
 from tests.test_api_auth import login, oidc_api
 
@@ -332,6 +334,7 @@ def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypa
     mine = batch(engine, "a", [line("O1")])
     operator, tokens = login(client, auth, "viewer@example.test", "operator")
     auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
+    identity = client.get(f"/api/v1/imports/{mine}/undo-preview").json()["identity"]
     swapped = []
 
     def check_then_swap(engine_, batch_id):
@@ -342,7 +345,7 @@ def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypa
         return preview
 
     monkeypatch.setattr("affiliate_report.api.undo_preview", check_then_swap)
-    response = client.request("DELETE", f"/api/v1/imports/{mine}", json={"confirmation": f"HOAN TAC {mine}"}, headers={"X-CSRF-Token": tokens.csrf_token})
+    response = client.request("DELETE", f"/api/v1/imports/{mine}", json={"confirmation": f"HOAN TAC {mine}", "identity": identity}, headers={"X-CSRF-Token": tokens.csrf_token})
 
     assert swapped == [mine]
     assert response.status_code == 404
@@ -376,3 +379,130 @@ def test_undo_preview_refuses_when_the_id_moves_to_another_import_mid_read(tmp_p
     assert swapped == [mine]
     assert response.status_code == 404
     assert response.json() == {"detail": "Không tìm thấy lần nhập."}
+
+
+STALE_UNDO = "Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại."
+OLD_PAGE_UNDO = "Trang đang dùng bản cũ nên chưa hoàn tác gì. Hãy tải lại trang rồi thử lại."
+
+
+def batch_state(engine, batch_id):
+    with engine.connect() as conn:
+        return (
+            conn.execute(select(import_batches.c.filename).where(import_batches.c.id == batch_id)).scalar_one_or_none(),
+            conn.execute(select(func.count()).select_from(order_line_versions).where(order_line_versions.c.batch_id == batch_id)).scalar_one(),
+            conn.execute(select(func.count()).select_from(raw_import_rows).where(raw_import_rows.c.batch_id == batch_id)).scalar_one(),
+            len(list_sqlite_backups(engine)),
+        )
+
+
+def test_undo_refuses_a_newer_import_of_the_same_account_that_took_the_previewed_id(tmp_path):
+    # Tab A previews batch N; tab B undoes N and imports another file for the same account, which
+    # SQLite gives the same id. Tab A's confirmation must not undo tab B's import.
+    client, engine = api(tmp_path)
+    batch(engine, "keep", [line("O1")])
+    old = batch(engine, "a", [line("O2")])
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    undo_import(engine, old, f"HOAN TAC {old}")
+    assert batch(engine, "b", [line("O3", gmv="555.000")]) == old
+    before = batch_state(engine, old)
+
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview.get("identity")})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": STALE_UNDO}
+    assert batch_state(engine, old) == before
+    assert before[:2] == ("affiliate_orders_b.xlsx", 1)
+    # A fresh preview names the new import and undoes it normally.
+    fresh = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    assert fresh["filename"] == "affiliate_orders_b.xlsx"
+    undone = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": fresh["confirmation"], "identity": fresh["identity"]})
+    assert undone.status_code == 200
+    assert undone.json()["filename"] == "affiliate_orders_b.xlsx"
+    assert batch_state(engine, old)[:3] == (None, 0, 0)
+
+
+def test_undo_refuses_a_missing_or_garbled_identity(tmp_path):
+    # A page cached before the identity existed sends only the phrase: it must never undo anything.
+    client, engine = api(tmp_path)
+    target = batch(engine, "a", [line("O1")])
+    preview = client.get(f"/api/v1/imports/{target}/undo-preview").json()
+    before = batch_state(engine, target)
+
+    responses = [
+        client.request("DELETE", f"/api/v1/imports/{target}", json=body)
+        for body in (
+            {"confirmation": preview["confirmation"]},
+            {"confirmation": preview["confirmation"], "identity": ""},
+            {"confirmation": preview["confirmation"], "identity": "not-an-identity"},
+            {"confirmation": preview["confirmation"], "identity": str(preview.get("identity")).upper()},
+        )
+    ]
+
+    assert [response.status_code for response in responses] == [422, 422, 409, 409]
+    assert [response.json() for response in responses] == [{"detail": OLD_PAGE_UNDO}] * 2 + [{"detail": STALE_UNDO}] * 2
+    assert batch_state(engine, target) == before
+
+
+def test_undo_rechecks_the_identity_inside_its_write_transaction(tmp_path, monkeypatch):
+    # Between the route's checks and the delete (the backup takes a while), tab B can undo the batch
+    # and import another file for the same account under the same id.
+    client, engine = api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    backup = imports_module.backup_sqlite_before_change
+    swapped = []
+
+    def backup_then_swap(engine_, label):
+        path = backup(engine_, label)
+        if not swapped:
+            swapped.append(None)  # the undo below writes a backup too
+            undo_import(engine_, old, f"HOAN TAC {old}")
+            assert batch(engine_, "b", [line("O2", gmv="555.000")]) == old
+            swapped[0] = batch_state(engine_, old)
+        return path
+
+    monkeypatch.setattr(imports_module, "backup_sqlite_before_change", backup_then_swap)
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview.get("identity")})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": STALE_UNDO}
+    assert batch_state(engine, old) == swapped[0]
+    assert swapped[0][:2] == ("affiliate_orders_b.xlsx", 1)
+
+
+def test_undo_refuses_the_same_file_imported_again_under_the_same_id(tmp_path):
+    # Same file and account, so only the import time tells the two imports apart.
+    client, engine = api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    with engine.begin() as conn:
+        conn.execute(update(import_batches).where(import_batches.c.id == old).values(created_at=datetime(2026, 12, 1, 3, 10)))
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    undo_import(engine, old, f"HOAN TAC {old}")
+    assert batch(engine, "a", [line("O1")]) == old
+    before = batch_state(engine, old)
+
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
+
+    assert response.status_code == 409
+    assert batch_state(engine, old) == before
+    assert before[:2] == ("affiliate_orders_a.xlsx", 1)
+
+
+def test_undo_refuses_the_same_file_imported_into_another_account_in_the_same_second(tmp_path):
+    # Same file and import second, so only the account tells the two imports apart, for a user who may see both.
+    client, engine = api(tmp_path)
+    old = batch(engine, "a", [line("O1")])
+    preview = client.get(f"/api/v1/imports/{old}/undo-preview").json()
+    undo_import(engine, old, f"HOAN TAC {old}")
+    assert batch(engine, "a", [line("O1", account="EMLINHNOIY")], account="EMLINHNOIY") == old
+    with engine.begin() as conn:
+        conn.execute(update(import_batches).where(import_batches.c.id == old).values(
+            created_at=datetime.fromisoformat(preview["created_at"]).replace(tzinfo=None)
+        ))
+    before = batch_state(engine, old)
+
+    response = client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
+
+    assert response.status_code == 409
+    assert batch_state(engine, old) == before
+    assert before[:2] == ("affiliate_orders_a.xlsx", 1)

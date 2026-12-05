@@ -47,7 +47,7 @@ from .auth import AuthService, AuthSettings, Principal, is_loopback_host
 from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
 from .db import ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
-from .imports import import_changes, order_line_history, undo_import, undo_preview
+from .imports import ImportChangedError, import_changes, order_line_history, undo_import, undo_preview
 from .kpi_definitions import KPI_DEFINITIONS
 from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
@@ -332,6 +332,8 @@ class AccountDeleteRequest(BaseModel):
 
 class UndoImportRequest(BaseModel):
     confirmation: str
+    # The preview's identity. Required, but checked in the route so the account checks answer first.
+    identity: str | None = None
 
 
 def _cors_origins() -> list[str]:
@@ -1450,10 +1452,17 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         checked = writable_batch(current, batch_id)
+        if not request.identity:
+            # A page cached before the identity existed confirms by id alone, which can hit a newer import.
+            raise HTTPException(status_code=422, detail="Trang đang dùng bản cũ nên chưa hoàn tác gì. Hãy tải lại trang rồi thử lại.")
         try:
-            return _clean_nested(undo_import(_engine(app), batch_id, request.confirmation, account=str(checked["account"])))
+            return _clean_nested(undo_import(
+                _engine(app), batch_id, request.confirmation, account=str(checked["account"]), identity=request.identity
+            ))
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ImportChangedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
