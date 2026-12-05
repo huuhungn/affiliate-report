@@ -17,12 +17,13 @@ test("first load preloads only the bold app font and keeps every weight in one f
         url: new URL(rule.style.getPropertyValue("src").match(/url\("?([^")]+)"?\)/)?.[1] ?? "", sheet.href ?? location.href).pathname,
       })));
     const preloads = [...document.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="font"]')].map((link) => new URL(link.href).pathname);
-    const appFontVar = getComputedStyle(document.documentElement).getPropertyValue("--font-app");
+    // The first family that --font-app names is the one every weight must belong to.
+    const appFamily = getComputedStyle(document.documentElement).getPropertyValue("--font-app").split(",")[0].replaceAll('"', "").trim();
     return {
       preloads,
       preloadWeights: preloads.map((url) => faces.find((face) => face.url === url)?.weight ?? "missing"),
-      weights: [...new Set(faces.filter((face) => face.family === "Be Vietnam Pro").map((face) => face.weight))].sort(),
-      appFontVar,
+      appFamily,
+      weights: [...new Set(faces.filter((face) => face.family === appFamily).map((face) => face.weight))].sort(),
       headingFont: getComputedStyle(document.querySelector("h1")!).fontFamily,
     };
   });
@@ -30,7 +31,7 @@ test("first load preloads only the bold app font and keeps every weight in one f
   expect(font.preloads.length).toBeGreaterThan(0);
   expect(font.preloads.length).toBeLessThanOrEqual(2);
   expect(font.preloadWeights).toEqual(font.preloads.map(() => "700"));
+  expect(font.appFamily).toBe("Be Vietnam Pro");
   expect(font.weights).toEqual(["400", "500", "600", "700", "800"]);
-  expect(font.appFontVar).toContain("Be Vietnam Pro");
   expect(font.headingFont).toContain("Be Vietnam Pro");
 });
