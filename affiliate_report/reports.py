@@ -1040,7 +1040,8 @@ def _target_snapshot(
     elapsed_days = max((elapsed_end - start).days + 1, 0) if elapsed_end >= start else 0
     scope_days = (end - start).days + 1
     projected = round(actual_commission / elapsed_days * scope_days) if is_current_month and elapsed_days else None
-    remaining_days = max((end - max(today, start)).days, 0) if is_current_month else 0
+    # Today counts as elapsed, so every other day of the range is left, the first one too when it is after today.
+    remaining_days = scope_days - elapsed_days if is_current_month else 0
     return {
         "monthly_target": target,
         "actual_commission": actual_commission,
