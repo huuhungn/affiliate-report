@@ -155,6 +155,45 @@ test.describe.serial("data trust states", () => {
     await expect(page).toHaveURL(beforeOutOfRange);
   });
 
+  test("a page that was past the end opens without bouncing once another client adds orders", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Another client adds orders before page 1 loads: from then on the API reports a second page (only `total`
+    // grows; the two real rows stay on page 1).
+    let grown = false;
+    let failPageTwo = false;
+    const refreshError = "Page two failed to load in this test.";
+    await page.route((url) => url.pathname === "/api/v1/orders", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("offset") === "0") grown = true;
+      else if (failPageTwo) return route.fulfill({ status: 500, json: { detail: refreshError } });
+      const response = await route.fetch();
+      const body = await response.json();
+      if (grown) body.total += 50;
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(`/orders/?account=${ACCOUNT}&start=2026-03-10&end=2026-03-10&month=2026-03&size=50&page=2`);
+    await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+    await expect(page.getByText(/Dòng 1–2 · Trang 1\/2/)).toBeVisible();
+    const next = page.getByRole("button", { name: "Trang sau" });
+
+    // Page 2's cached response still says one page. When its refresh fails, the error shows and the page stays:
+    // a move based on the cache would hide the error. A second gives a late move time to happen.
+    failPageTwo = true;
+    await next.click();
+    const alert = page.getByRole("alert").filter({ hasText: refreshError });
+    await expect(alert).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(alert).toBeVisible();
+    await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+
+    // When the refresh succeeds, the fresh response decides, so Next stays on page 2.
+    failPageTwo = false;
+    await page.goBack();
+    await expect(page.getByText(/Dòng 1–2 · Trang 1\/2/)).toBeVisible();
+    await next.click();
+    await expect(page.getByText(/Trang 2\/2/)).toBeVisible();
+    await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+  });
+
   test("analytics shows no comparison when the previous range was never imported", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/analytics/?account=${ACCOUNT}&start=2026-03-10&end=2026-03-10&month=2026-03`);

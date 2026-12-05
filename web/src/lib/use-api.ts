@@ -47,5 +47,6 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string)
 
   const fresh = result?.key === key ? result : null;
   const data = (fresh?.data ?? (cache.get(key) as T | undefined)) ?? null;
-  return { data, error: fresh?.error ?? "", loading: !fresh && data === null };
+  // stale: the data comes from the cache and its refresh is still loading.
+  return { data, error: fresh?.error ?? "", loading: !fresh && data === null, stale: !fresh && data !== null };
 }
