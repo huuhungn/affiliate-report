@@ -265,7 +265,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           {exitError ? <span className="exit-error" role="alert">{exitError}</span> : null}
           <div className="sidebar-actions">
             {sharedDeployment ? <button type="button" onClick={handleLogout} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
-            {runtimePlatform !== "android" && user?.desktop_app && user.desktop_control_token ?<button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
+            {runtimePlatform !== "android" && user?.desktop_app && user.desktop_control_token ? <button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
           </div>
         </div>
       </aside>
@@ -371,10 +371,11 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   );
 }
 
-// Each page.tsx prerenders this as its Suspense fallback (useSearchParams cannot render at build time) and the
-// operations pages keep it while the session and config load, so the first paint already has the navigation
-// and the page title instead of a bare loading card.
-export function PendingShell({ route }: { route: RouteKind }) {
+// The operations pages prerender this as their Suspense fallback (useSearchParams cannot render at build time)
+// and keep it while the session and config load, so the first paint already has the navigation and the page
+// title. An element, not a component: the signed-in AppShell then updates it in place instead of remounting it,
+// which would drop focus and any open sheet.
+export function pendingShell(route: RouteKind) {
   const meta = routeMeta[route];
   return (
     <AppShell user={null} heading={<PageHeader title={meta.title} description={meta.copy} />}>

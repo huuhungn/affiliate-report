@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Suspense, useMemo } from "react";
 import { dailyReportExportUrl } from "@/lib/api";
-import { AppShell, ConnectionErrorCard, PendingShell, SignInCard } from "@/components/app-shell";
+import { AppShell, ConnectionErrorCard, pendingShell, SignInCard } from "@/components/app-shell";
 import { FilterBar, useUrlFilters } from "@/components/filters";
 import { Notice, canWrite, isOwner } from "@/components/ui";
 import { UpdateBanner } from "@/components/update-banner";
@@ -35,7 +35,7 @@ const SyncSettingsPage = dynamic(() => import("@/components/pages/sync-settings"
 // in from a server page.tsx it is a lazy reference that can suspend while the boundary renders on the client,
 // which hid the static shell behind the root loading card.
 export function OperationsPage({ route }: { route: RouteKind }) {
-  return <Suspense fallback={<PendingShell route={route} />}><RouteContent route={route} /></Suspense>;
+  return <Suspense fallback={pendingShell(route)}><RouteContent route={route} /></Suspense>;
 }
 
 function RouteContent({ route }: { route: RouteKind }) {
@@ -46,7 +46,7 @@ function RouteContent({ route }: { route: RouteKind }) {
     [metaData],
   );
 
-  if (loading) return <PendingShell route={route} />;
+  if (loading) return pendingShell(route);
   if (authError) return <SignInCard message={authError} />;
   if (connectionError || !user) return <ConnectionErrorCard message={connectionError || "Không thể tải cấu hình ứng dụng."} onRetry={retry} />;
   if (!preferences || !metaData) return <ConnectionErrorCard message="Không thể tải cấu hình ứng dụng." onRetry={retry} />;

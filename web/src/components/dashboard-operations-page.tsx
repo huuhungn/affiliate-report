@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useMemo } from "react";
-import { AppShell, ConnectionErrorCard, PendingShell, SignInCard } from "@/components/app-shell";
+import { AppShell, ConnectionErrorCard, pendingShell, SignInCard } from "@/components/app-shell";
 import { DashboardFirstRun } from "@/components/pages/dashboard-first-run";
 import { FilterBar, useUrlFilters } from "@/components/filters";
 import { LoadingState, PageHeader } from "@/components/ui-system";
@@ -20,7 +20,7 @@ const UpdateBanner = lazy(() => import("@/components/update-banner").then((modul
 
 // The useSearchParams boundary and its fallback stay in this client module, as in OperationsPage.
 export function DashboardOperationsPage() {
-  return <Suspense fallback={<PendingShell route="dashboard" />}><DashboardContent /></Suspense>;
+  return <Suspense fallback={pendingShell("dashboard")}><DashboardContent /></Suspense>;
 }
 
 function DashboardContent() {
@@ -31,7 +31,7 @@ function DashboardContent() {
     [metaData],
   );
 
-  if (loading) return <PendingShell route="dashboard" />;
+  if (loading) return pendingShell("dashboard");
   if (authError) return <SignInCard message={authError} />;
   if (connectionError || !user) return <ConnectionErrorCard message={connectionError || "Không thể tải cấu hình ứng dụng."} onRetry={retry} />;
   if (!preferences || !metaData) return <ConnectionErrorCard message="Không thể tải cấu hình ứng dụng." onRetry={retry} />;
