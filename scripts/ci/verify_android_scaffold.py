@@ -68,6 +68,11 @@ require(
     # The dashboard waits for this before it says the share sheet is open.
     'dispatchDownloadEvent("affiliate-report-download-ready", SHARED_IMAGE_SOURCE, 0, null)',
 )
+main_activity = (ROOT / "android/native/app/src/main/java/vn/io/huuhungn/affiliatereport/MainActivity.java").read_text(encoding="utf-8")
+on_create = re.search(r"public void onCreate\(.*?\n    }\n", main_activity, re.S)
+# Shared images older than a day go when the app starts, not only at the next share.
+if not on_create or "pruneSharedImages(" not in on_create.group(0):
+    raise SystemExit("MainActivity.onCreate must prune expired shared images")
 require_valid_android_resources()
 native_bootstrap = (ROOT / "android/native/app/src/main/assets/public/index.html").read_text(encoding="utf-8")
 for forbidden in ("fetch(`${appUrl}health`", "location.replace(appUrl)"):

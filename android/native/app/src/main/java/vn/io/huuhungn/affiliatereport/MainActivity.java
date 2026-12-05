@@ -138,6 +138,9 @@ public final class MainActivity extends BridgeActivity {
             }
         });
         fileExecutor.execute(this::connectToLocalRuntime);
+        // Expired shares go at start, not only at the next share. Same executor as the shares, and only
+        // folders older than a day, so a share being written is never touched.
+        fileExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
     }
 
     private final class AndroidDownloadBridge {
@@ -165,7 +168,7 @@ public final class MainActivity extends BridgeActivity {
                 if (!isEncodedWithinImageLimit(pngBase64)) throw new IllegalArgumentException("Encoded image over the size limit");
                 byte[] png = Base64.decode(pngBase64, Base64.DEFAULT);
                 if (!isSharablePng(png)) throw new IllegalArgumentException("Not a PNG within the size limit");
-                File directory = new File(getCacheDir(), "shared");
+                File directory = sharedImageDirectory();
                 pruneSharedImages(directory, System.currentTimeMillis());
                 File image = newSharedImage(directory, name);
                 try (OutputStream output = new FileOutputStream(image)) {
@@ -192,6 +195,11 @@ public final class MainActivity extends BridgeActivity {
                 runOnUiThread(() -> reportShareImageError("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại."));
             }
         });
+    }
+
+    // The FileProvider's shared_images path (res/xml/file_paths.xml).
+    private File sharedImageDirectory() {
+        return new File(getCacheDir(), "shared");
     }
 
     private void reportShareImageError(String message) {
