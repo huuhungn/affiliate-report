@@ -1,5 +1,66 @@
 # Changelog
 
+## v2.6.1 - 2026-12-05
+
+**Target pace counts the right days and the right target.**
+
+- A range that starts later this month now counts its first day among the days left, so the
+  amount needed per day is no longer too high (10 to 20 December viewed on 2 December: 11 days,
+  not 10).
+- When the only active account is picked in the account filter, the pace rows, the trend's daily
+  target and the daily report export now use that account's own target in every month where it
+  has one, instead of the all-accounts target. In months where it has no target of its own the
+  all-accounts target stays, and the dashboard ring, the copied summary and the summary image now
+  show that target too instead of none. Results for all accounts, for several accounts and for one
+  account among several are unchanged.
+
+**Safer undo.**
+
+- Undo now checks that it removes exactly the import you previewed. If another tab or device
+  undid it and a new import took its number in the meantime, the undo is refused, nothing
+  changes and the import history refreshes. A page still open from an older version asks to be
+  reloaded before it can undo.
+- An undo or its preview can no longer remove or show another account's import that took over
+  the number of an undone import.
+
+**Import history.**
+
+- Open change summaries keep their numbers on screen while they refresh after an import or an
+  undo, instead of flashing a loading line that screen readers announced again. They now also
+  refresh when a new import reuses the number of an undone one.
+- Keyboard focus moves to the import history heading instead of being lost when the list stops
+  scrolling or an undo removes the focused row.
+- The undo message wraps long file names on phones.
+
+**Summary image.**
+
+- On Android the page says the share sheet is open only after it has really opened, and shows an
+  error if Android cannot open it. A share no longer waits behind an app update download.
+- When the browser refuses to share, a separate message says so instead of reporting that the
+  image could not be created.
+- The save and share buttons keep keyboard focus while they work.
+- Expired shared images are removed when the Android app starts.
+
+**Trend chart and tiles.**
+
+- The selected tile series stays when the filters change.
+- A day with data between days that were not imported is drawn above the target line. Its
+  received dot no longer covers the commission dot, and on a missed day the missed marker takes
+  the place of the commission dot, with the received dot visible on it.
+
+**Faster on large data.** An import's change summary and its undo preview open faster on large
+databases (after 40 imports of 1,500 lines: 111 to 66 ms and 79 to 24 ms). The database is
+updated automatically the first time the new version starts.
+
+**Maintenance.**
+
+- Build tools only: minimatch 11.0.10 (GHSA-3924-r96c-gp9w). Nothing in the installed app changes.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.6.0 - 2026-12-05
 
 **Switch the trend chart from its tiles.** Above the commission trend on the dashboard and on

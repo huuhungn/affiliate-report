@@ -6,7 +6,7 @@ on:
       current_version:
         description: Current public installer version to smoke test
         required: true
-        default: "2.6.0"
+        default: "2.6.1"
       previous_version:
         description: Previous public installer version used for upgrade smoke
         required: true
