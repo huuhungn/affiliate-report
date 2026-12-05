@@ -1,5 +1,53 @@
 # Changelog
 
+## v2.6.0 - 2026-12-05
+
+**Switch the trend chart from its tiles.** Above the commission trend on the dashboard and on
+Analytics, four tiles (actual commission, actual GMV, orders and received) show the totals of the
+viewed range, the same numbers as the KPI cards, and switch the chart to that series. Actual
+commission keeps the received line, the daily target and the missed-day markers; the other
+series draw only their own line. Days that were not imported stay gaps on every series. When the
+range is longer than the 30 periods the chart draws, a note says so, because the tiles still total
+the whole range. The tiles are a tab list: the arrow keys, Home and End move between them, and the
+selected tile is marked by a bar, not by color alone.
+
+**Actions and order ids in quick search.** Quick search (Ctrl+K, or the search button in the
+header) now lists actions above the pages: open the import page with the file picker ready (for
+users who can import) and, on the dashboard, Analytics and Orders, export the orders of the
+current filter to Excel or move to this month or the previous month while keeping the other
+filters. On the dashboard, while the summary block is shown, it can also copy the summary.
+Pasting an order or SKU id (15 to 20 digits, spaces ignored) offers to open Orders searching for
+it: the viewed period is kept, but account and status filters are not, so the order is found in
+any account. The arrow keys move through the search box and the results, once you type Enter runs
+the first result, and closing returns focus to where quick search was opened.
+
+**When buyers order.** Analytics has a new order time tab: a grid of the hour of day by weekday
+with the number of orders or the actual commission in each cell, darker for more, and the busiest
+weekday and hour named above it. It follows the page's account, date and status filters. Times
+are the export's own local time, with no time zone conversion, and orders without a time are
+counted below the grid. When the grid is wider than the screen it scrolls sideways inside its
+frame and says so.
+
+**Share the summary as an image.** Next to copy summary, the dashboard can save the summary as a
+PNG card to post in a chat group, or share it from the browser's share sheet where the browser
+supports sharing files. In the Android app the button opens the Android share sheet. The card
+shows the four headline figures, the target when one is set and the same coverage warnings as the
+copied summary.
+An option replaces the account names in the image with numbered accounts.
+
+**Fixes.**
+
+- The Windows build ships cryptography 50, which closes three security advisories in that library
+  (X.509 certificate checks and PKCS#7 decryption). The app does not use those parts of it. The
+  Android app keeps the version its Python runtime provides.
+- The screen-reader table behind the dashboard trend chart gains the orders and GMV columns, so it
+  covers every series the chart can show.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.5.0 - 2026-12-05
 
 **Days without an import are shown as such.** The daily commission trend now shows a day with no
