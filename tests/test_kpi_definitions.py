@@ -210,3 +210,6 @@ def test_remaining_days_are_the_days_of_the_range_after_today(tmp_path, start, e
     assert (target["elapsed_days"], target["remaining_days"]) == (elapsed_days, remaining_days)
     expected = None if remaining_days == 0 else round(target["remaining"] / remaining_days)
     assert target["required_per_remaining_day"] == expected
+    if elapsed_days == 0:
+        # Nothing is earned yet, so each remaining day needs exactly the daily target.
+        assert target["required_per_remaining_day"] == DAILY_TARGET
