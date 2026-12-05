@@ -1442,9 +1442,9 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         _: None = Depends(csrf),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
-        writable_batch(current, batch_id)
+        checked = writable_batch(current, batch_id)
         try:
-            return _clean_nested(undo_import(_engine(app), batch_id, request.confirmation))
+            return _clean_nested(undo_import(_engine(app), batch_id, request.confirmation, account=str(checked["account"])))
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
