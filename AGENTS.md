@@ -189,6 +189,7 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `orders-totals-copy.spec.ts` — orders filter totals, the copied (capped at 500) and copy-failed messages with the manual-copy list, and the empty-scope copy button, plus axe (1440/1024/768/390/320 px)
 - `order-hours.spec.ts` — hour by weekday grid on Analytics: orders and commission views, the scroll hint when the grid is wider than its wrapper, the empty state and the six-tab bar fit, with axe in light and dark (1440/1024/768/390/320 px)
 - `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message, plus axe (1440/1024/768/390/320 px)
+- `static-shell.spec.ts` — the prerendered pending shell (navigation and page title shown while the session and config load) on every route, with no role-limited links, plus the static HTML without JavaScript and a collapsed sidebar that keeps its width (1440/1024/768/390/320 px)
 
 Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
 thì phải tự quét trạng thái đó.

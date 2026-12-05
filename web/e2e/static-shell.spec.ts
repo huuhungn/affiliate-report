@@ -18,11 +18,16 @@ const routes: Array<[string, RouteKind]> = [
 
 const widths = [1440, 1024, 768, 390, 320] as const;
 
+// Links only some roles get. The shell rendered before the session is known must not flash them to anyone.
+const ROLE_LIMITED_LINKS = ["/imports", "/accounts", "/settings/data", "/settings/sync", "/settings/update", "/settings/users"]
+  .map((href) => `a[href^="${href}"]`).join(", ");
+
 async function expectShellNavigation(page: Page, path: string) {
   // The sidebar holds the navigation above 860 px, the bottom bar below it; either way it must be usable.
   const nav = page.locator("nav:visible");
   await expect(nav.getByRole("link", { name: "Tổng quan" }).first(), path).toBeVisible();
   await expect(nav.getByRole("link", { name: "Đơn hàng" }).first(), path).toBeVisible();
+  await expect(page.locator(ROLE_LIMITED_LINKS), path).toHaveCount(0);
 }
 
 test.describe("without JavaScript", () => {
@@ -78,7 +83,7 @@ for (const collapsed of [true, false]) {
   });
 }
 
-test("every page hydrates from the static shell without errors", async ({ page }) => {
+test("every page renders on the client from the static shell without errors", async ({ page }) => {
   await page.route("**/api/v1/admin/update", (route) => route.fulfill({
     json: { current_version: "2.2.0", latest_version: "2.2.0", available: false, installable: false, release_url: null, message: "Bạn đang dùng bản mới nhất." },
   }));
