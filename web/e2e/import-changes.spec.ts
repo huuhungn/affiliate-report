@@ -229,7 +229,14 @@ test("change summaries keep long, empty, failed and after-undo states readable",
 test("open change summaries refresh after an import and an undo and stay open", async ({ page }) => {
   // 101's "replaced by a later import" line depends on the imports after it.
   let superseded = 1023;
-  const calls = await mockImports(page, [101, 102], (id) => (id === 101 ? { ...LONG_CHANGES, superseded_lines: superseded } : NO_CHANGES));
+  // A held refresh shows the in-between state.
+  let hold: Promise<void> | undefined;
+  let release = () => {};
+  const calls = await mockImports(page, [101, 102], async (id) => {
+    if (id !== 101) return NO_CHANGES;
+    await hold;
+    return { ...LONG_CHANGES, superseded_lines: superseded };
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/imports/");
   const list = historyList(page);
@@ -237,21 +244,30 @@ test("open change summaries refresh after an import and an undo and stay open", 
   await changeToggles(row).click();
   await expect(row).toContainText("Lần nhập sau đã thay 1.023 dòng");
 
+  async function expectQuietRefresh(call: number, before: string, after: string) {
+    await expect.poll(() => calls[101]).toBe(call);
+    // Until the new answer arrives the old one stays on screen, and no loading status is announced again.
+    await expect(row).toContainText(before);
+    await expect(list.getByRole("status")).toHaveCount(0);
+    release();
+    await expect(row).toContainText(after);
+    await expect(list.getByRole("status")).toHaveCount(0);
+    await expect(row.locator("details")).toHaveJSProperty("open", true);
+  }
+
   superseded = 2046;
+  hold = new Promise((resolve) => { release = resolve; });
   await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(SAMPLE);
   await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
   await expect(list.locator(".import-item")).toHaveCount(3);
-  await expect(row).toContainText("Lần nhập sau đã thay 2.046 dòng");
-  expect(calls[101]).toBe(2);
-  await expect(row.locator("details")).toHaveJSProperty("open", true);
+  await expectQuietRefresh(2, "Lần nhập sau đã thay 1.023 dòng", "Lần nhập sau đã thay 2.046 dòng");
 
   superseded = 3069;
+  hold = new Promise((resolve) => { release = resolve; });
   await list.locator(".import-item").filter({ hasText: "affiliate_orders_102_" }).getByRole("button", { name: "Hoàn tác lần nhập này" }).click();
   const dialog = page.locator("dialog.confirm-dialog[open]");
   await dialog.getByLabel(/Nhập chính xác/).fill(await dialog.locator("label strong").innerText());
   await dialog.getByRole("button", { name: "Hoàn tác lần nhập" }).click();
   await expect(list.locator(".import-item")).toHaveCount(2);
-  await expect(row).toContainText("Lần nhập sau đã thay 3.069 dòng");
-  expect(calls[101]).toBe(3);
-  await expect(row.locator("details")).toHaveJSProperty("open", true);
+  await expectQuietRefresh(3, "Lần nhập sau đã thay 2.046 dòng", "Lần nhập sau đã thay 3.069 dòng");
 });

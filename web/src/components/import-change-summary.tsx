@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ImportChanges, loadImportChanges } from "@/lib/api";
 import { formatMoney, integer, statusLabel } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
@@ -45,7 +46,11 @@ export function ImportChangeSummary({ changes }: { changes: ImportChanges }) {
  */
 export function LoadedImportChanges({ batchId, revision }: { batchId: number; revision: string | number }) {
   const { data, error } = useApi(`import-changes:${batchId}:${revision}`, () => loadImportChanges(batchId), "Không tải được thay đổi của lần nhập này.");
+  // A refresh keeps the last answer on screen until the new one arrives: no flicker, and no loading status announced again.
+  const [shown, setShown] = useState(data);
+  if (data && data !== shown) setShown(data);
+  const changes = data ?? shown;
   if (error) return <p className={styles.changeError} role="alert">{error}</p>;
-  if (!data) return <p className={styles.changeLoading} role="status">Đang tính thay đổi…</p>;
-  return <ImportChangeSummary changes={data} />;
+  if (!changes) return <p className={styles.changeLoading} role="status">Đang tính thay đổi…</p>;
+  return <ImportChangeSummary changes={changes} />;
 }
