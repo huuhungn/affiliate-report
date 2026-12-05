@@ -105,7 +105,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
+  const { data, error, loading, stale } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -153,17 +153,17 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   );
 
   // A link past the last page (stale bookmark, rows undone since) moves to the last page; replace keeps Back usable.
-  // shortcut: decides on cached data too, so if another client grew the total since, one Next click can bounce back once; gate on a fresh flag from useApi if that is reported.
+  // Only a fresh response moves the page: a cached one may predate orders another client added since.
   const lastPage = data?.total ? Math.ceil(data.total / filters.size) : 0;
   const pastLastPage = lastPage > 0 && filters.page > lastPage;
   useEffect(() => {
-    if (!pastLastPage) return;
+    if (!pastLastPage || stale) return;
     const query = new URLSearchParams(searchParams.toString());
     query.set("page", String(lastPage));
     // Pin the size the page count was computed with, like the pager buttons do.
     query.set("size", String(filters.size));
     router.replace(`${pathname}?${query.toString()}`);
-  }, [pastLastPage, lastPage, filters.size, pathname, router, searchParams]);
+  }, [pastLastPage, stale, lastPage, filters.size, pathname, router, searchParams]);
 
   if (error) return <Notice text={error} />;
   if (loading || !data || pastLastPage) return <Skeleton rows={1} tall label="Đang tải đơn hàng" />;

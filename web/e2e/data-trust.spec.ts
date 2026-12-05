@@ -155,6 +155,27 @@ test.describe.serial("data trust states", () => {
     await expect(page).toHaveURL(beforeOutOfRange);
   });
 
+  test("a page that was past the end opens without bouncing once another client adds orders", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Another client adds orders right after the first response past the end: from then on the API reports a
+    // second page (only `total` grows; the two real rows stay on page 1).
+    let grown = false;
+    await page.route((url) => url.pathname === "/api/v1/orders", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (grown) body.total += 50;
+      else if (new URL(route.request().url()).searchParams.get("offset") !== "0") grown = true;
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(`/orders/?account=${ACCOUNT}&start=2026-03-10&end=2026-03-10&month=2026-03&size=50&page=2`);
+    await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+    await expect(page.getByText(/Dòng 1–2 · Trang 1\/2/)).toBeVisible();
+    // Page 2's cached response still says one page; the fresh one decides, so Next stays on page 2.
+    await page.getByRole("button", { name: "Trang sau" }).click();
+    await expect(page.getByText(/Trang 2\/2/)).toBeVisible();
+    await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+  });
+
   test("analytics shows no comparison when the previous range was never imported", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/analytics/?account=${ACCOUNT}&start=2026-03-10&end=2026-03-10&month=2026-03`);
