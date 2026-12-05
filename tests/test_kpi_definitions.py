@@ -13,6 +13,7 @@ from typing import NamedTuple
 import pytest
 
 from affiliate_report.db import import_rows, monthly_targets
+from affiliate_report.kpi_definitions import KPI_DEFINITIONS
 from affiliate_report.parser import COMMISSION_EST_FIELDS, EXPECTED_HEADERS, normalize_row
 from affiliate_report.reports import analytics
 from tests.test_api import api, raw_export_row
@@ -92,14 +93,15 @@ COMMISSION_KEYS = {"actual_commission", "effective_commission_rate", "projected_
 
 @pytest.fixture
 def fixture(tmp_path):
-    client, engine = api(tmp_path)
+    _, engine = api(tmp_path)
     import_rows(engine, filename="december.xlsx", file_bytes=b"december", account="CHIISTORE", rows=[normalize_row(export_row(row), "CHIISTORE") for row in ROWS])
     # Every account is in scope, so the month's target is the ALL target.
     with engine.begin() as conn:
         conn.execute(monthly_targets.insert().values(account="ALL", month=START, daily_target_commission=DAILY_TARGET))
     result = analytics(engine, start=START, end=END, today=TODAY)
-    definitions = client.get("/api/v1/meta").json().get("kpi_definitions", {})
-    return result, definitions
+    # The Python definitions, including source and source_columns, which stay server-side;
+    # test_meta_serves_only_the_text_the_web_shows ties what /meta serves to them.
+    return result, KPI_DEFINITIONS
 
 
 def test_fixture_values_match_the_worked_numbers(fixture):
@@ -138,6 +140,14 @@ def test_each_definition_matches_the_value_the_engine_computes(fixture):
         assert result[item["source"]][key] == pytest.approx(expected), key
         for term in must_mention:
             assert term in item["formula"], (key, term)
+
+
+def test_meta_serves_only_the_text_the_web_shows(tmp_path):
+    client, _ = api(tmp_path)
+    served = client.get("/api/v1/meta").json()["kpi_definitions"]
+    assert set(served) == set(PINNED)
+    for key, item in served.items():
+        assert item == {field: KPI_DEFINITIONS[key][field] for field in ("label", "definition", "formula")}, key
 
 
 def test_meta_serves_the_definitions_to_every_role(tmp_path):

@@ -75,3 +75,6 @@ KPI_DEFINITIONS: dict[str, dict[str, object]] = {
         "source_columns": COMMISSION_COLUMNS,
     },
 }
+
+# What /api/v1/meta serves: the web shows only these fields; source and source_columns stay server-side for the tests.
+KPI_HELP = {key: {field: item[field] for field in ("label", "definition", "formula")} for key, item in KPI_DEFINITIONS.items()}

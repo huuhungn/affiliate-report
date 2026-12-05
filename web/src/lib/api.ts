@@ -267,8 +267,6 @@ export type KpiDefinition = {
   label: string;
   definition: string;
   formula: string;
-  source: "summary" | "target";
-  source_columns: string[];
 };
 
 export type CapabilityState = {
