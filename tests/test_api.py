@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 import affiliate_report.api as api_module
 import affiliate_report.reset_data as reset_data_module
-from affiliate_report.accounts import create_account, list_accounts
+from affiliate_report.accounts import create_account, list_accounts, update_account
 from affiliate_report.api import create_app
 from affiliate_report.db import (
     accounts,
@@ -399,6 +399,81 @@ def test_monthly_kpi_without_target_for_every_month_in_scope_reports_no_target(t
     assert kpi["monthly_target"] is None
     assert kpi["target_achievement"] is None
 
+
+def test_one_account_named_reads_its_own_target_even_as_the_only_active_one(tmp_path):
+    """Naming the only active account reads that account's target wherever the scope's target is used.
+
+    The month pace (analytics target), the scope row the progress ring reads, the trend's daily
+    target, the daily report and the daily export all follow one rule: the account's own target when
+    it has one, else the ALL target as before. No account filter, ALL, or several accounts named keep
+    the ALL target or the sum of the named accounts' targets, as before.
+    """
+    client, engine = api(tmp_path)
+    update_account(engine, "THAOBRA", active=False)
+    update_account(engine, "EMLINHNOIY", active=False)
+    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="ALL", month=date(2026, 3, 1), daily_target_commission=300))
+        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
+    march = {"start": "2026-03-01", "end": "2026-03-31"}
+
+    def daily_targets(params: dict) -> dict[str, object]:
+        """The scope's daily target as each endpoint reports it for March."""
+        analytics = client.get("/api/v1/analytics", params=params).json()
+        monthly = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=params).json()["items"]}
+        daily = {(item["day"], item["account"]): item for item in client.get("/api/v1/daily", params=params).json()["items"]}
+        sheet = pd.read_excel(BytesIO(client.get("/api/v1/reports/daily.xlsx", params=params).content))
+        return {
+            "pace": analytics["target"]["monthly_target"] / 31,
+            "scope row": monthly["ALL"]["daily_target"],
+            "trend": {row["daily_target"] for row in analytics["trend"]},
+            "daily": daily[("2026-03-01", "ALL")]["daily_target"],
+            "export": set(sheet["KPI/ngày"]),
+        }
+
+    def everywhere(target: int) -> dict[str, object]:
+        return {"pace": target, "scope row": target, "trend": {target}, "daily": target, "export": {target}}
+
+    assert daily_targets({**march, "account": "CHIISTORE"}) == everywhere(100)
+    assert {item["account"]: item["daily_target"] for item in client.get("/api/v1/monthly-kpi", params={**march, "account": "CHIISTORE"}).json()["items"]} == {"ALL": 100, "CHIISTORE": 100}
+    # The whole scope keeps the ALL target.
+    assert daily_targets(march) == everywhere(300)
+    assert daily_targets({**march, "account": "ALL"}) == everywhere(300)
+
+    # Without a target of its own, the named account keeps the ALL target it read before.
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.delete().where(monthly_targets.c.account == "CHIISTORE"))
+    assert daily_targets({**march, "account": "CHIISTORE"}) == everywhere(300)
+
+    # Every active account named is the whole scope, and some of them sum their own targets.
+    update_account(engine, "EMLINHNOIY", active=True)
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
+        conn.execute(monthly_targets.insert().values(account="EMLINHNOIY", month=date(2026, 3, 1), daily_target_commission=50))
+    assert daily_targets({**march, "account": ["CHIISTORE", "EMLINHNOIY"]}) == everywhere(300)
+    assert daily_targets(march) == everywhere(300)
+    one_of_two = daily_targets({**march, "account": "CHIISTORE"})
+    assert {key: one_of_two[key] for key in ("pace", "scope row", "trend", "daily")} == {"pace": 100, "scope row": 100, "trend": {100}, "daily": 100}
+
+def test_one_named_account_falls_back_to_the_all_target_month_by_month(tmp_path):
+    """Across months, each month reads the named account's own target if it has one, else the ALL target."""
+    client, engine = api(tmp_path)
+    update_account(engine, "THAOBRA", active=False)
+    update_account(engine, "EMLINHNOIY", active=False)
+    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
+        conn.execute(monthly_targets.insert().values(account="ALL", month=date(2026, 4, 1), daily_target_commission=300))
+    scope = {"account": "CHIISTORE", "start": "2026-03-01", "end": "2026-04-30"}
+
+    items = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"]}
+    trend = client.get("/api/v1/analytics", params=scope).json()["trend"]
+
+    # 100 x 31 days of March (its own target) + 300 x 30 days of April (none of its own, so the ALL target).
+    assert items["ALL"]["monthly_target"] == 3_100 + 9_000
+    assert {row["period"][:7]: row["daily_target"] for row in trend} == {"2026-03": 100, "2026-04": 300}
+    # The account's own row still has no April target.
+    assert items["CHIISTORE"]["monthly_target"] is None
 
 def test_copy_previous_targets_fills_only_missing_accounts(tmp_path):
     """Chép KPI sang tháng mới, nhưng không đè lên tài khoản đã đặt cho tháng đó."""

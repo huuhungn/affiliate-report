@@ -381,6 +381,12 @@ def _list(values: list[str] | None) -> list[str] | None:
     return out or None
 
 
+def _names_accounts(values: list[str] | None) -> bool:
+    """Whether the request names its accounts, rather than asking for the whole permitted scope."""
+    requested = _list(values)
+    return requested is not None and {value.upper() for value in requested} != {"ALL"}
+
+
 def _month_start(value: str) -> date:
     try:
         parsed = datetime.strptime(value, "%Y-%m")
@@ -916,7 +922,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         accounts = permitted_accounts(current, _list(account))
-        items = _items(daily_report(_engine(app), accounts, start, end, _list(status)))
+        items = _items(daily_report(_engine(app), accounts, start, end, _list(status), _names_accounts(account)))
         return {"items": items, "count": len(items)}
 
     @app.get("/api/v1/monthly-kpi")
@@ -929,7 +935,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         accounts = permitted_accounts(current, _list(account))
-        df = monthly_kpi(_engine(app), accounts, start, end, _list(status))
+        df = monthly_kpi(_engine(app), accounts, start, end, _list(status), _names_accounts(account))
         if month:
             df = df[pd.to_datetime(df["month"]).dt.strftime("%Y-%m") == month]
         # Một dòng cho mỗi tài khoản, phủ đúng phạm vi ngày đang xem — xem collapse_kpi_to_scope.
@@ -958,6 +964,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             statuses=_list(status),
             group_by=group_by,
             top=top,
+            explicit_accounts=_names_accounts(account),
         )
         return _clean_nested(result)
 
@@ -1198,7 +1205,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         current: Principal = Depends(principal),
     ) -> StreamingResponse:
         accounts = permitted_accounts(current, _list(account))
-        df = sheets_output(_engine(app), accounts, start, end, _list(status))
+        df = sheets_output(_engine(app), accounts, start, end, _list(status), _names_accounts(account))
         return _xlsx_response(df, "affiliate-daily-report.xlsx", "Daily report")
 
     @app.post("/api/v1/imports")

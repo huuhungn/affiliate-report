@@ -187,3 +187,29 @@ def test_definitions_state_when_the_engine_leaves_a_kpi_at_zero_or_empty(tmp_pat
     ineligible_only = analytics(engine, start=START, end=END, statuses=["ineligible"], today=TODAY)["summary"]
     assert (ineligible_only["actual_gmv"], ineligible_only["effective_commission_rate"]) == (0, None)
     assert "để trống" in definitions["effective_commission_rate"]["formula"]
+
+
+@pytest.mark.parametrize(("start", "end", "today", "elapsed_days", "remaining_days"), [
+    # Today counts as elapsed, so the days left are the ones after it (DAYS_LEFT above).
+    (START, END, TODAY, DAYS_PASSED, DAYS_LEFT),
+    (TODAY, END, TODAY, 1, DAYS_LEFT),
+    (START, date(2026, 12, 1), TODAY, 1, 0),
+    (START, END, date(2027, 1, 5), 31, 0),
+    # A range that has not started yet has all of its days left, its first day included.
+    (date(2026, 12, 3), END, TODAY, 0, 29),
+    (date(2026, 12, 10), date(2026, 12, 20), TODAY, 0, 11),
+])
+def test_remaining_days_are_the_days_of_the_range_after_today(tmp_path, start, end, today, elapsed_days, remaining_days):
+    _, engine = api(tmp_path)
+    import_rows(engine, filename="december.xlsx", file_bytes=b"december", account="CHIISTORE", rows=[normalize_row(export_row(row), "CHIISTORE") for row in ROWS])
+    with engine.begin() as conn:
+        conn.execute(monthly_targets.insert().values(account="ALL", month=START, daily_target_commission=DAILY_TARGET))
+
+    target = analytics(engine, start=start, end=end, today=today)["target"]
+
+    assert (target["elapsed_days"], target["remaining_days"]) == (elapsed_days, remaining_days)
+    expected = None if remaining_days == 0 else round(target["remaining"] / remaining_days)
+    assert target["required_per_remaining_day"] == expected
+    if elapsed_days == 0:
+        # Nothing is earned yet, so each remaining day needs exactly the daily target.
+        assert target["required_per_remaining_day"] == DAILY_TARGET
