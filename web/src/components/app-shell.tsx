@@ -391,7 +391,7 @@ export function pendingShell(route: RouteKind) {
   const meta = routeMeta[route];
   return (
     <AppShell user={null} heading={<PageHeader title={meta.title} description={meta.copy} />}>
-      <LoadingState label="Đang tải trung tâm vận hành…" />
+      <LoadingState label="Đang tải trung tâm vận hành…" className={styles.pendingLoading} />
     </AppShell>
   );
 }

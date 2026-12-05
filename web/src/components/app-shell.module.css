@@ -10,6 +10,10 @@
 .shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-actions) { display: grid; grid-template-columns: 1fr; justify-items: center; }
 .shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-actions button) { width: 44px; min-height: 44px; padding: 0; }
 
+/* The pending shell is on screen while the app starts: still, flat bars repaint nothing per frame and need no gradient
+   raster before the first paint (the sweep cost ~300 ms of first paint on a throttled phone profile). */
+.pendingLoading > span:not(:global(.sr-only)) { animation: none; background: var(--surface-secondary); }
+
 .sidebarCollapse { display: inline-grid; place-items: center; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border-color: transparent; background: transparent; }
 .commandTrigger { display: inline-flex; align-items: center; gap: 7px; min-height: var(--touch-target); margin-left: auto; padding: 6px 8px 6px 10px; color: var(--text-secondary); }
 .commandTrigger kbd { padding: 3px 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-secondary); color: var(--text-secondary); font: 700 .7rem var(--font-mono); }

@@ -53,7 +53,15 @@ for (const width of widths) {
     for (const [path, route] of routes) {
       await page.goto(path);
       await expect(page.locator("h1"), path).toHaveText(routeMeta[route].title);
-      await expect(page.getByRole("status", { name: "Đang tải trung tâm vận hành…" }), path).toBeVisible();
+      const loading = page.getByRole("status", { name: "Đang tải trung tâm vận hành…" });
+      await expect(loading, path).toBeVisible();
+      // Still, flat placeholder bars: an animated gradient here delayed the first paint (see app-shell.module.css).
+      const bars = await loading.locator("span:not(.sr-only)").evaluateAll((spans) => spans.map((span) => {
+        const style = getComputedStyle(span);
+        return `${style.animationName} ${style.backgroundImage}`;
+      }));
+      expect(bars.length, path).toBeGreaterThan(0);
+      expect(bars, path).toEqual(bars.map(() => "none none"));
       await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true }), path).toBeDisabled();
       await expectShellNavigation(page, path);
       const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
