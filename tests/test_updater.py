@@ -38,7 +38,8 @@ NEXT_PUBLIC_B64 = base64.b64encode(
 ).decode("ascii")
 # Windows PowerShell 5.1 can take more than 10 s to start on a cold CI runner: 10 s run timeouts and a
 # 5 s readiness wait failed six times on 2026-12-04, each cleared by a rerun. The app gives the helper
-# 60 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
+# 60 s to start (_wait_for_bootstrap_handshake); these tests keep their own 30 s startup budget.
+# Budgets below are startup + the old work time.
 POWERSHELL_START_SECONDS = 30
 
 

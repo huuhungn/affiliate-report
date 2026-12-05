@@ -1,4 +1,4 @@
-"""The "how calculated" KPI definitions served on /api/v1/meta, pinned to the values the engine computes.
+"""The "how calculated" KPI definitions, pinned to the values the engine computes; /api/v1/meta serves their text.
 
 Each definition is checked against the KPI the report engine returns for a fixture with one row per
 status, and against the cases where the engine leaves a KPI at zero or empty, so the text and the
