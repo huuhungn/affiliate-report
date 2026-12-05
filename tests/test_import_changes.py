@@ -173,8 +173,12 @@ def test_batch_id_index_serves_the_changes_without_changing_them(tmp_path):
     assert "ix_order_line_versions_batch_id" in plan
 
     def bodies():
-        responses = [client.get(f"/api/v1/imports/{batch_id}/changes") for batch_id in (first, last)]
-        assert [response.status_code for response in responses] == [200, 200]
+        responses = [
+            client.get(f"/api/v1/imports/{batch_id}/{route}")
+            for batch_id in (first, last)
+            for route in ("changes", "undo-preview")
+        ]
+        assert [response.status_code for response in responses] == [200] * 4
         return [response.content for response in responses]
 
     indexed = bodies()

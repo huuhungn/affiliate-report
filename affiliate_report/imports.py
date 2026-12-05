@@ -63,18 +63,18 @@ def undo_preview(engine: Engine, batch_id: int) -> dict[str, Any]:
 
         removed_lines = 0
         restored_lines = 0
+        # One read for the whole batch: per chunk, the batch_id index would rescan the batch every time.
+        current_here = set(conn.execute(
+            select(order_line_versions.c.business_key).where(
+                order_line_versions.c.batch_id == batch_id,
+                order_line_versions.c.is_current.is_(True),
+            )
+        ).scalars())
         for chunk in _chunks(keys):
             with_history = set(conn.execute(
                 select(order_line_versions.c.business_key)
                 .where(order_line_versions.c.business_key.in_(chunk), order_line_versions.c.batch_id != batch_id)
                 .distinct()
-            ).scalars())
-            current_here = set(conn.execute(
-                select(order_line_versions.c.business_key).where(
-                    order_line_versions.c.business_key.in_(chunk),
-                    order_line_versions.c.batch_id == batch_id,
-                    order_line_versions.c.is_current.is_(True),
-                )
             ).scalars())
             removed_lines += len(set(chunk) - with_history)
             restored_lines += len(with_history & current_here)
