@@ -42,7 +42,7 @@ import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDa
 import { androidImageShare } from "@/lib/android-native";
 import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCardModel } from "@/lib/summary";
 import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -109,6 +109,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     "Không thể tải trung tâm điều hành.",
   );
   const compactDashboard = useCompactDashboard();
+  const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
   if (error) return <Notice text={error} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
@@ -273,7 +274,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
+            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} series={trendSeries} onSeriesChange={setTrendSeries} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -708,12 +709,12 @@ function AccountFreshnessList({ rows, coverage, directory }: { rows: AccountFres
   );
 }
 
-function TrendBody({ analytics, periodHref, directory, analyticsHref }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory; analyticsHref: string }) {
+function TrendBody({ analytics, periodHref, directory, series, onSeriesChange, analyticsHref }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory; series: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void; analyticsHref: string }) {
   const state = trendWindowState(analytics.trend);
   const neverImported = (analytics.coverage?.never_imported ?? []).map(directory.label).join(", ");
   return (
     <>
-      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} totals={analytics.summary} periodHref={periodHref} /> : state === "window_empty" ? (
+      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} totals={analytics.summary} periodHref={periodHref} seriesKey={series} onSeriesChange={onSeriesChange} /> : state === "window_empty" ? (
         // The table here is for screen readers and holds only the last days, so the earlier ones open in analytics.
         <p className={styles.empty}>{`${WINDOW_EMPTY_LEAD}; `}<Link className={styles.link} href={analyticsHref}>xem các ngày trước ở trang Phân tích</Link></p>
       ) : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}

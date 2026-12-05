@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Tabs } from "radix-ui";
 import {
@@ -89,9 +89,9 @@ const TREND_TILES = "Số liệu trên biểu đồ xu hướng";
 
 // KPI tiles act as tabs over one chart: each shows its series' total for the range (the API summary)
 // and selects the series the chart draws. Only actual commission keeps the received line, the daily
-// target and its missed days. Not persisted: every visit starts on actual commission.
-export function CommissionTrendChart({ rows, totals, periodHref }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string }) {
-  const [seriesKey, setSeriesKey] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
+// target and its missed days. The page holds the selected series, because a scope it has not loaded
+// yet remounts the chart: a filter change keeps it. Not persisted: every visit starts on actual commission.
+export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSeriesChange }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string; seriesKey: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void }) {
   const series = TREND_SERIES.find((item) => item.key === seriesKey) ?? TREND_SERIES[0];
   const commission = series.key === "actual_commission";
   const count = series.unit === "count";
@@ -110,7 +110,7 @@ export function CommissionTrendChart({ rows, totals, periodHref }: { rows: Analy
     if (periodHref && row && row.coverage !== "not_imported") router.push(periodHref(row.period));
   };
   const selectSeries = (value: string) => {
-    setSeriesKey(value as TrendSeriesKey);
+    onSeriesChange(value as TrendSeriesKey);
     // A short fade marks the switch: opacity only, and none with reduced motion (DESIGN.md).
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) panel.current?.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
   };

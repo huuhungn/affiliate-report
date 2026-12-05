@@ -221,6 +221,31 @@ test.describe.serial("KPI tiles switch the trend chart's series", () => {
       await expect(page.getByText(/^Biểu đồ chỉ vẽ/)).toHaveCount(0);
     });
 
+    test(`${entry.name}: the selected series stays when the viewed scope changes`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(entry.path);
+      const { tiles } = await openChart(page, entry);
+      await tile(tiles, ORDERS.tile).click();
+      await expect(tile(tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      // A range not loaded yet: the page shows its skeleton, then draws a new chart. Ending on the
+      // 11th drops the orders of the 12th, so the new totals tell the new chart from the old one.
+      const narrower = page.waitForResponse((response) => /\/api\/v1\/analytics\?.*end=2026-03-11/.test(response.url()));
+      await page.locator(".filter-toggle").click();
+      await page.locator("#end-date").fill("2026-03-11");
+      await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
+      const summary = (await (await narrower).json()).summary as Record<string, number>;
+      const moved = await openChart(page, entry);
+      await expect.poll(async () => Number((await tile(moved.tiles, ORDERS.tile).innerText()).replace(/[^\d-]/g, ""))).toBe(summary.orders);
+      await expect(tile(moved.tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("group", { name: ORDERS.caption, exact: true })).toBeAttached();
+      // Back on the cached range the page draws at once, still on orders.
+      await page.goBack();
+      await expect(page).toHaveURL(/end=2026-03-13/);
+      const back = await openChart(page, entry);
+      await expect(tile(back.tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("group", { name: ORDERS.caption, exact: true })).toBeAttached();
+    });
+
     test(`${entry.name}: the arrow keys switch tiles and the chart keeps its keyboard period navigation`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(entry.path);
