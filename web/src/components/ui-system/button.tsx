@@ -19,6 +19,7 @@ export function Button({
   className,
   children,
   disabled,
+  onClick,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   asChild?: boolean;
@@ -35,8 +36,12 @@ export function Button({
       data-tone={tone}
       data-size={size}
       aria-busy={loading || undefined}
+      // A disabled button drops the keyboard focus to the page, so a busy one only refuses clicks.
+      aria-disabled={loading || undefined}
       className={cn(styles.button, className)}
-      disabled={asChild ? undefined : disabled || loading}
+      disabled={asChild ? undefined : disabled}
+      // shortcut: an asChild child's own onClick still runs while loading; stop it here once an asChild button loads.
+      onClick={loading ? (event) => event.preventDefault() : onClick}
       {...props}
     >
       {loading ? <LoaderCircle className={styles.spinner} size={17} aria-hidden="true" /> : leading}

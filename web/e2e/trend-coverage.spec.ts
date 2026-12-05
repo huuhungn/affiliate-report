@@ -352,3 +352,110 @@ test.describe.serial("daily target line and missed days", () => {
     await expectNoClipping(page, "analytics target columns", openTable);
   });
 });
+
+// An isolated day (data with not-imported days on both sides) draws no line, only markers. Each
+// account imports the sample's two orders (40,000 of commission and of received) on one day: ISOM
+// on 11 March with a target of 50,000 a day, so the day is missed; ISOA on 11 April with 40,000, so
+// the commission sits on the target line. Each scope is one account of three, so its target is that
+// account's own.
+const ISOM = `ISOM_${RUN}`;
+const ISOA = `ISOA_${RUN}`;
+// Set EVIDENCE_DIR to keep screenshots of the markers.
+const EVIDENCE = process.env.EVIDENCE_DIR;
+
+type Painted = { tag: string; fill: string | null; missed: boolean } | null;
+
+// The element painted on top at a point, as the eye sees it.
+function paintedAt(page: Page, x: number, y: number): Promise<Painted> {
+  return page.evaluate(([px, py]) => {
+    const element = document.elementFromPoint(px, py);
+    return element ? { tag: element.tagName.toLowerCase(), fill: element.getAttribute("fill"), missed: element.hasAttribute("data-missed") } : null;
+  }, [x, y]);
+}
+
+async function isolatedChart(page: Page, account: string, month: string) {
+  await page.goto(`/?account=${account}&start=${month}-09&end=${month}-13&month=${month}`);
+  const chart = page.locator('details[data-widget-id="trend"] figure', { has: page.locator("figcaption", { hasText: /^Xu hướng/ }) });
+  // The widget is collapsed on a phone, which the page knows only once it has drawn: retried.
+  await expect(async () => {
+    await openSummary(page, "Xu hướng hoa hồng");
+    await expect(chart.locator(".recharts-surface").first()).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  // The checks look up what is painted at a point, which must be on screen; the pointer stays off the chart.
+  await chart.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  return chart;
+}
+
+async function keepMarkers(page: Page, chart: Locator, marker: Locator, name: string) {
+  if (!EVIDENCE) return;
+  await page.screenshot({ path: join(EVIDENCE, `${name}.png`), clip: (await chart.boundingBox())!, animations: "disabled" });
+  const box = (await marker.boundingBox())!;
+  await page.screenshot({ path: join(EVIDENCE, `${name}-zoom.png`), clip: { x: box.x + box.width / 2 - 24, y: box.y + box.height / 2 - 24, width: 48, height: 48 }, animations: "disabled", scale: "device" });
+}
+
+test.describe.serial("an isolated day keeps every marker visible", () => {
+  // Zoomed evidence screenshots stay legible.
+  test.use({ deviceScaleFactor: 4 });
+
+  test("set up an account with an isolated missed day in March, one with an isolated met day in April", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const account of [ISOM, ISOA, `ISOB_${RUN}`]) {
+      await page.goto("/accounts/");
+      await page.getByLabel("Mã tài khoản").fill(account);
+      await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+      await expect(page.getByText(`Đã tạo tài khoản ${account}.`)).toBeVisible();
+    }
+    const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "csrf_token")?.value ?? "";
+    for (const [account, day, month, daily] of [[ISOM, "11/03/2026", "2026-03", 50_000], [ISOA, "11/04/2026", "2026-04", 40_000]] as const) {
+      const file = testInfo.outputPath(`affiliate_orders_${account}.xlsx`);
+      execFileSync(PYTHON, [join(ROOT, "tests", "fixtures", "make_shifted_export.py"), file, day]);
+      await page.goto("/imports/");
+      await page.getByLabel("Tài khoản TikTok").selectOption(account);
+      await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(file);
+      await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+      await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+      const response = await page.request.put(`/api/v1/targets/${account}/${month}`, { data: { daily_target_commission: daily }, headers: { "X-CSRF-Token": csrf } });
+      expect(response.status()).toBe(200);
+    }
+  });
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test(`a missed isolated day shows its triangle and its received dot on top @${size.width}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const chart = await isolatedChart(page, ISOM, "2026-03");
+      const missed = chart.locator('[data-missed][data-period="2026-03-11"]');
+      await expect(missed).toHaveCount(1);
+      await keepMarkers(page, chart, missed, `isolated-missed-${size.width}`);
+      // The triangle is the commission point: no commission dot peeks out from under it.
+      await expect(chart.locator('circle[data-period="2026-03-11"][fill="var(--chart-cyan)"]')).toHaveCount(0);
+      // Received equals commission here, and its dot is painted over the triangle, not hidden by it.
+      const box = (await missed.boundingBox())!;
+      expect(await paintedAt(page, box.x + box.width / 2, box.y + box.height / 2)).toEqual({ tag: "circle", fill: "var(--chart-lime)", missed: false });
+      await expect.poll(() => findClippedElements(page), { message: `missed isolated day @${size.width}` }).toEqual([]);
+    });
+
+    test(`an isolated day on the target line shows both series above the line @${size.width}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const chart = await isolatedChart(page, ISOA, "2026-04");
+      await expect(chart.locator("[data-missed]")).toHaveCount(0);
+      const commission = chart.locator('circle[data-period="2026-04-11"][fill="var(--chart-cyan)"]');
+      const received = chart.locator('circle[data-period="2026-04-11"][fill="var(--chart-lime)"]');
+      await expect(commission).toHaveCount(1);
+      await expect(received).toHaveCount(1);
+      await keepMarkers(page, chart, commission, `isolated-on-target-${size.width}`);
+      // Same value: the smaller received dot sits inside the commission dot, which still shows around it.
+      const box = (await commission.boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      expect(await paintedAt(page, x, y)).toEqual({ tag: "circle", fill: "var(--chart-lime)", missed: false });
+      expect(await paintedAt(page, x - 4.5, y)).toEqual({ tag: "circle", fill: "var(--chart-cyan)", missed: false });
+      // Both dots are painted after the dashed target line, so it never crosses them.
+      const target = chart.locator('.recharts-area-curve[stroke-dasharray="6 4"]');
+      await expect(target).toHaveCount(1);
+      for (const dot of [commission, received]) {
+        expect(await target.evaluate((line, node) => Boolean(line.compareDocumentPosition(node!) & Node.DOCUMENT_POSITION_FOLLOWING), await dot.elementHandle())).toBe(true);
+      }
+      await expect.poll(() => findClippedElements(page), { message: `isolated day on the target @${size.width}` }).toEqual([]);
+    });
+  }
+});

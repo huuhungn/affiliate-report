@@ -48,6 +48,8 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_INSTALL_SIZE = "affiliate_report_install_size";
     private static final String STATE_INSTALL_SHA256 = "affiliate_report_install_sha256";
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
+    // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
+    private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
     private String pendingDownloadUrl;
     private File pendingInstallFile;
     private String pendingInstallVersion;
@@ -138,6 +140,9 @@ public final class MainActivity extends BridgeActivity {
             }
         });
         fileExecutor.execute(this::connectToLocalRuntime);
+        // Expired shares go at start, not only at the next share. Same executor as the shares, and only
+        // folders older than a day, so a share being written is never touched.
+        shareExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
     }
 
     private final class AndroidDownloadBridge {
@@ -159,13 +164,13 @@ public final class MainActivity extends BridgeActivity {
             return;
         }
         String name = safeImageFilename(filename);
-        fileExecutor.execute(() -> {
+        shareExecutor.execute(() -> {
             try {
                 // Checked before decoding: an oversized string would otherwise allocate its bytes first.
                 if (!isEncodedWithinImageLimit(pngBase64)) throw new IllegalArgumentException("Encoded image over the size limit");
                 byte[] png = Base64.decode(pngBase64, Base64.DEFAULT);
                 if (!isSharablePng(png)) throw new IllegalArgumentException("Not a PNG within the size limit");
-                File directory = new File(getCacheDir(), "shared");
+                File directory = sharedImageDirectory();
                 pruneSharedImages(directory, System.currentTimeMillis());
                 File image = newSharedImage(directory, name);
                 try (OutputStream output = new FileOutputStream(image)) {
@@ -179,12 +184,24 @@ public final class MainActivity extends BridgeActivity {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     // The chooser's preview reads the image through ClipData, which carries the same grant.
                     send.setClipData(ClipData.newRawUri(name, uri));
-                    startActivity(Intent.createChooser(send, "Chia sẻ ảnh tóm tắt"));
+                    try {
+                        startActivity(Intent.createChooser(send, "Chia sẻ ảnh tóm tắt"));
+                    } catch (RuntimeException error) {
+                        reportShareImageError("Không mở được bảng chia sẻ của Android. Hãy thử lại.");
+                        return;
+                    }
+                    // The page says the sheet is open only now, not when it handed the image over.
+                    dispatchDownloadEvent("affiliate-report-download-ready", SHARED_IMAGE_SOURCE, 0, null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> reportShareImageError("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại."));
             }
         });
+    }
+
+    // The FileProvider's shared_images path (res/xml/file_paths.xml).
+    private File sharedImageDirectory() {
+        return new File(getCacheDir(), "shared");
     }
 
     private void reportShareImageError(String message) {
@@ -313,6 +330,7 @@ public final class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         fileExecutor.shutdownNow();
+        shareExecutor.shutdownNow();
         super.onDestroy();
     }
 

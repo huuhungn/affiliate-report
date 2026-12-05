@@ -86,11 +86,16 @@ async function setDailyTarget(page: Page, account: string, daily: number) {
   expect(response.status()).toBe(200);
 }
 
+// In the light and the dark theme: the tiles and the chart use their own tokens for each.
 async function expectNoAxeViolations(page: Page, state: string) {
-  // Measure colors at rest: the series fade and the colour transitions lower contrast while they run.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), state).toEqual([]);
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+    // Measure colors at rest: the series fade and the colour transitions lower contrast while they run.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), `${state} ${theme}`).toEqual([]);
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
 }
 
 async function expectTarget(chart: Locator, shown: boolean) {
@@ -219,6 +224,31 @@ test.describe.serial("KPI tiles switch the trend chart's series", () => {
       await page.goto(entry.path);
       await openChart(page, entry);
       await expect(page.getByText(/^Biểu đồ chỉ vẽ/)).toHaveCount(0);
+    });
+
+    test(`${entry.name}: the selected series stays when the viewed scope changes`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(entry.path);
+      const { tiles } = await openChart(page, entry);
+      await tile(tiles, ORDERS.tile).click();
+      await expect(tile(tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      // A range not loaded yet: the page shows its skeleton, then draws a new chart. Ending on the
+      // 11th drops the orders of the 12th, so the new totals tell the new chart from the old one.
+      const narrower = page.waitForResponse((response) => /\/api\/v1\/analytics\?.*end=2026-03-11/.test(response.url()));
+      await page.locator(".filter-toggle").click();
+      await page.locator("#end-date").fill("2026-03-11");
+      await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
+      const summary = (await (await narrower).json()).summary as Record<string, number>;
+      const moved = await openChart(page, entry);
+      await expect.poll(async () => Number((await tile(moved.tiles, ORDERS.tile).innerText()).replace(/[^\d-]/g, ""))).toBe(summary.orders);
+      await expect(tile(moved.tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("group", { name: ORDERS.caption, exact: true })).toBeAttached();
+      // Back on the cached range the page draws at once, still on orders.
+      await page.goBack();
+      await expect(page).toHaveURL(/end=2026-03-13/);
+      const back = await openChart(page, entry);
+      await expect(tile(back.tiles, ORDERS.tile)).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("group", { name: ORDERS.caption, exact: true })).toBeAttached();
     });
 
     test(`${entry.name}: the arrow keys switch tiles and the chart keeps its keyboard period navigation`, async ({ page }) => {

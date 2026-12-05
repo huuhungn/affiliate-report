@@ -14,7 +14,7 @@ import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -35,6 +35,7 @@ const StatusMixChart = dynamic(
 
 export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useCompactAnalytics();
+  const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
   const { data, error, loading } = useApi<AnalyticsResponse>(
     `analytics-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
     () => loadAnalytics({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end }),
@@ -96,7 +97,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
             {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
             {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
             <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
-              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
+              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} seriesKey={trendSeries} onSeriesChange={setTrendSeries} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
               <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
             </ChartEvidence>
           </section>

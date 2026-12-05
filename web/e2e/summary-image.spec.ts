@@ -24,7 +24,7 @@ const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND
 type Recorded = { drawn: string[]; shared: { name: string; type: string; size: number }[]; android: { base64: string; filename: string }[] };
 
 /** Records every string the card draws (and what it hands to a share sheet), so checks read the image's content. */
-async function record(page: Page, options: { webShare?: "ok" | "abort"; android?: boolean } = {}) {
+async function record(page: Page, options: { webShare?: "ok" | "abort" | "denied"; android?: boolean } = {}) {
   await page.addInitScript((opts) => {
     const recorded: Recorded = { drawn: [], shared: [], android: [] };
     (window as unknown as { __recorded: Recorded }).__recorded = recorded;
@@ -40,6 +40,8 @@ async function record(page: Page, options: { webShare?: "ok" | "abort"; android?
         value: async (data: ShareData) => {
           for (const file of data.files ?? []) recorded.shared.push({ name: file.name, type: file.type, size: file.size });
           if (opts.webShare === "abort") throw new DOMException("Share canceled", "AbortError");
+          // What Chrome throws when the tap that started the share is too long ago.
+          if (opts.webShare === "denied") throw new DOMException("Must be handling a user gesture to perform a share request.", "NotAllowedError");
         },
       });
     } else {
@@ -187,6 +189,45 @@ test.describe.serial("summary image", () => {
     keep("summary-dark-page-masked.png", (await savePng(page)).bytes);
   });
 
+  test("the busy button keeps the keyboard focus while the image is made", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await record(page);
+    // A slow PNG encoder keeps the button busy long enough to look at it.
+    await page.addInitScript(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args: Parameters<HTMLCanvasElement["toBlob"]>) {
+        window.setTimeout(() => toBlob.apply(this, args), 2_000);
+      };
+    });
+    await openDashboard(page, ONE);
+    const button = saveButton(page);
+    await button.focus();
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.suggestedFilename()));
+    await page.keyboard.press("Enter");
+    // Checked while it is busy, then again when it is done.
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toBeFocused();
+    // Still focused, so a second press reaches it, and it makes no second image.
+    await page.keyboard.press("Enter");
+    // Not faded like a disabled button, but no hover fill or press either: it does nothing yet. (The
+    // global button:hover border applies to every button, disabled ones too.)
+    const look = () => button.evaluate((element) => { const style = getComputedStyle(element); return { background: style.backgroundColor, transform: style.transform }; });
+    const idle = await look();
+    await button.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    expect(await look()).toEqual(idle);
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(status(page)).toHaveText(`Đã tải ảnh ${FILENAME}.`);
+    await expect(button).not.toHaveAttribute("aria-busy");
+    await expect(button).toBeFocused();
+    await page.waitForTimeout(1_500);
+    expect(downloads).toEqual([FILENAME]);
+  });
+
   test("a browser with a share sheet offers to share the PNG, and closing the sheet is no error", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const recorded = await record(page, { webShare: "ok" });
@@ -205,7 +246,21 @@ test.describe.serial("summary image", () => {
     await expect(status(page)).toHaveCount(0);
   });
 
-  test("the Android app shares through its bridge instead of a download", async ({ page }) => {
+  test("a share the browser refuses says to tap again or save, not that the image failed", async ({ page }) => {
+    const recorded = await record(page, { webShare: "denied" });
+    for (const viewport of WIDTHS) {
+      await page.setViewportSize(viewport);
+      await openDashboard(page, ONE);
+      await page.getByRole("button", { name: "Chia sẻ ảnh", exact: true }).click();
+      await expect.poll(() => recorded.shared().then((files) => files.length)).toBe(1);
+      await expect(status(page)).toHaveText("Trình duyệt chưa cho mở bảng chia sẻ. Hãy bấm Chia sẻ ảnh lần nữa hoặc dùng Lưu ảnh tóm tắt.");
+      await expect(status(page)).toHaveAttribute("data-tone", "danger");
+      await expect.poll(() => findClippedElements(page), { message: `refused share @${viewport.width}` }).toEqual([]);
+    }
+    await expectNoAxeViolations(page);
+  });
+
+  test("the Android app shares through its bridge instead of a download, and says so once its sheet is open", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const recorded = await record(page, { android: true });
     await page.goto(ONE);
@@ -213,13 +268,29 @@ test.describe.serial("summary image", () => {
     await expect(share).toBeVisible();
     await expect(saveButton(page)).toHaveCount(0);
     await share.click();
-    await expect(status(page)).toHaveText("Đã mở bảng chia sẻ của Android.");
+    await expect.poll(() => recorded.android().then((sent) => sent.length)).toBe(1);
     const [sent] = await recorded.android();
     expect(sent.filename).toBe(FILENAME);
     expectPng(Buffer.from(sent.base64, "base64"));
+    // Handed over is not opened: the app still writes the file and starts its sheet. Give a wrong
+    // early message time to show before checking that none did.
+    await page.waitForTimeout(500);
+    expect(await status(page).count()).toBe(0);
+    expect(await share.getAttribute("aria-busy")).toBe("true");
+    // A file download finishing meanwhile (its source is the loopback URL) is not this share's sheet.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-ready", { detail: { source: `${location.origin}/api/exports/orders.xlsx`, size: 1234 } })));
+    await page.waitForTimeout(200);
+    expect(await status(page).count()).toBe(0);
+    expect(await share.getAttribute("aria-busy")).toBe("true");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-ready", { detail: { source: "summary-image" } })));
+    await expect(status(page)).toHaveText("Đã mở bảng chia sẻ của Android.");
+    await expect(share).not.toHaveAttribute("aria-busy");
     // The app reports a share it could not start.
+    await share.click();
+    await expect.poll(() => recorded.android().then((sent) => sent.length)).toBe(2);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-error", { detail: { source: "summary-image", message: "Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại." } })));
     await expect(status(page)).toHaveText("Không thể chuẩn bị ảnh để chia sẻ. Hãy thử lại.");
+    await expect(share).not.toHaveAttribute("aria-busy");
   });
 
   for (const viewport of WIDTHS) {

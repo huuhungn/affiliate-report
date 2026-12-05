@@ -181,14 +181,14 @@ delete it, and check that a literal `className` you add actually has a rule.
 - `compare-imported.spec.ts` — partly imported comparison link, truncated missing list, touch wrap (1440/1024/768/390/320 px)
 - `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
 - `kpi-help.spec.ts` — KPI "how calculated" triggers and one open popover each on the pulse rail, pace list and analytics rail (1440/1024/768/390/320 px)
-- `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages; daily target line with its legend, the missed-day tooltip and the analytics target columns (1440/1024/768/390/320 px)
-- `kpi-tile-series.spec.ts` — KPI tiles over the trend chart, one scan per series (actual commission, GMV, orders, received) on the dashboard and analytics, with the tile touch height, plus axe (1440/1024/768/390/320 px)
+- `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages; daily target line with its legend, the missed-day tooltip and the analytics target columns; the markers of an isolated missed day and of an isolated day on the target line (1440/1024/768/390/320 px, isolated days 1440/390)
+- `kpi-tile-series.spec.ts` — KPI tiles over the trend chart, one scan per series (actual commission, GMV, orders, received) on the dashboard and analytics, with the tile touch height, plus axe light and dark (1440/1024/768/390/320 px)
 - `id-filter-links.spec.ts` — removable product and shop id chips on the orders toolbar, including a 19-digit id, plus axe (1440/1024/768/390/320 px)
 - `palette-actions.spec.ts` — the open command palette with its actions and with the order id option, plus axe light and dark (1440/1024/768/390/320 px)
 - `coverage-freshness.spec.ts` — accounts not fully imported for the viewed range in the data trust widget, with the never-imported badge and the estimate note, and a stale account with a cut gap list (1440/1024/768/390/320 px)
 - `orders-totals-copy.spec.ts` — orders filter totals, the copied (capped at 500) and copy-failed messages with the manual-copy list, and the empty-scope copy button, plus axe (1440/1024/768/390/320 px)
 - `order-hours.spec.ts` — hour by weekday grid on Analytics: orders and commission views, the scroll hint when the grid is wider than its wrapper, the empty state and the six-tab bar fit, with axe in light and dark (1440/1024/768/390/320 px)
-- `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message, plus axe (1440/1024/768/390/320 px)
+- `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message and the refused-share message, plus axe (1440/1024/768/390/320 px)
 
 Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
 thì phải tự quét trạng thái đó.

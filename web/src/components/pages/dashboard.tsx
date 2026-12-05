@@ -42,7 +42,7 @@ import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDa
 import { androidImageShare } from "@/lib/android-native";
 import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCardModel } from "@/lib/summary";
 import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import styles from "./dashboard.module.css";
@@ -109,6 +109,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     "Không thể tải trung tâm điều hành.",
   );
   const compactDashboard = useCompactDashboard();
+  const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
   if (error) return <Notice text={error} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
@@ -273,7 +274,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
+            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} series={trendSeries} onSeriesChange={setTrendSeries} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -513,14 +514,7 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
     // Browser and app features are only known on the client.
     const detect = () => setShare(androidImageShare() ? "android" : canShareImage() ? "web" : null);
     detect();
-    // The app reports a share it could not start through the same event as its downloads.
-    const onError = (event: Event) => {
-      const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
-      if (detail?.source === SUMMARY_IMAGE_SOURCE) setResult({ scope, failed: true, text: detail.message || "Android không mở được bảng chia sẻ." });
-    };
-    window.addEventListener("affiliate-report-download-error", onError);
-    return () => window.removeEventListener("affiliate-report-download-error", onError);
-  }, [scope]);
+  }, []);
 
   async function run(action: "download" | "share") {
     if (busy) return;
@@ -532,8 +526,8 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
       const canvas = await renderSummaryCard(card);
       const text = action === "download" ? await download(canvas, card.filename) : await shareCard(canvas, card.filename);
       if (text) setResult({ scope, failed: false, text });
-    } catch {
-      setResult({ scope, failed: true, text: "Không tạo được ảnh tóm tắt. Hãy thử lại." });
+    } catch (reason) {
+      setResult({ scope, failed: true, text: failureText(reason) });
     } finally {
       setBusy(false);
     }
@@ -547,7 +541,7 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
   async function shareCard(canvas: HTMLCanvasElement, filename: string) {
     const android = androidImageShare();
     if (android) {
-      android(canvas.toDataURL("image/png").split(",")[1] ?? "", filename);
+      await shareThroughAndroid(android, canvas.toDataURL("image/png").split(",")[1] ?? "", filename);
       return "Đã mở bảng chia sẻ của Android.";
     }
     try {
@@ -578,6 +572,49 @@ function SummaryImage({ scope, model }: { scope: string; model: (hideAccountName
 }
 
 const SUMMARY_IMAGE_SOURCE = "summary-image";
+
+class AndroidShareError extends Error {}
+
+function failureText(reason: unknown) {
+  if (reason instanceof AndroidShareError) return reason.message;
+  // The share sheet needs a recent tap, and drawing the card (fonts, PNG) can outlast it.
+  if (reason instanceof DOMException && reason.name === "NotAllowedError") return "Trình duyệt chưa cho mở bảng chia sẻ. Hãy bấm Chia sẻ ảnh lần nữa hoặc dùng Lưu ảnh tóm tắt.";
+  return "Không tạo được ảnh tóm tắt. Hãy thử lại.";
+}
+
+/**
+ * Hands the PNG to the app, which writes it before it opens its share sheet. It answers through the
+ * same events as its downloads: ready once the sheet is open, error with the reason it could not.
+ */
+function shareThroughAndroid(share: (pngBase64: string, filename: string) => void, pngBase64: string, filename: string) {
+  return new Promise<void>((resolve, reject) => {
+    let timer = 0;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("affiliate-report-download-ready", settle);
+      window.removeEventListener("affiliate-report-download-error", settle);
+    };
+    const settle = (event: Event) => {
+      const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
+      if (detail?.source !== SUMMARY_IMAGE_SOURCE) return;
+      cleanup();
+      if (event.type === "affiliate-report-download-ready") resolve();
+      else reject(new AndroidShareError(detail.message || "Android không mở được bảng chia sẻ."));
+    };
+    window.addEventListener("affiliate-report-download-ready", settle);
+    window.addEventListener("affiliate-report-download-error", settle);
+    timer = window.setTimeout(() => {
+      cleanup();
+      reject(new AndroidShareError("Android chưa mở được bảng chia sẻ. Hãy thử lại."));
+    }, 30_000);
+    try {
+      share(pngBase64, filename);
+    } catch (reason) {
+      cleanup();
+      reject(reason);
+    }
+  });
+}
 
 function canShareImage() {
   try {
@@ -672,12 +709,12 @@ function AccountFreshnessList({ rows, coverage, directory }: { rows: AccountFres
   );
 }
 
-function TrendBody({ analytics, periodHref, directory, analyticsHref }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory; analyticsHref: string }) {
+function TrendBody({ analytics, periodHref, directory, series, onSeriesChange, analyticsHref }: { analytics: AnalyticsResponse; periodHref: (period: string) => string; directory: AccountDirectory; series: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void; analyticsHref: string }) {
   const state = trendWindowState(analytics.trend);
   const neverImported = (analytics.coverage?.never_imported ?? []).map(directory.label).join(", ");
   return (
     <>
-      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} totals={analytics.summary} periodHref={periodHref} /> : state === "window_empty" ? (
+      {state === "plottable" ? <CommissionTrendChart rows={analytics.trend} totals={analytics.summary} periodHref={periodHref} seriesKey={series} onSeriesChange={onSeriesChange} /> : state === "window_empty" ? (
         // The table here is for screen readers and holds only the last days, so the earlier ones open in analytics.
         <p className={styles.empty}>{`${WINDOW_EMPTY_LEAD}; `}<Link className={styles.link} href={analyticsHref}>xem các ngày trước ở trang Phân tích</Link></p>
       ) : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[state]}</p>}
