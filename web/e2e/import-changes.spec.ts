@@ -196,16 +196,26 @@ test("focus moves to the history heading when the focused list stops scrolling",
   const list = historyList(page);
   await expect(list).toHaveAttribute("tabindex", "0");
   await list.focus();
+  // A key press, as a keyboard user scrolling the list would make, so the moved focus shows its ring.
+  await page.keyboard.press("ArrowDown");
   await expect(list).toBeFocused();
 
   // The list loses its tab stop, so focus must land somewhere sensible instead of falling back to the page.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(list).not.toHaveAttribute("tabindex");
-  await expect(page.getByRole("heading", { name: "Các lần nhập gần đây" })).toBeFocused();
+  const heading = page.getByRole("heading", { name: "Các lần nhập gần đây" });
+  await expect(heading).toBeFocused();
+  await expect.poll(() => findClippedElements(page)).toEqual([]);
+  // The history panel clips its overflow, so the heading's focus ring has to fit inside it.
+  expect(await heading.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const box = element.getBoundingClientRect();
+    const panel = element.closest("section")!.getBoundingClientRect();
+    return { ring: ring > 0, inside: box.left - ring >= panel.left && box.top - ring >= panel.top && box.right + ring <= panel.right };
+  })).toEqual({ ring: true, inside: true });
   await page.keyboard.press("Tab");
   await expect(changeToggles(list).first()).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expectNoClipping(page);
 });
 
 test("change summaries keep long, empty, failed and after-undo states readable", async ({ page }) => {
