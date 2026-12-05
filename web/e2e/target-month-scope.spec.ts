@@ -101,6 +101,9 @@ test("a cross-month range shows the whole range's target and links each month, w
     await page.goto(CROSS_MONTH);
     await expect(target.getByRole("progressbar")).toHaveCount(1);
     await expect(target).toContainText("trên 4.350.000 ₫ mục tiêu của 2 tháng");
+    // The copied summary reads the same row as the ring.
+    await page.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\nMục tiêu cả phạm vi: 4\.350\.000\s₫, đã đạt /);
     await page.unroute("**/api/v1/monthly-kpi**");
   });
 
