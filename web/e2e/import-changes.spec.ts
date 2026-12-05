@@ -266,6 +266,8 @@ test("open change summaries refresh after an import and an undo and stay open", 
     // Until the new answer arrives the old one stays on screen, and no loading status is announced again.
     await expect(row).toContainText(before);
     await expect(list.getByRole("status")).toHaveCount(0);
+    // The undo notice names the file, so a long name must wrap on a phone.
+    await expectNoClipping(page);
     release();
     await expect(row).toContainText(after);
     await expect(list.getByRole("status")).toHaveCount(0);
