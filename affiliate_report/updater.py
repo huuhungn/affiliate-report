@@ -938,7 +938,7 @@ def _wait_for_bootstrap_handshake(
     bootstrap_protocol: int,
     bootstrap_version: str,
     bootstrap_log: Path,
-    timeout_seconds: float = 30.0,
+    timeout_seconds: float = 60.0,
 ) -> None:
     deadline = time.monotonic() + timeout_seconds
     while True:

@@ -38,7 +38,7 @@ NEXT_PUBLIC_B64 = base64.b64encode(
 ).decode("ascii")
 # Windows PowerShell 5.1 can take more than 10 s to start on a cold CI runner: 10 s run timeouts and a
 # 5 s readiness wait failed six times on 2026-12-04, each cleared by a rerun. The app gives the helper
-# the same 30 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
+# 60 s to start (_wait_for_bootstrap_handshake). Budgets below are startup + the old work time.
 POWERSHELL_START_SECONDS = 30
 
 
@@ -1288,6 +1288,48 @@ def test_bootstrap_handshake_checks_ready_ack_once_at_deadline(tmp_path, monkeyp
     )
 
     assert clock["now"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(("ack_at", "accepted"), [(45.0, True), (None, False)])
+def test_bootstrap_handshake_default_gives_a_slow_machine_a_minute(tmp_path, monkeypatch, ack_at, accepted):
+    # One of 35 CI runners needed more than 30 s for the bootstrap to answer; a real failure now surfaces after 60 s.
+    clock = {"now": 0.0}
+
+    monkeypatch.setattr(updater.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(updater.time, "sleep", lambda seconds: clock.update(now=clock["now"] + seconds))
+
+    class SlowAck:
+        def read_text(self, **_kwargs):
+            if ack_at is None or clock["now"] < ack_at:
+                raise FileNotFoundError
+            return json.dumps(
+                {
+                    "schema": updater.BOOTSTRAP_ACK_SCHEMA,
+                    "phase": "ready",
+                    "attempt_id": "a" * 32,
+                    "protocol": 1,
+                    "bootstrap_version": "1.0.0",
+                    "target_version": "2.0.7",
+                }
+            )
+
+    def wait():
+        updater._wait_for_bootstrap_handshake(
+            SlowAck(),
+            attempt_id="a" * 32,
+            target_version="2.0.7",
+            bootstrap_protocol=1,
+            bootstrap_version="1.0.0",
+            bootstrap_log=tmp_path / "bootstrap.log",
+        )
+
+    if accepted:
+        wait()
+        assert clock["now"] == pytest.approx(45.0, abs=0.2)
+    else:
+        with pytest.raises(updater.UpdateError, match="không xác nhận khởi động"):
+            wait()
+        assert clock["now"] == pytest.approx(60.0)
 
 
 def test_bootstrap_handshake_rejects_stale_or_mismatched_ack(tmp_path):
