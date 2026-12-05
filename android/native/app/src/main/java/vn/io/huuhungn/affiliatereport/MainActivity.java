@@ -48,6 +48,8 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_INSTALL_SIZE = "affiliate_report_install_size";
     private static final String STATE_INSTALL_SHA256 = "affiliate_report_install_sha256";
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
+    // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
+    private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
     private String pendingDownloadUrl;
     private File pendingInstallFile;
     private String pendingInstallVersion;
@@ -140,7 +142,7 @@ public final class MainActivity extends BridgeActivity {
         fileExecutor.execute(this::connectToLocalRuntime);
         // Expired shares go at start, not only at the next share. Same executor as the shares, and only
         // folders older than a day, so a share being written is never touched.
-        fileExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
+        shareExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
     }
 
     private final class AndroidDownloadBridge {
@@ -162,7 +164,7 @@ public final class MainActivity extends BridgeActivity {
             return;
         }
         String name = safeImageFilename(filename);
-        fileExecutor.execute(() -> {
+        shareExecutor.execute(() -> {
             try {
                 // Checked before decoding: an oversized string would otherwise allocate its bytes first.
                 if (!isEncodedWithinImageLimit(pngBase64)) throw new IllegalArgumentException("Encoded image over the size limit");
@@ -328,6 +330,7 @@ public final class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         fileExecutor.shutdownNow();
+        shareExecutor.shutdownNow();
         super.onDestroy();
     }
 
