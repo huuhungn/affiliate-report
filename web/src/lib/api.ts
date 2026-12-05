@@ -662,6 +662,34 @@ function csrfToken() {
   return undefined;
 }
 
+// The GETs the root layout starts from the HTML after the first paint, while the app scripts download (see
+// app/layout.tsx).
+export const EARLY_BOOTSTRAP_PATHS = ["/auth/me", "/api/v1/meta", "/api/v1/ui/preferences"];
+
+type EarlyBootstrapWindow = { __bootstrapRequests?: Record<string, Promise<Response> | undefined>; __bootstrapTaken?: boolean };
+
+// Each early response is taken once, and only when it succeeded: a failed, 401 or 5xx one is dropped and the
+// caller fetches as before, so the early start never changes what the app ends up showing.
+async function earlyResponse(path: string, init?: RequestInit) {
+  if (init || typeof window === "undefined") return undefined;
+  const early = window as EarlyBootstrapWindow;
+  if (!early.__bootstrapTaken) {
+    // Once the app asks, the layout script starts nothing more (its first paint may come after hydration), and
+    // whatever the bootstrap's calls (all made in this same task) did not take is dropped right after, so no later
+    // caller (the error page's retry, a page that never bootstraps) gets a response from the page load.
+    early.__bootstrapTaken = true;
+    queueMicrotask(() => {
+      early.__bootstrapRequests = undefined;
+    });
+  }
+  const started = early.__bootstrapRequests;
+  const pending = started?.[path];
+  if (!started || !pending) return undefined;
+  delete started[path];
+  const response = await pending.catch(() => undefined);
+  return response?.ok ? response : undefined;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
@@ -673,7 +701,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   let response: Response;
   try {
-    response = await fetch(`${apiUrl()}${path}`, { ...init, credentials: "include", headers });
+    response = (await earlyResponse(path, init)) ?? (await fetch(`${apiUrl()}${path}`, { ...init, credentials: "include", headers }));
   } catch {
     // fetch chỉ ném khi không nối được tới server. Với app desktop này, lý do thường gặp nhất là
     // người dùng đã Thoát ứng dụng từ tray mà tab trình duyệt vẫn còn mở. "Failed to fetch" của

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro } from "next/font/google";
 import { ServiceWorkerRegistration } from "@/components/service-worker";
+import { EARLY_BOOTSTRAP_PATHS } from "@/lib/api";
 import "./globals.css";
 
 // Only the weight of the first paint (700) is preloaded: ten preloaded files (5 weights x 2 subsets) held back the
@@ -48,6 +49,15 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var t=localStorage.getItem("tiktok-affiliate-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}`,
+          }}
+        />
+        {/* Start the bootstrap GETs at the first contentful paint, long before the app scripts arrive on a slow link;
+            request() in lib/api.ts takes each response once. Waiting for the paint keeps them off the first paint's
+            path (Lighthouse's simulated FCP counts every request started before it). Same URL, credentials and
+            Accept header as request(); sw.js never caches /api/ or /auth/. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var w=window,b=(${JSON.stringify(process.env.NEXT_PUBLIC_API_URL || "")}||location.origin).replace(/\\/$/,""),r=w.__bootstrapRequests={},o=new PerformanceObserver(function(l){if(!l.getEntriesByName("first-contentful-paint").length)return;o.disconnect();if(!w.__bootstrapTaken)${JSON.stringify(EARLY_BOOTSTRAP_PATHS)}.forEach(function(p){(r[p]=fetch(b+p,{credentials:"include",headers:{Accept:"application/json"}})).catch(function(){})})});o.observe({type:"paint",buffered:true})}catch(e){}})()`,
           }}
         />
       </head>
