@@ -143,11 +143,14 @@ test.describe.serial("data trust states", () => {
     const [download] = await Promise.all([page.waitForEvent("download"), csvButton.click()]);
     expect(download.suggestedFilename()).toBe("orders-2026-03-10-2026-03-10.csv");
 
-    // Past the last page the filter still has orders: only the page CSV is unavailable, the export stays a link.
+    // A link past the last page (stale bookmark, rows undone since) lands on the last page with its rows, not an empty page.
     await page.goto(`${page.url()}&page=999`);
-    await expect(csvButton).toHaveAttribute("aria-disabled", "true");
-    await expect(csvButton).toHaveAccessibleDescription(CSV_REASON);
-    await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+    await expect(page.getByText(/Dòng 1–2 · Trang 1\/1/)).toBeVisible();
+    await expect(csvButton).not.toHaveAttribute("aria-disabled");
+    await page.goBack();
+    // replace, not push: Back leaves the page instead of returning to the out-of-range link.
+    await expect(page).not.toHaveURL(/page=999/);
   });
 
   test("analytics shows no comparison when the previous range was never imported", async ({ page }) => {
