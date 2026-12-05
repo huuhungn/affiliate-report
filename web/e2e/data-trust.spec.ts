@@ -9,6 +9,7 @@ const ACCOUNT = "TRUSTSHOP";
 const RANGE_HINT = "Khoảng ngày này chưa có đơn";
 const RANGE_ACTION = "Xem khoảng có dữ liệu";
 const EXPORT_REASON = "Không có đơn trong bộ lọc để xuất.";
+const CSV_REASON = "Trang này không có đơn để tải CSV.";
 const FIVE_WIDTHS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
@@ -101,9 +102,25 @@ test.describe.serial("data trust states", () => {
     await expect(page).toHaveURL(new RegExp(`${startUrl.replace("?", "\\?")}$`));
     expect(exportRequests).toEqual([]);
 
+    // The page CSV button follows the same rule: reachable by keyboard, explained, and it downloads nothing.
+    const csvButton = page.getByRole("button", { name: "CSV trang này" });
+    await expect(csvButton).toHaveAttribute("aria-disabled", "true");
+    await expect(csvButton).not.toHaveAttribute("disabled");
+    await expect(csvButton).toHaveAccessibleDescription(CSV_REASON);
+    await csvButton.focus();
+    await expect(csvButton).toBeFocused();
+    const csvDownloaded = page.waitForEvent("download", { timeout: 1000 }).then(() => true, () => false);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await csvButton.click({ force: true });
+    expect(await csvDownloaded).toBe(false);
+    await expect(csvButton).toBeFocused();
+
     for (const { width, height } of FIVE_WIDTHS) {
       await page.setViewportSize({ width, height });
       await expect(exportReason).toBeVisible();
+      await expect(page.getByText(CSV_REASON, { exact: true })).toBeVisible();
+      expect((await csvButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(42);
       expect((await exportButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(42);
       await expect.poll(() => findClippedElements(page), { message: `orders empty scope @${width}` }).toEqual([]);
       await expectNoAxeViolations(page);
@@ -120,6 +137,17 @@ test.describe.serial("data trust states", () => {
     await expect(page.getByRole("heading", { name: "2 đơn trong bộ lọc" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toHaveAttribute("href", /start=2026-03-10&end=2026-03-10/);
     await expect(hint).toHaveCount(0);
+
+    // Control for the empty-page check above: with rows, the same button does download, so a missed download is the guard.
+    await expect(csvButton).not.toHaveAttribute("aria-disabled");
+    const [download] = await Promise.all([page.waitForEvent("download"), csvButton.click()]);
+    expect(download.suggestedFilename()).toBe("orders-2026-03-10-2026-03-10.csv");
+
+    // Past the last page the filter still has orders: only the page CSV is unavailable, the export stays a link.
+    await page.goto(`${page.url()}&page=999`);
+    await expect(csvButton).toHaveAttribute("aria-disabled", "true");
+    await expect(csvButton).toHaveAccessibleDescription(CSV_REASON);
+    await expect(page.getByRole("link", { name: "Xuất Excel", exact: true })).toBeVisible();
   });
 
   test("analytics shows no comparison when the previous range was never imported", async ({ page }) => {

@@ -218,10 +218,18 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
               {ORDER_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
             </select>
           </label>
-          <button className={styles.secondaryAction} type="button" onClick={() => downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders)} disabled={!orders.length}>
+          {/* Same as the empty export: aria-disabled keeps it focusable so the reason can be heard. */}
+          <button
+            className={styles.secondaryAction}
+            type="button"
+            aria-disabled={orders.length ? undefined : "true"}
+            aria-describedby={orders.length ? undefined : "orders-csv-reason"}
+            onClick={() => { if (orders.length) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
+          >
             <FileDown size={16} aria-hidden="true" />
             CSV trang này
           </button>
+          {orders.length ? null : <small className={styles.exportReason} id="orders-csv-reason">Trang này không có đơn để tải CSV.</small>}
         </div>
         <details className={`${styles.columnControls} column-controls`}>
           <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>

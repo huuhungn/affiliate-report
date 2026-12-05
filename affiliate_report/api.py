@@ -48,7 +48,7 @@ from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
 from .db import ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
 from .imports import ImportChangedError, import_changes, order_line_history, undo_import, undo_preview
-from .kpi_definitions import KPI_DEFINITIONS
+from .kpi_definitions import KPI_HELP
 from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
 from .reports import (
@@ -825,7 +825,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "capabilities": _runtime_capabilities(app),
             "identity_policy": _identity_policy(app),
             # The "how calculated" text for the KPI labels; same for every role.
-            "kpi_definitions": KPI_DEFINITIONS,
+            "kpi_definitions": KPI_HELP,
         }
 
     @app.get("/api/v1/accounts")
