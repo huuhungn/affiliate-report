@@ -209,6 +209,17 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [signedIn]);
 
+  // Mirrors the saved sidebar width for layout.tsx, which applies it to the pending shell before the first paint
+  // so a collapsed sidebar does not open and close again on every load. The database stays the source of truth.
+  useEffect(() => {
+    if (!signedIn) return;
+    try {
+      window.localStorage.setItem("tiktok-affiliate-sidebar", collapsed ? "collapsed" : "expanded");
+    } catch {
+      // Only costs the first-paint width.
+    }
+  }, [signedIn, collapsed]);
+
   async function toggleSidebar() {
     if (!onCollapsedChange || savingSidebar) return;
     setSavingSidebar(true);
@@ -241,7 +252,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   }
 
   return (
-    <div className={cn("cockpit-shell", styles.shell, collapsed && "sidebar-collapsed")}>
+    <div className={cn("cockpit-shell", styles.shell, collapsed && "sidebar-collapsed")} data-pending={signedIn ? undefined : ""}>
       <aside className="sidebar" aria-label="Điều hướng chính">
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true" />
@@ -257,7 +268,8 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           {groups.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-title">{group.title}</p>
-              {group.items.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} iconOnly={collapsed} />)}
+              {/* The pending shell may be collapsed by CSS alone (see layout.tsx), so its links always carry their name. */}
+              {group.items.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} iconOnly={collapsed || !signedIn} />)}
             </div>
           ))}
         </nav>

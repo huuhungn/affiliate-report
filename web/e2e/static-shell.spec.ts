@@ -58,6 +58,26 @@ for (const width of widths) {
   });
 }
 
+for (const collapsed of [true, false]) {
+  test(`a ${collapsed ? "collapsed" : "expanded"} sidebar keeps its width from the static shell to the signed-in one`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route("**/api/v1/ui/preferences", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), sidebar_collapsed: collapsed } });
+    });
+    const frameLeft = () => page.locator(".workspace-frame").evaluate((element) => element.getBoundingClientRect().left);
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Tìm nhanh", exact: true })).toBeEnabled();
+    const signedInLeft = await frameLeft();
+    // The next visit paints the static shell first: hold the session there and compare.
+    await page.route("**/auth/me", () => undefined);
+    await page.reload();
+    await expect(page.getByRole("status", { name: "Đang tải trung tâm vận hành…" })).toBeVisible();
+    expect(await frameLeft()).toBe(signedInLeft);
+  });
+}
+
 test("every page hydrates from the static shell without errors", async ({ page }) => {
   await page.route("**/api/v1/admin/update", (route) => route.fulfill({
     json: { current_version: "2.2.0", latest_version: "2.2.0", available: false, installable: false, release_url: null, message: "Bạn đang dùng bản mới nhất." },

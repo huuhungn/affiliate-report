@@ -1,14 +1,14 @@
-.shell:global(.sidebar-collapsed) { grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr); }
-.shell:global(.sidebar-collapsed) :global(.sidebar-brand > div),
-.shell:global(.sidebar-collapsed) :global(.nav-group-title),
-.shell:global(.sidebar-collapsed) :global(.sidebar nav a span),
-.shell:global(.sidebar-collapsed) :global(.sidebar-actions button span) { display: none; }
-.shell:global(.sidebar-collapsed) :global(.sidebar) { gap: 14px; padding-inline: 8px; }
-.shell:global(.sidebar-collapsed) :global(.sidebar-brand) { flex-direction: column; justify-content: center; padding: 0; }
-.shell:global(.sidebar-collapsed) .sidebarCollapse { position: static; margin: 0; }
-.shell:global(.sidebar-collapsed) :global(.sidebar nav a) { justify-content: center; width: 44px; min-height: 44px; margin-inline: auto; padding: 0; }
-.shell:global(.sidebar-collapsed) :global(.sidebar-actions) { display: grid; grid-template-columns: 1fr; justify-items: center; }
-.shell:global(.sidebar-collapsed) :global(.sidebar-actions button) { width: 44px; min-height: 44px; padding: 0; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) { grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr); }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-brand > div),
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.nav-group-title),
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar nav a span),
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-actions button span) { display: none; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar) { gap: 14px; padding-inline: 8px; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-brand) { flex-direction: column; justify-content: center; padding: 0; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) .sidebarCollapse { position: static; margin: 0; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar nav a) { justify-content: center; width: 44px; min-height: 44px; margin-inline: auto; padding: 0; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-actions) { display: grid; grid-template-columns: 1fr; justify-items: center; }
+.shell:is(:global(.sidebar-collapsed), :global(:root[data-sidebar="collapsed"]) [data-pending]) :global(.sidebar-actions button) { width: 44px; min-height: 44px; padding: 0; }
 
 .sidebarCollapse { display: inline-grid; place-items: center; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border-color: transparent; background: transparent; }
 .commandTrigger { display: inline-flex; align-items: center; gap: 7px; min-height: var(--touch-target); margin-left: auto; padding: 6px 8px 6px 10px; color: var(--text-secondary); }
