@@ -277,6 +277,11 @@ test.describe.serial("summary image", () => {
     await page.waitForTimeout(500);
     expect(await status(page).count()).toBe(0);
     expect(await share.getAttribute("aria-busy")).toBe("true");
+    // A file download finishing meanwhile (its source is the loopback URL) is not this share's sheet.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-ready", { detail: { source: `${location.origin}/api/exports/orders.xlsx`, size: 1234 } })));
+    await page.waitForTimeout(200);
+    expect(await status(page).count()).toBe(0);
+    expect(await share.getAttribute("aria-busy")).toBe("true");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("affiliate-report-download-ready", { detail: { source: "summary-image" } })));
     await expect(status(page)).toHaveText("Đã mở bảng chia sẻ của Android.");
     await expect(share).not.toHaveAttribute("aria-busy");
