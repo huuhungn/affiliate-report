@@ -24,7 +24,8 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
   const listRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [scrollable, setScrollable] = useState(false);
-  const batchList = rows.map((row) => row.id).join(",");
+  // With the import time, an id that SQLite gave to a newer import still counts as a change.
+  const batchList = rows.map((row) => `${row.id}@${row.created_at}`).join(",");
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;

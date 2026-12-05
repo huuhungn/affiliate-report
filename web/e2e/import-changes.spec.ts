@@ -290,3 +290,32 @@ test("open change summaries refresh after an import and an undo and stay open", 
   await expect(list.locator(".import-item")).toHaveCount(2);
   await expectQuietRefresh(3, "Lần nhập sau đã thay 2.046 dòng", "Lần nhập sau đã thay 3.069 dòng");
 });
+
+test("open change summaries refresh when an import takes the id of an undone batch", async ({ page }) => {
+  let superseded = 1023;
+  const calls = await mockImports(page, [102, 101], (id) => (id === 101 ? { ...LONG_CHANGES, superseded_lines: superseded } : NO_CHANGES));
+  // SQLite gives an undone newest batch's id to the next import, so the list can come back with the same ids.
+  let reused = false;
+  await page.route(/\/api\/v1\/imports(\?.*)?$/, (route) => {
+    if (route.request().method() === "POST") {
+      reused = true;
+      return route.fulfill({ json: { batch_id: 102, duplicate: false, inserted: 1, updated: 0, unchanged: 0, rejected: 0, rejected_rows: [], warnings: [] } });
+    }
+    const items = [102, 101].map(historyRow);
+    if (reused) items[0] = { ...items[0], created_at: "2026-12-02T03:10:00+00:00" };
+    return route.fulfill({ json: { items, count: items.length, limit: 20 } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/imports/");
+  const list = historyList(page);
+  const row = list.locator(".import-item").filter({ hasText: "affiliate_orders_101_" });
+  await changeToggles(row).click();
+  await expect(row).toContainText("Lần nhập sau đã thay 1.023 dòng");
+
+  superseded = 2046;
+  await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(SAMPLE);
+  await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+  await expect(list.locator("time").first()).toHaveAttribute("datetime", "2026-12-02T03:10:00+00:00");
+  await expect(row).toContainText("Lần nhập sau đã thay 2.046 dòng");
+  expect(calls[101]).toBe(2);
+});
