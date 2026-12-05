@@ -673,8 +673,15 @@ type EarlyBootstrapWindow = { __bootstrapRequests?: Record<string, Promise<Respo
 async function earlyResponse(path: string, init?: RequestInit) {
   if (init || typeof window === "undefined") return undefined;
   const early = window as EarlyBootstrapWindow;
-  // Once the app asks, the layout script starts nothing more (its first paint may come after hydration).
-  early.__bootstrapTaken = true;
+  if (!early.__bootstrapTaken) {
+    // Once the app asks, the layout script starts nothing more (its first paint may come after hydration), and
+    // whatever the bootstrap's calls (all made in this same task) did not take is dropped right after, so no later
+    // caller (the error page's retry, a page that never bootstraps) gets a response from the page load.
+    early.__bootstrapTaken = true;
+    queueMicrotask(() => {
+      early.__bootstrapRequests = undefined;
+    });
+  }
   const started = early.__bootstrapRequests;
   const pending = started?.[path];
   if (!started || !pending) return undefined;

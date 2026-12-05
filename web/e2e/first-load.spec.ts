@@ -38,13 +38,17 @@ test("first load preloads only the bold app font and keeps every weight in one f
 
 const BOOTSTRAP_PATHS = ["/auth/me", "/api/v1/meta", "/api/v1/ui/preferences"];
 
+// Counts each bootstrap path; "accept" collects their Accept headers, which must match request() in lib/api.ts.
 function countBootstrapRequests(page: Page) {
   const counts = new Map(BOOTSTRAP_PATHS.map((path) => [path, 0]));
+  const accept = new Set<string | undefined>();
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (counts.has(path)) counts.set(path, counts.get(path)! + 1);
+    if (!counts.has(path)) return;
+    counts.set(path, counts.get(path)! + 1);
+    accept.add(request.headers().accept);
   });
-  return counts;
+  return Object.assign(counts, { accept });
 }
 
 // Holds the app scripts until the three early requests went out, as on a slow link, so the app never asks first.
@@ -56,7 +60,7 @@ async function loadWithScriptsHeld(page: Page, counts: Map<string, number>) {
     await route.continue();
   });
   await page.goto("/", { waitUntil: "commit" });
-  await expect.poll(() => [...counts.values()], { timeout: 5_000 }).toEqual([1, 1, 1]);
+  await expect.poll(() => [...counts.values()]).toEqual([1, 1, 1]);
   releaseScripts();
 }
 
@@ -69,6 +73,12 @@ test("first load starts each bootstrap request once, before the app scripts arri
   await expect(page.getByRole("heading", { name: "Tổng quan hiệu suất" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(Object.fromEntries(counts)).toEqual({ "/auth/me": 1, "/api/v1/meta": 1, "/api/v1/ui/preferences": 1 });
+  expect([...counts.accept]).toEqual(["application/json"]);
+
+  // A later page asks the server again instead of reusing a response from the page load.
+  await page.locator('.sidebar nav a[href="/orders/"]').click();
+  await expect(page).toHaveURL(/\/orders\/$/);
+  await expect.poll(() => Object.fromEntries(counts)).toEqual({ "/auth/me": 2, "/api/v1/meta": 2, "/api/v1/ui/preferences": 2 });
 });
 
 // A failed early request (expired session, server error, dropped connection) is not handed to the app: the app

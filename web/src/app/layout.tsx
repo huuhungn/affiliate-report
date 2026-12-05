@@ -57,7 +57,7 @@ export default function RootLayout({
             Accept header as request(); sw.js never caches /api/ or /auth/. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var w=window,b=(${JSON.stringify(process.env.NEXT_PUBLIC_API_URL || "")}||location.origin).replace(/\\/$/,""),r=w.__bootstrapRequests={},o=new PerformanceObserver(function(l){if(!l.getEntriesByName("first-contentful-paint").length)return;o.disconnect();if(!w.__bootstrapTaken)${JSON.stringify(EARLY_BOOTSTRAP_PATHS)}.forEach(function(p){(r[p]=fetch(b+p,{credentials:"include",headers:{Accept:"application/json"}})).catch(function(){})})});o.observe({type:"paint",buffered:true})}catch(e){}`,
+            __html: `(function(){try{var w=window,b=(${JSON.stringify(process.env.NEXT_PUBLIC_API_URL || "")}||location.origin).replace(/\\/$/,""),r=w.__bootstrapRequests={},o=new PerformanceObserver(function(l){if(!l.getEntriesByName("first-contentful-paint").length)return;o.disconnect();if(!w.__bootstrapTaken)${JSON.stringify(EARLY_BOOTSTRAP_PATHS)}.forEach(function(p){(r[p]=fetch(b+p,{credentials:"include",headers:{Accept:"application/json"}})).catch(function(){})})});o.observe({type:"paint",buffered:true})}catch(e){}})()`,
           }}
         />
       </head>

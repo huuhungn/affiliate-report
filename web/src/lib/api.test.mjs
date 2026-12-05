@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.NEXT_PUBLIC_API_URL = "https://example.test/";
 
-const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadMeta, loadSyncHistory, periodOrdersHref, rowOrdersHref, visibleRejectedRows } = await import("./api.ts");
+const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, exportSyncPackage, loadCurrentUser, loadMeta, loadSyncHistory, loadUiPreferences, periodOrdersHref, rowOrdersHref, saveUiPreferences, visibleRejectedRows } = await import("./api.ts");
 
 test("daily report export URL only keeps account status and date filters", () => {
   assert.equal(
@@ -129,4 +129,61 @@ test("product and shop rows link to their orders by exact id, not by name", () =
   const shop = rowOrdersHref({ ...scope, accounts: [] }, { shop_id: id });
   assert.equal(shop, "/orders?month=2026-03&start=2026-03-01&end=2026-03-31&shop_id=Set+2%2B1+%26+qu%C3%A0+100%25+%23cotton");
   assert.equal(new URLSearchParams(shop.split("?")[1]).get("shop_id"), id);
+});
+
+// The root layout starts the bootstrap GETs from the HTML (window.__bootstrapRequests); request() takes each once.
+async function withEarlyRequests(started, run) {
+  const original = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = (url, init) => {
+    fetched.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+    return Promise.resolve(Response.json({ source: "fetch" }));
+  };
+  globalThis.window = { __bootstrapRequests: started };
+  try {
+    await run(fetched);
+  } finally {
+    globalThis.fetch = original;
+    delete globalThis.window;
+  }
+}
+
+test("bootstrap calls take a successful early response once, then fetch again", async () => {
+  await withEarlyRequests({ "/api/v1/meta": Promise.resolve(Response.json({ source: "early" })) }, async (fetched) => {
+    assert.deepEqual(await loadMeta(), { source: "early" });
+    assert.deepEqual(fetched, []);
+    assert.deepEqual(await loadMeta(), { source: "fetch" });
+    assert.deepEqual(fetched, ["GET /api/v1/meta"]);
+  });
+});
+
+test("a failed, 401 or 5xx early response is dropped and the call fetches as before", async () => {
+  await withEarlyRequests({
+    "/auth/me": Promise.resolve(Response.json({ detail: "Authentication required" }, { status: 401 })),
+    "/api/v1/meta": Promise.resolve(Response.json({ detail: "Server error" }, { status: 500 })),
+    "/api/v1/ui/preferences": Promise.reject(new TypeError("Failed to fetch")),
+  }, async (fetched) => {
+    const results = await Promise.all([loadCurrentUser(), loadMeta(), loadUiPreferences()]);
+    assert.deepEqual(results, [{ source: "fetch" }, { source: "fetch" }, { source: "fetch" }]);
+    assert.deepEqual(fetched.sort(), ["GET /api/v1/meta", "GET /api/v1/ui/preferences", "GET /auth/me"]);
+  });
+});
+
+test("early responses the first bootstrap did not take are dropped, so a later call never gets old data", async () => {
+  await withEarlyRequests({
+    "/api/v1/meta": Promise.resolve(Response.json({ source: "early" })),
+    "/api/v1/ui/preferences": Promise.resolve(Response.json({ source: "early" })),
+  }, async (fetched) => {
+    assert.deepEqual(await loadMeta(), { source: "early" });
+    assert.deepEqual(await loadUiPreferences(), { source: "fetch" });
+    assert.deepEqual(fetched, ["GET /api/v1/ui/preferences"]);
+    assert.equal(globalThis.window.__bootstrapTaken, true);
+  });
+});
+
+test("a request with options (the preferences PATCH) never takes an early GET response", async () => {
+  await withEarlyRequests({ "/api/v1/ui/preferences": Promise.resolve(Response.json({ source: "early" })) }, async (fetched) => {
+    assert.deepEqual(await saveUiPreferences({ theme: "dark" }), { source: "fetch" });
+    assert.deepEqual(fetched, ["PATCH /api/v1/ui/preferences"]);
+  });
 });
