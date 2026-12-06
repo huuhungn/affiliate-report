@@ -17,7 +17,10 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: {
-    command: `"${python}" run_api.py`,
+    // Playwright's request client (route.fetch, page.request) reuses idle connections with no timeout of its own, so a
+    // reuse right as uvicorn drops one after its 5 s keep-alive fails with "socket hang up". Idle connections stay open
+    // for the whole run instead.
+    command: `"${python}" -m uvicorn affiliate_report.api:app --host 127.0.0.1 --port ${port} --timeout-keep-alive 3600`,
     cwd: repoRoot,
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
