@@ -135,7 +135,7 @@ OIDC là provider-neutral và cấu hình bằng issuer/metadata, client credent
 ### Gate C — Next.js Operations Cockpit
 
 - **Đã triển khai:** dashboard/filter, KPI tháng, target chỉnh sửa theo account + `ALL`, upload, daily/account performance và import history.
-- **Còn lại:** order explorer, CSV export và owner user-management UI.
+- **Done since:** the order explorer (`/orders/`), CSV and Excel export, and the owner user-management UI (`/settings/users/`).
 - Không có business math trong TypeScript.
 - PWA installable; service worker chỉ cache app shell/static assets, không cache `/api`, `/auth` hoặc dữ liệu report.
 
