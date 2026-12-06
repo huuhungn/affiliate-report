@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.6.6 - 2026-12-06
+
+**Overview page.** The overview page shows its figures sooner. It used to wait about 0.3 seconds
+after the page frame appeared before it even started loading them, and since v2.6.3 often about
+0.6 seconds. It now starts right away. On a clean Windows machine, opening the overview page again
+now shows the figures in about 0.4 seconds instead of 0.9, and the first open takes about 0.6
+seconds instead of 0.8. Nothing on screen changes.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+- A source install whose Python packages were installed between 17:20 and 21:25 UTC on 2026-12-04
+  (00:20 to 04:25 on 2026-12-05, Vietnam time), when FastAPI 0.165.1 and opentelemetry-api 1.46.0
+  were both the newest versions, has failed every request since, and installing the requirements
+  again no longer repairs it: run `.\.venv\Scripts\python.exe -m pip install -U fastapi` once.
+
 ## v2.6.5 - 2026-12-06
 
 **Maintenance.**
