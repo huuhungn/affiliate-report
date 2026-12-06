@@ -17,7 +17,11 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: {
-    command: `"${python}" run_api.py`,
+    // Playwright's request client (route.fetch, page.request) reuses idle connections with no timeout of its own, so a
+    // reuse right as uvicorn drops one after its 5 s keep-alive fails with "socket hang up" or "read ECONNRESET".
+    // 3600 s outlasts any run, so the server never drops one. Plain uvicorn because run_api.py has no keep-alive
+    // option; its loopback guard adds nothing with --host 127.0.0.1.
+    command: `"${python}" -m uvicorn affiliate_report.api:app --host 127.0.0.1 --port ${port} --timeout-keep-alive 3600`,
     cwd: repoRoot,
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
@@ -26,8 +30,6 @@ export default defineConfig({
     stderr: "pipe",
     env: {
       AUTH_MODE: "local",
-      API_HOST: "127.0.0.1",
-      API_PORT: String(port),
       DATABASE_URL: `sqlite:///${join(dataDir, "e2e.db").replace(/\\/g, "/")}`,
       WEB_STATIC_DIR: join(repoRoot, "web", "out"),
     },
