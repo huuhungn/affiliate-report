@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.6.4 - 2026-12-06
+**Orders page.** v2.6.3 moves a link past the last page to the last page. It could make that move
+on page numbers remembered from an earlier visit: after another device added orders, the next-page
+button could open the next page and jump straight back once, and only a second click worked. The
+page now waits for the current order count before it moves. If loading that page fails, the error
+now shows and the page stays where it is, instead of moving on the older numbers.
+**Under the hood.** FastAPI is updated to 0.165.2 and opentelemetry-api to 1.46.1. Both projects
+fixed the problem that made v2.5.0 hold opentelemetry-api below 1.46, so that hold is lifted. The
+Windows builds still install the exact, hash-checked packages that CI tested.
+**Before you update.**
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+- A source install whose Python environment was set up on 2026-12-04, while FastAPI 0.165.1 and
+  opentelemetry-api 1.46.0 were the newest versions, and never updated since, is not repaired by
+  installing the requirements again: run `pip install -U fastapi` in it once.
+
 ## v2.6.3 - 2026-12-05
 
 **Faster first load over slow connections.** As soon as the first screen is drawn, the page now asks

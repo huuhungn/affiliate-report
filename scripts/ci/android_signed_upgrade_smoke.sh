@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v2.6.3-x86_64-release.apk"
-target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v2.6.4-x86_64-release.apk"
+current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v2.6.4-x86_64-release.apk"
+target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v2.6.5-x86_64-release.apk"
 package="$RUNNER_TEMP/android-signed-upgrade.affsync"
 
 dump_diagnostics() {
@@ -36,9 +36,9 @@ adb install "$current"
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
 adb forward tcp:9876 tcp:8765
 read_token
-python scripts/ci/android_runtime_smoke.py --phase seed --package "$package" --expected-version 2.6.3
+python scripts/ci/android_runtime_smoke.py --phase seed --package "$package" --expected-version 2.6.4
 adb install -r "$target"
 adb shell am force-stop vn.io.huuhungn.affiliatereport
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
-python scripts/ci/android_runtime_smoke.py --phase persist --package "$package" --expected-version 2.6.4
-adb shell dumpsys package vn.io.huuhungn.affiliatereport | grep -q 'versionCode=2006004'
+python scripts/ci/android_runtime_smoke.py --phase persist --package "$package" --expected-version 2.6.5
+adb shell dumpsys package vn.io.huuhungn.affiliatereport | grep -q 'versionCode=2006005'
