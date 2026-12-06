@@ -2,10 +2,12 @@
 
 ## v2.6.5 - 2026-12-06
 
-**Page for a wrong address.** Since v2.6.3, each page asks for the signed-in user, the app information
-and the display settings as soon as its first screen is drawn, so the app has them ready when it
-starts. The page shown for an address that does not exist sent those three requests too, although it
-never uses the answers. It no longer sends them. Every other page works as before.
+**Maintenance.**
+
+- The page shown for an address that does not exist, such as a mistyped one, no longer sends the
+  three early requests that v2.6.3 added to speed up the first load (the signed-in user, the app
+  information and the display settings). That page never starts the app, so it never used the
+  answers. Nothing on screen changes, and every other page still sends them early.
 
 **Before you update.**
 
