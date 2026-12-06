@@ -103,3 +103,23 @@ test("page still renders when the early bootstrap requests fail", async ({ page 
   await page.waitForLoadState("networkidle");
   expect(Object.fromEntries(counts)).toEqual({ "/auth/me": 2, "/api/v1/meta": 2, "/api/v1/ui/preferences": 2 });
 });
+
+// The page for an unknown address never runs the app, so the three early requests would go unused there.
+test("not-found page starts no bootstrap request", async ({ page }) => {
+  const counts = countBootstrapRequests(page);
+  const response = await page.goto("/no-such-page/");
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+  // The layout script starts the requests from its first-contentful-paint callback, which runs before this one.
+  const started = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const observer = new PerformanceObserver((list) => {
+      if (!list.getEntriesByName("first-contentful-paint").length) return;
+      observer.disconnect();
+      resolve(Object.keys((window as { __bootstrapRequests?: object }).__bootstrapRequests ?? {}));
+    });
+    observer.observe({ type: "paint", buffered: true });
+  }));
+  expect(started).toEqual([]);
+  await page.waitForLoadState("networkidle");
+  expect(Object.fromEntries(counts)).toEqual({ "/auth/me": 0, "/api/v1/meta": 0, "/api/v1/ui/preferences": 0 });
+});
