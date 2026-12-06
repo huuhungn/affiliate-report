@@ -1,8 +1,5 @@
 -r requirements.txt
 fastapi>=0.116,<1
-# shortcut: FastAPI 0.165.1 telemetry calls get_logger() positionally, which opentelemetry-api 1.46.0
-# rejects, so every request returns 500; lift the cap once a FastAPI release supports 1.46.
-opentelemetry-api<1.46
 uvicorn[standard]>=0.35,<1
 python-multipart>=0.0.20,<1
 httpx>=0.27,<1
