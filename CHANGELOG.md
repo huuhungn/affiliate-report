@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.6.5 - 2026-12-06
+
+**Maintenance.**
+
+- The page shown for an address that does not exist, such as a mistyped one, no longer sends the
+  three early requests that v2.6.3 added to speed up the first load (the signed-in user, the app
+  information and the display settings). That page never starts the app, so it never used the
+  answers. Nothing on screen changes, and every other page still sends them early.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+- A source install whose Python packages were installed between 17:20 and 21:25 UTC on 2026-12-04
+  (00:20 to 04:25 on 2026-12-05, Vietnam time), when FastAPI 0.165.1 and opentelemetry-api 1.46.0
+  were both the newest versions, has failed every request since, and installing the requirements
+  again no longer repairs it: run `.\.venv\Scripts\python.exe -m pip install -U fastapi` once.
+
 ## v2.6.4 - 2026-12-06
 
 **Orders page.** Since v2.6.3, a link past the last page moves to the last page. If, in the same
