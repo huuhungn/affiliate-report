@@ -253,7 +253,7 @@ Migration chạy khi app khởi động. Bản đầu chỉ additive/adopt schem
 ### Sau pilot, chỉ thêm khi có nhu cầu thật
 
 - Sync trực tiếp Google Sheets API nếu CSV không còn đủ.
-- Upload nhiều file trong một lần.
+- ~~Upload nhiều file trong một lần.~~ Done: the import page accepts several files at once.
 - Lịch import tự động từ API nếu TikTok cung cấp quyền phù hợp.
 - Retention file gốc khi audit yêu cầu.
 
