@@ -123,3 +123,36 @@ test("not-found page starts no bootstrap request", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   expect(Object.fromEntries(counts)).toEqual({ "/auth/me": 0, "/api/v1/meta": 0, "/api/v1/ui/preferences": 0 });
 });
+
+// While the dashboard body, the update banner and the saved views were lazy, each mounted showing its fallback in the
+// shell's commit, and React commits a reveal no sooner than 300 ms after a fallback last appeared or disappeared. The
+// body and its data requests waited 300 ms behind the shell, or 600 ms when the banner revealed first. A regression
+// shows about 290 ms (React commits at once when under 10 ms remain), so the limit stays well below that.
+test("home starts the dashboard requests with the shell", async ({ page }) => {
+  const account = `REVEAL${Date.now().toString(36).toUpperCase()}`;
+  await page.goto("/accounts/");
+  await page.getByLabel("Mã tài khoản").fill(account);
+  await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+  await expect(page.getByText(`Đã tạo tài khoản ${account}.`)).toBeVisible();
+
+  await page.addInitScript(() => {
+    // The daily report link renders with the shell, in the same commit as the dashboard body's loading state.
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('a[download="affiliate-daily-report.xlsx"]')) return;
+      (window as { __shellAt?: number }).__shellAt = performance.now();
+      observer.disconnect();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/");
+  let gap: number | null = null;
+  await expect.poll(async () => {
+    gap = await page.evaluate(() => {
+      const overview = performance.getEntriesByType("resource").find((entry) => new URL(entry.name).pathname === "/api/v1/overview");
+      const shellAt = (window as { __shellAt?: number }).__shellAt;
+      return overview && shellAt !== undefined ? Math.round(overview.startTime - shellAt) : null;
+    });
+    return gap;
+  }, { message: "the shell and the /api/v1/overview request", timeout: 15_000 }).not.toBeNull();
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(250);
+});

@@ -1,22 +1,21 @@
 "use client";
 
-import { lazy, Suspense, useMemo } from "react";
+import { useMemo } from "react";
 import { AppShell, ConnectionErrorCard, SignInCard } from "@/components/app-shell";
+import { DashboardHome } from "@/components/pages/dashboard";
 import { DashboardFirstRun } from "@/components/pages/dashboard-first-run";
 import { FilterBar, useUrlFilters } from "@/components/filters";
-import { LoadingState, PageHeader } from "@/components/ui-system";
+import { PageHeader } from "@/components/ui-system";
+import { SavedViews } from "@/components/saved-views";
+import { UpdateBanner } from "@/components/update-banner";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { dailyReportExportUrl } from "@/lib/api";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 
-function RouteLoading() {
-  return <LoadingState label="Đang tải nội dung trang…" />;
-}
-
-const DashboardHome = lazy(() => import("@/components/pages/dashboard").then((module) => ({ default: module.DashboardHome })));
-const SavedViews = lazy(() => import("@/components/saved-views").then((module) => ({ default: module.SavedViews })));
-const UpdateBanner = lazy(() => import("@/components/update-banner").then((module) => ({ default: module.UpdateBanner })));
-
+// The dashboard body, update banner and saved views are not lazy: React.lazy suspends on its first render, so each lazy
+// boundary mounted showing its fallback in the shell's commit, and React commits the retry that reveals it no sooner than
+// 300 ms after a fallback last appeared or disappeared. That held the dashboard and its data requests 300 ms behind the
+// shell, or 600 ms when the banner revealed first.
 export function DashboardOperationsPage() {
   const filters = useUrlFilters();
   const { authError, connectionError, loading, metaData, preferences, retry, updatePreferences, user } = useOperationsBootstrap();
@@ -39,16 +38,16 @@ export function DashboardOperationsPage() {
       onCollapsedChange={(collapsed) => updatePreferences({ sidebar_collapsed: collapsed })}
       heading={<PageHeader title="Tổng quan hiệu suất" description="Theo dõi hoa hồng, tiến độ mục tiêu và phạm vi dữ liệu hiện tại." />}
     >
-      {metaData.runtime_platform !== "android" ? <Suspense fallback={null}><UpdateBanner capability={metaData.capabilities.update_check} onUpdatePage={false} /></Suspense> : null}
+      {metaData.runtime_platform !== "android" ? <UpdateBanner capability={metaData.capabilities.update_check} onUpdatePage={false} /> : null}
       {metaData.accounts.length ? <>
-        <Suspense fallback={null}><SavedViews route="dashboard" /></Suspense>
+        <SavedViews route="dashboard" />
         <FilterBar
           accounts={metaData.accounts}
           directory={accountDirectory}
           statuses={metaData.statuses}
           actions={<a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a>}
         />
-        <Suspense fallback={<RouteLoading />}><DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} /></Suspense>
+        <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
       </> : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />}
     </AppShell>
   );
