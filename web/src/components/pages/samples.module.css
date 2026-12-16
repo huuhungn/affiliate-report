@@ -47,6 +47,10 @@
 .stack span { flex-basis: 0; min-width: 4px; background: var(--urgency); }
 .stack span[data-urgency="later"] { background: var(--line-strong); }
 .accountMeta { color: var(--ink-soft); font-size: 0.76rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+/* Losing the right to request samples outweighs any single deadline, so it gets the solid red. */
+.risk { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border: 1px solid var(--status-danger-border); border-radius: 10px; background: var(--status-danger-bg); color: var(--status-danger-text); font-size: 0.84rem; line-height: 1.45; }
+.risk svg { flex: 0 0 auto; margin-top: 1px; }
+.riskChip { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--danger); color: var(--on-accent); font-size: 0.72rem; font-weight: 800; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
@@ -82,6 +86,7 @@
 .flag { padding: 2px 8px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.74rem; font-weight: 800; white-space: nowrap; }
 .flag[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
 .countdown { display: inline-flex; align-items: center; gap: 5px; color: var(--urgency-text); font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.latePost { color: var(--ink-soft); font-size: 0.76rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .item[data-urgency="later"] .countdown { color: var(--ink-soft); font-weight: 600; }
 .postedAt { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .keep { display: grid; justify-items: end; gap: 3px; width: min(100%, 210px); }

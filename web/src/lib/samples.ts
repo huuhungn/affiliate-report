@@ -24,6 +24,10 @@ export const AMBER_DAYS = 5;
 export const EXTENSION_DAYS = 7;
 /** A sample video counts once it stays up this many days after it was posted. */
 export const KEEP_LIVE_DAYS = 3;
+/** TikTok still counts a sample whose video goes up within this many days after the deadline (Free Sample guide). */
+export const LATE_POST_DAYS = 28;
+/** TikTok may stop an account from requesting samples once it has this many with none fulfilled. */
+export const RESTRICT_MIN_SAMPLES = 5;
 
 export const STATUS_LABELS: Record<SampleStatus, string> = { todo: "Chưa đăng", posted: "Đã đăng" };
 export const URGENCY_LABELS: Record<SampleUrgency, string> = {
@@ -151,6 +155,17 @@ export function requiredDailyPace(tasks: readonly SampleTask[], now: Date) {
   return Math.ceil(pace);
 }
 
+/** "Còn 25 ngày 3 giờ để đăng bù" for an overdue sample, until TikTok's late-posting window closes. */
+/** Open, and either not yet due or still inside TikTok's 28-day late-posting window: worth a reminder. */
+export function stillPostable(task: Pick<SampleTask, "status" | "deadline_at">, now: Date) {
+  return task.status !== "posted" && Date.parse(task.deadline_at) + LATE_POST_DAYS * DAY_MS > now.getTime();
+}
+
+export function latePostText(deadline: Date, now: Date) {
+  const left = deadline.getTime() + LATE_POST_DAYS * DAY_MS - now.getTime();
+  return left > 0 ? `Còn ${spanText(left)} để đăng bù` : "Hết hạn đăng bù";
+}
+
 /** Positive when the video went up after the deadline. */
 export function lateByMs(task: Pick<SampleTask, "deadline_at" | "posted_at">) {
   return task.posted_at ? Date.parse(task.posted_at) - Date.parse(task.deadline_at) : 0;
@@ -191,25 +206,40 @@ export type AccountPriority = {
   soon: number;
   later: number;
   open: number;
+  posted: number;
+  /** Enough samples, none posted and one already late: TikTok may block new sample requests. */
+  atRisk: boolean;
   next: SampleTask | null;
 };
 
-/** Accounts with open samples, the one most at risk first: overdue, then red, then amber, then nearest deadline. */
+/**
+ * Accounts with open samples, the one most at risk first: one TikTok may block from new samples, then overdue, then
+ * red, then amber, then nearest deadline.
+ */
 export function accountPriorities(tasks: readonly SampleTask[], now: Date): AccountPriority[] {
   const byAccount = new Map<string, AccountPriority>();
+  const posted = new Map<string, number>();
   for (const task of tasks) {
     const urgency = sampleUrgency(task, now);
-    if (urgency === "done") continue;
+    if (urgency === "done") {
+      posted.set(task.account, (posted.get(task.account) ?? 0) + 1);
+      continue;
+    }
     let entry = byAccount.get(task.account);
     if (!entry) {
-      entry = { account: task.account, overdue: 0, urgent: 0, soon: 0, later: 0, open: 0, next: null };
+      entry = { account: task.account, overdue: 0, urgent: 0, soon: 0, later: 0, open: 0, posted: 0, atRisk: false, next: null };
       byAccount.set(task.account, entry);
     }
     entry[urgency] += 1;
     entry.open += 1;
     if (!entry.next || byPriority(task, entry.next) < 0) entry.next = task;
   }
-  return [...byAccount.values()].sort((a, b) => b.overdue - a.overdue || b.urgent - a.urgent || b.soon - a.soon
+  for (const entry of byAccount.values()) {
+    entry.posted = posted.get(entry.account) ?? 0;
+    entry.atRisk = entry.posted === 0 && entry.overdue > 0 && entry.open >= RESTRICT_MIN_SAMPLES;
+  }
+  return [...byAccount.values()].sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || b.overdue - a.overdue
+    || b.urgent - a.urgent || b.soon - a.soon
     || (a.next && b.next ? byPriority(a.next, b.next) : 0) || a.account.localeCompare(b.account));
 }
 

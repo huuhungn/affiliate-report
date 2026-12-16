@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
+import { useNow } from "@/lib/use-now";
+import { publishSamples } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
+import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadSamples, updateSample, type CurrentUser } from "@/lib/api";
 import {
   EXTENSION_DAYS,
@@ -14,7 +16,10 @@ import {
   deadlineFromInputs,
   groupOpenSamples,
   keepState,
+  LATE_POST_DAYS,
+  latePostText,
   lateByMs,
+  RESTRICT_MIN_SAMPLES,
   localInputs,
   onTimeStats,
   openCountByDay,
@@ -44,21 +49,6 @@ const FILTERS: Filter[] = ["open", "overdue", "urgent", "soon", "later", "done"]
 const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa đăng" };
 const MAX_NAMES = 100;
 const isWebUrl = (value: string | null) => Boolean(value && /^https?:\/\//i.test(value));
-
-/** The device clock, refreshed every 15 s and whenever the page comes back into view. */
-function useNow(stepMs = 15_000) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    const timer = window.setInterval(tick, stepMs);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [stepMs]);
-  return now;
-}
 
 export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory }) {
   const writer = canWrite(user);
@@ -92,6 +82,10 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     return () => { active = false; };
   }, [loadAttempt]);
 
+  useEffect(() => {
+    if (items) publishSamples(items);
+  }, [items]);
+
   const replace = (task: SampleTask) => setItems((current) => (current ?? []).map((item) => (item.id === task.id ? task : item)));
 
   const scoped = useMemo(() => {
@@ -107,6 +101,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const keeping = posted.filter((task) => task.posted_at && keepState(task.posted_at, now).keeping);
   const finished = posted.filter((task) => !keeping.includes(task));
   const busyDays = useMemo(() => openCountByDay(items ?? []), [items]);
+  // Judged on every sample of the account: a search must not hide its posted videos and raise a false alarm.
+  const riskyAccounts = new Set(accountPriorities(items ?? [], now).filter((entry) => entry.atRisk).map((entry) => entry.account));
   const narrowed = Boolean(account || query.trim());
   const filterCount = (key: Filter) => (key === "open" ? open.length : counts[key]);
   const resetFilters = () => { setFilter("open"); setAccount(""); setQuery(""); };
@@ -149,7 +145,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             keeping={keeping.length}
             pace={requiredDailyPace(open, now)}
             onTime={onTimeStats(scoped)}
-            priorities={accountPriorities(scoped, now)}
+            priorities={accountPriorities(scoped, now).map((entry) => ({ ...entry, atRisk: riskyAccounts.has(entry.account) }))}
             counts={counts}
             selectedAccount={account}
             onAccount={(code) => { setAccount((current) => (current === code ? "" : code)); setFilter("open"); }}
@@ -305,6 +301,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   const next = open[0];
   const nextUrgency = next ? sampleUrgency(next, now) : "done";
   const tone = counts.overdue ? "overdue" : hot ? "urgent" : counts.soon ? "soon" : "calm";
+  const atRisk = priorities.filter((entry) => entry.atRisk);
   return (
     <section className={styles.focus} data-tone={tone} aria-labelledby="focus-heading">
       <div className={styles.focusMain}>
@@ -317,6 +314,15 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             {counts.overdue ? <span data-urgency="overdue">{integer.format(counts.overdue)} quá hạn</span> : null}
             {counts.urgent ? <span data-urgency="urgent">{integer.format(counts.urgent)} còn ≤ 3 ngày</span> : null}
             {counts.soon ? <span data-urgency="soon">{integer.format(counts.soon)} còn 4–5 ngày</span> : null}
+          </p>
+        ) : null}
+        {atRisk.length ? (
+          <p className={styles.risk} role="note">
+            <OctagonAlert size={18} aria-hidden="true" />
+            <span>
+              <strong>{atRisk.map((entry) => directory.label(entry.account)).join(", ")}: có thể bị khoá quyền xin mẫu.</strong>
+              {" "}Từ {RESTRICT_MIN_SAMPLES} mẫu trở lên mà chưa đăng video nào, TikTok có thể chặn xin mẫu mới. Đăng bù trong {LATE_POST_DAYS} ngày sau hạn để mở lại.
+            </span>
           </p>
         ) : null}
         {next ? (
@@ -362,6 +368,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
                   <span className={styles.stack} aria-hidden="true">
                     {(["overdue", "urgent", "soon", "later"] as const).map((key) => (entry[key] ? <span key={key} data-urgency={key} style={{ flexGrow: entry[key] }} /> : null))}
                   </span>
+                  {entry.atRisk ? <span className={styles.riskChip}>Có thể bị khoá xin mẫu</span> : null}
                   <span className={styles.accountMeta}>
                     {accountSummary(entry)}
                     {entry.next ? ` · gần nhất ${countdownText(new Date(entry.next.deadline_at), now).toLocaleLowerCase("vi")}` : ""}
@@ -436,6 +443,7 @@ function SampleRow({ task, now, directory, writer, onPost, onEdit }: {
           <>
             <span className={styles.flag} data-urgency={urgency}>{URGENCY_LABELS[urgency]}</span>
             <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(deadline, now)}</span>
+            {urgency === "overdue" ? <span className={styles.latePost}>{latePostText(deadline, now)}</span> : null}
           </>
         )}
       </div>

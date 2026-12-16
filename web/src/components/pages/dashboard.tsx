@@ -36,6 +36,9 @@ import { RecentImports } from "@/components/recent-imports";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
+import { useNow } from "@/lib/use-now";
+import { useSampleList } from "@/lib/sample-store";
+import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
@@ -110,6 +113,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   );
   const compactDashboard = useCompactDashboard();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
+  const samples = useSampleList();
+  const now = useNow(60_000);
 
   if (error) return <Notice text={error} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
@@ -148,7 +153,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const crossMonth = rangeMonths.length > 1;
   const orderDelta = previous ? summary.orders - previous.orders : null;
   const commissionDelta = previous ? summary.actual_commission - previous.actual_commission : null;
-  const alerts = buildAlerts(analytics, filters, targetAchievement);
+  const alerts = buildAlerts(analytics, filters, targetAchievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
   // "Không có gì để nói" = mọi con số của khối đều bằng 0, chứ không phải thiếu dữ liệu.
   const qualityIssues = qualityIssueCount(analytics.data_quality);
   // An account whose imports do not cover the viewed range needs an import as much as a stale one.
@@ -647,8 +652,30 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
   );
 }
 
-function buildAlerts(analytics: AnalyticsResponse, filters: UrlFilters, achievement: number | null): ActionAlert[] {
-  const alerts: ActionAlert[] = [];
+/** Samples overdue or due within 3 days, in the dashboard's account scope: a video deadline outranks every data signal. */
+function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date, directory: AccountDirectory): ActionAlert | null {
+  const scoped = scope.length ? samples.filter((task) => scope.includes(task.account)) : samples;
+  // Past the late-posting window a sample cannot be saved any more, so it stops calling for attention here.
+  const postable = scoped.filter((task) => stillPostable(task, now));
+  const counts = urgencyCounts(postable, now);
+  const hot = counts.overdue + counts.urgent;
+  if (!hot) return null;
+  const next = [...postable].sort(byPriority)[0];
+  const risky = accountPriorities(scoped, now).filter((entry) => entry.atRisk).map((entry) => directory.label(entry.account));
+  return {
+    tone: counts.overdue ? "danger" : "warning",
+    title: `${integer.format(hot)} video hàng mẫu cần đăng gấp`,
+    copy: [
+      `Làm trước: ${next.product_name} (${directory.label(next.account)}), ${countdownText(new Date(next.deadline_at), now).toLocaleLowerCase("vi")}.`,
+      risky.length ? `${risky.join(", ")} có thể bị khoá quyền xin mẫu.` : "",
+    ].filter(Boolean).join(" "),
+    href: "/samples",
+    action: "Mở Hàng mẫu",
+  };
+}
+
+function buildAlerts(analytics: AnalyticsResponse, filters: UrlFilters, achievement: number | null, samples: ActionAlert | null = null): ActionAlert[] {
+  const alerts: ActionAlert[] = samples ? [samples] : [];
   const quality = analytics.data_quality;
   const target = analytics.target;
   const unknownHref = `/orders${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: "unknown" })}`;

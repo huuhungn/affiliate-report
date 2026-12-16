@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { findClippedElements } from "./clipping";
+import { resolve } from "node:path";
 
 // Unique per run: every spec shares one e2e database.
 const RUN = Date.now().toString(36).toUpperCase();
@@ -77,6 +78,12 @@ test("the priority panel names the most urgent sample and ranks accounts by risk
   const accountButton = focus.getByRole("button", { name: new RegExp(ACCOUNT) });
   await expect(accountButton).toContainText("1 quá hạn · 2 còn ≤ 3 ngày · 1 còn 4–5 ngày");
   await expect(accountButton).toHaveAttribute("aria-pressed", "true");
+  // 5 open samples, none posted, one overdue: TikTok may block new sample requests, so the account is flagged.
+  await expect(accountButton).toContainText("Có thể bị khoá xin mẫu");
+  await expect(focus.getByRole("note")).toContainText(ACCOUNT);
+  await expect(focus.getByRole("note")).toContainText("Đăng bù trong 28 ngày sau hạn");
+  await expect(row(page, "Son kem lì quá hạn")).toContainText(/Còn 27 ngày \d+ giờ để đăng bù/);
+  await expect(page.getByRole("link", { name: /^Hàng mẫu.*, \d+ cần đăng gấp$/ }).first()).toBeVisible();
   // The account button toggles the account filter.
   await accountButton.click();
   await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue("");
@@ -210,4 +217,26 @@ test("the board and its dialogs fit every width without clipping, and axe passes
     const results = await new AxeBuilder({ page }).include("main").analyze();
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), theme).toEqual([]);
   }
+});
+
+test("the dashboard puts overdue samples of the scoped account first and links to the board", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const ACCOUNT = `SAMPLE_D_${RUN}`;
+  await page.goto("/imports/");
+  const headers = { "X-CSRF-Token": await csrf(page) };
+  expect((await page.request.post("/api/v1/accounts", { data: { code: ACCOUNT, display_name: ACCOUNT }, headers })).status()).toBe(201);
+  await page.reload();
+  await page.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
+  await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles(resolve(__dirname, "..", "..", "tests", "fixtures", "affiliate_orders_e2e-sample.xlsx"));
+  await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
+  await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
+  const created = await page.request.post("/api/v1/samples", { data: { account: ACCOUNT, product_names: ["Son quá hạn"], deadline_at: new Date(Date.now() - 86_400_000).toISOString() }, headers });
+  expect(created.status()).toBe(201);
+
+  await page.goto(`/?start=2026-03-01&end=2026-03-31&account=${ACCOUNT}`);
+  const alerts = page.locator("[data-widget-id='action_alerts']");
+  await expect(alerts).toContainText("1 video hàng mẫu cần đăng gấp");
+  await expect(alerts).toContainText("Son quá hạn");
+  await alerts.getByRole("link", { name: "Mở Hàng mẫu" }).click();
+  await expect(page).toHaveURL(/\/samples\/?/);
 });

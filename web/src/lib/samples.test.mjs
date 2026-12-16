@@ -12,6 +12,7 @@ import {
   keepLiveUntil,
   keepState,
   lateByMs,
+  latePostText, stillPostable,
   localInputs,
   monthGrid,
   onTimeStats,
@@ -152,4 +153,33 @@ const dayKeyOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).
 
 test("pasted names split by line with spaces collapsed and blanks dropped", () => {
   assert.deepEqual(productNamesFromText("Son kem\r\n\n  Serum   C  \n\t\nKem"), ["Son kem", "Serum C", "Kem"]);
+});
+
+test("an overdue sample shows TikTok's 28-day late-posting window, then that it closed", () => {
+  const deadline = new Date(2026, 11, 14, 10, 0);
+  assert.equal(latePostText(deadline, NOW), "Còn 26 ngày 0 giờ để đăng bù");
+  assert.equal(latePostText(deadline, new Date(2027, 0, 11, 10, 0)), "Hết hạn đăng bù");
+});
+
+test("an account with five samples, none posted and one late, is flagged and ranked first", () => {
+  const sample = (id, account, deadline, status = "todo") => ({ ...task(id, deadline, status, status === "posted" ? at(10, 9) : null), account });
+  const risky = [1, 2, 3, 4, 5].map((id) => sample(id, "RISK", id === 1 ? at(15) : at(28)));
+  const busier = [6, 7].map((id) => sample(id, "BUSY", at(15)));
+  const fine = [8, 9, 10, 11].map((id) => sample(id, "FINE", at(15))).concat(sample(12, "FINE", at(15), "posted"), sample(13, "FINE", at(28)));
+
+  const ranked = accountPriorities([...busier, ...fine, ...risky], NOW);
+  assert.deepEqual(ranked.map((entry) => [entry.account, entry.atRisk]), [["RISK", true], ["FINE", false], ["BUSY", false]]);
+  assert.equal(ranked[1].posted, 1);
+  // Four samples are not enough, and nothing late is no risk yet.
+  assert.equal(accountPriorities(risky.slice(0, 4), NOW)[0].atRisk, false);
+  assert.equal(accountPriorities(risky.map((item) => ({ ...item, deadline_at: at(28) })), NOW)[0].atRisk, false);
+});
+
+test("a sample stops needing a reminder once posted or 28 days past its deadline", () => {
+  const now = new Date("2026-12-16T10:00:00Z");
+  const task = (deadline, status = "todo") => ({ status, deadline_at: deadline });
+  assert.equal(stillPostable(task("2026-12-20T00:00:00Z"), now), true);
+  assert.equal(stillPostable(task("2026-11-20T00:00:00Z"), now), true);
+  assert.equal(stillPostable(task("2026-11-17T00:00:00Z"), now), false);
+  assert.equal(stillPostable(task("2026-12-20T00:00:00Z", "posted"), now), false);
 });

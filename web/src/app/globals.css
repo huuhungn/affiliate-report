@@ -364,7 +364,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   text-decoration: none;
 }
 
-.sidebar nav a > span { display: grid; min-width: 0; }
+.sidebar nav a > span:not(.nav-badge) { display: grid; min-width: 0; }
 .sidebar nav a strong { font-size: 0.92rem; font-weight: 600; }
 
 .sidebar nav a small {
@@ -389,6 +389,23 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 }
 
 .sidebar nav a[aria-current="page"] small { color: var(--ink-soft); }
+
+/* Count of samples overdue or due within 3 days; red because it is a deadline, never decoration. */
+.nav-badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 
 .sidebar-footer {
   display: grid;
@@ -1107,6 +1124,8 @@ td, th, .metric strong {
   .mobile-nav-link[aria-current="page"] { background: var(--teal-soft); color: var(--teal); }
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
   .mobile-nav-link strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-nav-link { position: relative; }
+  .mobile-nav-link .nav-badge { position: absolute; top: 3px; left: calc(50% + 4px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
   .filter-head .filter-toggle { width: 100%; }
   .filter-body.is-open { position: fixed; z-index: var(--z-modal); right: 0; bottom: 0; left: 0; max-height: min(84svh, 680px); overflow: auto; display: flex; padding: 18px 14px calc(92px + env(safe-area-inset-bottom)); border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--surface-raised); }
