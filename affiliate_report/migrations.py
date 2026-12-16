@@ -34,6 +34,7 @@ _PACKAGED_CHECKSUMS = {
     9: "5421861e463299902337d2b7ab06455621361f31cd7f55001e4790787cda273b",
     10: "2f40e4529801e4e21dde58acaaadf0f88497d0fe2e63bd978004cfc5c357b404",
     11: "87320258924a4d327eead90ad74c352df33b3cabedea4797faa387831923e2ba",
+    12: "41a5d8d2a4acfdf7eed9014bc2aac8330ddf8fae2d41fdbdc450f7dd4ec4e073",
 }
 
 
@@ -358,6 +359,11 @@ def _migration_0011_order_line_versions_batch_id_index(conn: Connection) -> None
         conn.execute(text("CREATE INDEX ix_order_line_versions_batch_id ON order_line_versions (batch_id)"))
 
 
+def _migration_0012_sample_tasks(conn: Connection) -> None:
+    from .db import metadata, sample_tasks
+    metadata.create_all(conn, tables=[sample_tasks])
+
+
 MIGRATIONS = [
     Migration(1, "baseline_create_or_adopt", _migration_0001_baseline),
     Migration(2, "import_audit_columns_and_indexes", _migration_0002_import_audit_columns_and_indexes),
@@ -370,6 +376,7 @@ MIGRATIONS = [
     Migration(9, "local_device_sync", _migration_0009_local_device_sync),
     Migration(10, "deterministic_sync_identity", _migration_0010_deterministic_sync_identity),
     Migration(11, "order_line_versions_batch_id_index", _migration_0011_order_line_versions_batch_id_index),
+    Migration(12, "sample_tasks", _migration_0012_sample_tasks),
 ]
 
 

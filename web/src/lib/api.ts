@@ -1,3 +1,5 @@
+import type { SampleTask } from "./samples";
+
 export type OverviewRow = {
   account: string;
   orders: number;
@@ -990,6 +992,23 @@ export type CopyTargetsResponse = {
 
 export async function copyPreviousTargets(month: string) {
   return request<CopyTargetsResponse>(`/api/v1/targets/${month}/copy-previous`, { method: "POST" });
+}
+
+export async function loadSamples() {
+  return request<ListResponse<SampleTask>>("/api/v1/samples");
+}
+
+export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string }) {
+  return request<ListResponse<SampleTask>>("/api/v1/samples", { method: "POST", body: JSON.stringify(input) });
+}
+
+/** "" clears video_url or note; leaving a key out keeps it. */
+export async function updateSample(id: number, changes: Partial<Pick<SampleTask, "account" | "product_name" | "deadline_at" | "status" | "extended">> & { video_url?: string; note?: string }) {
+  return request<SampleTask>(`/api/v1/samples/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
+}
+
+export async function deleteSample(id: number) {
+  return request<{ deleted: boolean }>(`/api/v1/samples/${id}`, { method: "DELETE" });
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]) {

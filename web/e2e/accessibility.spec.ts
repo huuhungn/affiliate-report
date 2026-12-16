@@ -7,6 +7,7 @@ const ROUTES = [
   "/orders/",
   "/imports/",
   "/targets/",
+  "/samples/",
   "/accounts/",
   "/settings/preferences/",
   "/settings/data/",

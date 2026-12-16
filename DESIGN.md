@@ -56,6 +56,7 @@ Mobile is a first-class composition, not the desktop grid stacked into one colum
 - Orders: sticky filter/action toolbar, saved views, column choice, desktop table and mobile cards.
 - Imports: Account -> Files -> Queue review -> Upload, with progress and per-file outcomes.
 - Targets: account/ALL planner, prior-month comparison, copy previous target and safe inline edit.
+- Samples (Hàng mẫu): one list ordered by posting deadline, grouped overdue then per day; urgency chips double as filters; red within 3 calendar days, amber within 5, always with a text label and a live countdown.
 - Accounts: active/archive grouping and explicit permission-aware actions.
 - Settings: Giao diện, Dữ liệu, Cập nhật and Người dùng.
 

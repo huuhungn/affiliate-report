@@ -22,6 +22,7 @@ from affiliate_report.db import (
     monthly_targets,
     order_line_versions,
     raw_import_rows,
+    sample_tasks,
     user_account_access,
 )
 from affiliate_report.migrations import apply_migrations
@@ -32,6 +33,7 @@ COPY_TABLES = (
     raw_import_rows,
     order_line_versions,
     monthly_targets,
+    sample_tasks,
     app_users,
     user_account_access,
 )

@@ -103,6 +103,7 @@ def test_migrate_v4_sqlite_to_empty_postgres(tmp_path):
         assert counts["order_line_versions"] == 1
         assert counts["app_users"] == 1
         assert counts["user_account_access"] == 1
+        assert counts["sample_tasks"] == 0
         with target.connect() as conn:
             assert conn.execute(select(accounts.c.code)).scalar_one() == "CHIISTORE"
             migrated = conn.execute(select(
@@ -135,4 +136,4 @@ def test_migrate_v4_sqlite_to_empty_postgres(tmp_path):
         assert versions == [(1, False), (2, True)]
     finally:
         with target.begin() as conn:
-            conn.execute(text("TRUNCATE TABLE auth_sessions, oidc_login_states, user_account_access, monthly_targets, order_line_versions, raw_import_rows, import_batches, app_users, accounts RESTART IDENTITY CASCADE"))
+            conn.execute(text("TRUNCATE TABLE auth_sessions, oidc_login_states, user_account_access, monthly_targets, sample_tasks, order_line_versions, raw_import_rows, import_batches, app_users, accounts RESTART IDENTITY CASCADE"))

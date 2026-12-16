@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import Connection, Engine
 
-from .db import account_sync_id, accounts, ensure_device_identity, import_batches, monthly_targets, order_line_versions, raw_import_rows, record_sync_tombstone, sync_tombstones, user_account_access
+from .db import account_sync_id, accounts, ensure_device_identity, import_batches, monthly_targets, order_line_versions, raw_import_rows, record_sync_tombstone, sample_tasks, sync_tombstones, user_account_access
 
 # Chấp nhận cả dấu chấm: username TikTok thật thường có dạng "sarah.reign". CHỈ thêm dấu chấm,
 # không thêm chữ thường — giá trị đưa vào đây LUÔN đã qua .upper() trước (xem _normalize_code
@@ -137,6 +137,7 @@ def delete_account(engine: Engine, code: str, *, hard: bool = False) -> dict[str
             conn.execute(delete(import_batches).where(import_batches.c.account == code))
             conn.execute(delete(user_account_access).where(user_account_access.c.account == code))
             conn.execute(delete(monthly_targets).where(monthly_targets.c.account == code))
+            conn.execute(delete(sample_tasks).where(sample_tasks.c.account == code))
             account_sync_id = conn.execute(
                 select(accounts.c.sync_id).where(accounts.c.code == code)
             ).scalar_one_or_none()
@@ -229,6 +230,7 @@ def _dependency_counts(conn: Connection, code: str) -> dict[str, int]:
         "order_line_versions": int(conn.execute(select(func.count()).select_from(order_line_versions).where(order_line_versions.c.account == code)).scalar_one()),
         "monthly_targets": int(conn.execute(select(func.count()).select_from(monthly_targets).where(monthly_targets.c.account == code)).scalar_one()),
         "user_account_access": int(conn.execute(select(func.count()).select_from(user_account_access).where(user_account_access.c.account == code)).scalar_one()),
+        "sample_tasks": int(conn.execute(select(func.count()).select_from(sample_tasks).where(sample_tasks.c.account == code)).scalar_one()),
     }
 
 

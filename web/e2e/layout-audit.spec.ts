@@ -7,6 +7,7 @@ const routes = [
   "/orders/",
   "/imports/",
   "/targets/",
+  "/samples/",
   "/accounts/",
   "/settings/preferences/",
   "/settings/data/",

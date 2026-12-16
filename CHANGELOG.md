@@ -1,5 +1,35 @@
 # Changelog
 
+## v2.7.0 - 2026-12-16
+
+**Free sample deadlines.** A new page, Hàng mẫu (in the sidebar under Vận hành, and under Thêm on a
+phone), tracks the products you received as free samples and the deadline for posting a video
+about each one.
+
+- Add samples for an account with a deadline date and time. Paste a whole list, one product per
+  line, to add them all with the same deadline; +7, +14 and +21 day shortcuts fill in the date.
+- The list is ordered by deadline: overdue samples first, then one group per day (today, tomorrow,
+  then the weekday and date). Each sample shows a countdown such as "2 days 13 hours left" that
+  follows the device clock and updates on its own while the page is open.
+- A sample turns red when 3 calendar days or fewer are left (or it is overdue) and amber at 4 to 5
+  days, always with a text label next to the color. The counts at the top also filter the list.
+- Mark each sample not filmed, filmed or posted. Posted samples move to their own list with the
+  posting time, whether it was on time, the video link and how long the video should stay up
+  (3 days). Edit a sample to rename it, move it to another account, change or extend the deadline
+  by 7 days, add a note or delete it.
+- The page shows how many videos a day you need to keep every open deadline, and how many posted
+  videos were on time.
+- Owners and operators can add and change samples; viewers see the samples of their accounts.
+  Deleting an account deletes its samples, and the delete preview counts them.
+- Samples live on the device where you enter them: they are not part of the `.affsync` package yet.
+  Restoring a backup made before this version keeps the samples you have for the accounts that
+  backup contains.
+
+**Before you update.**
+
+- Machines on v2.0.25 or older cannot update themselves to this version: install it by hand once.
+  Their data stays in place. Machines on v2.0.26 and later update as usual.
+
 ## v2.6.6 - 2026-12-06
 
 **Overview page.** The overview page shows its figures sooner. It used to wait about 0.3 seconds

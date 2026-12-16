@@ -10,6 +10,7 @@ const APP_SHELL = [
   "/orders/",
   "/imports/",
   "/targets/",
+  "/samples/",
   "/accounts/",
   "/settings/preferences/",
   "/settings/data/",
