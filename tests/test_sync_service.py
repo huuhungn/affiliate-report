@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import unicodedata
+from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 import pytest
@@ -31,6 +32,7 @@ from affiliate_report.db import (
     order_line_versions,
     raw_import_rows,
     record_sync_tombstone,
+    sample_tasks,
     sync_history,
     sync_tombstones,
     user_account_access,
@@ -45,6 +47,7 @@ from affiliate_report.sync_service import (
 )
 from affiliate_report.imports import undo_confirmation_phrase, undo_import
 from affiliate_report.reset_data import reset_sqlite_business_data
+from affiliate_report.samples import create_samples, delete_sample, list_samples, update_sample
 from affiliate_report.version import APP_VERSION
 from tests.test_api import normalized
 from tests.test_api_auth import login, oidc_api
@@ -1010,3 +1013,165 @@ def test_android_runtime_fails_closed_without_private_token(tmp_path, monkeypatc
     monkeypatch.delenv("ANDROID_LOCAL_TOKEN", raising=False)
     with pytest.raises(ValueError, match="ANDROID_LOCAL_TOKEN"):
         create_app(engine)
+
+
+def _samples(engine) -> dict[str, dict]:
+    with engine.connect() as conn:
+        rows = conn.execute(select(sample_tasks)).mappings().all()
+    return {
+        row["sync_id"]: {
+            "account": row["account"], "product_name": row["product_name"], "status": row["status"],
+            "note": row["note"], "posted_at": row["posted_at"], "deadline_at": row["deadline_at"],
+        }
+        for row in rows
+    }
+
+
+def _touch_sample(engine, sync_id: str, when: datetime, **values) -> None:
+    with engine.begin() as conn:
+        conn.execute(sample_tasks.update().where(sample_tasks.c.sync_id == sync_id).values(updated_at=when, **values))
+
+
+def test_samples_travel_in_affsync_and_a_device_without_samples_keeps_the_old_package_shape(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    target = engine_at(tmp_path / "target.db")
+    plain, manifest = SyncService(source).export_package(PASSPHRASE)
+    assert "samples" not in _decrypt_payload(plain, PASSPHRASE)["data"]
+    assert "samples" not in manifest["counts"]
+
+    deadline = datetime(2026, 12, 20, 16, 59, tzinfo=UTC)
+    serum, toner = create_samples(source, account="SHOP", names=["Serum", "Toner"], deadline_at=deadline, note="Hộp xanh")
+    update_sample(source, serum["id"], allowed_accounts=["SHOP"], changes={
+        "status": "posted", "posted_at": datetime(2026, 12, 15, 9, 30, tzinfo=UTC), "video_url": "https://vt.tiktok.com/abc",
+    })
+    package, manifest = SyncService(source).export_package(PASSPHRASE)
+    assert manifest["counts"]["samples"] == 2
+
+    target_service = SyncService(target)
+    preview = target_service.preview(package, PASSPHRASE)
+    assert preview["summary"]["insert_samples"] == 2
+    result = target_service.import_preview(preview["preview_id"], CONFIRMATION_PHRASE)
+
+    assert result["applied"]["samples"] == 2
+    assert _samples(target) == _samples(source)
+    copied = {item["product_name"]: item for item in list_samples(target, ["SHOP"])}
+    assert copied["Serum"]["status"] == "posted"
+    assert copied["Serum"]["posted_at"] == "2026-12-15T09:30:00Z"
+    assert copied["Serum"]["video_url"] == "https://vt.tiktok.com/abc"
+    assert copied["Toner"]["deadline_at"] == "2026-12-20T16:59:00Z"
+    assert copied["Toner"]["note"] == "Hộp xanh"
+
+
+def test_the_newer_sample_edit_wins_on_either_device(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    target = engine_at(tmp_path / "target.db")
+    [sample] = create_samples(source, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    sync_id = next(iter(_samples(target)))
+
+    _touch_sample(target, sync_id, datetime(2026, 12, 16, 8, tzinfo=UTC), note="sửa trên điện thoại")
+    _touch_sample(source, sync_id, datetime(2026, 12, 16, 9, tzinfo=UTC), note="sửa trên máy tính")
+    package = SyncService(source).export_package(PASSPHRASE)[0]
+    target_service = SyncService(target)
+    preview = target_service.preview(package, PASSPHRASE)
+    assert preview["conflicts"] == []
+    assert preview["summary"]["update_samples"] == 1
+    target_service.import_preview(preview["preview_id"], CONFIRMATION_PHRASE)
+    assert _samples(target)[sync_id]["note"] == "sửa trên máy tính"
+
+    _touch_sample(target, sync_id, datetime(2026, 12, 16, 10, tzinfo=UTC), note="sửa lại trên điện thoại")
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    assert _samples(target)[sync_id]["note"] == "sửa lại trên điện thoại"
+    assert sample["id"]  # the source keeps its own row ids
+
+
+def test_a_deleted_sample_stays_deleted_unless_it_was_edited_after_the_deletion(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    target = engine_at(tmp_path / "target.db")
+    serum, toner = create_samples(source, account="SHOP", names=["Serum", "Toner"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    old_package = SyncService(source).export_package(PASSPHRASE)[0]
+    import_package(SyncService(target), old_package)
+    ids = {item["product_name"]: sync_id for sync_id, item in _samples(target).items()}
+
+    # Deleted on the source: the target drops it and records the deletion for further devices.
+    assert delete_sample(source, serum["id"], allowed_accounts=["SHOP"])
+    package = SyncService(source).export_package(PASSPHRASE)[0]
+    target_service = SyncService(target)
+    preview = target_service.preview(package, PASSPHRASE)
+    assert preview["summary"]["delete_samples"] == 1
+    target_service.import_preview(preview["preview_id"], CONFIRMATION_PHRASE)
+    assert set(_samples(target)) == {ids["Toner"]}
+    with target.connect() as conn:
+        assert conn.execute(select(sync_tombstones.c.entity_key).where(sync_tombstones.c.entity_type == "sample")).scalars().all() == [ids["Serum"]]
+
+    # An older package that still carries the sample does not bring it back.
+    import_package(SyncService(target), old_package)
+    assert set(_samples(target)) == {ids["Toner"]}
+
+    # Toner is deleted on the target but edited on the source afterwards: the later edit restores it.
+    assert delete_sample(target, next(item["id"] for item in list_samples(target, ["SHOP"])), allowed_accounts=["SHOP"])
+    _touch_sample(source, ids["Toner"], datetime.now(UTC) + timedelta(minutes=1), note="còn làm")
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    assert _samples(target)[ids["Toner"]]["note"] == "còn làm"
+    with target.connect() as conn:
+        assert ids["Toner"] not in conn.execute(select(sync_tombstones.c.entity_key)).scalars().all()
+
+
+def test_a_synced_account_deletion_also_removes_its_samples_on_the_receiving_device(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    target = engine_at(tmp_path / "target.db")
+    create_samples(source, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    assert len(_samples(target)) == 1
+
+    delete_account(source, "SHOP", hard=True)
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0], resolution="incoming")
+    assert _samples(target) == {}
+
+
+@pytest.mark.parametrize("change", [
+    {"status": "filmed"},
+    {"video_url": "javascript:alert(1)"},
+    {"status": "posted", "posted_at": None},
+    {"sync_id": "not-a-uuid"},
+    {"product_name": " "},
+    {"account": 123},
+    {"updated_at": "0001-01-01T00:00:00+01:00"},
+])
+def test_a_malformed_sample_in_a_package_is_refused(tmp_path, change):
+    source = imported_engine(tmp_path / "source.db")
+    create_samples(source, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    payload = _decrypt_payload(SyncService(source).export_package(PASSPHRASE)[0], PASSPHRASE)
+    payload["data"]["samples"][0].update(change)
+    payload["manifest"]["data_sha256"] = hashlib.sha256(sync_module._canonical(payload["data"])).hexdigest()
+    package = sync_module._encrypt_payload(payload, PASSPHRASE)
+    with pytest.raises(SyncError):
+        SyncService(engine_at(tmp_path / "target.db")).preview(package, PASSPHRASE)
+
+
+def test_a_sample_tombstone_without_a_deletion_time_is_refused(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    payload = _decrypt_payload(SyncService(source).export_package(PASSPHRASE)[0], PASSPHRASE)
+    payload["data"]["tombstones"].append({"entity_type": "sample", "entity_key": str(uuid4()), "deleted_at": None, "source_device_id": str(uuid4())})
+    payload["manifest"]["counts"]["tombstones"] = len(payload["data"]["tombstones"])
+    payload["manifest"]["data_sha256"] = hashlib.sha256(sync_module._canonical(payload["data"])).hexdigest()
+    with pytest.raises(SyncError):
+        SyncService(engine_at(tmp_path / "target.db")).preview(sync_module._encrypt_payload(payload, PASSPHRASE), PASSPHRASE)
+
+
+def test_a_sample_edited_under_a_clock_running_ahead_does_not_outrank_later_edits(tmp_path):
+    source = imported_engine(tmp_path / "source.db")
+    target = engine_at(tmp_path / "target.db")
+    create_samples(source, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    sync_id = next(iter(_samples(source)))
+    _touch_sample(source, sync_id, datetime.now(UTC) + timedelta(days=365), note="đồng hồ sai")
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    assert _samples(target)[sync_id]["note"] == "đồng hồ sai"
+    with target.connect() as conn:
+        stored_at = conn.execute(select(sample_tasks.c.updated_at).where(sample_tasks.c.sync_id == sync_id)).scalar_one()
+    assert sync_module._parse_datetime(stored_at) <= datetime.now(UTC) + timedelta(minutes=1)
+
+    # Once the clock is fixed, the next real edit wins on the receiving device.
+    _touch_sample(source, sync_id, datetime.now(UTC) + timedelta(minutes=1), note="đã sửa")
+    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
+    assert _samples(target)[sync_id]["note"] == "đã sửa"

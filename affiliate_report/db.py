@@ -316,7 +316,7 @@ sync_tombstones = Table(
     Column("deleted_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("source_device_id", String(36), nullable=False),
     CheckConstraint(
-        "entity_type IN ('import_batch', 'account', 'target')",
+        "entity_type IN ('import_batch', 'account', 'target', 'sample')",
         name="ck_sync_tombstone_entity_type",
     ),
     UniqueConstraint("entity_type", "entity_key", name="uq_sync_tombstone_entity"),
@@ -351,8 +351,8 @@ def ensure_device_identity(conn) -> dict[str, Any]:
     return values
 
 
-def record_sync_tombstone(conn, entity_type: str, entity_key: str) -> None:
-    if entity_type not in {"import_batch", "account", "target"} or not entity_key:
+def record_sync_tombstone(conn, entity_type: str, entity_key: str, deleted_at: Any = None) -> None:
+    if entity_type not in {"import_batch", "account", "target", "sample"} or not entity_key:
         raise ValueError("Sync tombstone không hợp lệ.")
     device_id = ensure_device_identity(conn)["device_id"]
     existing = conn.execute(select(sync_tombstones.c.id).where(
@@ -361,13 +361,14 @@ def record_sync_tombstone(conn, entity_type: str, entity_key: str) -> None:
     )).first()
     if existing:
         conn.execute(update(sync_tombstones).where(sync_tombstones.c.id == existing.id).values(
-            deleted_at=func.now(), source_device_id=device_id,
+            deleted_at=deleted_at if deleted_at is not None else func.now(), source_device_id=device_id,
         ))
     else:
         conn.execute(sync_tombstones.insert().values(
             entity_type=entity_type,
             entity_key=entity_key,
             source_device_id=device_id,
+            **({"deleted_at": deleted_at} if deleted_at is not None else {}),
         ))
 
 

@@ -311,7 +311,7 @@ export function SyncSettingsPage({ capability, backend, runtimePlatform }: {
 
       <section className={`section ${styles.section} panel sync-workflow ${styles.syncWorkflow}`} aria-labelledby="sync-export-title">
         <div className={`section-heading ${styles.sectionHeading}`}>
-          <div><p className={`section-label ${styles.sectionLabel}`}>Bước A · Thiết bị nguồn</p><h2 id="sync-export-title">Xuất gói mã hóa</h2><p>Tạo một snapshot nghiệp vụ để mang sang máy tính hoặc điện thoại khác.</p></div>
+          <div><p className={`section-label ${styles.sectionLabel}`}>Bước A · Thiết bị nguồn</p><h2 id="sync-export-title">Xuất gói mã hóa</h2><p>Tạo một snapshot nghiệp vụ để mang sang máy tính hoặc điện thoại khác. Gói có cả hàng mẫu; máy nhận cần bản 2.9 trở lên để mở gói có hàng mẫu.</p></div>
           <ArrowUpFromLine size={22} aria-hidden="true" />
         </div>
         <div className={`sync-step-list ${styles.syncStepList}`} aria-label="Quy trình xuất">

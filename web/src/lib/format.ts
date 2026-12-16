@@ -178,6 +178,7 @@ const COUNT_LABELS: Record<string, string> = {
   user_ui_preferences: "Tùy chọn giao diện",
   saved_report_views: "Bộ lọc đã lưu",
   sample_tasks: "Hàng mẫu",
+  samples: "Hàng mẫu",
 };
 
 // Khoá "aging bucket" thô từ reports.py — chưa dịch thì lộ nguyên "0-7"/"31+"/"unknown" ra UI.

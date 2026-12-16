@@ -35,6 +35,7 @@ _PACKAGED_CHECKSUMS = {
     10: "2f40e4529801e4e21dde58acaaadf0f88497d0fe2e63bd978004cfc5c357b404",
     11: "87320258924a4d327eead90ad74c352df33b3cabedea4797faa387831923e2ba",
     12: "41a5d8d2a4acfdf7eed9014bc2aac8330ddf8fae2d41fdbdc450f7dd4ec4e073",
+    13: "8bf326c452682e3a103d022a03ea83d89ad18c5feaa22e805f2b61e8e4639c97",
 }
 
 
@@ -364,6 +365,39 @@ def _migration_0012_sample_tasks(conn: Connection) -> None:
     metadata.create_all(conn, tables=[sample_tasks])
 
 
+def _migration_0013_sample_tombstones(conn: Connection) -> None:
+    """Let sync_tombstones record deleted samples, so a .affsync package does not bring them back."""
+    check = "entity_type IN ('import_batch', 'account', 'target', 'sample')"
+    if conn.dialect.name == "postgresql":
+        conn.execute(text("ALTER TABLE sync_tombstones DROP CONSTRAINT IF EXISTS ck_sync_tombstone_entity_type"))
+        conn.execute(text(f"ALTER TABLE sync_tombstones ADD CONSTRAINT ck_sync_tombstone_entity_type CHECK ({check})"))
+        return
+    # SQLite cannot alter a CHECK constraint, so the table is rebuilt under the same name, keeping every row and id.
+    # pysqlite commits each DDL statement on its own, so every step below is safe to re-run after a crash:
+    # a left-over sync_tombstones_0013 means an earlier run stopped half way and still holds the rows.
+    tables = {row[0] for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
+    if "sync_tombstones_0013" not in tables:
+        table_sql = conn.execute(text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sync_tombstones'")).scalar_one()
+        if "'sample'" in table_sql:
+            return  # created from the current metadata
+        conn.execute(text("DROP INDEX IF EXISTS ix_sync_tombstones_deleted_at"))
+        conn.execute(text("ALTER TABLE sync_tombstones RENAME TO sync_tombstones_0013"))
+    # The table shape is written out here, not taken from metadata, so a later column cannot leak into this step.
+    conn.execute(text(
+        "CREATE TABLE IF NOT EXISTS sync_tombstones ("
+        "id INTEGER NOT NULL, entity_type VARCHAR(32) NOT NULL, entity_key VARCHAR(512) NOT NULL, "
+        "deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, source_device_id VARCHAR(36) NOT NULL, "
+        f"PRIMARY KEY (id), CONSTRAINT ck_sync_tombstone_entity_type CHECK ({check}), "
+        "CONSTRAINT uq_sync_tombstone_entity UNIQUE (entity_type, entity_key))"
+    ))
+    conn.execute(text(
+        "INSERT OR IGNORE INTO sync_tombstones (id, entity_type, entity_key, deleted_at, source_device_id) "
+        "SELECT id, entity_type, entity_key, deleted_at, source_device_id FROM sync_tombstones_0013"
+    ))
+    conn.execute(text("DROP TABLE sync_tombstones_0013"))
+    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_sync_tombstones_deleted_at ON sync_tombstones (deleted_at)"))
+
+
 MIGRATIONS = [
     Migration(1, "baseline_create_or_adopt", _migration_0001_baseline),
     Migration(2, "import_audit_columns_and_indexes", _migration_0002_import_audit_columns_and_indexes),
@@ -377,6 +411,7 @@ MIGRATIONS = [
     Migration(10, "deterministic_sync_identity", _migration_0010_deterministic_sync_identity),
     Migration(11, "order_line_versions_batch_id_index", _migration_0011_order_line_versions_batch_id_index),
     Migration(12, "sample_tasks", _migration_0012_sample_tasks),
+    Migration(13, "sample_tombstones", _migration_0013_sample_tombstones),
 ]
 
 
