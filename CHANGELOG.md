@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.9.0 - 2026-12-17
+
+**Free samples sync between devices and remind you outside their page.**
+
+- `.affsync` packages now carry the sample board. Samples merge on their own: the newer edit or
+  deletion wins, with no conflict to choose, and a deleted sample does not come back from an older
+  package. A package that carries samples needs v2.9.0 or later on the receiving device; a device
+  with no samples still writes packages older versions can open. A sample edited while a device's
+  clock ran more than a day ahead is pulled back to the real time on that device's next export.
+- The "Hàng mẫu" menu entry shows a red count of samples overdue or due within 3 days, in the
+  sidebar, the collapsed rail and the phone bar, and the dashboard lists them first among the
+  things to do, naming the sample to post first.
+- Overdue samples show how long is left of the 28 days TikTok allows for posting late; past that
+  window they stop counting as urgent.
+- An account with 5 or more open samples, none posted and at least one overdue is flagged, since
+  TikTok may block it from requesting new samples until it posts.
+- Deleting an account through a sync package now also removes that account's samples.
+
 ## v2.8.0 - 2026-12-17
 
 **Free samples: posted or not, with the time it went up.** The sample board is reworked around what
