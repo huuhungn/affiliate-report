@@ -27,6 +27,18 @@ EXPECTED_HEADERS = [
 # Tên cột TikTok đổi theo thời gian; quy về tên chuẩn để hash dòng cũ/mới vẫn trùng nhau.
 HEADER_ALIASES = {
     "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)": "PIT ước tính",
+    # Mid-December 2026 TikTok renamed the Mexican tax columns (ISR = income tax, IVA = VAT).
+    "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)": "ISR ước tính",
+    "Ước tính VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)": "IVA ước tính",
+    "Thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)": "Thuế - ISR",
+    "VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)": "Thuế - IVA",
+}
+
+# Tax columns feed no KPI and TikTok renames them often: a missing one is read as empty instead of
+# rejecting the whole file.
+OPTIONAL_HEADERS = {
+    "IVA ước tính", "ISR ước tính", "Est. CedularTax", "PIT ước tính",
+    "Thuế - ISR", "Thuế - IVA", "cedular_tax", "Thuế - PIT",
 }
 
 MAX_IMPORT_ROWS = 50_000
@@ -178,7 +190,10 @@ def read_xlsx(path_or_buffer: Any, account: str) -> list[dict[str, Any]]:
     # Chỉ đổi tên khi file chưa có cột chuẩn, tránh sinh hai cột trùng tên.
     df = df.rename(columns={old: new for old, new in HEADER_ALIASES.items() if new not in df.columns})
     headers = list(df.columns)
-    missing = [h for h in EXPECTED_HEADERS if h not in headers]
+    missing_optional = [h for h in EXPECTED_HEADERS if h not in headers and h in OPTIONAL_HEADERS]
+    if missing_optional:
+        warnings.warn(f"Thiếu {len(missing_optional)} cột thuế, để trống: {missing_optional}", stacklevel=2)
+    missing = [h for h in EXPECTED_HEADERS if h not in headers and h not in OPTIONAL_HEADERS]
     if missing:
         # Trước đây in thẳng list Python (dấu ngoặc vuông, nháy đơn: "Thiếu=['Người bán', ...]")
         # — trông như lỗi lập trình. Nêu tên vài cột cụ thể thay vì chỉ nói "thiếu 47 cột" chung

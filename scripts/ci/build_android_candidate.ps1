@@ -9,8 +9,8 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $android = Join-Path $repo "android"
 $native = Join-Path $android "native"
-$version = "2.7.1"
-$versionCode = "2007001"
+$version = "2.7.2"
+$versionCode = "2007002"
 $releaseCertificateSha256 = "d59c870025c9f9ee493046e52cc0cd25160e2d4b4204ba86ad3629d0dfe5fbe4"
 
 function Require-Command([string]$Name) {

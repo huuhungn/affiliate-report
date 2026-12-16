@@ -124,6 +124,46 @@ def test_read_xlsx_accepts_late_2026_export_with_renamed_pit_column():
     assert rows[0]["normalized_hash"] == normalize_row(source, "CHIISTORE")["normalized_hash"]
 
 
+RENAMED_TAX_HEADERS = {
+    "ISR ước tính": "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)",
+    "IVA ước tính": "Ước tính VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)",
+    "Thuế - ISR": "Thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)",
+    "Thuế - IVA": "VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)",
+    "PIT ước tính": NEW_PIT_HEADER,
+}
+
+
+def test_read_xlsx_accepts_mid_december_2026_export_with_renamed_tax_columns():
+    # Export from 2026-12-17: four ISR/IVA tax columns renamed, which rejected the whole file.
+    source = raw_row(**{"ISR ước tính": "-465", "IVA ước tính": "-465"})
+    renamed = {RENAMED_TAX_HEADERS.get(header, header): value for header, value in source.items()}
+    renamed["Bài xoay vòng"] = "/"
+    buf = BytesIO()
+    pd.DataFrame([renamed]).to_excel(buf, index=False)
+    buf.seek(0)
+
+    with pytest.warns(UserWarning, match="cột lạ"):
+        rows = read_xlsx(buf, "CHIISTORE")
+
+    assert len(rows) == 1 and not rows[0].get("_rejected")
+    assert rows[0]["ISR ước tính"] == -465 and rows[0]["IVA ước tính"] == -465
+    assert rows[0]["normalized_hash"] == normalize_row(source, "CHIISTORE")["normalized_hash"]
+
+
+def test_read_xlsx_reads_a_missing_tax_column_as_empty():
+    source = raw_row()
+    del source["Thuế - IVA"]
+    buf = BytesIO()
+    pd.DataFrame([source]).to_excel(buf, index=False)
+    buf.seek(0)
+
+    with pytest.warns(UserWarning, match="cột thuế"):
+        rows = read_xlsx(buf, "CHIISTORE")
+
+    assert len(rows) == 1 and not rows[0].get("_rejected")
+    assert rows[0]["Thuế - IVA"] is None
+
+
 def test_tiktok_pending_status_variants():
     assert normalize_status("AwaitingPayment") == "pending"
     assert normalize_status("Chờ xử lý") == "pending"
