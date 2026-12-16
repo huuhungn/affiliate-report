@@ -30,7 +30,7 @@ async function seed(page: Page, ACCOUNT: string) {
     expect(created.status()).toBe(201);
   }
   await page.reload();
-  await page.getByLabel("Tài khoản", { exact: true }).selectOption(ACCOUNT);
+  await page.getByRole("main").getByLabel("Tài khoản", { exact: true }).selectOption(ACCOUNT);
 }
 
 const row = (page: Page, name: string) => page.locator("li", { hasText: name });
@@ -79,10 +79,10 @@ test("the priority panel names the most urgent sample and ranks accounts by risk
   await expect(accountButton).toHaveAttribute("aria-pressed", "true");
   // The account button toggles the account filter.
   await accountButton.click();
-  await expect(page.getByLabel("Tài khoản", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue("");
   await accountButton.click();
   await expect(accountButton).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Tài khoản", { exact: true })).toHaveValue(ACCOUNT);
+  await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue(ACCOUNT);
 });
 
 test("adding a pasted list, posting, extending and deleting update the board", async ({ page }) => {
@@ -118,6 +118,12 @@ test("adding a pasted list, posting, extending and deleting update the board", a
   const post = page.getByRole("dialog", { name: "Đánh dấu đã đăng" });
   await expect(post.getByText("10:00 · Thứ Tư, 16/12/2026")).toBeVisible();
   await expect(post.getByRole("button", { name: /^Thứ Năm, 17\/12\/2026/ })).toBeDisabled();
+  // Keyboard focus stops at today instead of landing on a disabled future day.
+  await post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ })).toBeFocused();
+  await expect(post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ })).toHaveAttribute("tabindex", "0");
+  await expect(post.getByRole("button", { name: "Tháng sau" })).toBeDisabled();
   await post.getByLabel("Giờ", { exact: true }).selectOption("09");
   await expect(post.getByText("Trễ hạn 9 giờ 1 phút")).toBeVisible();
   await post.getByLabel("Link video").fill("javascript:alert(1)");

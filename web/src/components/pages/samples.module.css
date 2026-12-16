@@ -116,7 +116,8 @@
 .calendarHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .calendarMonth { font-weight: 800; font-variant-numeric: tabular-nums; }
 .calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
-.calendarNav:hover { border-color: var(--line-strong); }
+.calendarNav:hover:not(:disabled) { border-color: var(--line-strong); }
+.calendarNav:disabled { opacity: 0.4; cursor: not-allowed; }
 .calendarGrid { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
 .calendarGrid th { padding: 4px 0; color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; }
 .calendarGrid td { padding: 0; }

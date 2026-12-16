@@ -25,7 +25,10 @@ def _utc_naive(value: datetime) -> datetime:
     if value.tzinfo is None:
         # A deadline without an offset would be read in the server's zone, which the phone may not share.
         raise ValueError("Hạn chót phải kèm múi giờ.")
-    return value.astimezone(UTC).replace(tzinfo=None)
+    try:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    except OverflowError as exc:  # e.g. year 1 with a positive offset
+        raise ValueError("Ngày giờ không hợp lệ.") from exc
 
 
 def _iso(value: datetime | None) -> str | None:

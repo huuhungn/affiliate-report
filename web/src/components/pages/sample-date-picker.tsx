@@ -65,7 +65,8 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
 
   function move(next: Date, fromKeyboard: boolean) {
     moved.current = fromKeyboard;
-    setFocus(next);
+    // Never park the roving focus on a disabled day: Tab could no longer reach the calendar.
+    setFocus(max && next > max ? new Date(max.getFullYear(), max.getMonth(), max.getDate()) : next);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
@@ -86,10 +87,11 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
   return (
     <fieldset className={styles.picker} aria-describedby={error ? `${ids}-error` : undefined}>
       <legend className={styles.pickerLegend}>{legend}</legend>
-      <p className={styles.pickerSummary} data-urgency={summaryUrgency} aria-live="polite">
+      <p className={styles.pickerSummary} data-urgency={summaryUrgency}>
         {preview ? (
           <>
-            <strong>{timeOfDay(preview)} · {longDate(preview)}</strong>
+            {/* Only the chosen time is announced; the countdown changes every minute. */}
+            <strong aria-live="polite">{timeOfDay(preview)} · {longDate(preview)}</strong>
             {mode === "deadline" ? <span className={styles.flag} data-urgency={summaryUrgency}>{countdownText(preview, now)}</span> : null}
           </>
         ) : <span>{selected ? "Nhập giờ hợp lệ" : "Chọn một ngày trên lịch"}</span>}
@@ -100,7 +102,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           <div className={styles.calendarHeader}>
             <button type="button" className={styles.calendarNav} aria-label="Tháng trước" onClick={() => move(shift(focus, 0, -1), false)}><ChevronLeft size={18} aria-hidden="true" /></button>
             <span id={`${ids}-month`} className={styles.calendarMonth} aria-live="polite">{monthLabel}</span>
-            <button type="button" className={styles.calendarNav} aria-label="Tháng sau" onClick={() => move(shift(focus, 0, 1), false)}><ChevronRight size={18} aria-hidden="true" /></button>
+            <button type="button" className={styles.calendarNav} aria-label="Tháng sau" disabled={maxKey !== null && focus.getFullYear() * 12 + focus.getMonth() >= max!.getFullYear() * 12 + max!.getMonth()} onClick={() => move(shift(focus, 0, 1), false)}><ChevronRight size={18} aria-hidden="true" /></button>
           </div>
           <table ref={grid} className={styles.calendarGrid} aria-labelledby={`${ids}-month`} onKeyDown={onKeyDown}>
             <thead>

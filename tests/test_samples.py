@@ -187,3 +187,11 @@ def test_a_sample_marked_filmed_before_v2_8_reads_as_not_posted(tmp_path):
     assert client.get("/api/v1/samples").json()["items"][0]["status"] == "todo"
     posted = client.patch(f"/api/v1/samples/{sample['id']}", json={"status": "posted"}).json()
     assert posted["status"] == "posted" and posted["posted_at"].endswith("Z")
+
+
+def test_an_out_of_range_time_is_refused_not_a_server_error(tmp_path):
+    client, _ = api(tmp_path)
+    sample = _add(client, ["Son"]).json()["items"][0]
+    response = client.patch(f"/api/v1/samples/{sample['id']}", json={"status": "posted", "posted_at": "0001-01-01T00:00:00+07:00"})
+    assert response.status_code == 422
+    assert _add(client, ["A"], deadline="0001-01-01T00:00:00+07:00").status_code == 422
