@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7.2 - 2026-12-17
+
+**TikTok exports import again.** Exports downloaded from TikTok since mid-December 2026 were
+rejected with "file is missing 4 required columns", because TikTok renamed its estimated and final
+income tax and VAT columns. The renamed columns are now read under their old names, so orders
+already imported keep matching. A tax column that goes missing in a later export is read as empty
+instead of rejecting the file, since no report uses those columns.
+
 ## v2.7.1 - 2026-12-16
 
 v2.7.0 was tagged but never published: a security advisory for a web build dependency
