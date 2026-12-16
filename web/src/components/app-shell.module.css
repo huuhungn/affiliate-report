@@ -61,3 +61,5 @@
   .settingsSwitcher strong { overflow: hidden; font-size: .9rem; text-overflow: ellipsis; white-space: nowrap; }
   .commandPalette { top: 10px; max-height: calc(100svh - 20px); overflow: auto; }
 }
+.shell:global(.sidebar-collapsed) :global(.sidebar nav a) { position: relative; }
+.shell:global(.sidebar-collapsed) :global(.sidebar nav a .nav-badge) { display: block; position: absolute; top: 0; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.62rem; line-height: 16px; }

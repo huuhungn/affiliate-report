@@ -6,6 +6,9 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { apiUrl, CurrentUser, exitApplication, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { urgencyCounts } from "@/lib/samples";
+import { useSampleList } from "@/lib/sample-store";
+import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
 import { useUrlFilters } from "@/components/filters";
@@ -87,14 +90,27 @@ function CommandItem({ entry, isDefault, onSelect }: { entry: CommandEntry; isDe
   return <Link href={entry.href} aria-current={entry.current ? "page" : undefined} {...props}>{content}</Link>;
 }
 
-function NavLink({ item, active, onClick, compact = false, iconOnly = false }: { item: NavItem; active: boolean; onClick?: () => void; compact?: boolean; iconOnly?: boolean }) {
+function NavBadge({ count }: { count: number }) {
+  return count ? <span className="nav-badge" aria-hidden="true">{count > 99 ? "99+" : count}</span> : null;
+}
+
+function NavLink({ item, active, onClick, compact = false, iconOnly = false, badge = 0 }: { item: NavItem; active: boolean; onClick?: () => void; compact?: boolean; iconOnly?: boolean; badge?: number }) {
   const Icon = item.icon;
+  const name = badge ? `${item.label}, ${badge} cần đăng gấp` : item.label;
   return (
-    <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly ? item.label : undefined} title={iconOnly ? item.label : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
+    <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly || badge ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
       <Icon className="nav-icon" size={compact ? 20 : 18} aria-hidden="true" />
       <span><strong>{item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
+      <NavBadge count={badge} />
     </Link>
   );
+}
+
+/** Open samples overdue or due within 3 days, for the badge on "Hàng mẫu"; 0 while loading or when the list fails. */
+function useUrgentSampleCount() {
+  const now = useNow(60_000);
+  const counts = urgencyCounts(useSampleList() ?? [], now);
+  return counts.overdue + counts.urgent;
 }
 
 export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
@@ -126,6 +142,9 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const afterCommandClose = useRef<(() => void) | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [summaryReady, setSummaryReady] = useState(false);
+  const urgentSamples = useUrgentSampleCount();
+  const badgeFor = (item: NavItem) => (item.href === "/samples" ? urgentSamples : 0);
+  const moreUrgent = moreItems.reduce((sum, item) => sum + badgeFor(item), 0);
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
@@ -236,7 +255,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           {groups.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-title">{group.title}</p>
-              {group.items.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} iconOnly={collapsed} />)}
+              {group.items.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} iconOnly={collapsed} badge={badgeFor(item)} />)}
             </div>
           ))}
         </nav>
@@ -285,16 +304,17 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       </main>
 
       <nav className="mobile-bottom-nav" aria-label="Điều hướng nhanh mobile">
-        {primaryMobile.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} compact />)}
+        {primaryMobile.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} compact badge={badgeFor(item)} />)}
         <button ref={moreButtonRef} className="mobile-nav-link" type="button" aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={moreActive ? "page" : undefined} onClick={() => setMoreOpen(true)}>
           <MoreHorizontal size={20} aria-hidden="true" />
-          <span><strong>Thêm</strong></span>
+          <span><strong>Thêm</strong>{moreUrgent ? <span className="sr-only">, {moreUrgent} hàng mẫu cần đăng gấp</span> : null}</span>
+          <NavBadge count={moreUrgent} />
         </button>
       </nav>
 
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
-          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} />)}
+          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
           {sharedDeployment ? <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button> : null}
         </div>
       </BottomSheet>
