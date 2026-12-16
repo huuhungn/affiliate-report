@@ -1137,6 +1137,7 @@ def test_a_synced_account_deletion_also_removes_its_samples_on_the_receiving_dev
     {"product_name": " "},
     {"account": 123},
     {"updated_at": "0001-01-01T00:00:00+01:00"},
+    {"updated_at": "2099-01-01T00:00:00Z"},
 ])
 def test_a_malformed_sample_in_a_package_is_refused(tmp_path, change):
     source = imported_engine(tmp_path / "source.db")
@@ -1159,19 +1160,38 @@ def test_a_sample_tombstone_without_a_deletion_time_is_refused(tmp_path):
         SyncService(engine_at(tmp_path / "target.db")).preview(sync_module._encrypt_payload(payload, PASSPHRASE), PASSPHRASE)
 
 
-def test_a_sample_edited_under_a_clock_running_ahead_does_not_outrank_later_edits(tmp_path):
+def test_a_sample_stamped_by_a_clock_running_ahead_is_pulled_back_once_on_export(tmp_path):
     source = imported_engine(tmp_path / "source.db")
     target = engine_at(tmp_path / "target.db")
     create_samples(source, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
     sync_id = next(iter(_samples(source)))
     _touch_sample(source, sync_id, datetime.now(UTC) + timedelta(days=365), note="đồng hồ sai")
+
     import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
     assert _samples(target)[sync_id]["note"] == "đồng hồ sai"
-    with target.connect() as conn:
-        stored_at = conn.execute(select(sample_tasks.c.updated_at).where(sample_tasks.c.sync_id == sync_id)).scalar_one()
-    assert sync_module._parse_datetime(stored_at) <= datetime.now(UTC) + timedelta(minutes=1)
+    with source.connect() as conn:
+        kept = conn.execute(select(sample_tasks.c.updated_at).where(sample_tasks.c.sync_id == sync_id)).scalar_one()
+    assert sync_module._parse_datetime(kept) <= datetime.now(UTC) + timedelta(minutes=1)
 
-    # Once the clock is fixed, the next real edit wins on the receiving device.
-    _touch_sample(source, sync_id, datetime.now(UTC) + timedelta(minutes=1), note="đã sửa")
-    import_package(SyncService(target), SyncService(source).export_package(PASSPHRASE)[0])
-    assert _samples(target)[sync_id]["note"] == "đã sửa"
+    # A later edit on the receiver now wins on the source as well.
+    _touch_sample(target, sync_id, datetime.now(UTC) + timedelta(minutes=2), note="sửa sau")
+    import_package(SyncService(source), SyncService(target).export_package(PASSPHRASE)[0])
+    assert _samples(source)[sync_id]["note"] == "sửa sau"
+
+
+def test_the_same_value_saved_again_still_outranks_an_older_edit_from_a_third_device(tmp_path):
+    a = imported_engine(tmp_path / "a.db")
+    b = engine_at(tmp_path / "b.db")
+    c = engine_at(tmp_path / "c.db")
+    create_samples(a, account="SHOP", names=["Serum"], deadline_at=datetime(2026, 12, 20, tzinfo=UTC))
+    sync_id = next(iter(_samples(a)))
+    first = SyncService(a).export_package(PASSPHRASE)[0]
+    import_package(SyncService(b), first)
+    import_package(SyncService(c), first)
+
+    now = datetime.now(UTC)
+    _touch_sample(c, sync_id, now + timedelta(minutes=1), note="từ C")
+    _touch_sample(a, sync_id, now + timedelta(minutes=2))  # saved again on A, same values
+    import_package(SyncService(b), SyncService(a).export_package(PASSPHRASE)[0])
+    import_package(SyncService(b), SyncService(c).export_package(PASSPHRASE)[0])
+    assert _samples(b)[sync_id]["note"] is None

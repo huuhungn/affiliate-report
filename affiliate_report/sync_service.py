@@ -109,10 +109,14 @@ def _parse_datetime(value: Any) -> datetime | None:
         raise SyncError("Gói đồng bộ chứa timestamp không hợp lệ.") from exc
 
 
-def _not_after_now(value: datetime) -> datetime:
-    """A device whose clock runs ahead must not make its sample edits or deletions win forever."""
-    now = datetime.now(UTC)
-    return now if value > now + SAMPLE_CLOCK_SLACK else value
+def _require_plausible_clock(value: datetime) -> str:
+    """Samples merge by their own clock, so an edit stamped in the future would beat every later edit."""
+    if value > datetime.now(UTC) + SAMPLE_CLOCK_SLACK:
+        raise SyncError(
+            "Gói đồng bộ có hàng mẫu được sửa ở thời điểm sau giờ máy này hơn 1 ngày. "
+            "Kiểm tra ngày giờ trên máy gửi rồi xuất lại gói."
+        )
+    return _iso(value)
 
 
 def _parse_date(value: Any) -> date:
@@ -639,6 +643,15 @@ class SyncService:
 
     @staticmethod
     def _export_data(conn, device_id: str) -> dict[str, list[dict[str, Any]]]:
+        # Stamps written while this device's clock ran ahead are pulled back once, and kept, so receivers
+        # (which refuse future stamps) accept the package and the edit does not outrank later ones.
+        limit = _utcnow() + SAMPLE_CLOCK_SLACK
+        for row in conn.execute(select(sample_tasks.c.sync_id, sample_tasks.c.updated_at)).mappings():
+            if _parse_datetime(row["updated_at"]) > limit:
+                conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(updated_at=_utcnow()))
+        for row in conn.execute(select(sync_tombstones.c.id, sync_tombstones.c.deleted_at).where(sync_tombstones.c.entity_type == "sample")).mappings():
+            if _parse_datetime(row["deleted_at"]) > limit:
+                conn.execute(update(sync_tombstones).where(sync_tombstones.c.id == row["id"]).values(deleted_at=_utcnow()))
         exported_accounts = []
         for row in conn.execute(select(accounts).order_by(accounts.c.display_order, accounts.c.code)).mappings():
             sync_id = account_sync_id(row["code"])
@@ -886,7 +899,7 @@ class SyncService:
             if row["entity_type"] == "sample":
                 if deleted_at is None:
                     raise SyncError("Tombstone trong gói đồng bộ không hợp lệ.")
-                row["deleted_at"] = _iso(_not_after_now(deleted_at))
+                row["deleted_at"] = _require_plausible_clock(deleted_at)
         live_keys = {
             *(('account', row['sync_id']) for row in data['accounts']),
             *(('target', row['sync_id']) for row in data['targets']),
@@ -920,7 +933,7 @@ class SyncService:
         updated_at = _parse_datetime(row.get("updated_at"))
         if _parse_datetime(row.get("deadline_at")) is None or updated_at is None:
             raise SyncError("Hàng mẫu trong gói đồng bộ thiếu hạn chót hoặc thời điểm sửa.")
-        row["updated_at"] = _iso(_not_after_now(updated_at))
+        row["updated_at"] = _require_plausible_clock(updated_at)
         _parse_datetime(row.get("created_at"))
         posted_at = _parse_datetime(row.get("posted_at"))
         if row["status"] != "posted":
@@ -944,17 +957,17 @@ class SyncService:
             row["entity_key"]: _parse_datetime(row["deleted_at"])
             for row in conn.execute(select(sync_tombstones).where(sync_tombstones.c.entity_type == "sample")).mappings()
         }
-        plan: dict[str, list] = {"insert": [], "update": [], "delete": [], "tombstone": []}
+        plan: dict[str, list] = {"insert": [], "update": [], "touch": [], "delete": [], "tombstone": []}
         for row in data["samples"]:
             if row["account"] in blocked_accounts:
                 continue
             updated_at = _parse_datetime(row["updated_at"])
             existing = local.get(row["sync_id"])
             if existing is not None:
-                if updated_at > _parse_datetime(existing["updated_at"]) and (
-                    SyncService._sample_values(row) != SyncService._sample_values(existing)
-                ):
-                    plan["update"].append(row)
+                if updated_at > _parse_datetime(existing["updated_at"]):
+                    # Same values saved again elsewhere: no visible change, but the newer clock must be kept.
+                    same = SyncService._sample_values(row) == SyncService._sample_values(existing)
+                    plan["touch" if same else "update"].append(row)
             elif local_deleted.get(row["sync_id"]) is None or updated_at > local_deleted[row["sync_id"]]:
                 plan["insert"].append(row)
         for row in data["tombstones"]:
@@ -1007,6 +1020,8 @@ class SyncService:
             ))
         for row in plan["update"]:
             conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(**values(row)))
+        for row in plan["touch"]:
+            conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(updated_at=_parse_datetime(row["updated_at"])))
         if plan["delete"]:
             conn.execute(delete(sample_tasks).where(sample_tasks.c.sync_id.in_(plan["delete"])))
         for row in plan["tombstone"]:
