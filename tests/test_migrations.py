@@ -172,7 +172,7 @@ def test_batch_id_index_exists_on_fresh_and_upgraded_postgres():
 
         assert batch_id_indexed(e)
         with e.connect() as conn:
-            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 11
+            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 12
     finally:
         e.dispose()
 
