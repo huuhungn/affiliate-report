@@ -51,6 +51,7 @@ from .imports import ImportChangedError, import_changes, order_line_history, und
 from .kpi_definitions import KPI_HELP
 from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
+from .samples import create_samples, delete_sample, list_samples, update_sample
 from .reports import (
     ORDER_EXPORT_COLUMNS,
     ORDER_ID_COPY_LIMIT,
@@ -128,6 +129,25 @@ class SavedViewPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     filters: dict[str, Any] | None = None
     is_default: bool | None = None
+
+
+# Lengths and list sizes are checked in samples.py: Pydantic v1 (Android) and v2 spell list limits differently.
+class SampleCreate(BaseModel):
+    account: str
+    product_names: list[str]
+    deadline_at: datetime
+    note: str | None = None
+
+
+class SamplePatch(BaseModel):
+    account: str | None = None
+    product_name: str | None = None
+    deadline_at: datetime | None = None
+    status: Literal["todo", "filmed", "posted"] | None = None
+    extended: bool | None = None
+    # "" clears the field; None leaves it as it is.
+    video_url: str | None = None
+    note: str | None = None
 
 
 DASHBOARD_WIDGETS = (
@@ -1122,6 +1142,70 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "copied": [{"account": row.account, "daily_target_commission": int(row.daily_target_commission)} for row in copied],
             "kept": sorted(row.account for row in source if row.account in existing),
         }
+
+    def sample_writer(current: Principal = Depends(principal)) -> Principal:
+        if current.role not in {"owner", "operator"}:
+            raise HTTPException(status_code=403, detail="Sample update requires operator or owner role")
+        return current
+
+    @app.get("/api/v1/samples")
+    def samples_endpoint(
+        account: list[str] | None = Query(None),
+        current: Principal = Depends(principal),
+    ) -> dict[str, Any]:
+        items = list_samples(_engine(app), permitted_accounts(current, _list(account)))
+        return {"items": items, "count": len(items)}
+
+    @app.post("/api/v1/samples", status_code=201)
+    def create_samples_endpoint(
+        request: SampleCreate,
+        _: None = Depends(csrf),
+        current: Principal = Depends(sample_writer),
+    ) -> dict[str, Any]:
+        account = request.account.strip().upper()
+        if account not in permitted_accounts(current, None):
+            raise HTTPException(status_code=403, detail="Account access denied")
+        try:
+            items = create_samples(
+                _engine(app),
+                account=account,
+                names=request.product_names,
+                deadline_at=request.deadline_at,
+                note=request.note,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"items": items, "count": len(items)}
+
+    @app.patch("/api/v1/samples/{sample_id}")
+    def patch_sample_endpoint(
+        sample_id: int,
+        changes: SamplePatch,
+        _: None = Depends(csrf),
+        current: Principal = Depends(sample_writer),
+    ) -> dict[str, Any]:
+        values = _model_dump(changes, exclude_none=True)
+        if "account" in values:
+            values["account"] = values["account"].strip().upper()
+        try:
+            updated = update_sample(_engine(app), sample_id, allowed_accounts=permitted_accounts(current, None), changes=values)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="Account access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hàng mẫu.")
+        return updated
+
+    @app.delete("/api/v1/samples/{sample_id}")
+    def delete_sample_endpoint(
+        sample_id: int,
+        _: None = Depends(csrf),
+        current: Principal = Depends(sample_writer),
+    ) -> dict[str, bool]:
+        if not delete_sample(_engine(app), sample_id, allowed_accounts=permitted_accounts(current, None)):
+            raise HTTPException(status_code=404, detail="Không tìm thấy hàng mẫu.")
+        return {"deleted": True}
 
     @app.get("/api/v1/orders")
     def orders_endpoint(

@@ -1,0 +1,134 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { findClippedElements } from "./clipping";
+
+// Unique per run: every spec shares one e2e database.
+const RUN = Date.now().toString(36).toUpperCase();
+// The browser clock is pinned in Vietnam time so day groups and colors do not depend on the CI zone.
+const NOW = new Date("2026-12-16T10:00:00+07:00");
+const at = (value: string) => new Date(`${value}+07:00`).toISOString();
+
+test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
+
+async function csrf(page: Page) {
+  return (await page.context().cookies()).find((cookie) => cookie.name === "csrf_token")?.value ?? "";
+}
+
+async function seed(page: Page, ACCOUNT: string) {
+  await page.clock.install({ time: NOW });
+  await page.goto("/samples/");
+  const headers = { "X-CSRF-Token": await csrf(page) };
+  const account = await page.request.post("/api/v1/accounts", { data: { code: ACCOUNT, display_name: ACCOUNT }, headers });
+  expect([201, 409]).toContain(account.status());
+  for (const [names, deadline] of [
+    [["Son kem lì quá hạn"], "2026-12-15T23:59:00"],
+    [["Serum vitamin C", "Kem chống nắng nâng tông có tên rất dài để kiểm tra xuống dòng trên điện thoại nhỏ"], "2026-12-18T23:59:00"],
+    [["Mặt nạ ngủ"], "2026-12-20T23:59:00"],
+    [["Tẩy trang"], "2026-12-30T23:59:00"],
+  ] as const) {
+    const created = await page.request.post("/api/v1/samples", { data: { account: ACCOUNT, product_names: names, deadline_at: at(deadline) }, headers });
+    expect(created.status()).toBe(201);
+  }
+  await page.reload();
+  await page.getByLabel("Tài khoản", { exact: true }).selectOption(ACCOUNT);
+}
+
+const row = (page: Page, name: string) => page.locator("li", { hasText: name });
+
+test("samples group by deadline day, turn red at 3 days and amber at 5, and recount as the clock moves", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page, `SAMPLE_A_${RUN}`);
+
+  await expect(page.getByRole("heading", { name: "Quá hạn" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Thứ Sáu · 18\/12/ })).toBeVisible();
+  await expect(row(page, "Son kem lì quá hạn")).toHaveAttribute("data-urgency", "overdue");
+  await expect(row(page, "Son kem lì quá hạn")).toContainText(/Quá hạn 10 giờ \d+ phút/);
+  await expect(row(page, "Serum vitamin C")).toHaveAttribute("data-urgency", "urgent");
+  await expect(row(page, "Serum vitamin C")).toContainText("Còn 2 ngày 13 giờ");
+  await expect(row(page, "Mặt nạ ngủ")).toHaveAttribute("data-urgency", "soon");
+  await expect(row(page, "Mặt nạ ngủ")).toContainText("Còn 4–5 ngày");
+  await expect(row(page, "Tẩy trang")).toHaveAttribute("data-urgency", "later");
+  await expect(page.getByRole("button", { name: /Còn ≤ 3 ngày\s*2/ })).toBeVisible();
+  // 5 open, 2 of them due by Friday 18/12 after 1 overdue: 3 in 3 days -> 1 a day; 1 overdue today -> 1.
+  await expect(page.getByText("1 video/ngày")).toBeVisible();
+
+  // Two days later, without reloading: the amber one is now within 3 days.
+  await page.clock.fastForward("48:00:00");
+  await expect(row(page, "Mặt nạ ngủ")).toHaveAttribute("data-urgency", "urgent");
+  await expect(row(page, "Serum vitamin C")).toContainText(/Còn 13 giờ 5\d phút/);
+  await expect(page.getByRole("heading", { name: /Hôm nay · 18\/12/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Quá hạn\s*1$/ }).click();
+  await expect(row(page, "Son kem lì quá hạn")).toBeVisible();
+  await expect(row(page, "Tẩy trang")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Đang làm/ }).click();
+});
+
+test("adding a pasted list, posting, extending and deleting update the board", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const ACCOUNT = `SAMPLE_B_${RUN}`;
+  await seed(page, ACCOUNT);
+
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  await dialog.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
+  await dialog.getByLabel("Tên sản phẩm").fill("Dầu gội\n\n  Sữa tắm  \n");
+  await dialog.getByRole("button", { name: "+7 ngày" }).click();
+  await expect(dialog.getByLabel("Ngày hạn chót")).toHaveValue("2026-12-23");
+  await dialog.getByRole("button", { name: "Thêm 2 sản phẩm" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã thêm 2 hàng mẫu." })).toBeVisible();
+  await expect(row(page, "Sữa tắm")).toHaveAttribute("data-urgency", "later");
+
+  await row(page, "Serum vitamin C").getByRole("button", { name: "Đã đăng" }).click();
+  const posted = page.locator("details", { hasText: "Đã đăng (1)" });
+  await expect(posted).toBeVisible();
+  await posted.locator("summary").click();
+  await expect(posted.locator("li", { hasText: "Serum vitamin C" })).toContainText(/Đúng hạn|Đăng trễ/); // posted_at is the server's real clock
+  await expect(posted.locator("li", { hasText: "Serum vitamin C" })).toContainText("Giữ video đến");
+
+  await row(page, "Mặt nạ ngủ").getByRole("button", { name: "Sửa Mặt nạ ngủ" }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByRole("button", { name: "Gia hạn +7 ngày" }).click();
+  await expect(edit.getByLabel("Ngày hạn chót")).toHaveValue("2026-12-27");
+  await edit.getByLabel("Link video đã đăng").fill("javascript:alert(1)");
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  await expect(edit.getByRole("alert")).toHaveText("Link video phải bắt đầu bằng https://.");
+  await edit.getByLabel("Link video đã đăng").fill("");
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  await expect(edit).toBeHidden();
+  await expect(row(page, "Mặt nạ ngủ")).toContainText("Đã gia hạn");
+  await expect(row(page, "Mặt nạ ngủ")).toHaveAttribute("data-urgency", "later");
+
+  await row(page, "Dầu gội").getByRole("button", { name: "Sửa Dầu gội" }).click();
+  await page.getByRole("button", { name: "Xoá", exact: true }).click();
+  await page.getByRole("button", { name: "Bấm lần nữa để xoá" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã xoá Dầu gội." })).toBeVisible();
+  await expect(row(page, "Dầu gội")).toHaveCount(0);
+});
+
+test("the board and its dialogs fit every width without clipping, and axe passes in light and dark", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page, `SAMPLE_C_${RUN}`);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => findClippedElements(page), { message: `board @${viewport.width}` }).toEqual([]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `no page scroll @${viewport.width}`).toBeLessThanOrEqual(1);
+    for (const height of await page.locator("[data-urgency] [aria-pressed]").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))) {
+      expect(height, `status button touch height @${viewport.width}`).toBeGreaterThanOrEqual(42);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
+  await expect.poll(() => findClippedElements(page), { message: "add dialog @390" }).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+    const results = await new AxeBuilder({ page }).include("main").analyze();
+    expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`), theme).toEqual([]);
+  }
+});

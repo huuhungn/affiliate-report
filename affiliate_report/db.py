@@ -194,6 +194,28 @@ monthly_targets = Table(
     UniqueConstraint("sync_id", name="uq_monthly_targets_sync_id"),
 )
 
+# Free samples a creator must post a video for before a deadline. deadline_at and posted_at are UTC
+# without tzinfo (SQLite keeps no offset); the API adds "Z". sync_id is kept for a later .affsync entity.
+SAMPLE_STATUSES = ("todo", "filmed", "posted")
+sample_tasks = Table(
+    "sample_tasks", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("sync_id", String(36), nullable=False),
+    Column("account", String(64), nullable=False),
+    Column("product_name", String(200), nullable=False),
+    Column("deadline_at", DateTime, nullable=False),
+    Column("status", String(16), nullable=False, default="todo"),
+    Column("extended", Boolean, nullable=False, default=False),
+    Column("video_url", String(500)),
+    Column("note", String(500)),
+    Column("posted_at", DateTime),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("status IN ('todo', 'filmed', 'posted')", name="ck_sample_tasks_status"),
+    UniqueConstraint("sync_id", name="uq_sample_tasks_sync_id"),
+)
+Index("ix_sample_tasks_account_deadline", sample_tasks.c.account, sample_tasks.c.deadline_at)
+
 app_users = Table(
     "app_users", metadata,
     Column("id", Integer, primary_key=True),

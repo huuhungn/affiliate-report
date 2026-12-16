@@ -9,6 +9,7 @@
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
 - Dashboard `ALL` và từng account: đơn hàng, GMV, hoa hồng, huỷ, KPI ngày/tháng.
 - Sửa KPI/ngày theo từng account; owner sửa thêm target tổng `ALL`.
+- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, ngày + giờ hạn chót), nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; trạng thái Chưa quay / Đã quay / Đã đăng, gia hạn +7 ngày, link video, tỷ lệ đăng đúng hạn và nhịp video/ngày cần giữ. Chưa nằm trong gói `.affsync`.
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
 - Hybrid Pairing gửi file từ điện thoại: ưu tiên cùng Wi-Fi/LAN hoặc dùng Cloudflare relay khi hai thiết bị khác mạng; nội dung được mã hóa AES-256-GCM trước khi lên cloud.
 - Đồng bộ thủ công Windows ↔ Android bằng gói `.affsync` mã hóa AES-256-GCM, không sao chép trực tiếp SQLite và không đưa database lên cloud.

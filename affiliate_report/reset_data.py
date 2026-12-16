@@ -21,6 +21,7 @@ from .db import (
     order_line_versions,
     raw_import_rows,
     record_sync_tombstone,
+    sample_tasks,
     saved_report_views,
     sync_history,
     sync_tombstones,
@@ -42,6 +43,7 @@ RESTORE_DELETE_TABLES = (
     order_line_versions,
     import_batches,
     monthly_targets,
+    sample_tasks,
     accounts,
 )
 BUSINESS_TABLES = (
@@ -52,7 +54,11 @@ BUSINESS_TABLES = (
     order_line_versions,
     sync_tombstones,
     sync_history,
+    sample_tasks,
 )
+# Tables added after backups already existed. A backup without one restores everything else and leaves
+# that table's current rows alone, instead of refusing the backup or emptying the table.
+OPTIONAL_BACKUP_TABLES = frozenset({sample_tasks.name})
 RESTORE_TABLES = (*BUSINESS_TABLES, *PREFERENCE_TABLES)
 AUTH_TABLES = (app_users, user_account_access, auth_sessions, oidc_login_states)
 REQUIRED_TABLES = (*RESTORE_TABLES, *AUTH_TABLES, device_identity)
@@ -308,12 +314,20 @@ def _backup_meta(path: Path) -> dict[str, object]:
 def _counts(path: Path) -> dict[str, dict[str, int]]:
     conn = sqlite3.connect(str(path))
     try:
-        business = {table.name: _sqlite_count(conn, table.name) for table in BUSINESS_TABLES}
+        business = {
+            table.name: _sqlite_count(conn, table.name)
+            for table in BUSINESS_TABLES
+            if table.name not in OPTIONAL_BACKUP_TABLES or _sqlite_has_table(conn, table.name)
+        }
         ui = {table.name: _sqlite_count(conn, table.name) for table in PREFERENCE_TABLES}
         auth = {table.name: _sqlite_count(conn, table.name) for table in AUTH_TABLES}
     finally:
         conn.close()
     return {"business": business, "ui": ui, "auth": auth}
+
+
+def _sqlite_has_table(conn: sqlite3.Connection, table_name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,)).fetchone() is not None
 
 
 def _sqlite_count(conn: sqlite3.Connection, table_name: str) -> int:
@@ -329,6 +343,8 @@ def _check_required_schema(path: Path) -> None:
     try:
         for table in REQUIRED_TABLES:
             row = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table.name,)).fetchone()
+            if not row and table.name in OPTIONAL_BACKUP_TABLES:
+                continue
             if not row:
                 raise ValueError(f"Backup schema is missing table {table.name}.")
             actual = [col[1] for col in conn.execute(f'PRAGMA table_info("{table.name}")')]
@@ -342,9 +358,19 @@ def _check_required_schema(path: Path) -> None:
 
 def _replace_business_tables(conn, backup_path: Path) -> None:
     conn.exec_driver_sql("ATTACH DATABASE ? AS restore_backup", (str(backup_path),)).close()
+    absent = {
+        name for name in OPTIONAL_BACKUP_TABLES
+        if conn.exec_driver_sql(
+            "SELECT 1 FROM restore_backup.sqlite_master WHERE type='table' AND name=?", (name,)
+        ).first() is None
+    }
     for table in RESTORE_DELETE_TABLES:
+        if table.name in absent:
+            continue
         conn.exec_driver_sql(f'DELETE FROM "{table.name}"').close()
     for table in RESTORE_TABLES:
+        if table.name in absent:
+            continue
         if table in PREFERENCE_TABLES:
             _restore_preference_table(conn, table)
             continue

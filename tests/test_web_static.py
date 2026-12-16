@@ -55,6 +55,7 @@ def test_service_worker_cache_is_versioned_and_covers_every_public_route():
         '"/orders/"',
         '"/imports/"',
         '"/targets/"',
+        '"/samples/"',
         '"/accounts/"',
         '"/settings/preferences/"',
         '"/settings/data/"',
