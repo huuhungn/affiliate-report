@@ -1,6 +1,10 @@
 # Changelog
 
-## v2.7.0 - 2026-12-16
+## v2.7.1 - 2026-12-16
+
+v2.7.0 was tagged but never published: a security advisory for a web build dependency
+(semver, GHSA-rfgr-cjwv-66j6) appeared while it was being released. This release pins the patched
+versions and is otherwise the same.
 
 **Free sample deadlines.** A new page, Hàng mẫu (in the sidebar under Vận hành, and under Thêm on a
 phone), tracks the products you received as free samples and the deadline for posting a video

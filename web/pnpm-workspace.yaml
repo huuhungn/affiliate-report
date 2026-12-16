@@ -10,3 +10,7 @@ overrides:
   # nhất trong chính nhánh 3.x postcss mong đợi — không nhảy major, và không tắt cổng
   # `pnpm audit --prod` của workflow phát hành.
   "postcss>nanoid": 3.3.18
+  # sharp and @babel/core (under next) still resolve semver 7.8.5 and 6.3.1, both hit by
+  # GHSA-rfgr-cjwv-66j6. Pin the patched release of each major they already use.
+  "semver@>=7.0.0 <7.8.6": 7.8.6
+  "semver@>=6.0.0 <6.3.2": 6.3.2
