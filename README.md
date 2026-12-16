@@ -9,7 +9,7 @@
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
 - Dashboard `ALL` và từng account: đơn hàng, GMV, hoa hồng, huỷ, KPI ngày/tháng.
 - Sửa KPI/ngày theo từng account; owner sửa thêm target tổng `ALL`.
-- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Chưa nằm trong gói `.affsync`.
+- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Đi cùng gói `.affsync` từ v2.9.0.
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
 - Hybrid Pairing gửi file từ điện thoại: ưu tiên cùng Wi-Fi/LAN hoặc dùng Cloudflare relay khi hai thiết bị khác mạng; nội dung được mã hóa AES-256-GCM trước khi lên cloud.
 - Đồng bộ thủ công Windows ↔ Android bằng gói `.affsync` mã hóa AES-256-GCM, không sao chép trực tiếp SQLite và không đưa database lên cloud.
@@ -82,6 +82,7 @@ Trang **Cài đặt → Thiết bị & đồng bộ** chỉ khả dụng trong l
 - Import luôn theo luồng chọn gói → nhập mật khẩu → preview → xử lý từng conflict → nhập `DONG BO` → backup → kiểm tra integrity/KPI → áp dụng atomic.
 - Package đã import được ghi nhận để import lại không nhân đôi đơn hàng hoặc lần import.
 - Account/target xung đột mặc định giữ bản local cho tới khi người dùng chọn rõ phương án khác.
+- Hàng mẫu hợp nhất tự động theo từng mẫu: bản sửa hoặc lần xóa mới hơn thắng, không cần chọn xung đột. Gói có hàng mẫu chỉ mở được bằng app v2.9.0 trở lên; thiết bị chưa có hàng mẫu vẫn xuất gói đúng định dạng cũ.
 - Preview hết hạn sau 15 phút; kích thước gói tối đa 100 MiB.
 
 Cloud Pairing và `.affsync` có mục đích khác nhau: Cloud Pairing chỉ chuyển file Excel mã hóa tạm thời; `.affsync` mới là định dạng trao đổi dữ liệu ứng dụng giữa các thiết bị. Cloudflare không lưu database của người dùng.

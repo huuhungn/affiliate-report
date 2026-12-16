@@ -53,6 +53,8 @@ _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _ACCOUNT_RE = re.compile(r"^[A-Z0-9_-]{1,64}$")
+_TOMBSTONE_TYPES = {"import_batch", "account", "target", "sample"}
+SAMPLE_CLOCK_SLACK = timedelta(days=1)
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -101,7 +103,20 @@ def _parse_datetime(value: Any) -> datetime | None:
             parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
         except ValueError as exc:
             raise SyncError("Gói đồng bộ chứa timestamp không hợp lệ.") from exc
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    try:
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except OverflowError as exc:
+        raise SyncError("Gói đồng bộ chứa timestamp không hợp lệ.") from exc
+
+
+def _require_plausible_clock(value: datetime) -> str:
+    """Samples merge by their own clock, so an edit stamped in the future would beat every later edit."""
+    if value > datetime.now(UTC) + SAMPLE_CLOCK_SLACK:
+        raise SyncError(
+            "Gói đồng bộ có hàng mẫu được sửa ở thời điểm sau giờ máy này hơn 1 ngày. "
+            "Kiểm tra ngày giờ trên máy gửi rồi xuất lại gói."
+        )
+    return _iso(value)
 
 
 def _parse_date(value: Any) -> date:
@@ -444,7 +459,7 @@ class SyncService:
         """Fingerprint every local row whose meaning can change a sync merge."""
 
         digest = hashlib.sha256()
-        tables = (accounts, monthly_targets, import_batches, raw_import_rows, sync_tombstones)
+        tables = (accounts, monthly_targets, import_batches, raw_import_rows, sync_tombstones, sample_tasks)
         for table in tables:
             digest.update(table.name.encode("utf-8"))
             order_columns = tuple(table.primary_key.columns) or tuple(table.columns)
@@ -515,11 +530,13 @@ class SyncService:
             import_batches,
             monthly_targets,
             accounts,
+            sample_tasks,
             sync_tombstones,
             sync_history,
         )
         insert_order = (
             accounts,
+            sample_tasks,
             monthly_targets,
             import_batches,
             raw_import_rows,
@@ -580,6 +597,7 @@ class SyncService:
             "raw_rows": int(conn.execute(select(func.count()).select_from(raw_import_rows)).scalar_one()),
             "versions": int(conn.execute(select(func.count()).select_from(order_line_versions)).scalar_one()),
             "tombstones": int(conn.execute(select(func.count()).select_from(sync_tombstones)).scalar_one()),
+            "samples": int(conn.execute(select(func.count()).select_from(sample_tasks)).scalar_one()),
             "history": int(conn.execute(select(func.count()).select_from(sync_history)).scalar_one()),
             "current_kpi_sha256": digest.hexdigest(),
         }
@@ -625,6 +643,15 @@ class SyncService:
 
     @staticmethod
     def _export_data(conn, device_id: str) -> dict[str, list[dict[str, Any]]]:
+        # Stamps written while this device's clock ran ahead are pulled back once, and kept, so receivers
+        # (which refuse future stamps) accept the package and the edit does not outrank later ones.
+        limit = _utcnow() + SAMPLE_CLOCK_SLACK
+        for row in conn.execute(select(sample_tasks.c.sync_id, sample_tasks.c.updated_at)).mappings():
+            if _parse_datetime(row["updated_at"]) > limit:
+                conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(updated_at=_utcnow()))
+        for row in conn.execute(select(sync_tombstones.c.id, sync_tombstones.c.deleted_at).where(sync_tombstones.c.entity_type == "sample")).mappings():
+            if _parse_datetime(row["deleted_at"]) > limit:
+                conn.execute(update(sync_tombstones).where(sync_tombstones.c.id == row["id"]).values(deleted_at=_utcnow()))
         exported_accounts = []
         for row in conn.execute(select(accounts).order_by(accounts.c.display_order, accounts.c.code)).mappings():
             sync_id = account_sync_id(row["code"])
@@ -706,13 +733,34 @@ class SyncService:
             {key: _iso(value) for key, value in row.items() if key != "id"}
             for row in conn.execute(select(sync_tombstones).order_by(sync_tombstones.c.deleted_at)).mappings()
         ]
-        return {
+        exported = {
             "accounts": exported_accounts,
             "targets": exported_targets,
             "import_batches": exported_batches,
             "raw_rows": exported_rows,
             "tombstones": exported_tombstones,
         }
+        exported_samples = [
+            {
+                "sync_id": row["sync_id"],
+                "account": row["account"],
+                "product_name": row["product_name"],
+                "deadline_at": _iso(_parse_datetime(row["deadline_at"])),
+                # "filmed" was dropped in v2.8: it reads as not posted.
+                "status": "posted" if row["status"] == "posted" else "todo",
+                "extended": bool(row["extended"]),
+                "video_url": row["video_url"],
+                "note": row["note"],
+                "posted_at": _iso(_parse_datetime(row["posted_at"])) if row["status"] == "posted" else None,
+                "created_at": _iso(_parse_datetime(row["created_at"])),
+                "updated_at": _iso(_parse_datetime(row["updated_at"])),
+            }
+            for row in conn.execute(select(sample_tasks).order_by(sample_tasks.c.id)).mappings()
+        ]
+        # Apps before v2.9 reject an unknown table, so a device without samples keeps writing the old shape.
+        if exported_samples:
+            exported["samples"] = exported_samples
+        return exported
 
     @staticmethod
     def _validate_payload(payload: dict[str, Any]) -> None:
@@ -738,12 +786,13 @@ class SyncService:
             raise SyncError("Gói đồng bộ thiếu danh tính thiết bị nguồn.")
         source["device_id"] = _validate_uuid(source.get("device_id"), "source_device.device_id")
         required = {"accounts", "targets", "import_batches", "raw_rows", "tombstones"}
-        if set(data) != required or any(not isinstance(data[key], list) for key in required):
+        if set(data) not in (required, required | {"samples"}) or any(not isinstance(value, list) for value in data.values()):
             raise SyncError("Các bảng trong gói đồng bộ không đúng schema.")
         if hashlib.sha256(_canonical(data)).hexdigest() != manifest.get("data_sha256"):
             raise SyncError("Checksum dữ liệu bên trong gói đồng bộ không khớp.")
         if manifest.get("counts") != {key: len(value) for key, value in data.items()}:
             raise SyncError("Số lượng bản ghi trong manifest không khớp.")
+        data.setdefault("samples", [])  # packages from before v2.9 carry no samples
 
         batch_ids: set[str] = set()
         batch_aliases: dict[str, str] = {}
@@ -821,13 +870,20 @@ class SyncService:
             target_aliases[old_sync_id] = stable_id
             row["sync_id"] = stable_id
             target_sync_ids.add(stable_id)
+        sample_ids: set[str] = set()
+        for row in data["samples"]:
+            SyncService._validate_sample(row)
+            if row["sync_id"] in sample_ids:
+                raise SyncError("Gói đồng bộ chứa hàng mẫu trùng sync_id.")
+            sample_ids.add(row["sync_id"])
         for row in data["tombstones"]:
-            if not isinstance(row, dict) or row.get("entity_type") not in {"import_batch", "account", "target"}:
+            if not isinstance(row, dict) or row.get("entity_type") not in _TOMBSTONE_TYPES:
                 raise SyncError("Tombstone trong gói đồng bộ không hợp lệ.")
             aliases = {
                 "import_batch": batch_aliases,
                 "account": account_aliases,
                 "target": target_aliases,
+                "sample": {},
             }[row["entity_type"]]
             row["entity_key"] = aliases.get(str(row.get("entity_key")), str(row.get("entity_key", "")))
             key = row["entity_key"]
@@ -837,16 +893,146 @@ class SyncService:
                 row["entity_type"] == "target" and "|" in key
             )
             if not legacy_key:
-                _validate_uuid(key, "tombstone.entity_key")
+                row["entity_key"] = _validate_uuid(key, "tombstone.entity_key")
             _validate_uuid(row.get("source_device_id"), "tombstone.source_device_id")
-            _parse_datetime(row.get("deleted_at"))
+            deleted_at = _parse_datetime(row.get("deleted_at"))
+            if row["entity_type"] == "sample":
+                if deleted_at is None:
+                    raise SyncError("Tombstone trong gói đồng bộ không hợp lệ.")
+                row["deleted_at"] = _require_plausible_clock(deleted_at)
         live_keys = {
             *(('account', row['sync_id']) for row in data['accounts']),
             *(('target', row['sync_id']) for row in data['targets']),
             *(('import_batch', row['sync_id']) for row in data['import_batches']),
+            *(('sample', key) for key in sample_ids),
         }
         if any((row["entity_type"], row["entity_key"]) in live_keys for row in data["tombstones"]):
             raise SyncError("Gói đồng bộ chứa đồng thời dữ liệu đang dùng và dấu xóa cho cùng một mục.")
+
+    @staticmethod
+    def _validate_sample(row: Any) -> None:
+        def optional_text(value: Any, limit: int) -> bool:
+            return value is None or (isinstance(value, str) and len(value) <= limit)
+
+        if (
+            not isinstance(row, dict)
+            or not isinstance(row.get("account"), str)
+            or not _ACCOUNT_RE.fullmatch(row["account"])
+            or row.get("account") == "ALL"
+            or not isinstance(row.get("product_name"), str)
+            or not 1 <= len(row["product_name"].strip()) <= 200
+            or row.get("status") not in {"todo", "posted"}
+            or not isinstance(row.get("extended"), bool)
+            or not optional_text(row.get("note"), 500)
+            or not optional_text(row.get("video_url"), 500)
+            # Rendered as a link: only web URLs, as samples._clean_url enforces on input.
+            or (row.get("video_url") is not None and not row["video_url"].lower().startswith(("https://", "http://")))
+        ):
+            raise SyncError("Hàng mẫu trong gói đồng bộ không hợp lệ.")
+        row["sync_id"] = _validate_uuid(row.get("sync_id"), "sample.sync_id")
+        updated_at = _parse_datetime(row.get("updated_at"))
+        if _parse_datetime(row.get("deadline_at")) is None or updated_at is None:
+            raise SyncError("Hàng mẫu trong gói đồng bộ thiếu hạn chót hoặc thời điểm sửa.")
+        row["updated_at"] = _require_plausible_clock(updated_at)
+        _parse_datetime(row.get("created_at"))
+        posted_at = _parse_datetime(row.get("posted_at"))
+        if row["status"] != "posted":
+            row["posted_at"] = None
+        elif posted_at is None:
+            raise SyncError("Hàng mẫu đã đăng trong gói đồng bộ thiếu giờ đăng.")
+
+    @staticmethod
+    def _sample_values(row: Any) -> tuple:
+        return (
+            row["account"], row["product_name"], _iso(_parse_datetime(row["deadline_at"])),
+            "posted" if row["status"] == "posted" else "todo", bool(row["extended"]),
+            row["video_url"], row["note"], _iso(_parse_datetime(row["posted_at"])),
+        )
+
+    @staticmethod
+    def _sample_plan(conn, data: dict[str, list[dict[str, Any]]], blocked_accounts: set[str]) -> dict[str, list]:
+        """Merge samples by their own clock: the newer edit or deletion wins, so no sample needs a conflict choice."""
+        local = {row["sync_id"]: row for row in conn.execute(select(sample_tasks)).mappings()}
+        local_deleted = {
+            row["entity_key"]: _parse_datetime(row["deleted_at"])
+            for row in conn.execute(select(sync_tombstones).where(sync_tombstones.c.entity_type == "sample")).mappings()
+        }
+        plan: dict[str, list] = {"insert": [], "update": [], "touch": [], "delete": [], "tombstone": []}
+        for row in data["samples"]:
+            if row["account"] in blocked_accounts:
+                continue
+            updated_at = _parse_datetime(row["updated_at"])
+            existing = local.get(row["sync_id"])
+            if existing is not None:
+                if updated_at > _parse_datetime(existing["updated_at"]):
+                    # Same values saved again elsewhere: no visible change, but the newer clock must be kept.
+                    same = SyncService._sample_values(row) == SyncService._sample_values(existing)
+                    plan["touch" if same else "update"].append(row)
+            elif local_deleted.get(row["sync_id"]) is None or updated_at > local_deleted[row["sync_id"]]:
+                plan["insert"].append(row)
+        for row in data["tombstones"]:
+            if row["entity_type"] != "sample":
+                continue
+            deleted_at = _parse_datetime(row["deleted_at"])
+            existing = local.get(row["entity_key"])
+            if existing is not None:
+                if deleted_at >= _parse_datetime(existing["updated_at"]):
+                    plan["delete"].append(row["entity_key"])
+                    plan["tombstone"].append(row)
+                # else: edited here after it was deleted there; the edit wins and the deletion is dropped.
+            elif local_deleted.get(row["entity_key"]) is None or deleted_at > local_deleted[row["entity_key"]]:
+                plan["tombstone"].append(row)  # keep passing the deletion on to other devices
+        return plan
+
+    @staticmethod
+    def _apply_samples(conn, data: dict[str, list[dict[str, Any]]], blocked_accounts: set[str]) -> int:
+        plan = SyncService._sample_plan(conn, data, blocked_accounts)
+
+        def values(row: dict[str, Any]) -> dict[str, Any]:
+            posted_at = _parse_datetime(row["posted_at"])
+            return {
+                "account": row["account"],
+                "product_name": " ".join(row["product_name"].split()),
+                # Naive UTC like samples.py writes.
+                "deadline_at": _parse_datetime(row["deadline_at"]).replace(tzinfo=None),
+                "status": row["status"],
+                "extended": row["extended"],
+                "video_url": row["video_url"],
+                "note": row["note"],
+                "posted_at": posted_at.replace(tzinfo=None) if posted_at else None,
+                "updated_at": _parse_datetime(row["updated_at"]),
+            }
+
+        for row in plan["insert"] + plan["update"]:
+            if not conn.execute(select(accounts.c.code).where(accounts.c.code == row["account"])).first():
+                conn.execute(accounts.insert().values(
+                    code=row["account"], sync_id=account_sync_id(row["account"]), display_name=row["account"],
+                    active=True, display_order=0, sync_updated_at=func.now(), updated_at=func.now(),
+                ))
+        for row in plan["insert"]:
+            conn.execute(delete(sync_tombstones).where(
+                sync_tombstones.c.entity_type == "sample", sync_tombstones.c.entity_key == row["sync_id"],
+            ))
+            conn.execute(sample_tasks.insert().values(
+                sync_id=row["sync_id"],
+                created_at=_parse_datetime(row.get("created_at")) or _parse_datetime(row["updated_at"]),
+                **values(row),
+            ))
+        for row in plan["update"]:
+            conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(**values(row)))
+        for row in plan["touch"]:
+            conn.execute(update(sample_tasks).where(sample_tasks.c.sync_id == row["sync_id"]).values(updated_at=_parse_datetime(row["updated_at"])))
+        if plan["delete"]:
+            conn.execute(delete(sample_tasks).where(sample_tasks.c.sync_id.in_(plan["delete"])))
+        for row in plan["tombstone"]:
+            conn.execute(delete(sync_tombstones).where(
+                sync_tombstones.c.entity_type == "sample", sync_tombstones.c.entity_key == row["entity_key"],
+            ))
+            conn.execute(sync_tombstones.insert().values(
+                entity_type="sample", entity_key=row["entity_key"],
+                deleted_at=_parse_datetime(row["deleted_at"]), source_device_id=row["source_device_id"],
+            ))
+        return len(plan["insert"]) + len(plan["update"]) + len(plan["delete"])
 
     @staticmethod
     def _validate_cascade_resolutions(
@@ -1034,6 +1220,12 @@ class SyncService:
             "new_import_batches": len(new_batches),
             "new_raw_rows": sum(1 for row in data["raw_rows"] if row["batch_sync_id"] in new_ids),
             "tombstones": len(data["tombstones"]),
+            # Only when there is a sample change, so a package without samples previews exactly as before v2.9.
+            **{
+                f"{key}_samples": len(value)
+                for key, value in SyncService._sample_plan(conn, data, set()).items()
+                if key != "tombstone" and value
+            },
         }
 
     @staticmethod
@@ -1063,6 +1255,8 @@ class SyncService:
                     sync_tombstones.c.entity_key == key[1],
                 ))
         for key, row in incoming_tombstones.items():
+            if key[0] == "sample":
+                continue  # merged by _apply_samples
             if key in local_live_keys and resolutions[f"delete:{key[0]}:{key[1]}"] == "local":
                 continue
             existing = conn.execute(select(sync_tombstones).where(
@@ -1208,6 +1402,9 @@ class SyncService:
                 conn.execute(raw_import_rows.insert(), raw_values)
             counts["import_batches"] += 1
             counts["raw_rows"] += len(raw_values)
+        merged_samples = SyncService._apply_samples(conn, data, blocked_account_codes)
+        if merged_samples:  # same report shape as before v2.9 when no sample changed
+            counts["samples"] = merged_samples
         return counts
 
     @staticmethod

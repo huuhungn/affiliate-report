@@ -12,7 +12,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select, update
 from sqlalchemy.engine import Engine
 
-from .db import SAMPLE_STATUSES, sample_tasks
+from .db import SAMPLE_STATUSES, record_sync_tombstone, sample_tasks
 
 MAX_NAMES_PER_REQUEST = 100
 MAX_NAME_LENGTH = 200
@@ -172,7 +172,13 @@ def update_sample(engine: Engine, sample_id: int, *, allowed_accounts: list[str]
 
 def delete_sample(engine: Engine, sample_id: int, *, allowed_accounts: list[str]) -> bool:
     with engine.begin() as conn:
-        result = conn.execute(delete(sample_tasks).where(
+        sync_id = conn.execute(select(sample_tasks.c.sync_id).where(
             sample_tasks.c.id == sample_id, sample_tasks.c.account.in_(allowed_accounts),
-        ))
-        return result.rowcount > 0
+        )).scalar_one_or_none()
+        if sync_id is None:
+            return False
+        conn.execute(delete(sample_tasks).where(sample_tasks.c.id == sample_id))
+        # So a .affsync package from another device does not bring the sample back. Sub-second time: an edit
+        # and a deletion are ordered by these clocks, and SQLite's now() keeps whole seconds only.
+        record_sync_tombstone(conn, "sample", sync_id, deleted_at=datetime.now(UTC))
+        return True

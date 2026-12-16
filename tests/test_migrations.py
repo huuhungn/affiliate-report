@@ -63,7 +63,7 @@ def test_init_db_runs_versioned_migrations_and_seeds_targets():
     assert {i["name"] for i in inspector.get_indexes("raw_import_rows")} >= {"ix_raw_import_rows_batch_id"}
     assert {i["name"] for i in inspector.get_indexes("import_batches")} >= {"ix_import_batches_account_created_at"}
     with e.connect() as conn:
-        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         assert conn.execute(select(monthly_targets.c.id)).first() is None
         assert conn.execute(select(accounts)).first() is None
     assert {"app_users", "user_account_access", "auth_sessions", "oidc_login_states"} <= set(inspector.get_table_names())
@@ -117,7 +117,7 @@ def test_migrations_adopt_existing_sqlite_and_preserve_data():
     with e.connect() as conn:
         old = conn.execute(text("select file_sha, filename, account, inserted from import_batches where id = 1")).mappings().one()
         assert dict(old) == {"file_sha": "abc", "filename": "old.xlsx", "account": "CHIISTORE", "inserted": 3}
-        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         assert conn.execute(select(accounts.c.code)).scalar_one() == "CHIISTORE"
         assert conn.execute(select(accounts.c.sync_id)).scalar_one()
 
@@ -149,7 +149,7 @@ def test_batch_id_index_exists_on_fresh_and_upgraded_sqlite():
 
     assert batch_id_indexed(e)
     with e.connect() as conn:
-        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        assert [r.version for r in conn.execute(select(schema_migrations.c.version).order_by(schema_migrations.c.version))] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         assert conn.execute(select(order_line_versions.c.batch_id)).scalars().all() == [batch_id]
         plan = " ".join(row[3] for row in conn.execute(
             text("EXPLAIN QUERY PLAN SELECT business_key FROM order_line_versions WHERE batch_id = :id"), {"id": batch_id}
@@ -172,9 +172,73 @@ def test_batch_id_index_exists_on_fresh_and_upgraded_postgres():
 
         assert batch_id_indexed(e)
         with e.connect() as conn:
-            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 12
+            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 13
     finally:
         e.dispose()
+
+
+OLD_TOMBSTONE_TABLE = """
+CREATE TABLE sync_tombstones (
+    id INTEGER NOT NULL PRIMARY KEY,
+    entity_type VARCHAR(32) NOT NULL,
+    entity_key VARCHAR(512) NOT NULL,
+    deleted_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL,
+    source_device_id VARCHAR(36) NOT NULL,
+    CONSTRAINT ck_sync_tombstone_entity_type CHECK (entity_type IN ('import_batch', 'account', 'target')),
+    CONSTRAINT uq_sync_tombstone_entity UNIQUE (entity_type, entity_key)
+)"""
+
+
+def test_migration_13_lets_a_v2_8_database_record_sample_deletions_and_keeps_its_tombstones():
+    e = engine()
+    init_db(e)
+    with e.begin() as conn:
+        conn.execute(text("DROP TABLE sync_tombstones"))
+        conn.execute(text(OLD_TOMBSTONE_TABLE))
+        conn.execute(text("CREATE INDEX ix_sync_tombstones_deleted_at ON sync_tombstones (deleted_at)"))
+        conn.execute(text(
+            "INSERT INTO sync_tombstones (id, entity_type, entity_key, deleted_at, source_device_id) "
+            "VALUES (7, 'account', 'k', '2026-12-01 10:00:00', 'd')"
+        ))
+        conn.execute(schema_migrations.delete().where(schema_migrations.c.version == 13))
+        with pytest.raises(Exception):
+            with conn.begin_nested():
+                conn.execute(text("INSERT INTO sync_tombstones (entity_type, entity_key, source_device_id) VALUES ('sample', 's', 'd')"))
+
+    init_db(e)
+    init_db(e)
+
+    with e.begin() as conn:
+        conn.execute(text("INSERT INTO sync_tombstones (entity_type, entity_key, source_device_id) VALUES ('sample', 's', 'd')"))
+        rows = conn.execute(text("SELECT id, entity_type, entity_key FROM sync_tombstones ORDER BY id")).all()
+        assert rows[0] == (7, "account", "k")
+        assert rows[1][1:] == ("sample", "s")
+        assert "ix_sync_tombstones_deleted_at" in {idx["name"] for idx in inspect(conn).get_indexes("sync_tombstones")}
+        with pytest.raises(Exception):
+            with conn.begin_nested():
+                conn.execute(text("INSERT INTO sync_tombstones (entity_type, entity_key, source_device_id) VALUES ('other', 'x', 'd')"))
+
+
+def test_migration_13_finishes_a_rebuild_that_stopped_after_the_rename():
+    e = engine()
+    init_db(e)
+    with e.begin() as conn:
+        # An earlier run renamed the old table, then the app was killed before the copy.
+        conn.execute(text("DROP TABLE sync_tombstones"))
+        conn.execute(text(OLD_TOMBSTONE_TABLE.replace("sync_tombstones", "sync_tombstones_0013", 1)))
+        conn.execute(text(
+            "INSERT INTO sync_tombstones_0013 (id, entity_type, entity_key, deleted_at, source_device_id) "
+            "VALUES (7, 'account', 'k', '2026-12-01 10:00:00', 'd')"
+        ))
+        conn.execute(schema_migrations.delete().where(schema_migrations.c.version == 13))
+
+    init_db(e)
+
+    with e.begin() as conn:
+        assert "sync_tombstones_0013" not in inspect(conn).get_table_names()
+        assert conn.execute(text("SELECT id, entity_type, entity_key FROM sync_tombstones")).all() == [(7, "account", "k")]
+        assert "ix_sync_tombstones_deleted_at" in {idx["name"] for idx in inspect(conn).get_indexes("sync_tombstones")}
+        conn.execute(text("INSERT INTO sync_tombstones (entity_type, entity_key, source_device_id) VALUES ('sample', 's', 'd')"))
 
 
 def test_import_rows_stores_optional_identity_audit():
