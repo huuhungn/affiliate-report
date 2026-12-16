@@ -364,7 +364,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   text-decoration: none;
 }
 
-.sidebar nav a > span { display: grid; min-width: 0; }
+.sidebar nav a > span:not(.nav-badge) { display: grid; min-width: 0; }
 .sidebar nav a strong { font-size: 0.92rem; font-weight: 600; }
 
 .sidebar nav a small {

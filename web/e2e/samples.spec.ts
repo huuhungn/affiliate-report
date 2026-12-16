@@ -83,7 +83,7 @@ test("the priority panel names the most urgent sample and ranks accounts by risk
   await expect(focus.getByRole("note")).toContainText(ACCOUNT);
   await expect(focus.getByRole("note")).toContainText("Đăng bù trong 28 ngày sau hạn");
   await expect(row(page, "Son kem lì quá hạn")).toContainText(/Còn 27 ngày \d+ giờ để đăng bù/);
-  await expect(page.getByRole("link", { name: /^Hàng mẫu, \d+ cần đăng gấp$/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Hàng mẫu.*, \d+ cần đăng gấp$/ }).first()).toBeVisible();
   // The account button toggles the account filter.
   await accountButton.click();
   await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue("");

@@ -101,6 +101,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const keeping = posted.filter((task) => task.posted_at && keepState(task.posted_at, now).keeping);
   const finished = posted.filter((task) => !keeping.includes(task));
   const busyDays = useMemo(() => openCountByDay(items ?? []), [items]);
+  // Judged on every sample of the account: a search must not hide its posted videos and raise a false alarm.
+  const riskyAccounts = new Set(accountPriorities(items ?? [], now).filter((entry) => entry.atRisk).map((entry) => entry.account));
   const narrowed = Boolean(account || query.trim());
   const filterCount = (key: Filter) => (key === "open" ? open.length : counts[key]);
   const resetFilters = () => { setFilter("open"); setAccount(""); setQuery(""); };
@@ -143,7 +145,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             keeping={keeping.length}
             pace={requiredDailyPace(open, now)}
             onTime={onTimeStats(scoped)}
-            priorities={accountPriorities(scoped, now)}
+            priorities={accountPriorities(scoped, now).map((entry) => ({ ...entry, atRisk: riskyAccounts.has(entry.account) }))}
             counts={counts}
             selectedAccount={account}
             onAccount={(code) => { setAccount((current) => (current === code ? "" : code)); setFilter("open"); }}

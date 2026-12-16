@@ -7,6 +7,7 @@ import type { SampleTask } from "@/lib/samples";
 // One list for the navigation badge and the dashboard: they mount together, so they share one request.
 let items: readonly SampleTask[] | null = null;
 let inflight: Promise<void> | null = null;
+let version = 0;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -16,13 +17,17 @@ function subscribe(listener: () => void) {
 
 /** The samples page shares its list after every change, so the badge and the dashboard follow without a refetch. */
 export function publishSamples(next: readonly SampleTask[]) {
+  version += 1;
   items = next;
   listeners.forEach((listener) => listener());
 }
 
 function refresh() {
-  inflight ??= loadSamples()
-    .then((data) => publishSamples(data.items), () => undefined)
+  if (inflight) return;
+  const started = version;
+  // A list published while this request was out (a sample just posted) is newer than its answer.
+  inflight = loadSamples()
+    .then((data) => { if (version === started) publishSamples(data.items); }, () => undefined)
     .finally(() => { inflight = null; });
 }
 

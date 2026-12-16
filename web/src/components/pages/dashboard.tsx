@@ -38,7 +38,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNow } from "@/lib/use-now";
 import { useSampleList } from "@/lib/sample-store";
-import { accountPriorities, byPriority, countdownText, urgencyCounts, type SampleTask } from "@/lib/samples";
+import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
@@ -655,10 +655,12 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
 /** Samples overdue or due within 3 days, in the dashboard's account scope: a video deadline outranks every data signal. */
 function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date, directory: AccountDirectory): ActionAlert | null {
   const scoped = scope.length ? samples.filter((task) => scope.includes(task.account)) : samples;
-  const counts = urgencyCounts(scoped, now);
+  // Past the late-posting window a sample cannot be saved any more, so it stops calling for attention here.
+  const postable = scoped.filter((task) => stillPostable(task, now));
+  const counts = urgencyCounts(postable, now);
   const hot = counts.overdue + counts.urgent;
   if (!hot) return null;
-  const next = scoped.filter((task) => task.status !== "posted").sort(byPriority)[0];
+  const next = [...postable].sort(byPriority)[0];
   const risky = accountPriorities(scoped, now).filter((entry) => entry.atRisk).map((entry) => directory.label(entry.account));
   return {
     tone: counts.overdue ? "danger" : "warning",

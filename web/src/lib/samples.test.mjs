@@ -12,7 +12,7 @@ import {
   keepLiveUntil,
   keepState,
   lateByMs,
-  latePostText,
+  latePostText, stillPostable,
   localInputs,
   monthGrid,
   onTimeStats,
@@ -173,4 +173,13 @@ test("an account with five samples, none posted and one late, is flagged and ran
   // Four samples are not enough, and nothing late is no risk yet.
   assert.equal(accountPriorities(risky.slice(0, 4), NOW)[0].atRisk, false);
   assert.equal(accountPriorities(risky.map((item) => ({ ...item, deadline_at: at(28) })), NOW)[0].atRisk, false);
+});
+
+test("a sample stops needing a reminder once posted or 28 days past its deadline", () => {
+  const now = new Date("2026-12-16T10:00:00Z");
+  const task = (deadline, status = "todo") => ({ status, deadline_at: deadline });
+  assert.equal(stillPostable(task("2026-12-20T00:00:00Z"), now), true);
+  assert.equal(stillPostable(task("2026-11-20T00:00:00Z"), now), true);
+  assert.equal(stillPostable(task("2026-11-17T00:00:00Z"), now), false);
+  assert.equal(stillPostable(task("2026-12-20T00:00:00Z", "posted"), now), false);
 });

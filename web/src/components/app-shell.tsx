@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { apiUrl, CurrentUser, exitApplication, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
-import { urgencyCounts } from "@/lib/samples";
+import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
@@ -98,10 +98,11 @@ function NavLink({ item, active, onClick, compact = false, iconOnly = false, bad
   const Icon = item.icon;
   const name = badge ? `${item.label}, ${badge} cần đăng gấp` : item.label;
   return (
-    <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly || badge ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
+    <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
       <Icon className="nav-icon" size={compact ? 20 : 18} aria-hidden="true" />
       <span><strong>{item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
       <NavBadge count={badge} />
+      {badge && !iconOnly ? <span className="sr-only">, {badge} cần đăng gấp</span> : null}
     </Link>
   );
 }
@@ -109,7 +110,7 @@ function NavLink({ item, active, onClick, compact = false, iconOnly = false, bad
 /** Open samples overdue or due within 3 days, for the badge on "Hàng mẫu"; 0 while loading or when the list fails. */
 function useUrgentSampleCount() {
   const now = useNow(60_000);
-  const counts = urgencyCounts(useSampleList() ?? [], now);
+  const counts = urgencyCounts((useSampleList() ?? []).filter((task) => stillPostable(task, now)), now);
   return counts.overdue + counts.urgent;
 }
 
