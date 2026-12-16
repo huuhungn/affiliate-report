@@ -83,7 +83,7 @@ Các ô huỷ trong workbook thường thấp hơn trạng thái hiện tại c�
 
 `Typed` nghĩa là có cột riêng để filter/tính KPI trong MVP. `Raw JSON` nghĩa là vẫn được giữ đầy đủ để audit và có thể nâng thành typed field sau này.
 
-File chỉ cần có **đủ** 47 header dưới đây; cột được ánh xạ theo tên nên thứ tự không quan trọng, và cột lạ TikTok thêm về sau được bỏ qua kèm cảnh báo thay vì làm hỏng cả lần nhập. Dòng không đọc được bị loại riêng từng dòng kèm số dòng thật trong file Excel và lý do.
+File cần có 39 header bắt buộc dưới đây; 8 cột thuế (`IVA ước tính`, `ISR ước tính`, `Est. CedularTax`, `PIT ước tính`, `Thuế - ISR`, `Thuế - IVA`, `cedular_tax`, `Thuế - PIT`) là tuỳ chọn: thiếu thì đọc là rỗng kèm cảnh báo, vì TikTok hay đổi tên chúng và chưa KPI nào dùng. Tên mới của các cột này được quy về tên chuẩn trong `HEADER_ALIASES`; cột được ánh xạ theo tên nên thứ tự không quan trọng, và cột lạ TikTok thêm về sau được bỏ qua kèm cảnh báo thay vì làm hỏng cả lần nhập. Dòng không đọc được bị loại riêng từng dòng kèm số dòng thật trong file Excel và lý do.
 
 | # | Header TikTok | Normalized field | Kiểu | MVP use |
 |---:|---|---|---|---|

@@ -210,3 +210,16 @@ def test_parser_import_loads_openpyxl_before_any_request():
     probe = "import sys, affiliate_report.parser; print('openpyxl' in sys.modules)"
     result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "True"
+
+
+def test_read_xlsx_keeps_the_canonical_tax_column_when_the_renamed_one_is_also_present():
+    source = raw_row(**{"ISR ước tính": "-465"})
+    source[RENAMED_TAX_HEADERS["ISR ước tính"]] = "-999"
+    buf = BytesIO()
+    pd.DataFrame([source]).to_excel(buf, index=False)
+    buf.seek(0)
+
+    with pytest.warns(UserWarning, match="cột lạ"):
+        rows = read_xlsx(buf, "CHIISTORE")
+
+    assert len(rows) == 1 and rows[0]["ISR ước tính"] == -465

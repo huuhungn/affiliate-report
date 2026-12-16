@@ -9,7 +9,7 @@
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
 - Dashboard `ALL` và từng account: đơn hàng, GMV, hoa hồng, huỷ, KPI ngày/tháng.
 - Sửa KPI/ngày theo từng account; owner sửa thêm target tổng `ALL`.
-- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, ngày + giờ hạn chót), nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; trạng thái Chưa quay / Đã quay / Đã đăng, gia hạn +7 ngày, link video, tỷ lệ đăng đúng hạn và nhịp video/ngày cần giữ. Chưa nằm trong gói `.affsync`.
+- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Chưa nằm trong gói `.affsync`.
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
 - Hybrid Pairing gửi file từ điện thoại: ưu tiên cùng Wi-Fi/LAN hoặc dùng Cloudflare relay khi hai thiết bị khác mạng; nội dung được mã hóa AES-256-GCM trước khi lên cloud.
 - Đồng bộ thủ công Windows ↔ Android bằng gói `.affsync` mã hóa AES-256-GCM, không sao chép trực tiếp SQLite và không đưa database lên cloud.
@@ -20,7 +20,7 @@
 
 ## Cài và chạy trên máy Windows không cần Python
 
-Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v2.7.2.exe`.
+Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v2.8.0.exe`.
 
 Installer cài theo user vào `%LOCALAPPDATA%\AffiliateReport`, tạo shortcut Desktop/Start Menu. Double-click app sẽ:
 
@@ -37,7 +37,7 @@ App chỉ chạy một instance. Nếu mở shortcut lần nữa, instance mới
 2. Mở PowerShell tại thư mục tải xuống và kiểm tra hash nếu cần:
 
    ```powershell
-   Get-FileHash .\AffiliateReportSetup-v2.7.2.exe -Algorithm SHA256
+   Get-FileHash .\AffiliateReportSetup-v2.8.0.exe -Algorithm SHA256
    ```
 
    Giá trị phải trùng dòng tương ứng trong `SHA256SUMS.txt`.
@@ -65,7 +65,7 @@ Mỗi máy cài đặt hoạt động độc lập với database riêng. Ngư�
 
 ## Cài và sử dụng trên Android
 
-Tải `AffiliateReport-v2.7.2-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
+Tải `AffiliateReport-v2.8.0-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
 
 1. Mở APK, cho phép trình duyệt hoặc trình quản lý tệp cài ứng dụng không rõ nguồn khi Android yêu cầu, rồi xác nhận cài đặt.
 2. Mở **Affiliate Report**. FastAPI và SQLite chạy cục bộ trong ứng dụng; không cần máy Windows, Docker hay server riêng.
@@ -172,8 +172,8 @@ Tool copy dữ liệu nghiệp vụ và user/account mapping, không copy sessio
 
 Artifact phát hành:
 
-- `artifacts\installer\AffiliateReportSetup-v2.7.2.exe`
-- `artifacts\android\AffiliateReport-v2.7.2-arm64.apk`
+- `artifacts\installer\AffiliateReportSetup-v2.8.0.exe`
+- `artifacts\android\AffiliateReport-v2.8.0-arm64.apk`
 - `artifacts\installer\TikTokAffiliateUpdater-v1.0.0.ps1`
 - `artifacts\installer\SHA256SUMS.txt`
 - `artifacts\installer\stable.json`
