@@ -136,3 +136,31 @@ def test_restoring_a_backup_with_samples_brings_back_its_samples(tmp_path):
     restored = client.post("/api/v1/admin/backups/restore", json={"backup_id": backup.name, "confirmation": "KHOI PHUC DU LIEU"})
     assert restored.status_code == 200, restored.text
     assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["Trong backup"]
+
+
+def test_restoring_a_backup_older_than_the_sync_tables_keeps_samples_of_accounts_it_still_has(tmp_path):
+    client, engine = api(tmp_path)
+    backup = Path(backup_sqlite_before_change(engine, "test") or "")
+    with sqlite3.connect(backup) as conn:  # a v2.0-era file: restore migrates a temp copy first
+        conn.execute("DROP TABLE sample_tasks")
+        conn.execute("DROP TABLE sync_history")
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 9")
+    _add(client, ["Giữ lại"])
+    client.post("/api/v1/accounts", json={"code": "LATER_ACC", "display_name": "Later"})
+    _add(client, ["Tài khoản mới"], account="LATER_ACC")
+
+    preview = client.get(f"/api/v1/admin/backups/{backup.name}/preview")
+    assert preview.status_code == 200, preview.text
+    assert "sample_tasks" not in preview.json()["counts"]["business"]
+    restored = client.post("/api/v1/admin/backups/restore", json={"backup_id": backup.name, "confirmation": "KHOI PHUC DU LIEU"})
+    assert restored.status_code == 200, restored.text
+    assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["Giữ lại"]
+
+
+def test_a_deleted_sample_id_is_never_given_to_a_new_sample(tmp_path):
+    client, _ = api(tmp_path)
+    old_id = _add(client, ["Cũ"]).json()["items"][0]["id"]
+    assert client.delete(f"/api/v1/samples/{old_id}").status_code == 200
+    new_id = _add(client, ["Mới"]).json()["items"][0]["id"]
+    assert new_id != old_id
+    assert client.patch(f"/api/v1/samples/{old_id}", json={"status": "posted"}).status_code == 404

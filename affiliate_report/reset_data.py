@@ -133,10 +133,11 @@ def preview_sqlite_backup(engine: Engine, backup_id: str) -> dict[str, object]:
     db_path = sqlite_file_path(engine)
     backup_path = _resolve_backup_id(db_path, backup_id)
     _check_backup(backup_path)
+    absent = _absent_optional_tables(backup_path)
     usable_path = _usable_backup_path(backup_path)
     try:
         _check_required_schema(usable_path)
-        return _backup_meta(backup_path) | {"valid": True, "counts": _counts(usable_path)}
+        return _backup_meta(backup_path) | {"valid": True, "counts": _counts(usable_path, skip=absent)}
     finally:
         _unlink_temp_backup(usable_path, backup_path)
 
@@ -147,6 +148,7 @@ def restore_sqlite_business_backup(engine: Engine, backup_id: str, confirmation:
     db_path = sqlite_file_path(engine)
     backup_path = _resolve_backup_id(db_path, backup_id)
     _check_backup(backup_path)
+    absent = _absent_optional_tables(backup_path)
     usable_path = _usable_backup_path(backup_path)
     _check_required_schema(usable_path)
     safety_backup_path = _backup_path(db_path, "restore-safety", protect=backup_path)
@@ -157,7 +159,7 @@ def restore_sqlite_business_backup(engine: Engine, backup_id: str, confirmation:
             _backup_sqlite(db_path, safety_backup_path)
             _check_backup(safety_backup_path)
             _check_required_schema(safety_backup_path)
-            _replace_business_tables(conn, usable_path)
+            _replace_business_tables(conn, usable_path, absent)
             restored_counts = _table_counts(conn, RESTORE_TABLES)
             conn.commit()
             _detach_restore_backup(conn)
@@ -284,10 +286,11 @@ def _is_candidate_backup(db_path: Path, path: Path) -> bool:
 def _backup_item(path: Path) -> dict[str, object]:
     try:
         _check_backup(path)
+        absent = _absent_optional_tables(path)
         usable_path = _usable_backup_path(path)
         try:
             _check_required_schema(usable_path)
-            return _backup_meta(path) | {"valid": True, "counts": _counts(usable_path)}
+            return _backup_meta(path) | {"valid": True, "counts": _counts(usable_path, skip=absent)}
         finally:
             _unlink_temp_backup(usable_path, path)
     except (RuntimeError, ValueError) as exc:
@@ -311,14 +314,19 @@ def _backup_meta(path: Path) -> dict[str, object]:
     }
 
 
-def _counts(path: Path) -> dict[str, dict[str, int]]:
+def _absent_optional_tables(backup_path: Path) -> frozenset[str]:
+    # Read from the original file: migrating an old backup's temp copy creates these tables empty.
+    conn = sqlite3.connect(str(backup_path))
+    try:
+        return frozenset(name for name in OPTIONAL_BACKUP_TABLES if not _sqlite_has_table(conn, name))
+    finally:
+        conn.close()
+
+
+def _counts(path: Path, *, skip: frozenset[str] = frozenset()) -> dict[str, dict[str, int]]:
     conn = sqlite3.connect(str(path))
     try:
-        business = {
-            table.name: _sqlite_count(conn, table.name)
-            for table in BUSINESS_TABLES
-            if table.name not in OPTIONAL_BACKUP_TABLES or _sqlite_has_table(conn, table.name)
-        }
+        business = {table.name: _sqlite_count(conn, table.name) for table in BUSINESS_TABLES if table.name not in skip}
         ui = {table.name: _sqlite_count(conn, table.name) for table in PREFERENCE_TABLES}
         auth = {table.name: _sqlite_count(conn, table.name) for table in AUTH_TABLES}
     finally:
@@ -356,14 +364,8 @@ def _check_required_schema(path: Path) -> None:
         conn.close()
 
 
-def _replace_business_tables(conn, backup_path: Path) -> None:
+def _replace_business_tables(conn, backup_path: Path, absent: frozenset[str]) -> None:
     conn.exec_driver_sql("ATTACH DATABASE ? AS restore_backup", (str(backup_path),)).close()
-    absent = {
-        name for name in OPTIONAL_BACKUP_TABLES
-        if conn.exec_driver_sql(
-            "SELECT 1 FROM restore_backup.sqlite_master WHERE type='table' AND name=?", (name,)
-        ).first() is None
-    }
     for table in RESTORE_DELETE_TABLES:
         if table.name in absent:
             continue
@@ -380,6 +382,8 @@ def _replace_business_tables(conn, backup_path: Path) -> None:
             f'INSERT INTO "{table.name}" ({quoted}) '
             f'SELECT {quoted} FROM restore_backup."{table.name}"'
         ).close()
+    # Samples kept from the current database must not outlive accounts the backup does not have.
+    conn.exec_driver_sql('DELETE FROM "sample_tasks" WHERE account NOT IN (SELECT code FROM accounts)').close()
 
 
 def _restore_preference_table(conn, table) -> None:

@@ -129,7 +129,6 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
-  if (canWrite(user)) actions.push({ key: "sample", label: "Thêm hàng mẫu", desc: "Mở Hàng mẫu, sẵn sàng nhập sản phẩm và hạn chót", icon: Clapperboard, href: "/samples?new=1" });
   if (canWrite(user)) actions.push({ key: "import", label: "Nhập file TikTok", desc: "Mở trang nhập, sẵn sàng chọn tệp .xlsx", icon: UploadCloud, href: "/imports?pick=file" });
   if (reportPage) {
     actions.push({
@@ -145,6 +144,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       actions.push({ key: month, label, desc: `Đổi kỳ sang ${formatDay(range.start)} – ${formatDay(range.end)}`, icon: CalendarDays, href: periodHref(pathname, searchParams.toString(), range) });
     }
   }
+  if (canWrite(user)) actions.push({ key: "sample", label: "Thêm hàng mẫu", desc: "Mở Hàng mẫu, sẵn sàng nhập sản phẩm và hạn chót", icon: Clapperboard, href: "/samples?new=1" });
   if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));

@@ -213,6 +213,8 @@ sample_tasks = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     CheckConstraint("status IN ('todo', 'filmed', 'posted')", name="ck_sample_tasks_status"),
     UniqueConstraint("sync_id", name="uq_sample_tasks_sync_id"),
+    # Never reuse an id: a stale board must not edit a sample created after its row was deleted.
+    sqlite_autoincrement=True,
 )
 Index("ix_sample_tasks_account_deadline", sample_tasks.c.account, sample_tasks.c.deadline_at)
 

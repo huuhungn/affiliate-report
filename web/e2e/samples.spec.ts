@@ -104,6 +104,14 @@ test("adding a pasted list, posting, extending and deleting update the board", a
   await page.getByRole("button", { name: "Bấm lần nữa để xoá" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã xoá Dầu gội." })).toBeVisible();
   await expect(row(page, "Dầu gội")).toHaveCount(0);
+
+  // The Ctrl+K action also works while this page is open, and closing the dialog drops ?new=1.
+  await page.getByRole("button", { name: "Tìm nhanh", exact: true }).click();
+  await page.getByRole("dialog", { name: "Đi đến nhanh" }).getByRole("link", { name: /Thêm hàng mẫu/ }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/samples\/?$/);
 });
 
 test("the board and its dialogs fit every width without clipping, and axe passes in light and dark", async ({ page }) => {

@@ -32,6 +32,7 @@ from .db import (
     monthly_targets,
     order_line_versions,
     raw_import_rows,
+    sample_tasks,
     sync_history,
     sync_tombstones,
     target_sync_id,
@@ -1114,6 +1115,7 @@ class SyncService:
                     conn.execute(delete(raw_import_rows).where(raw_import_rows.c.batch_id.in_(batch_ids)))
                 conn.execute(delete(import_batches).where(import_batches.c.account == account_code))
                 conn.execute(delete(monthly_targets).where(monthly_targets.c.account == account_code))
+                conn.execute(delete(sample_tasks).where(sample_tasks.c.account == account_code))
                 conn.execute(delete(accounts).where(accounts.c.code == account_code))
 
         blocked_account_sync_ids = {key for entity, key in effective_tombstones if entity == "account"}

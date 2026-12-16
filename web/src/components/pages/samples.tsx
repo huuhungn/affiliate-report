@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Clapperboard, ExternalLink, PackageOpen, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { createSamples, deleteSample, loadSamples, updateSample, type CurrentUser } from "@/lib/api";
 import {
@@ -64,8 +65,16 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [filter, setFilter] = useState<Filter>("open");
   const [account, setAccount] = useState("");
   const [query, setQuery] = useState("");
-  // The command palette opens this page with ?new=1.
-  const [adding, setAdding] = useState(() => writer && new URLSearchParams(window.location.search).get("new") === "1");
+  // The command palette opens this page with ?new=1; closing the dialog drops the flag so the action works again here.
+  const askedToAdd = useSearchParams().get("new") === "1";
+  const router = useRouter();
+  const pathname = usePathname();
+  const [addingState, setAdding] = useState(false);
+  const adding = addingState || (askedToAdd && writer && accounts.length > 0);
+  const closeAdding = () => {
+    setAdding(false);
+    if (askedToAdd) router.replace(pathname, { scroll: false });
+  };
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -78,9 +87,6 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     );
     return () => { active = false; };
   }, [loadAttempt]);
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("new")) window.history.replaceState(null, "", window.location.pathname);
-  }, []);
 
   const replace = (task: SampleTask) => setItems((current) => (current ?? []).map((item) => (item.id === task.id ? task : item)));
 
@@ -93,7 +99,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     } catch (reason) {
       setMessage({ tone: "danger", text: errorMessage(reason, "Không thể đổi trạng thái.") });
     } finally {
-      setBusyId(null);
+      setBusyId((current) => (current === task.id ? null : current));
     }
   }
 
@@ -130,6 +136,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         </div>
         {addButton ?? <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
+
+      {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
 
       {items.length === 0 ? (
         <EmptyState
@@ -185,7 +193,9 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             </Field>
           </div>
 
-          {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
+          {filter === "done" && posted.length === 0 ? (
+            <EmptyState icon={Clapperboard} title="Chưa có video nào đã đăng" description={"Bấm \"Đã đăng\" trên một sản phẩm khi video đã lên sóng."} />
+          ) : null}
 
           {filter !== "done" && groups.length === 0 ? (
             <EmptyState
@@ -227,12 +237,12 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           accounts={accounts}
           directory={directory}
           defaultAccount={account || accounts[0] || ""}
-          onClose={() => setAdding(false)}
+          onClose={closeAdding}
           onCreated={(created) => {
             setItems((current) => [...(current ?? []), ...created]);
             setFilter("open");
             setMessage({ tone: "success", text: `Đã thêm ${integer.format(created.length)} hàng mẫu.` });
-            setAdding(false);
+            closeAdding();
           }}
         />
       ) : null}
@@ -287,7 +297,7 @@ function SampleRow({ task, now, directory, writer, busy, onStatus, onEdit }: {
           <>
             <span className={styles.flag} data-urgency="done">{task.posted_at && Date.parse(task.posted_at) <= deadline.getTime() ? "Đúng hạn" : "Đăng trễ"}</span>
             {keepUntil && keepUntil > now ? <span className={styles.countdown}>Giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span> : null}
-            {task.video_url ? <a className={styles.videoLink} href={task.video_url} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
+            {task.video_url && /^https?:\/\//i.test(task.video_url) ? <a className={styles.videoLink} href={task.video_url} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
           </>
         ) : (
           <>
