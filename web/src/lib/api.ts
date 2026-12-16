@@ -1003,7 +1003,7 @@ export async function createSamples(input: { account: string; product_names: str
 }
 
 /** "" clears video_url or note; leaving a key out keeps it. */
-export async function updateSample(id: number, changes: Partial<Pick<SampleTask, "account" | "product_name" | "deadline_at" | "status" | "extended">> & { video_url?: string; note?: string }) {
+export async function updateSample(id: number, changes: Partial<Pick<SampleTask, "account" | "product_name" | "deadline_at" | "status" | "extended">> & { posted_at?: string; video_url?: string; note?: string }) {
   return request<SampleTask>(`/api/v1/samples/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
 }
 

@@ -2,15 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  accountPriorities,
   calendarDaysLeft,
   countdownText,
-  datePlusDays,
   dayHeading,
   deadlineFromInputs,
+  deadlineUrgency,
   groupOpenSamples,
   keepLiveUntil,
+  keepState,
+  lateByMs,
   localInputs,
+  monthGrid,
   onTimeStats,
+  openCountByDay,
+  spanText,
   productNamesFromText,
   requiredDailyPace,
   sampleUrgency,
@@ -97,9 +103,52 @@ test("date and time inputs round-trip in the device zone and reject impossible d
   assert.equal(deadlineFromInputs("2026-02-30", "10:00"), null);
   assert.equal(deadlineFromInputs("2026-12-20", ""), null);
   assert.equal(deadlineFromInputs("", "10:00"), null);
-  assert.equal(datePlusDays(NOW, 14), "2026-12-30");
-  assert.equal(datePlusDays(NOW, 21), "2027-01-06");
+  assert.equal(deadlineFromInputs("2026-12-20", "24:00"), null);
 });
+
+test("a posted video keeps a 3-day window: day count, progress, then done", () => {
+  const posted = new Date(2026, 11, 14, 20, 0).toISOString();
+  const early = keepState(posted, new Date(2026, 11, 15, 8, 0));
+  assert.equal(early.keeping, true);
+  assert.equal(early.day, 1);
+  assert.equal(early.progress, 0.5 / 3 / 1); // 12 of 72 hours
+  assert.equal(spanText(early.leftMs), "2 ngày 12 giờ");
+  const later = keepState(posted, NOW);
+  assert.equal(later.day, 2);
+  const over = keepState(posted, new Date(2026, 11, 17, 20, 0));
+  assert.deepEqual([over.keeping, over.progress, over.day, over.leftMs], [false, 1, 3, 0]);
+  assert.equal(lateByMs(task(1, at(15), "posted", at(16, 4, 59))), 5 * 3_600_000);
+});
+
+test("accounts with the most overdue and red samples come first, then the nearest deadline", () => {
+  const of = (id, account, deadline, status) => ({ ...task(id, deadline, status), account });
+  const ranked = accountPriorities([
+    of(1, "LATER", at(30)),
+    of(2, "RED", at(18)),
+    of(3, "OVERDUE", at(15)),
+    of(4, "RED2", at(17)),
+    of(5, "RED2", at(25)),
+    of(6, "DONE", at(15), "posted"),
+  ], NOW);
+  assert.deepEqual(ranked.map((entry) => entry.account), ["OVERDUE", "RED2", "RED", "LATER"]);
+  assert.deepEqual([ranked[1].urgent, ranked[1].later, ranked[1].open, ranked[1].next.id], [1, 1, 2, 4]);
+});
+
+test("open samples are counted per day for the picker, leaving out posted ones and the one being edited", () => {
+  const counts = openCountByDay([task(1, at(20)), task(2, at(20, 9)), task(3, at(21)), task(4, at(20), "posted")], 3);
+  assert.deepEqual([...counts], [["2026-12-20", 2]]);
+});
+
+test("a month grid is six Monday-first weeks", () => {
+  const grid = monthGrid(2026, 11);
+  assert.equal(grid.length, 42);
+  assert.equal(dayKeyOf(grid[0]), "2026-11-30"); // 1/12/2026 is a Tuesday
+  assert.equal(grid[0].getDay(), 1);
+  assert.equal(dayKeyOf(grid[41]), "2027-01-10");
+  assert.equal(deadlineUrgency(new Date(2026, 11, 21, 12), NOW), "soon");
+});
+
+const dayKeyOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 test("pasted names split by line with spaces collapsed and blanks dropped", () => {
   assert.deepEqual(productNamesFromText("Son kem\r\n\n  Serum   C  \n\t\nKem"), ["Son kem", "Serum C", "Kem"]);

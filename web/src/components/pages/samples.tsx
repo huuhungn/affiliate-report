@@ -2,44 +2,48 @@
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlarmClock, CalendarPlus, Clapperboard, ExternalLink, PackageOpen, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadSamples, updateSample, type CurrentUser } from "@/lib/api";
 import {
   EXTENSION_DAYS,
-  STATUS_LABELS,
+  KEEP_LIVE_DAYS,
   URGENCY_LABELS,
+  accountPriorities,
+  byPriority,
   countdownText,
-  datePlusDays,
   deadlineFromInputs,
   groupOpenSamples,
-  keepLiveUntil,
+  keepState,
+  lateByMs,
   localInputs,
   onTimeStats,
+  openCountByDay,
   productNamesFromText,
   requiredDailyPace,
   sampleUrgency,
   shortDate,
+  spanText,
   timeOfDay,
   urgencyCounts,
-  type SampleStatus,
+  type AccountPriority,
   type SampleTask,
   type SampleUrgency,
 } from "@/lib/samples";
 import { errorMessage, integer } from "@/lib/format";
 import { canWrite } from "@/components/ui";
 import { AccountIdentity } from "@/components/account-identity";
-import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, SegmentedControl, TextArea, TextInput } from "@/components/ui-system";
+import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
+import { DateTimePicker } from "./sample-date-picker";
 import styles from "./samples.module.css";
 
 type Filter = "open" | SampleUrgency;
 type Message = { tone: "success" | "danger"; text: string };
 
-const STATUSES: SampleStatus[] = ["todo", "filmed", "posted"];
 const FILTERS: Filter[] = ["open", "overdue", "urgent", "soon", "later", "done"];
-const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Đang làm" };
-const PRESET_DAYS = [7, 14, EXTENSION_DAYS + 14];
+const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa đăng" };
 const MAX_NAMES = 100;
+const isWebUrl = (value: string | null) => Boolean(value && /^https?:\/\//i.test(value));
 
 /** The device clock, refreshed every 15 s and whenever the page comes back into view. */
 function useNow(stepMs = 15_000) {
@@ -76,7 +80,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     if (askedToAdd) router.replace(pathname, { scroll: false });
   };
   const [editing, setEditing] = useState<SampleTask | null>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [posting, setPosting] = useState<SampleTask | null>(null);
 
   const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
@@ -90,33 +94,22 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
 
   const replace = (task: SampleTask) => setItems((current) => (current ?? []).map((item) => (item.id === task.id ? task : item)));
 
-  async function setStatus(task: SampleTask, status: SampleStatus) {
-    if (task.status === status) return;
-    setBusyId(task.id);
-    try {
-      replace(await updateSample(task.id, { status }));
-      setMessage({ tone: "success", text: `${task.product_name}: ${STATUS_LABELS[status]}.` });
-    } catch (reason) {
-      setMessage({ tone: "danger", text: errorMessage(reason, "Không thể đổi trạng thái.") });
-    } finally {
-      setBusyId((current) => (current === task.id ? null : current));
-    }
-  }
-
   const scoped = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("vi");
     return (items ?? []).filter((task) => (!account || task.account === account)
       && (!needle || `${task.product_name} ${task.note ?? ""}`.toLocaleLowerCase("vi").includes(needle)));
   }, [account, items, query]);
   const counts = urgencyCounts(scoped, now);
-  const open = scoped.filter((task) => task.status !== "posted");
+  const open = scoped.filter((task) => task.status !== "posted").sort(byPriority);
   const visibleOpen = filter === "open" ? open : filter === "done" ? [] : open.filter((task) => sampleUrgency(task, now) === filter);
   const groups = groupOpenSamples(visibleOpen, now);
   const posted = scoped.filter((task) => task.status === "posted").sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const pace = requiredDailyPace(open, now);
-  const onTime = onTimeStats(scoped);
+  const keeping = posted.filter((task) => task.posted_at && keepState(task.posted_at, now).keeping);
+  const finished = posted.filter((task) => !keeping.includes(task));
+  const busyDays = useMemo(() => openCountByDay(items ?? []), [items]);
   const narrowed = Boolean(account || query.trim());
   const filterCount = (key: Filter) => (key === "open" ? open.length : counts[key]);
+  const resetFilters = () => { setFilter("open"); setAccount(""); setQuery(""); };
 
   if (loadError && items === null) {
     return <ErrorState title="Không tải được hàng mẫu" description={loadError} action={<Button onClick={() => setLoadAttempt((value) => value + 1)}>Thử lại</Button>} />;
@@ -126,13 +119,14 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const addButton = writer ? (
     <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)} disabled={!accounts.length}>Thêm hàng mẫu</Button>
   ) : null;
+  const rowProps = { now, directory, writer, onPost: setPosting, onEdit: setEditing };
 
   return (
     <section className={styles.page} aria-labelledby="samples-heading">
       <div className={styles.heading}>
         <div>
-          <h2 id="samples-heading">Việc cần lên video</h2>
-          <p className={styles.subtle}>Còn ≤ 3 ngày: đỏ · còn ≤ 5 ngày: vàng · tính theo ngày trên lịch.</p>
+          <h2 id="samples-heading">Hàng mẫu cần lên video</h2>
+          <p className={styles.subtle}>Tự xếp theo hạn gần nhất · đỏ: còn ≤ 3 ngày · vàng: còn 4–5 ngày · tính theo ngày trên lịch.</p>
         </div>
         {addButton ?? <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
@@ -150,6 +144,20 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         />
       ) : (
         <>
+          <FocusPanel
+            open={open}
+            keeping={keeping.length}
+            pace={requiredDailyPace(open, now)}
+            onTime={onTimeStats(scoped)}
+            priorities={accountPriorities(scoped, now)}
+            counts={counts}
+            selectedAccount={account}
+            onAccount={(code) => { setAccount((current) => (current === code ? "" : code)); setFilter("open"); }}
+            onPost={writer ? setPosting : undefined}
+            now={now}
+            directory={directory}
+          />
+
           <div className={styles.summary} role="group" aria-label="Lọc theo hạn chót">
             {FILTERS.map((key) => (
               <button key={key} type="button" className={styles.chip} data-urgency={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -158,21 +166,6 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
               </button>
             ))}
           </div>
-
-          <dl className={styles.insights}>
-            <div>
-              <dt>Nhịp cần giữ</dt>
-              <dd>{pace ? `${integer.format(pace)} video/ngày` : "Không còn video chờ"}</dd>
-            </div>
-            <div>
-              <dt>Đăng đúng hạn</dt>
-              <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có video đã đăng"}</dd>
-            </div>
-            <div>
-              <dt>Giờ trên máy</dt>
-              <dd><time dateTime={now.toISOString()}>{timeOfDay(now)} · {shortDate(now)}</time></dd>
-            </div>
-          </dl>
 
           <div className={styles.toolbar}>
             <Field label="Tài khoản">
@@ -194,15 +187,15 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           </div>
 
           {filter === "done" && posted.length === 0 ? (
-            <EmptyState icon={Clapperboard} title="Chưa có video nào đã đăng" description={"Bấm \"Đã đăng\" trên một sản phẩm khi video đã lên sóng."} />
+            <EmptyState icon={Clapperboard} title="Chưa có video nào đã đăng" description={"Bấm \"Đã đăng\" trên một sản phẩm khi video đã lên sóng, rồi chọn giờ đăng."} />
           ) : null}
 
           {filter !== "done" && groups.length === 0 ? (
             <EmptyState
               icon={Clapperboard}
               title={open.length ? "Không có hàng mẫu ở mức hạn này" : narrowed ? "Không có hàng mẫu khớp bộ lọc" : "Đã đăng hết video"}
-              description={open.length ? "Chọn \"Đang làm\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ lên video."}
-              action={open.length || narrowed ? <Button onClick={() => { setFilter("open"); setAccount(""); setQuery(""); }}>Xem tất cả việc còn lại</Button> : null}
+              description={open.length ? "Chọn \"Chưa đăng\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ lên video."}
+              action={open.length || narrowed ? <Button onClick={resetFilters}>Xem tất cả việc còn lại</Button> : null}
             />
           ) : null}
 
@@ -212,20 +205,27 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
                 {group.heading}<span>{integer.format(group.items.length)} sản phẩm</span>
               </h3>
               <ul className={styles.list}>
-                {group.items.map((task) => (
-                  <SampleRow key={task.id} task={task} now={now} directory={directory} writer={writer} busy={busyId === task.id} onStatus={setStatus} onEdit={setEditing} />
-                ))}
+                {group.items.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
               </ul>
             </section>
           ))}
 
-          {posted.length ? (
-            <details className={styles.posted} open={filter === "done"}>
-              <summary>Đã đăng ({integer.format(posted.length)})</summary>
+          {keeping.length && (filter === "open" || filter === "done") ? (
+            <section className={styles.group} aria-labelledby="group-keeping">
+              <h3 id="group-keeping" className={styles.groupHeading} data-urgency="keeping">
+                Đang giữ video {KEEP_LIVE_DAYS} ngày<span>{integer.format(keeping.length)} video · đừng xoá hoặc ẩn trước hạn</span>
+              </h3>
               <ul className={styles.list}>
-                {posted.map((task) => (
-                  <SampleRow key={task.id} task={task} now={now} directory={directory} writer={writer} busy={busyId === task.id} onStatus={setStatus} onEdit={setEditing} />
-                ))}
+                {keeping.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
+              </ul>
+            </section>
+          ) : null}
+
+          {finished.length ? (
+            <details className={styles.posted} open={filter === "done"}>
+              <summary>Đã hoàn tất ({integer.format(finished.length)})</summary>
+              <ul className={styles.list}>
+                {finished.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
               </ul>
             </details>
           ) : null}
@@ -237,6 +237,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           accounts={accounts}
           directory={directory}
           defaultAccount={account || accounts[0] || ""}
+          now={now}
+          busyDays={busyDays}
           onClose={closeAdding}
           onCreated={(created) => {
             setItems((current) => [...(current ?? []), ...created]);
@@ -246,12 +248,29 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           }}
         />
       ) : null}
+      {posting ? (
+        <PostedDialog
+          key={posting.id}
+          task={posting}
+          now={now}
+          onClose={() => setPosting(null)}
+          onSaved={(task) => {
+            replace(task);
+            setPosting(null);
+            setMessage(task.status === "posted" && task.posted_at
+              ? { tone: "success", text: `${task.product_name}: đã đăng. Giữ video đến ${timeOfDay(keepState(task.posted_at, now).until)} · ${shortDate(keepState(task.posted_at, now).until)}.` }
+              : { tone: "success", text: `${task.product_name}: chuyển về chưa đăng.` });
+          }}
+        />
+      ) : null}
       {editing ? (
         <EditSampleDialog
           key={editing.id}
           task={editing}
           accounts={accounts}
           directory={directory}
+          now={now}
+          busyDays={openCountByDay(items, editing.id)}
           onClose={() => setEditing(null)}
           onSaved={(task) => {
             replace(task);
@@ -269,36 +288,150 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   );
 }
 
-function SampleRow({ task, now, directory, writer, busy, onStatus, onEdit }: {
+function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedAccount, onAccount, onPost, now, directory }: {
+  open: SampleTask[];
+  keeping: number;
+  pace: number;
+  onTime: { posted: number; onTime: number };
+  priorities: AccountPriority[];
+  counts: Record<SampleUrgency, number>;
+  selectedAccount: string;
+  onAccount: (code: string) => void;
+  onPost?: (task: SampleTask) => void;
+  now: Date;
+  directory: AccountDirectory;
+}) {
+  const hot = counts.overdue + counts.urgent;
+  const next = open[0];
+  const nextUrgency = next ? sampleUrgency(next, now) : "done";
+  const tone = counts.overdue ? "overdue" : hot ? "urgent" : counts.soon ? "soon" : "calm";
+  return (
+    <section className={styles.focus} data-tone={tone} aria-labelledby="focus-heading">
+      <div className={styles.focusMain}>
+        <h3 id="focus-heading" className={styles.focusTitle}>
+          {tone === "calm" ? <ShieldCheck size={20} aria-hidden="true" /> : <Flame size={20} aria-hidden="true" />}
+          {hot ? `${integer.format(hot)} video cần đăng gấp` : counts.soon ? `${integer.format(counts.soon)} video sắp tới hạn` : open.length ? "Chưa có video nào gấp" : "Không còn video chờ đăng"}
+        </h3>
+        {hot ? (
+          <p className={styles.focusBreakdown}>
+            {counts.overdue ? <span data-urgency="overdue">{integer.format(counts.overdue)} quá hạn</span> : null}
+            {counts.urgent ? <span data-urgency="urgent">{integer.format(counts.urgent)} còn ≤ 3 ngày</span> : null}
+            {counts.soon ? <span data-urgency="soon">{integer.format(counts.soon)} còn 4–5 ngày</span> : null}
+          </p>
+        ) : null}
+        {next ? (
+          <div className={styles.nextUp} data-urgency={nextUrgency}>
+            <div className={styles.nextText}>
+              <span className={styles.nextLabel}>Làm trước</span>
+              <strong>{next.product_name}</strong>
+              <span className={styles.nextMeta}>
+                <AccountIdentity directory={directory} code={next.account} />
+                <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
+              </span>
+            </div>
+            {onPost ? <Button tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã đăng ${next.product_name}`}>Đã đăng</Button> : null}
+          </div>
+        ) : null}
+        <dl className={styles.insights}>
+          <div>
+            <dt>Nhịp cần giữ</dt>
+            <dd>{pace ? `${integer.format(pace)} video/ngày` : "Không còn video chờ"}</dd>
+          </div>
+          <div>
+            <dt>Đang giữ {KEEP_LIVE_DAYS} ngày</dt>
+            <dd>{integer.format(keeping)} video</dd>
+          </div>
+          <div>
+            <dt>Đăng đúng hạn</dt>
+            <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có"}</dd>
+          </div>
+        </dl>
+      </div>
+
+      {priorities.length ? (
+        <div className={styles.accountsPanel}>
+          <h4 className={styles.accountsTitle}>Tài khoản cần ưu tiên</h4>
+          <ol className={styles.accountList}>
+            {priorities.map((entry) => (
+              <li key={entry.account}>
+                <button type="button" className={styles.accountRow} aria-pressed={selectedAccount === entry.account} onClick={() => onAccount(entry.account)}>
+                  <span className={styles.accountTop}>
+                    <AccountIdentity directory={directory} code={entry.account} />
+                    <strong>{integer.format(entry.open)}</strong>
+                  </span>
+                  <span className={styles.stack} aria-hidden="true">
+                    {(["overdue", "urgent", "soon", "later"] as const).map((key) => (entry[key] ? <span key={key} data-urgency={key} style={{ flexGrow: entry[key] }} /> : null))}
+                  </span>
+                  <span className={styles.accountMeta}>
+                    {accountSummary(entry)}
+                    {entry.next ? ` · gần nhất ${countdownText(new Date(entry.next.deadline_at), now).toLocaleLowerCase("vi")}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function accountSummary(entry: AccountPriority) {
+  const parts = [
+    entry.overdue ? `${entry.overdue} quá hạn` : "",
+    entry.urgent ? `${entry.urgent} còn ≤ 3 ngày` : "",
+    entry.soon ? `${entry.soon} còn 4–5 ngày` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : `${entry.open} chưa gấp`;
+}
+
+function SampleRow({ task, now, directory, writer, onPost, onEdit }: {
   task: SampleTask;
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
-  busy: boolean;
-  onStatus: (task: SampleTask, status: SampleStatus) => void;
+  onPost: (task: SampleTask) => void;
   onEdit: (task: SampleTask) => void;
 }) {
   const urgency = sampleUrgency(task, now);
   const deadline = new Date(task.deadline_at);
-  const keepUntil = task.posted_at ? keepLiveUntil(task.posted_at) : null;
+  const keep = task.posted_at ? keepState(task.posted_at, now) : null;
+  const late = lateByMs(task);
+  const keepHours = keep ? Math.round(keep.progress * KEEP_LIVE_DAYS * 24) : 0;
   return (
-    <li className={styles.item} data-urgency={urgency} aria-busy={busy || undefined}>
+    <li className={styles.item} data-urgency={keep?.keeping ? "keeping" : urgency}>
       <div className={styles.itemMain}>
         <p className={styles.name}>{task.product_name}</p>
         <p className={styles.meta}>
           <AccountIdentity directory={directory} code={task.account} />
           <span>Hạn {timeOfDay(deadline)} · {shortDate(deadline)}</span>
-          {task.extended ? <span>Đã gia hạn</span> : null}
+          {task.extended ? <span className={styles.tag}>Đã gia hạn</span> : null}
           {task.note ? <span className={styles.note}>{task.note}</span> : null}
         </p>
       </div>
       <div className={styles.when}>
-        {urgency === "done" ? (
+        {urgency === "done" && task.posted_at && keep ? (
           <>
-            <span className={styles.flag} data-urgency="done">{task.posted_at && Date.parse(task.posted_at) <= deadline.getTime() ? "Đúng hạn" : "Đăng trễ"}</span>
-            {keepUntil && keepUntil > now ? <span className={styles.countdown}>Giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span> : null}
-            {task.video_url && /^https?:\/\//i.test(task.video_url) ? <a className={styles.videoLink} href={task.video_url} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
+            <span className={styles.flag} data-urgency={late > 0 ? "overdue" : "done"}>{late > 0 ? `Trễ ${spanText(late)}` : "Đúng hạn"}</span>
+            <span className={styles.postedAt}>Đăng {timeOfDay(new Date(task.posted_at))} · {shortDate(new Date(task.posted_at))}</span>
+            {keep.keeping ? (
+              <div
+                className={styles.keep}
+                role="progressbar"
+                aria-label={`Giữ video ${KEEP_LIVE_DAYS} ngày`}
+                aria-valuemin={0}
+                aria-valuemax={KEEP_LIVE_DAYS * 24}
+                aria-valuenow={keepHours}
+                aria-valuetext={`Ngày ${keep.day}/${KEEP_LIVE_DAYS}, còn ${spanText(keep.leftMs)}`}
+              >
+                <span className={styles.keepTrack}><span style={{ transform: `scaleX(${keep.progress})` }} /></span>
+                <span className={styles.keepText}>Ngày {keep.day}/{KEEP_LIVE_DAYS} · còn {spanText(keep.leftMs)}</span>
+              </div>
+            ) : <span className={styles.postedAt}><ShieldCheck size={14} aria-hidden="true" />Đã giữ đủ {KEEP_LIVE_DAYS} ngày</span>}
+            {isWebUrl(task.video_url) ? <a className={styles.videoLink} href={task.video_url ?? undefined} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
           </>
+        ) : urgency === "done" ? (
+          <span className={styles.flag} data-urgency="done">Đã đăng</span>
         ) : (
           <>
             <span className={styles.flag} data-urgency={urgency}>{URGENCY_LABELS[urgency]}</span>
@@ -309,29 +442,16 @@ function SampleRow({ task, now, directory, writer, busy, onStatus, onEdit }: {
       <div className={styles.actions}>
         {writer ? (
           <>
-            <SegmentedControl className={styles.status} aria-label={`Trạng thái của ${task.product_name}`}>
-              {STATUSES.map((status) => (
-                <button key={status} type="button" aria-pressed={task.status === status} disabled={busy} onClick={() => onStatus(task, status)}>{STATUS_LABELS[status]}</button>
-              ))}
-            </SegmentedControl>
-            <Button tone="quiet" size="sm" className={styles.edit} aria-label={`Sửa ${task.product_name}`} onClick={() => onEdit(task)}><Pencil size={16} aria-hidden="true" /></Button>
+            {urgency === "done" ? (
+              <Button tone="quiet" onClick={() => onPost(task)} aria-label={`Sửa giờ đăng của ${task.product_name}`}>Giờ đăng</Button>
+            ) : (
+              <Button className={styles.postButton} leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(task)} aria-label={`Đánh dấu đã đăng ${task.product_name}`}>Đã đăng</Button>
+            )}
+            <Button tone="quiet" className={styles.edit} aria-label={`Sửa ${task.product_name}`} onClick={() => onEdit(task)}><Pencil size={16} aria-hidden="true" /></Button>
           </>
-        ) : <span className={styles.readOnly}>{STATUS_LABELS[task.status]}</span>}
+        ) : <span className={styles.readOnly}>{urgency === "done" ? "Đã đăng" : "Chưa đăng"}</span>}
       </div>
     </li>
-  );
-}
-
-function DeadlineFields({ date, time, onDate, onTime, error }: { date: string; time: string; onDate: (value: string) => void; onTime: (value: string) => void; error?: string }) {
-  return (
-    <div className={styles.deadlineFields}>
-      <Field label="Ngày hạn chót" error={error}>
-        {({ id, describedBy, invalid }) => <TextInput id={id} type="date" required value={date} aria-describedby={describedBy} aria-invalid={invalid || undefined} onChange={(event) => onDate(event.target.value)} />}
-      </Field>
-      <Field label="Giờ hạn chót">
-        {({ id }) => <TextInput id={id} type="time" required value={time} onChange={(event) => onTime(event.target.value)} />}
-      </Field>
-    </div>
   );
 }
 
@@ -347,29 +467,33 @@ function AccountSelect({ value, onChange, accounts, directory }: { value: string
   );
 }
 
-function AddSamplesDialog({ accounts, directory, defaultAccount, onClose, onCreated }: {
+function AddSamplesDialog({ accounts, directory, defaultAccount, now, busyDays, onClose, onCreated }: {
   accounts: string[];
   directory: AccountDirectory;
   defaultAccount: string;
+  now: Date;
+  busyDays: Map<string, number>;
   onClose: () => void;
   onCreated: (items: SampleTask[]) => void;
 }) {
   const formId = useId();
   const [account, setAccount] = useState(defaultAccount);
   const [text, setText] = useState("");
-  const [date, setDate] = useState(() => datePlusDays(new Date(), 14));
+  const [date, setDate] = useState("");
   const [time, setTime] = useState("23:59");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [dateError, setDateError] = useState("");
   const [saving, setSaving] = useState(false);
   const names = productNamesFromText(text);
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
     const deadline = deadlineFromInputs(date, time);
+    setDateError(deadline ? "" : "Chọn ngày trên lịch và giờ hạn chót.");
     if (!names.length) return setError("Nhập ít nhất một tên sản phẩm.");
     if (names.length > MAX_NAMES) return setError(`Mỗi lần thêm tối đa ${MAX_NAMES} sản phẩm.`);
-    if (!deadline) return setError("Chọn ngày và giờ hạn chót.");
+    if (!deadline) return setError("");
     setSaving(true);
     setError("");
     try {
@@ -386,6 +510,7 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, onClose, onCrea
       onOpenChange={(open) => { if (!open) onClose(); }}
       title="Thêm hàng mẫu"
       description="Dán cả danh sách, mỗi dòng một sản phẩm; tất cả dùng chung tài khoản và hạn chót."
+      className={styles.wideDialog}
       footer={<>
         <Button onClick={onClose}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>{names.length > 1 ? `Thêm ${integer.format(names.length)} sản phẩm` : "Thêm sản phẩm"}</Button>
@@ -394,14 +519,9 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, onClose, onCrea
       <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
         <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
         <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}`}>
-          {({ id, describedBy }) => <TextArea id={id} rows={5} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => setText(event.target.value)} />}
+          {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => setText(event.target.value)} />}
         </Field>
-        <DeadlineFields date={date} time={time} onDate={setDate} onTime={setTime} />
-        <div className={styles.presets} role="group" aria-label="Đặt nhanh hạn chót tính từ hôm nay">
-          {PRESET_DAYS.map((days) => (
-            <button key={days} type="button" aria-pressed={date === datePlusDays(new Date(), days) && time === "23:59"} onClick={() => { setDate(datePlusDays(new Date(), days)); setTime("23:59"); }}>+{days} ngày</button>
-          ))}
-        </div>
+        <DateTimePicker legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
         <Field label="Ghi chú" optional>
           {({ id }) => <TextInput id={id} value={note} maxLength={500} placeholder="Ví dụ: shop yêu cầu quay ngoài trời" onChange={(event) => setNote(event.target.value)} />}
         </Field>
@@ -411,10 +531,77 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, onClose, onCrea
   );
 }
 
-function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDeleted }: {
+/** Marks a sample posted at the time the video went up (default now), or corrects that time, or undoes it. */
+function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
+  const formId = useId();
+  const initial = localInputs(task.posted_at ? new Date(task.posted_at) : now);
+  const [date, setDate] = useState(initial.date);
+  const [time, setTime] = useState(initial.time);
+  const [videoUrl, setVideoUrl] = useState(task.video_url ?? "");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const postedAt = deadlineFromInputs(date, time);
+  const preview = postedAt ? { ...task, posted_at: postedAt } : null;
+  const late = preview ? lateByMs(preview) : 0;
+  const keepUntil = postedAt ? keepState(postedAt, now).until : null;
+
+  async function save(changes: Parameters<typeof updateSample>[1]) {
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(await updateSample(task.id, changes));
+    } catch (reason) {
+      setError(errorMessage(reason, "Không thể lưu giờ đăng."));
+      setSaving(false);
+    }
+  }
+
+  function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    if (!postedAt) return setError("Chọn ngày và giờ đăng.");
+    if (Date.parse(postedAt) > now.getTime() + 5 * 60_000) return setError("Giờ đăng không được ở tương lai.");
+    if (videoUrl.trim() && !isWebUrl(videoUrl.trim())) return setError("Link video phải bắt đầu bằng https://.");
+    void save({ status: "posted", posted_at: postedAt, video_url: videoUrl.trim() });
+  }
+
+  return (
+    <AppDialog
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      title={task.status === "posted" ? "Sửa giờ đăng" : "Đánh dấu đã đăng"}
+      description={task.product_name}
+      className={styles.wideDialog}
+      footer={<>
+        {task.status === "posted" ? (
+          <Button tone="quiet" className={styles.deleteButton} leading={<Undo2 size={16} aria-hidden="true" />} disabled={saving} onClick={() => void save({ status: "todo" })}>Chuyển về chưa đăng</Button>
+        ) : null}
+        <Button onClick={onClose}>Huỷ</Button>
+        <Button tone="primary" type="submit" form={formId} loading={saving}>Lưu giờ đăng</Button>
+      </>}
+    >
+      <form id={formId} className={styles.form} onSubmit={submit} noValidate>
+        <DateTimePicker legend="Video lên sóng lúc" mode="posted" date={date} time={time} onDate={setDate} onTime={setTime} now={now} max={now} />
+        {preview && keepUntil ? (
+          <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
+            <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>
+            <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))} · giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span>
+          </div>
+        ) : null}
+        <Field label="Link video" optional>
+          {({ id }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => setVideoUrl(event.target.value)} />}
+        </Field>
+        {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}
+      </form>
+    </AppDialog>
+  );
+}
+
+function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, onSaved, onDeleted }: {
   task: SampleTask;
   accounts: string[];
   directory: AccountDirectory;
+  now: Date;
+  busyDays: Map<string, number>;
   onClose: () => void;
   onSaved: (task: SampleTask) => void;
   onDeleted: (task: SampleTask) => void;
@@ -426,12 +613,12 @@ function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDelet
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [extended, setExtended] = useState(task.extended);
-  const [status, setStatus] = useState<SampleStatus>(task.status);
-  const [videoUrl, setVideoUrl] = useState(task.video_url ?? "");
   const [note, setNote] = useState(task.note ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Remounts the calendar on the new month after an extension.
+  const [pickerKey, setPickerKey] = useState(0);
 
   function extend() {
     const deadline = new Date(deadlineFromInputs(date, time) ?? task.deadline_at);
@@ -439,6 +626,7 @@ function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDelet
     setDate(next.date);
     setTime(next.time);
     setExtended(true);
+    setPickerKey((value) => value + 1);
   }
 
   async function submit(event: SyntheticEvent) {
@@ -446,11 +634,10 @@ function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDelet
     const deadline = deadlineFromInputs(date, time);
     if (!name.trim()) return setError("Tên sản phẩm là bắt buộc.");
     if (!deadline) return setError("Chọn ngày và giờ hạn chót.");
-    if (videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim())) return setError("Link video phải bắt đầu bằng https://.");
     setSaving(true);
     setError("");
     try {
-      onSaved(await updateSample(task.id, { product_name: name, account, deadline_at: deadline, extended, status, video_url: videoUrl.trim(), note: note.trim() }));
+      onSaved(await updateSample(task.id, { product_name: name, account, deadline_at: deadline, extended, note: note.trim() }));
     } catch (reason) {
       setError(errorMessage(reason, "Không thể lưu hàng mẫu."));
       setSaving(false);
@@ -475,6 +662,7 @@ function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDelet
       onOpenChange={(open) => { if (!open) onClose(); }}
       title="Sửa hàng mẫu"
       description={task.product_name}
+      className={styles.wideDialog}
       footer={<>
         <Button tone="danger" className={styles.deleteButton} leading={<Trash2 size={16} aria-hidden="true" />} onClick={() => void remove()} disabled={saving}>{confirmDelete ? "Bấm lần nữa để xoá" : "Xoá"}</Button>
         <Button onClick={onClose}>Huỷ</Button>
@@ -486,21 +674,11 @@ function EditSampleDialog({ task, accounts, directory, onClose, onSaved, onDelet
           {({ id }) => <TextInput id={id} required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />}
         </Field>
         <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
-        <DeadlineFields date={date} time={time} onDate={setDate} onTime={setTime} />
+        <DateTimePicker key={pickerKey} legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={extend}>Gia hạn +{EXTENSION_DAYS} ngày</Button>
           <span className={styles.subtle}>{extended ? "Đã gia hạn. TikTok thường chỉ cho gia hạn một lần." : "TikTok thường cho gia hạn một lần."}</span>
         </div>
-        <Field label="Trạng thái">
-          {({ id }) => (
-            <NativeSelect id={id} value={status} onChange={(event) => setStatus(event.target.value as SampleStatus)}>
-              {STATUSES.map((value) => <option key={value} value={value}>{STATUS_LABELS[value]}</option>)}
-            </NativeSelect>
-          )}
-        </Field>
-        <Field label="Link video đã đăng" optional>
-          {({ id }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => setVideoUrl(event.target.value)} />}
-        </Field>
         <Field label="Ghi chú" optional>
           {({ id }) => <TextInput id={id} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />}
         </Field>

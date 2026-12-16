@@ -143,7 +143,9 @@ class SamplePatch(BaseModel):
     account: str | None = None
     product_name: str | None = None
     deadline_at: datetime | None = None
-    status: Literal["todo", "filmed", "posted"] | None = None
+    status: Literal["todo", "posted"] | None = None
+    # When the video went up; only for a posted sample, defaults to the moment it is marked posted.
+    posted_at: datetime | None = None
     extended: bool | None = None
     # "" clears the field; None leaves it as it is.
     video_url: str | None = None
