@@ -1,7 +1,8 @@
 // Zero-dependency: runs under `node --test` (AGENTS.md, format.ts). The API stores deadlines; this file turns them
-// into colors, countdowns and day groups against the device clock, so the page stays current without refetching.
+// into colors, countdowns, priorities and day groups against the device clock, so the page stays current without
+// refetching.
 
-export type SampleStatus = "todo" | "filmed" | "posted";
+export type SampleStatus = "todo" | "posted";
 export type SampleUrgency = "overdue" | "urgent" | "soon" | "later" | "done";
 
 export type SampleTask = {
@@ -21,10 +22,10 @@ export const RED_DAYS = 3;
 export const AMBER_DAYS = 5;
 /** TikTok Shop's usual single extension of a sample deadline. */
 export const EXTENSION_DAYS = 7;
-/** A sample video counts once it stays up this many days. */
+/** A sample video counts once it stays up this many days after it was posted. */
 export const KEEP_LIVE_DAYS = 3;
 
-export const STATUS_LABELS: Record<SampleStatus, string> = { todo: "Chưa quay", filmed: "Đã quay", posted: "Đã đăng" };
+export const STATUS_LABELS: Record<SampleStatus, string> = { todo: "Chưa đăng", posted: "Đã đăng" };
 export const URGENCY_LABELS: Record<SampleUrgency, string> = {
   overdue: "Quá hạn",
   urgent: `Còn ≤ ${RED_DAYS} ngày`,
@@ -34,7 +35,7 @@ export const URGENCY_LABELS: Record<SampleUrgency, string> = {
 };
 
 const DAY_MS = 86_400_000;
-const WEEKDAYS = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+export const WEEKDAYS = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -47,9 +48,8 @@ export function calendarDaysLeft(deadline: Date, now: Date) {
   return dayNumber(deadline) - dayNumber(now);
 }
 
-export function sampleUrgency(task: Pick<SampleTask, "status" | "deadline_at">, now: Date): SampleUrgency {
-  if (task.status === "posted") return "done";
-  const deadline = new Date(task.deadline_at);
+/** The color band a deadline falls in, by calendar days from today; used for samples and for calendar days alike. */
+export function deadlineUrgency(deadline: Date, now: Date): Exclude<SampleUrgency, "done"> {
   if (deadline.getTime() <= now.getTime()) return "overdue";
   const days = calendarDaysLeft(deadline, now);
   if (days <= RED_DAYS) return "urgent";
@@ -57,23 +57,43 @@ export function sampleUrgency(task: Pick<SampleTask, "status" | "deadline_at">, 
   return "later";
 }
 
+export function sampleUrgency(task: Pick<SampleTask, "status" | "deadline_at">, now: Date): SampleUrgency {
+  return task.status === "posted" ? "done" : deadlineUrgency(new Date(task.deadline_at), now);
+}
+
+/** "5 giờ 12 phút", "2 ngày 3 giờ": a span without the "Còn"/"Quá hạn" prefix. */
+export function spanText(ms: number) {
+  const minutes = Math.floor(Math.abs(ms) / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return `${days} ngày ${hours} giờ`;
+  if (hours > 0) return `${hours} giờ ${minutes % 60} phút`;
+  return minutes > 0 ? `${minutes} phút` : "dưới 1 phút";
+}
+
 /** "Còn 2 ngày 5 giờ", "Còn 3 giờ 12 phút", "Quá hạn 40 phút". */
 export function countdownText(deadline: Date, now: Date) {
   const diff = deadline.getTime() - now.getTime();
-  const minutes = Math.floor(Math.abs(diff) / 60_000);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const rest = minutes % 60;
-  const span = days > 0 ? `${days} ngày ${hours} giờ` : hours > 0 ? `${hours} giờ ${rest} phút` : minutes > 0 ? `${minutes} phút` : "dưới 1 phút";
-  return diff > 0 ? `Còn ${span}` : `Quá hạn ${span}`;
+  return diff > 0 ? `Còn ${spanText(diff)}` : `Quá hạn ${spanText(diff)}`;
 }
 
 export function dayKey(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+export function parseDayKey(value: string) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!day) return null;
+  const date = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+  return date.getDate() === Number(day[3]) ? date : null;
+}
+
 export function shortDate(date: Date) {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
+}
+
+export function longDate(date: Date) {
+  return `${WEEKDAYS[date.getDay()]}, ${shortDate(date)}/${date.getFullYear()}`;
 }
 
 export function timeOfDay(date: Date) {
@@ -86,13 +106,16 @@ export function dayHeading(date: Date, now: Date) {
   return `${name} · ${shortDate(date)}`;
 }
 
+/** Nearest deadline first; ties keep the order they were added in. */
+export function byPriority(a: SampleTask, b: SampleTask) {
+  return Date.parse(a.deadline_at) - Date.parse(b.deadline_at) || a.id - b.id;
+}
+
 export type SampleGroup = { key: string; heading: string; urgency: SampleUrgency; items: SampleTask[] };
 
 /** Open samples by deadline: everything overdue in one group first, then one group per local day. */
 export function groupOpenSamples(tasks: readonly SampleTask[], now: Date): SampleGroup[] {
-  const open = tasks
-    .filter((task) => task.status !== "posted")
-    .sort((a, b) => Date.parse(a.deadline_at) - Date.parse(b.deadline_at) || a.id - b.id);
+  const open = tasks.filter((task) => task.status !== "posted").sort(byPriority);
   const groups: SampleGroup[] = [];
   for (const task of open) {
     const deadline = new Date(task.deadline_at);
@@ -128,10 +151,15 @@ export function requiredDailyPace(tasks: readonly SampleTask[], now: Date) {
   return Math.ceil(pace);
 }
 
-/** Posted samples and how many were marked posted by their deadline. */
+/** Positive when the video went up after the deadline. */
+export function lateByMs(task: Pick<SampleTask, "deadline_at" | "posted_at">) {
+  return task.posted_at ? Date.parse(task.posted_at) - Date.parse(task.deadline_at) : 0;
+}
+
+/** Posted samples and how many went up by their deadline. */
 export function onTimeStats(tasks: readonly SampleTask[]) {
   const posted = tasks.filter((task) => task.status === "posted" && task.posted_at);
-  const onTime = posted.filter((task) => Date.parse(task.posted_at as string) <= Date.parse(task.deadline_at)).length;
+  const onTime = posted.filter((task) => lateByMs(task) <= 0).length;
   return { posted: posted.length, onTime };
 }
 
@@ -139,23 +167,82 @@ export function keepLiveUntil(postedAt: string) {
   return new Date(Date.parse(postedAt) + KEEP_LIVE_DAYS * DAY_MS);
 }
 
-/** Values for <input type="date"> and <input type="time"> in the device's zone. */
+export type KeepState = { keeping: boolean; progress: number; day: number; until: Date; leftMs: number };
+
+/** Where a posted video is in the 3 days it must stay up: progress 0..1, and day 1..3 while that runs. */
+export function keepState(postedAt: string, now: Date): KeepState {
+  const start = Date.parse(postedAt);
+  const until = keepLiveUntil(postedAt);
+  const elapsed = Math.max(0, now.getTime() - start);
+  const progress = Math.min(1, elapsed / (KEEP_LIVE_DAYS * DAY_MS));
+  return {
+    keeping: progress < 1,
+    progress,
+    day: Math.min(KEEP_LIVE_DAYS, Math.floor(elapsed / DAY_MS) + 1),
+    until,
+    leftMs: Math.max(0, until.getTime() - now.getTime()),
+  };
+}
+
+export type AccountPriority = {
+  account: string;
+  overdue: number;
+  urgent: number;
+  soon: number;
+  later: number;
+  open: number;
+  next: SampleTask | null;
+};
+
+/** Accounts with open samples, the one most at risk first: overdue, then red, then amber, then nearest deadline. */
+export function accountPriorities(tasks: readonly SampleTask[], now: Date): AccountPriority[] {
+  const byAccount = new Map<string, AccountPriority>();
+  for (const task of tasks) {
+    const urgency = sampleUrgency(task, now);
+    if (urgency === "done") continue;
+    let entry = byAccount.get(task.account);
+    if (!entry) {
+      entry = { account: task.account, overdue: 0, urgent: 0, soon: 0, later: 0, open: 0, next: null };
+      byAccount.set(task.account, entry);
+    }
+    entry[urgency] += 1;
+    entry.open += 1;
+    if (!entry.next || byPriority(task, entry.next) < 0) entry.next = task;
+  }
+  return [...byAccount.values()].sort((a, b) => b.overdue - a.overdue || b.urgent - a.urgent || b.soon - a.soon
+    || (a.next && b.next ? byPriority(a.next, b.next) : 0) || a.account.localeCompare(b.account));
+}
+
+/** Open samples due on each local day ("2026-12-31" → 3), so the date picker shows how busy a day already is. */
+export function openCountByDay(tasks: readonly SampleTask[], exceptId?: number) {
+  const counts = new Map<string, number>();
+  for (const task of tasks) {
+    if (task.status === "posted" || task.id === exceptId) continue;
+    const key = dayKey(new Date(task.deadline_at));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Six Monday-first weeks covering the month, as local dates. */
+export function monthGrid(year: number, month: number) {
+  const first = new Date(year, month, 1);
+  const lead = (first.getDay() + 6) % 7;
+  return Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - lead + index));
+}
+
+/** Values for the date and time fields in the device's zone. */
 export function localInputs(date: Date) {
   return { date: dayKey(date), time: timeOfDay(date) };
 }
 
-/** Builds the ISO deadline the API expects from the two inputs, read in the device's zone; null when incomplete. */
+/** Builds the ISO time the API expects from the two fields, read in the device's zone; null when incomplete. */
 export function deadlineFromInputs(dateValue: string, timeValue: string) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue);
+  const day = parseDayKey(dateValue);
   const time = /^(\d{2}):(\d{2})$/.exec(timeValue);
-  if (!day || !time) return null;
-  const date = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]), Number(time[1]), Number(time[2]));
-  return Number.isNaN(date.getTime()) || date.getDate() !== Number(day[3]) ? null : date.toISOString();
-}
-
-/** The date input value `days` days after `from` (deadline presets). */
-export function datePlusDays(from: Date, days: number) {
-  return dayKey(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days));
+  if (!day || !time || Number(time[1]) > 23 || Number(time[2]) > 59) return null;
+  day.setHours(Number(time[1]), Number(time[2]));
+  return day.toISOString();
 }
 
 /** Splits pasted text into product names: one per line, blank lines dropped. */

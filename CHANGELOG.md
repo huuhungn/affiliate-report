@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.8.0 - 2026-12-17
+
+**Free samples: posted or not, with the time it went up.** The sample board is reworked around what
+matters when many samples across several accounts are due:
+
+- Samples are either not posted or posted; the "filmed" step is gone, and samples marked filmed
+  before read as not posted.
+- Marking a sample posted asks when the video went up (now by default, never in the future), with
+  an optional video link. The board then says whether it went up on time or how late, and shows a
+  progress bar for the 3 days the video must stay up (day 1/3, time left) before it counts as done.
+  The posting time can be corrected later, or the sample moved back to not posted.
+- A priority panel at the top names how many videos are urgent (overdue, 3 days or less, 4 to 5
+  days), the sample to do first with a one-click posted button, the daily pace to keep, and ranks
+  accounts by risk; clicking an account filters the board to it.
+- Deadlines are picked on a month calendar instead of the browser's date field. Days that would be
+  red or amber are tinted and each day shows how many open samples are already due then, so new
+  deadlines can be spread out. The time is two 24-hour selects (no AM/PM). The +7, +14 and +21 day
+  shortcuts are gone, and no date is preselected.
+- One color scale across the page: solid red for overdue, red for 3 days or less, amber for 4 to 5
+  days, blue while a posted video must stay up, green once done; every color comes with a label.
+
 ## v2.7.2 - 2026-12-17
 
 **TikTok exports import again.** Exports downloaded from TikTok since mid-December 2026 were

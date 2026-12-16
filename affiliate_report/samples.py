@@ -5,7 +5,7 @@ device clock (web/src/lib/samples.ts), so they move in real time without asking 
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -17,13 +17,18 @@ from .db import SAMPLE_STATUSES, sample_tasks
 MAX_NAMES_PER_REQUEST = 100
 MAX_NAME_LENGTH = 200
 MAX_TEXT_LENGTH = 500
+# Phone and desktop clocks drift a little; a posting time this far ahead still counts as "now".
+POSTED_AT_SLACK = timedelta(minutes=5)
 
 
 def _utc_naive(value: datetime) -> datetime:
     if value.tzinfo is None:
         # A deadline without an offset would be read in the server's zone, which the phone may not share.
         raise ValueError("Hạn chót phải kèm múi giờ.")
-    return value.astimezone(UTC).replace(tzinfo=None)
+    try:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    except OverflowError as exc:  # e.g. year 1 with a positive offset
+        raise ValueError("Ngày giờ không hợp lệ.") from exc
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -62,7 +67,8 @@ def _item(row: Any) -> dict[str, Any]:
         "account": row["account"],
         "product_name": row["product_name"],
         "deadline_at": _iso(row["deadline_at"]),
-        "status": row["status"],
+        # "filmed" was dropped in v2.8: a sample is either posted or not yet.
+        "status": "posted" if row["status"] == "posted" else "todo",
         "extended": bool(row["extended"]),
         "video_url": row["video_url"],
         "note": row["note"],
@@ -139,16 +145,24 @@ def update_sample(engine: Engine, sample_id: int, *, allowed_accounts: list[str]
         )).mappings().first()
         if row is None:
             return None
+        status = changes.get("status", row["status"])
+        if status not in SAMPLE_STATUSES:
+            raise ValueError("Trạng thái không hợp lệ.")
         if "status" in changes:
-            status = changes["status"]
-            if status not in SAMPLE_STATUSES:
-                raise ValueError("Trạng thái không hợp lệ.")
             values["status"] = status
             if status != "posted":
                 values["posted_at"] = None
-            elif row["status"] != "posted":
-                # The moment it was marked posted is what "on time" is measured against.
-                values["posted_at"] = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+        posted_at = changes.get("posted_at")
+        if posted_at is not None:
+            if status != "posted":
+                raise ValueError("Chỉ ghi giờ đăng cho video đã đăng.")
+            posted_at = _utc_naive(posted_at).replace(microsecond=0)
+            if posted_at > datetime.now(UTC).replace(tzinfo=None) + POSTED_AT_SLACK:
+                raise ValueError("Giờ đăng không được ở tương lai.")
+            values["posted_at"] = posted_at
+        elif status == "posted" and row["status"] != "posted":
+            # When the video went up is what "on time" and the 3-day keep window are measured from.
+            values["posted_at"] = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
         if values:
             values["updated_at"] = datetime.now(UTC)
             conn.execute(update(sample_tasks).where(sample_tasks.c.id == sample_id).values(**values))

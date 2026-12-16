@@ -47,8 +47,7 @@ def test_status_posting_stamps_and_clears_posted_at_and_patch_edits_fields(tmp_p
     sample = _add(client, ["Son"]).json()["items"][0]
     path = f"/api/v1/samples/{sample['id']}"
 
-    filmed = client.patch(path, json={"status": "filmed"}).json()
-    assert filmed["status"] == "filmed" and filmed["posted_at"] is None
+    assert client.patch(path, json={"status": "filmed"}).status_code == 422
     posted = client.patch(path, json={"status": "posted", "video_url": "https://vt.tiktok.com/abc/"}).json()
     assert posted["posted_at"].endswith("Z")
     assert posted["video_url"] == "https://vt.tiktok.com/abc/"
@@ -164,3 +163,35 @@ def test_a_deleted_sample_id_is_never_given_to_a_new_sample(tmp_path):
     new_id = _add(client, ["Mới"]).json()["items"][0]["id"]
     assert new_id != old_id
     assert client.patch(f"/api/v1/samples/{old_id}", json={"status": "posted"}).status_code == 404
+
+
+def test_posting_records_the_given_time_and_rejects_future_or_unposted_times(tmp_path):
+    client, _ = api(tmp_path)
+    sample = _add(client, ["Son"]).json()["items"][0]
+    path = f"/api/v1/samples/{sample['id']}"
+
+    assert client.patch(path, json={"posted_at": "2026-12-09T20:15:00+07:00"}).status_code == 422
+    posted = client.patch(path, json={"status": "posted", "posted_at": "2026-12-09T20:15:00+07:00"}).json()
+    assert posted["status"] == "posted" and posted["posted_at"] == "2026-12-09T13:15:00Z"
+    corrected = client.patch(path, json={"posted_at": "2026-12-11T08:00:00Z"}).json()
+    assert corrected["posted_at"] == "2026-12-11T08:00:00Z"
+    assert client.patch(path, json={"posted_at": "2026-12-11T08:00:00"}).status_code == 422
+    assert client.patch(path, json={"posted_at": "2999-01-01T00:00:00Z"}).status_code == 422
+
+
+def test_a_sample_marked_filmed_before_v2_8_reads_as_not_posted(tmp_path):
+    client, engine = api(tmp_path)
+    sample = _add(client, ["Son"]).json()["items"][0]
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE sample_tasks SET status = 'filmed'")
+    assert client.get("/api/v1/samples").json()["items"][0]["status"] == "todo"
+    posted = client.patch(f"/api/v1/samples/{sample['id']}", json={"status": "posted"}).json()
+    assert posted["status"] == "posted" and posted["posted_at"].endswith("Z")
+
+
+def test_an_out_of_range_time_is_refused_not_a_server_error(tmp_path):
+    client, _ = api(tmp_path)
+    sample = _add(client, ["Son"]).json()["items"][0]
+    response = client.patch(f"/api/v1/samples/{sample['id']}", json={"status": "posted", "posted_at": "0001-01-01T00:00:00+07:00"})
+    assert response.status_code == 422
+    assert _add(client, ["A"], deadline="0001-01-01T00:00:00+07:00").status_code == 422

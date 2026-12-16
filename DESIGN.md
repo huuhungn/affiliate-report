@@ -56,7 +56,7 @@ Mobile is a first-class composition, not the desktop grid stacked into one colum
 - Orders: sticky filter/action toolbar, saved views, column choice, desktop table and mobile cards.
 - Imports: Account -> Files -> Queue review -> Upload, with progress and per-file outcomes.
 - Targets: account/ALL planner, prior-month comparison, copy previous target and safe inline edit.
-- Samples (Hàng mẫu): one list ordered by posting deadline, grouped overdue then per day; urgency chips double as filters; red within 3 calendar days, amber within 5, always with a text label and a live countdown.
+- Samples (Hàng mẫu): one list ordered by posting deadline, grouped overdue then per day; urgency chips double as filters; red within 3 calendar days, amber within 5, always with a text label and a live countdown. A priority panel on top is the only loud surface: its tone follows the worst open sample (overdue, red, amber, calm green), names the sample to do first and ranks accounts by overdue, then red, then amber counts. Posted samples carry the time the video went up and a blue 3-day keep-up bar, then turn green. Dates are picked on a Monday-first month calendar that tints the red and amber windows and badges how many open samples each day already has; the time is two 24-hour selects.
 - Accounts: active/archive grouping and explicit permission-aware actions.
 - Settings: Giao diện, Dữ liệu, Cập nhật and Người dùng.
 

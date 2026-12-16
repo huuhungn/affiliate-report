@@ -30,7 +30,7 @@ async function seed(page: Page, ACCOUNT: string) {
     expect(created.status()).toBe(201);
   }
   await page.reload();
-  await page.getByLabel("Tài khoản", { exact: true }).selectOption(ACCOUNT);
+  await page.getByRole("main").getByLabel("Tài khoản", { exact: true }).selectOption(ACCOUNT);
 }
 
 const row = (page: Page, name: string) => page.locator("li", { hasText: name });
@@ -61,7 +61,28 @@ test("samples group by deadline day, turn red at 3 days and amber at 5, and reco
   await page.getByRole("button", { name: /^Quá hạn\s*1$/ }).click();
   await expect(row(page, "Son kem lì quá hạn")).toBeVisible();
   await expect(row(page, "Tẩy trang")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Đang làm/ }).click();
+  await page.getByRole("button", { name: /^Chưa đăng/ }).click();
+});
+
+test("the priority panel names the most urgent sample and ranks accounts by risk", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const ACCOUNT = `SAMPLE_P_${RUN}`;
+  await seed(page, ACCOUNT);
+
+  const focus = page.getByRole("region", { name: /video cần đăng gấp/ });
+  await expect(focus).toHaveAttribute("data-tone", "overdue");
+  await expect(focus.getByRole("heading", { level: 3 })).toHaveText("3 video cần đăng gấp");
+  await expect(focus).toContainText("1 quá hạn");
+  await expect(focus).toContainText("Son kem lì quá hạn");
+  const accountButton = focus.getByRole("button", { name: new RegExp(ACCOUNT) });
+  await expect(accountButton).toContainText("1 quá hạn · 2 còn ≤ 3 ngày · 1 còn 4–5 ngày");
+  await expect(accountButton).toHaveAttribute("aria-pressed", "true");
+  // The account button toggles the account filter.
+  await accountButton.click();
+  await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue("");
+  await accountButton.click();
+  await expect(accountButton).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue(ACCOUNT);
 });
 
 test("adding a pasted list, posting, extending and deleting update the board", async ({ page }) => {
@@ -73,28 +94,66 @@ test("adding a pasted list, posting, extending and deleting update the board", a
   const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
   await dialog.getByLabel("Tài khoản TikTok").selectOption(ACCOUNT);
   await dialog.getByLabel("Tên sản phẩm").fill("Dầu gội\n\n  Sữa tắm  \n");
-  await dialog.getByRole("button", { name: "+7 ngày" }).click();
-  await expect(dialog.getByLabel("Ngày hạn chót")).toHaveValue("2026-12-23");
+  await expect(dialog.getByRole("button", { name: /ngày/ }).filter({ hasText: "+7" })).toHaveCount(0);
+  // No date is chosen for you: saving first asks for one.
+  await dialog.getByRole("button", { name: "Thêm 2 sản phẩm" }).click();
+  await expect(dialog.getByText("Chọn ngày trên lịch và giờ hạn chót.")).toBeVisible();
+  // The calendar shows days that already have samples due and colors the red and amber windows.
+  await expect(dialog.getByRole("button", { name: /^Thứ Sáu, 18\/12\/2026, đã có \d+ hàng mẫu đến hạn$/ })).toHaveAttribute("data-tint", "urgent");
+  await expect(dialog.getByRole("button", { name: /^Thứ Hai, 21\/12\/2026/ })).toHaveAttribute("data-tint", "soon");
+  // Keyboard: from today (16/12) one week down lands on 23/12.
+  await dialog.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("button", { name: /^Thứ Tư, 23\/12\/2026/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: /^Thứ Tư, 23\/12\/2026/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByText("23:59 · Thứ Tư, 23/12/2026")).toBeVisible();
+  await expect(dialog.getByText("Còn 7 ngày 13 giờ")).toBeVisible();
   await dialog.getByRole("button", { name: "Thêm 2 sản phẩm" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã thêm 2 hàng mẫu." })).toBeVisible();
   await expect(row(page, "Sữa tắm")).toHaveAttribute("data-urgency", "later");
 
-  await row(page, "Serum vitamin C").getByRole("button", { name: "Đã đăng" }).click();
-  const posted = page.locator("details", { hasText: "Đã đăng (1)" });
-  await expect(posted).toBeVisible();
-  await posted.locator("summary").click();
-  await expect(posted.locator("li", { hasText: "Serum vitamin C" })).toContainText(/Đúng hạn|Đăng trễ/); // posted_at is the server's real clock
-  await expect(posted.locator("li", { hasText: "Serum vitamin C" })).toContainText("Giữ video đến");
+  // Marking posted asks when the video went up (default now) and measures the deadline and 3-day keep from it.
+  await row(page, "Son kem lì quá hạn").getByRole("button", { name: "Đánh dấu đã đăng Son kem lì quá hạn" }).click();
+  const post = page.getByRole("dialog", { name: "Đánh dấu đã đăng" });
+  await expect(post.getByText("10:00 · Thứ Tư, 16/12/2026")).toBeVisible();
+  await expect(post.getByRole("button", { name: /^Thứ Năm, 17\/12\/2026/ })).toBeDisabled();
+  // Keyboard focus stops at today instead of landing on a disabled future day.
+  await post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ })).toBeFocused();
+  await expect(post.getByRole("button", { name: /^Thứ Tư, 16\/12\/2026, hôm nay/ })).toHaveAttribute("tabindex", "0");
+  await expect(post.getByRole("button", { name: "Tháng sau" })).toBeDisabled();
+  await post.getByLabel("Giờ", { exact: true }).selectOption("09");
+  await expect(post.getByText("Trễ hạn 9 giờ 1 phút")).toBeVisible();
+  await post.getByLabel("Link video").fill("javascript:alert(1)");
+  await post.getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await expect(post.getByRole("alert")).toHaveText("Link video phải bắt đầu bằng https://.");
+  await post.getByLabel("Link video").fill("https://www.tiktok.com/@kenh/video/1");
+  await post.getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await expect(post).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Son kem lì quá hạn: đã đăng. Giữ video đến 09:00 · 19/12." })).toBeVisible();
+  const keeping = page.getByRole("region", { name: /Đang giữ video 3 ngày/ });
+  const kept = keeping.locator("li", { hasText: "Son kem lì quá hạn" });
+  await expect(kept).toContainText("Trễ 9 giờ 1 phút");
+  await expect(kept.getByRole("progressbar", { name: "Giữ video 3 ngày" })).toHaveAttribute("aria-valuetext", /^Ngày 1\/3, còn 2 ngày 2[23] giờ$/);
+  await expect(kept.getByRole("link", { name: "Mở video" })).toHaveAttribute("href", "https://www.tiktok.com/@kenh/video/1");
+
+  await row(page, "Serum vitamin C").getByRole("button", { name: "Đánh dấu đã đăng Serum vitamin C" }).click();
+  await page.getByRole("dialog", { name: "Đánh dấu đã đăng" }).getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await expect(keeping.locator("li", { hasText: "Serum vitamin C" })).toContainText("Đúng hạn");
+
+  // Undo from the posting dialog.
+  await keeping.getByRole("button", { name: "Sửa giờ đăng của Serum vitamin C" }).click();
+  await page.getByRole("dialog", { name: "Sửa giờ đăng" }).getByRole("button", { name: "Chuyển về chưa đăng" }).click();
+  await expect(row(page, "Serum vitamin C")).toHaveAttribute("data-urgency", "urgent");
 
   await row(page, "Mặt nạ ngủ").getByRole("button", { name: "Sửa Mặt nạ ngủ" }).click();
   const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
   await edit.getByRole("button", { name: "Gia hạn +7 ngày" }).click();
-  await expect(edit.getByLabel("Ngày hạn chót")).toHaveValue("2026-12-27");
-  await edit.getByLabel("Link video đã đăng").fill("javascript:alert(1)");
-  await edit.getByRole("button", { name: "Lưu" }).click();
-  await expect(edit.getByRole("alert")).toHaveText("Link video phải bắt đầu bằng https://.");
-  await edit.getByLabel("Link video đã đăng").fill("");
-  await edit.getByRole("button", { name: "Lưu" }).click();
+  await expect(edit.getByText("23:59 · Chủ Nhật, 27/12/2026")).toBeVisible();
+  await expect(edit.getByRole("button", { name: /^Chủ Nhật, 27\/12\/2026/ })).toHaveAttribute("aria-pressed", "true");
+  await edit.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(edit).toBeHidden();
   await expect(row(page, "Mặt nạ ngủ")).toContainText("Đã gia hạn");
   await expect(row(page, "Mặt nạ ngủ")).toHaveAttribute("data-urgency", "later");
@@ -112,6 +171,12 @@ test("adding a pasted list, posting, extending and deleting update the board", a
   await dialog.getByRole("button", { name: "Huỷ" }).click();
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/samples\/?$/);
+
+  // Three days after posting the keep window is over and the sample moves to the finished list.
+  await page.clock.fastForward(72 * 3_600_000);
+  const finished = page.locator("details", { hasText: "Đã hoàn tất (1)" });
+  await finished.locator("summary").click();
+  await expect(finished.locator("li", { hasText: "Son kem lì quá hạn" })).toContainText("Đã giữ đủ 3 ngày");
 });
 
 test("the board and its dialogs fit every width without clipping, and axe passes in light and dark", async ({ page }) => {
@@ -122,13 +187,19 @@ test("the board and its dialogs fit every width without clipping, and axe passes
     await expect.poll(() => findClippedElements(page), { message: `board @${viewport.width}` }).toEqual([]);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `no page scroll @${viewport.width}`).toBeLessThanOrEqual(1);
-    for (const height of await page.locator("[data-urgency] [aria-pressed]").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))) {
-      expect(height, `status button touch height @${viewport.width}`).toBeGreaterThanOrEqual(42);
-    }
+    const heights = await page.locator("main li[data-urgency] button, main [aria-pressed]").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(0);
+    for (const height of heights) expect(height, `button touch height @${viewport.width}`).toBeGreaterThanOrEqual(42);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
   await expect.poll(() => findClippedElements(page), { message: "add dialog @390" }).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.getByRole("button", { name: /^Đánh dấu đã đăng/ }).first().click();
+  await expect.poll(() => findClippedElements(page), { message: "posting dialog @320" }).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, "no page scroll with the posting dialog @320").toBeLessThanOrEqual(1);
   await page.keyboard.press("Escape");
 
   for (const theme of ["light", "dark"] as const) {
