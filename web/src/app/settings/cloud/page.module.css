@@ -62,3 +62,27 @@
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
+
+.section {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+}
+
+.full {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.file input {
+  max-width: 260px;
+}

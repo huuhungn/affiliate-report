@@ -29,7 +29,7 @@ export interface Header {
   createdAt: string;
   device: { id: string | null; name: string | null };
   fingerprint?: string;
-  counts: { accounts: number; targets: number; views: number; batches: number; rawRows: number; samples: { todo: number; posted: number; total: number } };
+  counts: { tombstones?: number; accounts: number; targets: number; views: number; batches: number; rawRows: number; samples: { todo: number; posted: number; total: number } };
   peers?: Peers;
 }
 
@@ -37,6 +37,8 @@ export interface AccountLine { t: "account"; code: string; displayName: string; 
 export interface TargetLine { t: "target"; account: string; month: string; value: number; at: number | null }
 export interface PrefLine { t: "pref"; values: Record<string, unknown> }
 export interface ViewLine { t: "view"; id: string; route: SavedViewRoute; name: string; filters: Record<string, unknown>; isDefault: boolean; createdAt: number | null; updatedAt: number | null }
+/** A deletion the legacy database remembers: a sample, an undone import batch or a deleted account. */
+export interface TombstoneLine { t: "tombstone"; kind: "sample" | "import_batch" | "account"; id: string; at: number }
 export interface SampleLine {
   t: "sample";
   id: string;
@@ -80,7 +82,8 @@ export interface UndoDelta {
   items: { key: string; legacy: string | null; fold: string | null; d1: boolean }[];
 }
 
-export interface Summary { t: "summary"; drift: ParserDrift; undoDelta: UndoDelta }
+/** `fingerprint` is the one the database had when the export ended; the header carries the one from its start. */
+export interface Summary { t: "summary"; fingerprint?: string; drift: ParserDrift; undoDelta: UndoDelta }
 
 export interface Payload {
   header: Header;
@@ -89,6 +92,7 @@ export interface Payload {
   pref: PrefLine | null;
   views: ViewLine[];
   samples: SampleLine[];
+  tombstones: TombstoneLine[];
   batches: BatchLine[];
   /** Legacy exports end with the checks only Python can make; a cloud backup has none. */
   summary: Summary | null;
@@ -98,7 +102,7 @@ const bad = (why: string) => new CloudError(`Dữ liệu chuyển không hợp l
 
 /** Reads the NDJSON of `/api/v1/legacy/export` or of a cloud backup; every line must be known and the header first. */
 export function parsePayload(text: string): Payload {
-  const payload: Payload = { header: undefined as unknown as Header, accounts: [], targets: [], pref: null, views: [], samples: [], batches: [], summary: null };
+  const payload: Payload = { header: undefined as unknown as Header, accounts: [], targets: [], pref: null, views: [], samples: [], tombstones: [], batches: [], summary: null };
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let item: { t?: string };
@@ -119,6 +123,7 @@ export function parsePayload(text: string): Payload {
     else if (item.t === "pref") payload.pref = item as PrefLine;
     else if (item.t === "view") payload.views.push(item as ViewLine);
     else if (item.t === "sample") payload.samples.push(item as SampleLine);
+    else if (item.t === "tombstone") payload.tombstones.push(item as TombstoneLine);
     else if (item.t === "batch") payload.batches.push(item as BatchLine);
     else if (item.t === "summary") payload.summary = item as Summary;
     else throw bad(`dòng lạ "${String(item.t)}"`);
@@ -126,10 +131,15 @@ export function parsePayload(text: string): Payload {
   if (!payload.header) throw bad("tệp trống");
   const { counts } = payload.header;
   // A cut export would silently migrate part of the data: every count in the header must match what arrived.
-  if (payload.batches.length !== counts.batches || payload.samples.length !== counts.samples.total || payload.accounts.length !== counts.accounts || payload.targets.length !== counts.targets || payload.views.length !== counts.views) {
+  if (payload.batches.length !== counts.batches || payload.samples.length !== counts.samples.total || payload.accounts.length !== counts.accounts || payload.targets.length !== counts.targets || payload.views.length !== counts.views || payload.tombstones.length !== (counts.tombstones ?? 0)) {
     throw bad("số lượng trong tệp không khớp phần đầu (tệp bị cắt?)");
   }
-  if (payload.header.source === "legacy" && !payload.summary) throw bad("thiếu phần tổng kết (tệp bị cắt?)");
+  if (payload.header.source === "legacy") {
+    if (!payload.summary) throw bad("thiếu phần tổng kết (tệp bị cắt?)");
+    // The header was written before the data was read, the summary after: a different fingerprint means the old database
+    // changed while the export ran, so the payload may lack that change and the freeze would hide it.
+    if (!payload.header.fingerprint || payload.summary.fingerprint !== payload.header.fingerprint) throw bad("dữ liệu cũ đã thay đổi trong lúc đọc, hãy chạy lại bước chuyển dữ liệu");
+  }
   return payload;
 }
 
@@ -150,26 +160,41 @@ export const driftIsZero = (drift: ParserDrift) => drift.versionsDiffer === 0 &&
 // ---- samples ---------------------------------------------------------------------------------------
 
 const clip = (text: string, max: number) => [...text].slice(0, max).join("");
+const length = (text: string) => [...text].length;
+
+export type SampleCut = "productName" | "note" | "videoUrl";
 
 /**
- * A sample as the rules accept it. Nothing is dropped: a link the rules would refuse (not http or https) moves into the
- * note, text over a cap is cut, and every change is listed so the report can show it.
+ * A sample as the rules accept it. A link the rules would refuse (not http or https, or too long to stay a link) moves into
+ * the note; that is listed in `adjusted` and loses nothing. Text over a cap would lose something: it is listed in `cuts` and
+ * only cut when `acceptCut` says the user saw the full text and agreed. The link itself is never cut: one that cannot fit
+ * anywhere keeps the sample `blocked` even then.
  */
-export function sampleFields(line: SampleLine): { fields: Record<string, unknown>; adjusted: string[] } {
+export function sampleFields(line: SampleLine, acceptCut = false): { fields: Record<string, unknown>; adjusted: string[]; cuts: SampleCut[]; blocked: boolean } {
   const adjusted: string[] = [];
+  const cuts: SampleCut[] = [];
   const name = (line.productName ?? "").trim();
-  let productName = clip(name, MAX_NAME_LENGTH);
-  if (productName !== name) adjusted.push("productName");
+  let productName = name;
+  if (length(name) > MAX_NAME_LENGTH) {
+    cuts.push("productName");
+    if (acceptCut) productName = clip(name, MAX_NAME_LENGTH);
+  }
   let note = (line.note ?? "").trim();
   let videoUrl = (line.videoUrl ?? "").trim();
-  if (videoUrl && (!/^https?:\/\//i.test(videoUrl) || [...videoUrl].length > MAX_TEXT_LENGTH)) {
-    note = [note, videoUrl].filter(Boolean).join(" ");
+  if (videoUrl && (!/^https?:\/\//i.test(videoUrl) || length(videoUrl) > MAX_TEXT_LENGTH)) {
+    const link = videoUrl;
     videoUrl = "";
     adjusted.push("videoUrl");
-  }
-  if ([...note].length > MAX_TEXT_LENGTH) {
-    note = clip(note, MAX_TEXT_LENGTH);
-    adjusted.push("note");
+    const room = MAX_TEXT_LENGTH - length(link) - 1; // what is left for the note beside the link
+    if (room < 0) cuts.push("videoUrl");
+    else if (length(note) > room) {
+      cuts.push("note");
+      if (acceptCut) note = clip(note, room);
+    }
+    note = [note, link].filter(Boolean).join(" ");
+  } else if (length(note) > MAX_TEXT_LENGTH) {
+    cuts.push("note");
+    if (acceptCut) note = clip(note, MAX_TEXT_LENGTH);
   }
   if (!productName && line.status !== "deleted") productName = "(không tên)";
   const fields: Record<string, unknown> = {
@@ -183,35 +208,75 @@ export function sampleFields(line: SampleLine): { fields: Record<string, unknown
   };
   if (line.deadlineAt !== null) fields.deadlineAt = line.deadlineAt;
   if (line.createdAt !== null) fields.createdAt = line.createdAt;
-  return { fields, adjusted };
+  return { fields, adjusted, cuts, blocked: cuts.includes("videoUrl") };
 }
 
 export const SAMPLE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Sample tombstones by id: the time the legacy app deleted the sample. */
+export const sampleTombstones = (payload: Pick<Payload, "tombstones">) =>
+  new Map(payload.tombstones.filter((item) => item.kind === "sample").map((item) => [item.id, item.at] as const));
+
+/** Whether a deletion is newer than the sample's own last edit, so the migrated copy is a tombstone. */
+export const deletedAfterEdit = (line: SampleLine, deletedAt: number | undefined) => deletedAt !== undefined && deletedAt >= line.clientUpdatedAt;
+
+export interface SampleCutItem { id: string; account: string; productName: string; note: string; videoUrl: string; fields: SampleCut[]; blocked: boolean }
+
+/** The samples whose text would lose something on the way to the cloud, with their full text for the user to read. */
+export function findCuts(payload: Pick<Payload, "samples" | "tombstones">): SampleCutItem[] {
+  const deleted = sampleTombstones(payload);
+  const found: SampleCutItem[] = [];
+  for (const line of payload.samples) {
+    if (deletedAfterEdit(line, deleted.get(line.id))) continue;
+    const { cuts, blocked } = sampleFields(line);
+    if (cuts.length) found.push({ id: line.id, account: line.account, productName: line.productName ?? "", note: line.note ?? "", videoUrl: line.videoUrl ?? "", fields: cuts, blocked });
+  }
+  return found;
+}
 
 // ---- settings --------------------------------------------------------------------------------------
 
 export interface SettingsPlan {
   writes: [Path, unknown][];
   added: { accounts: number; targets: number; prefs: number; views: number };
+  /** Values the legacy app edited after the cloud's copy: the legacy value replaces it (last edit wins). */
+  updated: { targets: number; prefs: number; views: number };
+  /** One entry per planned change, for the re-read check. */
+  changed: string[];
+  /** Legacy items the cloud cannot hold; they block the freeze. */
   skipped: string[];
+  /** Items where the cloud holds a different value that is newer or as new: kept, listed so nothing differs unseen. */
+  conflicts: string[];
 }
 
+const epoch = (value: unknown) => (typeof value === "string" ? Date.parse(value) || 0 : 0);
+
 /**
- * The settings fields the cloud still lacks, as field writes. Whatever the cloud already holds stays: an account, a target
- * month, a preference or a view with the same route and name is never replaced by the legacy value.
+ * What to write so the cloud settings hold the legacy ones. Per item the later edit wins: a target month compares the legacy
+ * `sync_updated_at` with the cloud `at`, preferences compare `updated_at`, a view (same route and name) compares `updatedAt`.
+ * An equal or newer cloud value is kept and listed. Accounts are never changed: a different name is listed.
  */
-export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "accounts" | "targets" | "pref" | "views">, referencedAccounts: readonly string[], nowMs: number, randomId: () => string): SettingsPlan {
+export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "accounts" | "targets" | "pref" | "views">, referencedAccounts: readonly string[], nowMs: number, randomId: () => string, deletedAccounts: ReadonlySet<string> = new Set()): SettingsPlan {
   const writes: [Path, unknown][] = [];
   const skipped: string[] = [];
+  const conflicts: string[] = [];
+  const changed: string[] = [];
   const added = { accounts: 0, targets: 0, prefs: 0, views: 0 };
-  const known: Record<string, { displayOrder: number }> = { ...(cloud.accounts ?? {}) };
+  const updated = { targets: 0, prefs: 0, views: 0 };
+  const known: Record<string, { displayName?: string; displayOrder: number; active?: boolean }> = { ...(cloud.accounts ?? {}) };
   const addAccount = (code: string, account: { displayName: string; displayOrder: number; active: boolean; createdAt: number }) => {
     known[code] = account;
     writes.push([accountPath(code), account]);
+    changed.push(`account ${code}`);
     added.accounts++;
   };
   for (const line of payload.accounts) {
-    if (known[line.code]) continue;
+    const have = known[line.code];
+    if (have) {
+      const name = line.displayName || line.code;
+      if (have.displayName !== name || have.active !== line.active) conflicts.push(`account ${line.code}: giữ "${have.displayName}"${have.active === false ? " (đã tắt)" : ""}, bản cũ là "${name}"${line.active ? "" : " (đã tắt)"}`);
+      continue;
+    }
     if (!ACCOUNT_CODE_RE.test(line.code)) {
       skipped.push(`account ${line.code}`);
       continue;
@@ -222,8 +287,8 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
     // A batch or sample of an account the list does not name: the account is created so its data is reachable.
     if (!known[code] && ACCOUNT_CODE_RE.test(code)) addAccount(code, { displayName: code, displayOrder: nextOrder(known as never), active: true, createdAt: nowMs });
   }
+  for (const code of deletedAccounts) if (known[code]) conflicts.push(`account ${code}: đã xoá trên máy cũ nhưng còn trên đám mây`);
   for (const line of payload.targets) {
-    if (cloud.targets?.[line.account]?.[line.month]) continue;
     try {
       checkMonth(line.month);
       checkTarget(line.value);
@@ -235,14 +300,27 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
       skipped.push(`target ${line.account} ${line.month}`);
       continue;
     }
-    writes.push([targetPath(line.account, line.month), { value: line.value, at: line.at ?? nowMs }]);
-    added.targets++;
+    const have = cloud.targets?.[line.account]?.[line.month];
+    const at = line.at ?? 0;
+    if (!have) {
+      writes.push([targetPath(line.account, line.month), { value: line.value, at: line.at ?? nowMs }]);
+      added.targets++;
+    } else if (have.value === line.value) continue;
+    else if (at > (have.at ?? 0)) {
+      writes.push([targetPath(line.account, line.month), { value: line.value, at }]);
+      updated.targets++;
+    } else {
+      conflicts.push(`target ${line.account} ${line.month}: giữ ${have.value}, bản cũ là ${line.value}`);
+      continue;
+    }
+    changed.push(`target ${line.account} ${line.month}`);
   }
   if (payload.pref) {
     const have = cloud.prefs ?? {};
-    let any = false;
+    const newer = epoch(payload.pref.values.updated_at) > epoch(have.updated_at);
+    let wrote = false;
     for (const [name, value] of Object.entries(payload.pref.values)) {
-      if (name === "updated_at" || have[name] !== undefined) continue;
+      if (name === "updated_at") continue;
       try {
         if (name === "dashboard_layout") validateLayout(value);
         else if (name === "theme" && !["system", "light", "dark"].includes(value as string)) throw new Error("theme");
@@ -250,16 +328,34 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
         skipped.push(`pref ${name}`);
         continue;
       }
+      if (have[name] === undefined) added.prefs++;
+      else if (sameJson(have[name], value)) continue;
+      else if (newer) updated.prefs++;
+      else {
+        conflicts.push(`pref ${name}: giữ giá trị trên đám mây`);
+        continue;
+      }
       writes.push([prefPath(name), value]);
-      added.prefs++;
-      any = true;
+      changed.push(`pref ${name}`);
+      wrote = true;
     }
-    if (any && have.updated_at === undefined && payload.pref.values.updated_at) writes.push([prefPath("updated_at"), payload.pref.values.updated_at]);
+    if (wrote && payload.pref.values.updated_at && (have.updated_at === undefined || newer)) writes.push([prefPath("updated_at"), payload.pref.values.updated_at]);
   }
   const views = { ...(cloud.views ?? {}) };
   const defaults = new Set(Object.values(views).filter((view) => view.isDefault).map((view) => view.route));
   for (const line of payload.views) {
-    if (Object.values(views).some((view) => view.route === line.route && view.name === line.name)) continue; // the cloud has this view
+    const filters = sanitizeViewFilters(line.route, line.filters ?? {}, false);
+    const match = Object.entries(views).find(([, view]) => view.route === line.route && view.name === line.name);
+    if (match) {
+      const [id, view] = match;
+      if (sameJson(view.filters, filters)) continue;
+      if ((line.updatedAt ?? 0) > (view.updatedAt ?? 0)) {
+        writes.push([viewPath(id), { ...view, filters, updatedAt: line.updatedAt }]);
+        updated.views++;
+        changed.push(`view ${line.name}`);
+      } else conflicts.push(`view ${line.name}: giữ bộ lọc trên đám mây`);
+      continue;
+    }
     if (Object.keys(views).length >= MAX_VIEWS) {
       skipped.push(`view ${line.name}`);
       continue;
@@ -267,13 +363,14 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
     let id = line.id;
     while (views[id]) id = randomId();
     const isDefault = line.isDefault && !defaults.has(line.route);
-    const view = { route: line.route, name: line.name, filters: sanitizeViewFilters(line.route, line.filters ?? {}, false), isDefault, createdAt: line.createdAt ?? nowMs, updatedAt: line.updatedAt ?? nowMs };
+    const view = { route: line.route, name: line.name, filters, isDefault, createdAt: line.createdAt ?? nowMs, updatedAt: line.updatedAt ?? nowMs };
     views[id] = view;
     if (isDefault) defaults.add(line.route);
     writes.push([viewPath(id), view]);
+    changed.push(`view ${line.name}`);
     added.views++;
   }
-  return { writes, added, skipped };
+  return { writes, added, updated, changed, skipped, conflicts };
 }
 
 // ---- comparison ------------------------------------------------------------------------------------
@@ -320,7 +417,6 @@ export function sameJson(a: unknown, b: unknown): boolean {
 export interface OracleResult {
   account: string;
   batches: number;
-  targets: number;
   samples: number;
   currentRows: number;
   months: Record<string, MonthTotals>;
@@ -332,15 +428,37 @@ export interface MigrationReport {
   counts: {
     batches: { exported: number; uploaded: number; alreadyThere: number; repaired: number; blocked: string[] };
     rows: number;
-    samples: { before: { todo: number; posted: number }; after: { todo: number; posted: number; deleted: number }; created: number; updated: number; kept: number; missing: string[]; adjusted: number };
-    settings: SettingsPlan["added"] & { skipped: string[] };
+    samples: {
+      before: { todo: number; posted: number };
+      after: { todo: number; posted: number; deleted: number };
+      created: number;
+      updated: number;
+      kept: number;
+      /** Samples that became deleted because the legacy app had deleted them after their last edit. */
+      deleted: number;
+      missing: string[];
+      /** Links that moved into the note: nothing lost, listed for the user. */
+      adjusted: number;
+      /** "id: field" where the cloud differs from the export although its copy is not newer; blocks. */
+      differences: string[];
+      /** Ids whose cloud copy is newer or deleted, so the cloud version stayed; informational. */
+      keptCloud: string[];
+      /** Samples whose text is over a cap; `accepted` says the user agreed to the cut. */
+      cuts: { id: string; account: string; productName: string; fields: SampleCut[]; accepted: boolean; blocked: boolean }[];
+    };
+    settings: SettingsPlan["added"] & { updated: SettingsPlan["updated"]; skipped: string[]; conflicts: string[] };
   };
   parserDrift: ParserDrift & { acknowledged: boolean };
   engine: {
     batchesChecked: number;
     batchDifferences: { id: string; filename: string; detail: string }[];
     oracle: { account: string; ok: boolean; differences: string[] }[];
+    /** Parts that could not be compared at all (compacted history, no oracle). */
     skipped: string[];
+    /** Batches the user undid in the cloud: not compared, informational. */
+    undone: string[];
+    /** Batches the legacy app undid that the cloud still holds committed; blocks. */
+    tombstoned: string[];
   };
   undoDelta: { total: number; d1: number; unexplained: number; keys: string[] };
   /** Account -> order month -> what the cloud history holds once folded. */
@@ -352,6 +470,13 @@ export function problems(report: MigrationReport): string[] {
   const found: string[] = [];
   if (report.counts.batches.blocked.length) found.push(`${report.counts.batches.blocked.length} lần nhập không tải lên được.`);
   if (report.counts.samples.missing.length) found.push(`${report.counts.samples.missing.length} hàng mẫu chưa có trên đám mây.`);
+  const { cuts, differences } = report.counts.samples;
+  if (cuts.some((cut) => cut.blocked)) found.push(`${cuts.filter((cut) => cut.blocked).length} hàng mẫu có liên kết quá dài để lưu.`);
+  if (cuts.some((cut) => !cut.accepted && !cut.blocked)) found.push(`${cuts.filter((cut) => !cut.accepted && !cut.blocked).length} hàng mẫu có chữ dài hơn giới hạn và chưa được xác nhận cắt bớt.`);
+  if (differences.length) found.push(`${differences.length} chỗ trong hàng mẫu trên đám mây khác dữ liệu đã xuất.`);
+  if (report.counts.settings.skipped.length) found.push(`${report.counts.settings.skipped.length} mục cài đặt không chuyển được.`);
+  if (report.engine.tombstoned.length) found.push(`${report.engine.tombstoned.length} lần nhập đã hoàn tác trên máy cũ vẫn còn trên đám mây. Hãy hoàn tác chúng trên đám mây rồi chuyển lại.`);
+  if (report.source === "legacy" && report.engine.skipped.length) found.push(`${report.engine.skipped.length} phần chưa đối chiếu được với bộ tính cũ.`);
   if (!driftIsZero(report.parserDrift) && !report.parserDrift.acknowledged) found.push("Có khác biệt do bộ đọc dữ liệu mới và chưa được xác nhận.");
   if (report.engine.batchDifferences.length) found.push(`${report.engine.batchDifferences.length} lần nhập trên đám mây khác dữ liệu đã xuất.`);
   const failed = report.engine.oracle.filter((entry) => !entry.ok);

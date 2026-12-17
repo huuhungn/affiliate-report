@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Progress } from "@/components/ui-system";
 import { ApiError, legacyApi } from "@/lib/api";
-import { driftIsZero, parsePayload, peerReasons, type MigrationReport, type Payload } from "@/lib/cloud/migrate-model";
+import { driftIsZero, findCuts, parsePayload, peerReasons, type MigrationReport, type Payload } from "@/lib/cloud/migrate-model";
 import { setDataMode } from "@/lib/data-source";
 import styles from "./page.module.css";
 
@@ -32,12 +32,30 @@ export default function CloudMigrationPage() {
   const [confirmPeers, setConfirmPeers] = useState(false);
   const [acknowledgeDrift, setAcknowledgeDrift] = useState(false);
   const [skipAsk, setSkipAsk] = useState(false);
+  const [acceptTruncation, setAcceptTruncation] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, what: "" });
   const started = useRef<Started | null>(null);
 
   const toCloud = () => {
     setDataMode("cloud");
     window.location.replace("/");
+  };
+
+  /** The signed-in cloud session, opened once; null when the user must sign in first (the screen is already on its way to the login page). */
+  const connect = async (): Promise<Started | null> => {
+    if (started.current) return started.current;
+    const [{ openCloud }, auth, api, { CloudStore, DENIED_MESSAGE }] = await sdk();
+    const cloud = openCloud();
+    const state = await auth.currentUser(cloud);
+    if (state.status !== "ready") {
+      router.replace("/login/");
+      return null;
+    }
+    if ((await auth.checkAccess(cloud, state.user.uid)) !== "ok") throw new Error(DENIED_MESSAGE);
+    const store = new CloudStore(cloud.db, state.user.uid);
+    store.signedIn = () => cloud.auth.currentUser?.uid === state.user.uid;
+    started.current = { store, device: api.deviceIdentity() };
+    return started.current;
   };
 
   useEffect(() => {
@@ -47,15 +65,7 @@ export default function CloudMigrationPage() {
       if (!active) return;
       if (meta?.capabilities.legacy_frozen) return setView({ kind: "frozen" });
       if (!meta?.capabilities.legacy_export) return setView({ kind: "none" });
-      const [{ openCloud }, auth, api, { CloudStore, DENIED_MESSAGE }] = await sdk();
-      const cloud = openCloud();
-      const state = await auth.currentUser(cloud);
-      if (!active) return;
-      if (state.status !== "ready") return router.replace("/login/");
-      if ((await auth.checkAccess(cloud, state.user.uid)) !== "ok") return setView({ kind: "error", message: DENIED_MESSAGE });
-      const store = new CloudStore(cloud.db, state.user.uid);
-      store.signedIn = () => cloud.auth.currentUser?.uid === state.user.uid;
-      started.current = { store, device: api.deviceIdentity() };
+      if (!(await connect()) || !active) return;
       setView({ kind: "loading", text: "Đang sao lưu dữ liệu cũ và đọc lại…" });
       const backup = await legacyApi.backup();
       const payload = parsePayload(await legacyApi.exportText());
@@ -79,6 +89,7 @@ export default function CloudMigrationPage() {
         device: run.device,
         acknowledgeDrift,
         peersConfirmed: confirmPeers,
+        acceptTruncation,
         oracle: (account, lines) => legacyApi.oracle(account, lines.map((line) => JSON.stringify(line)).join("\n")),
         onProgress: (done, total, what) => setProgress({ done, total, what }),
       });
@@ -108,6 +119,7 @@ export default function CloudMigrationPage() {
           <>
             <Alert tone="info" title="Máy này không có dữ liệu cũ cần chuyển." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Dùng đám mây</Button></div>
+            <BackupPanel connect={connect} />
           </>
         ) : null}
 
@@ -115,6 +127,7 @@ export default function CloudMigrationPage() {
           <>
             <Alert tone="success" title="Dữ liệu trên máy này đã được chuyển lên đám mây." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Mở ứng dụng</Button></div>
+            <BackupPanel connect={connect} />
           </>
         ) : null}
 
@@ -126,7 +139,7 @@ export default function CloudMigrationPage() {
           </>
         ) : null}
 
-        {view.kind === "review" ? <Review view={view} state={{ confirmPeers, setConfirmPeers, acknowledgeDrift, setAcknowledgeDrift, skipAsk, setSkipAsk }} onStart={() => void migrate(view.payload)} onSkip={toCloud} /> : null}
+        {view.kind === "review" ? <Review view={view} state={{ confirmPeers, setConfirmPeers, acknowledgeDrift, setAcknowledgeDrift, skipAsk, setSkipAsk, acceptTruncation, setAcceptTruncation }} onStart={() => void migrate(view.payload)} onSkip={toCloud} /> : null}
 
         {view.kind === "running" ? (
           <Progress
@@ -149,6 +162,8 @@ type ReviewState = {
   setAcknowledgeDrift: (value: boolean) => void;
   skipAsk: boolean;
   setSkipAsk: (value: boolean) => void;
+  acceptTruncation: boolean;
+  setAcceptTruncation: (value: boolean) => void;
 };
 
 function Review({ view, state, onStart, onSkip }: { view: Extract<View, { kind: "review" }>; state: ReviewState; onStart: () => void; onSkip: () => void }) {
@@ -157,7 +172,10 @@ function Review({ view, state, onStart, onSkip }: { view: Extract<View, { kind: 
   const reasons = peerReasons(peers);
   const drift = payload.summary?.drift;
   const needsDrift = drift ? !driftIsZero(drift) : false;
-  const ready = (!reasons.length || state.confirmPeers) && (!needsDrift || state.acknowledgeDrift);
+  const cuts = findCuts(payload);
+  const unfit = cuts.filter((cut) => cut.blocked);
+  const longText = cuts.filter((cut) => !cut.blocked);
+  const ready = (!reasons.length || state.confirmPeers) && (!needsDrift || state.acknowledgeDrift) && !unfit.length && (!longText.length || state.acceptTruncation);
   return (
     <>
       <p>Dữ liệu trên máy này sẽ được sao chép lên tài khoản đang đăng nhập. Dữ liệu cũ không bị xoá hay sửa; chỉ sau khi mọi phép đối chiếu đều khớp, máy này mới chuyển sang đám mây.</p>
@@ -194,6 +212,24 @@ function Review({ view, state, onStart, onSkip }: { view: Extract<View, { kind: 
         </Alert>
       ) : null}
 
+      {unfit.length ? (
+        <Alert tone="danger" title={`${integer(unfit.length)} hàng mẫu có liên kết dài quá 500 ký tự`}>
+          <p>Liên kết không được cắt, nên các hàng mẫu này chưa chuyển được. Hãy rút gọn liên kết trong ứng dụng cũ rồi mở lại trang này.</p>
+          <CutList items={unfit} />
+        </Alert>
+      ) : null}
+
+      {longText.length ? (
+        <Alert tone="warning" title={`${integer(longText.length)} hàng mẫu có chữ dài hơn giới hạn của đám mây`}>
+          <p>Ghi chú tối đa 500 ký tự, tên sản phẩm tối đa 200. Nếu đồng ý, phần dư ở cuối bị cắt; liên kết video luôn được giữ nguyên. Nếu chưa đồng ý, các hàng mẫu này không được chuyển và việc chuyển máy sang đám mây sẽ chưa hoàn tất. Nội dung đầy đủ nằm dưới đây, và bản sao lưu trên máy vẫn giữ nguyên.</p>
+          <CutList items={longText} />
+          <label className={styles.check}>
+            <input type="checkbox" checked={state.acceptTruncation} onChange={(event) => state.setAcceptTruncation(event.target.checked)} />
+            <span>Tôi đã xem nội dung đầy đủ và đồng ý cắt phần dư.</span>
+          </label>
+        </Alert>
+      ) : null}
+
       <div className={styles.actions}>
         <Button tone="primary" disabled={!ready} onClick={onStart}>Chuyển dữ liệu lên đám mây</Button>
         <Button tone="quiet" onClick={() => state.setSkipAsk(true)}>Bỏ qua, bắt đầu với đám mây trống</Button>
@@ -222,12 +258,115 @@ function Finished({ view, onOpen, onRetry }: { view: Extract<View, { kind: "fini
         <div><dt>Hàng mẫu đã xoá</dt><dd>{integer(samples.after.deleted)}</dd></div>
         <div><dt>Lần nhập đã đối chiếu</dt><dd>{integer(report.engine.batchesChecked)}</dd></div>
       </dl>
-      {samples.adjusted ? <Alert tone="info" title={`${integer(samples.adjusted)} hàng mẫu được chỉnh nhẹ để vừa giới hạn`}>Liên kết không phải http/https được đưa vào ghi chú; không dữ liệu nào bị bỏ.</Alert> : null}
+      {samples.adjusted ? <Alert tone="info" title={`${integer(samples.adjusted)} hàng mẫu có liên kết được chuyển vào ghi chú`}>Liên kết không phải http/https được đưa nguyên văn vào cuối ghi chú; không ký tự nào bị bỏ.</Alert> : null}
+      {samples.cuts.some((cut) => cut.accepted) ? <Alert tone="info" title={`${integer(samples.cuts.filter((cut) => cut.accepted).length)} hàng mẫu đã bị cắt bớt chữ theo xác nhận`}>Phần dư của ghi chú hoặc tên sản phẩm không có trên đám mây; bản đầy đủ vẫn nằm trong dữ liệu cũ và bản sao lưu trên máy.</Alert> : null}
+      {samples.keptCloud.length ? <Alert tone="info" title={`${integer(samples.keptCloud.length)} hàng mẫu giữ bản trên đám mây`}>Các hàng mẫu này được sửa hoặc xoá trên đám mây sau lần sửa cuối ở máy cũ, nên bản đám mây được giữ.</Alert> : null}
+      {report.counts.settings.conflicts.length ? <Alert tone="info" title={`${integer(report.counts.settings.conflicts.length)} cài đặt giữ giá trị trên đám mây`}>{report.counts.settings.conflicts.slice(0, 20).map((item) => <p key={item}>{item}</p>)}</Alert> : null}
+      {report.engine.undone.length ? <Alert tone="info" title={`${integer(report.engine.undone.length)} lần nhập đã hoàn tác trên đám mây`}>Các lần nhập này không được đối chiếu lại.</Alert> : null}
       {report.undoDelta.total ? <Alert tone="info" title={`${integer(report.undoDelta.d1)} dòng đơn khác kết quả cũ do cách tính hoàn tác mới`}>Cách mới luôn lấy file còn lại mới nhất.</Alert> : null}
       {report.engine.skipped.length ? <Alert tone="info" title="Một số phần không đối chiếu được">{report.engine.skipped.map((item) => <p key={item}>{item}</p>)}</Alert> : null}
       <div className={styles.actions}>
         {switched ? <Button tone="primary" onClick={onOpen}>Mở ứng dụng</Button> : <Button onClick={onRetry}>Chạy lại</Button>}
       </div>
     </>
+  );
+}
+
+function CutList({ items }: { items: ReturnType<typeof findCuts> }) {
+  return (
+    <ul className={styles.list}>
+      {items.slice(0, 20).map((item) => (
+        <li key={item.id}>
+          <details>
+            <summary>{item.productName || "(không tên)"} · {item.account} · {item.fields.map((field) => FIELD_NAMES[field]).join(", ")}</summary>
+            <p className={styles.full}><b>Tên sản phẩm ({[...item.productName].length} ký tự):</b> {item.productName}</p>
+            {item.note ? <p className={styles.full}><b>Ghi chú ({[...item.note].length} ký tự):</b> {item.note}</p> : null}
+            {item.videoUrl ? <p className={styles.full}><b>Liên kết ({[...item.videoUrl].length} ký tự):</b> {item.videoUrl}</p> : null}
+          </details>
+        </li>
+      ))}
+      {items.length > 20 ? <li>… và {integer(items.length - 20)} hàng mẫu khác.</li> : null}
+    </ul>
+  );
+}
+
+const FIELD_NAMES = { productName: "tên sản phẩm", note: "ghi chú", videoUrl: "liên kết" } as const;
+
+/** Saves the cloud data of this account as a file, and restores such a file (merged: a newer cloud value is never overwritten). */
+function BackupPanel({ connect }: { connect: () => Promise<Started | null> }) {
+  const [state, setState] = useState<{ busy: boolean; done?: { tone: "success" | "danger" | "info"; title: string; text?: string[] } }>({ busy: false });
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+
+  async function run(work: () => Promise<{ tone: "success" | "danger" | "info"; title: string; text?: string[] } | null>) {
+    setState({ busy: true });
+    try {
+      setState({ busy: false, done: (await work()) ?? undefined });
+    } catch (reason) {
+      setState({ busy: false, done: { tone: "danger", title: "Chưa xong", text: [message(reason)] } });
+    }
+  }
+
+  const download = () =>
+    run(async () => {
+      const session = await connect();
+      if (!session) return null;
+      const { cloudBackup } = (await sdk())[4];
+      const text = await cloudBackup(session.store, { appVersion: "web", device: session.device });
+      const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `affiliate-report-backup-${new Date().toISOString().slice(0, 10)}.ndjson`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return { tone: "success", title: "Đã tải bản sao lưu", text: ["Tệp chứa toàn bộ lần nhập, hàng mẫu và cài đặt đang có trên đám mây."] };
+    });
+
+  const restore = () =>
+    run(async () => {
+      if (!file) return null;
+      const payload = parsePayload(file.text);
+      if (payload.header.source !== "cloud") throw new Error("Đây không phải tệp sao lưu từ đám mây. Dữ liệu từ máy cũ được chuyển ở bước chuyển dữ liệu.");
+      const session = await connect();
+      if (!session) return null;
+      const { restoreBackup } = (await sdk())[4];
+      const { report, problems } = await restoreBackup(session.store, file.text, { device: session.device });
+      if (problems.length) return { tone: "danger", title: "Khôi phục xong nhưng có chỗ chưa khớp", text: problems };
+      const samples = report.counts.samples;
+      return {
+        tone: "success",
+        title: "Đã khôi phục và đối chiếu khớp",
+        text: [`${integer(report.counts.batches.exported)} lần nhập · hàng mẫu cần làm ${integer(samples.after.todo)}, đã đăng ${integer(samples.after.posted)}, đã xoá ${integer(samples.after.deleted)}.`],
+      };
+    });
+
+  return (
+    <section className={styles.section} aria-labelledby="backup-title">
+      <h2 id="backup-title">Sao lưu và khôi phục</h2>
+      <p>Tải toàn bộ dữ liệu trên đám mây của tài khoản này thành một tệp, hoặc nạp lại một tệp như vậy. Khôi phục chỉ gộp thêm: giá trị mới hơn đang có trên đám mây được giữ nguyên.</p>
+      <div className={styles.actions}>
+        <Button tone="primary" loading={state.busy} onClick={() => void download()}>Tải bản sao lưu</Button>
+        <label className={styles.file}>
+          <span>Chọn tệp sao lưu</span>
+          <input
+            type="file"
+            accept=".ndjson,.json,.txt"
+            disabled={state.busy}
+            onChange={(event) => {
+              const picked = event.target.files?.[0];
+              if (picked) void picked.text().then((text) => setFile({ name: picked.name, text }));
+              event.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {file ? (
+        <Alert tone="warning" title={`Khôi phục từ ${file.name}?`} actions={<Button loading={state.busy} onClick={() => void restore()}>Khôi phục</Button>}>
+          Dữ liệu trong tệp được thêm vào tài khoản đang đăng nhập; phần trùng được bỏ qua.
+        </Alert>
+      ) : null}
+      {state.done ? <Alert tone={state.done.tone} title={state.done.title}>{state.done.text?.map((item) => <p key={item}>{item}</p>)}</Alert> : null}
+    </section>
   );
 }

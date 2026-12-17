@@ -9,7 +9,7 @@ import { Timestamp, getDocFromServer, serverTimestamp } from "firebase/firestore
 import test from "node:test";
 import { adminList, client, device, mod, resetEmulators, stop } from "./harness.mjs";
 
-const { runMigration, restoreBackup, cloudBackup } = mod.migrate;
+const { runMigration, restoreBackup, cloudBackup, reportDoc } = mod.migrate;
 const { parsePayload } = mod.model;
 const { createBatch, setWhole } = await import("../src/lib/cloud/write.ts");
 
@@ -46,6 +46,18 @@ async function state(c) {
   }
   return { batches, chunks: (await adminList(`users/${c.uid}/chunks`)).length, samples: (await adminList(`users/${c.uid}/samples`)).sort() };
 }
+
+const linesOf = (tag) => textOf(tag).split("\n").filter(Boolean).map((raw) => JSON.parse(raw));
+const asText = (lines) => lines.map((line) => JSON.stringify(line)).join("\n");
+/** The payload of a fixture with its header counts kept in step with the lines a test adds. */
+const withLines = (tag, change) => {
+  const lines = linesOf(tag);
+  change(lines);
+  const header = lines[0];
+  header.counts.tombstones = lines.filter((line) => line.t === "tombstone").length;
+  header.counts.samples.total = lines.filter((line) => line.t === "sample").length;
+  return asText(lines);
+};
 
 const stepsOf = async (text) => {
   const c = await open();
@@ -101,7 +113,7 @@ for (const tag of tags) {
     assert.equal(report.counts.batches.uploaded, 0);
     assert.equal(report.counts.batches.alreadyThere, report.counts.batches.exported);
     assert.equal(report.counts.samples.created + report.counts.samples.updated, 0);
-    assert.deepEqual(report.counts.settings, { accounts: 0, targets: 0, prefs: 0, views: 0, skipped: [] });
+    assert.deepEqual(report.counts.settings, { accounts: 0, targets: 0, prefs: 0, views: 0, updated: { targets: 0, prefs: 0, views: 0 }, skipped: [], conflicts: [] });
     assert.deepEqual(await state(c), before);
     await stop(c);
   });
@@ -173,18 +185,132 @@ test("a newer sample replaces the cloud copy, an older one and a deleted one do 
   await stop(c);
 });
 
-test("settings only fill what the cloud lacks", async () => {
+test("settings follow the later edit and list what the cloud keeps", async () => {
   const c = await open();
   const payload = parsePayload(textOf("v2.9.1"));
   const [account] = payload.accounts;
-  const [target] = payload.targets;
-  await setWhole(c.store.refs.settings, { schema: 1, accounts: { [account.code]: { displayName: "Kept name", displayOrder: 9, active: true, createdAt: 1 } }, targets: { [target.account]: { [target.month]: { value: 7, at: 1 } } }, prefs: {}, views: {} });
-  const { problems } = await migrate(c, textOf("v2.9.1"));
+  const [target, other] = payload.targets;
+  assert.ok(other, "the fixture has two target months");
+  await setWhole(c.store.refs.settings, {
+    schema: 1,
+    accounts: { [account.code]: { displayName: "Kept name", displayOrder: 9, active: true, createdAt: 1 } },
+    targets: { [target.account]: { [target.month]: { value: 7, at: 1 }, ...(other.account === target.account ? { [other.month]: { value: 8, at: 9e12 } } : {}) } },
+    prefs: {},
+    views: {},
+  });
+  const text = withLines("v2.9.1", (lines) => {
+    lines.filter((line) => line.t === "target").forEach((line) => (line.at = 5000)); // edited in the old app after the cloud's first copy
+  });
+  const { report, problems } = await migrate(c, text);
   assert.deepEqual(problems, []);
   const settings = (await getDocFromServer(c.store.refs.settings)).data();
-  assert.equal(settings.accounts[account.code].displayName, "Kept name");
-  assert.equal(settings.targets[target.account][target.month].value, 7);
+  assert.equal(settings.accounts[account.code].displayName, "Kept name", "accounts are never replaced");
+  assert.ok(report.counts.settings.conflicts.some((item) => item.startsWith(`account ${account.code}`)), "and the difference is listed");
+  assert.equal(settings.targets[target.account][target.month].value, target.value, "the old edit is newer than the cloud's copy");
+  assert.ok(report.counts.settings.updated.targets >= 1);
+  if (other.account === target.account) {
+    assert.equal(settings.targets[other.account][other.month].value, 8, "a newer cloud edit stays");
+    assert.ok(report.counts.settings.conflicts.some((item) => item.startsWith(`target ${other.account} ${other.month}`)));
+  }
   await stop(c);
+});
+
+test("a rerun after a partial run still brings over what the old app changed in between", async () => {
+  const c = await open();
+  const first = parsePayload(textOf("v2.9.1"));
+  const target = first.targets[0];
+  await migrate(c, textOf("v2.9.1"));
+  const changed = withLines("v2.9.1", (lines) => {
+    const line = lines.find((item) => item.t === "target" && item.account === target.account && item.month === target.month);
+    line.value += 11;
+    line.at = 9e12;
+  });
+  const { report, problems } = await migrate(c, changed);
+  assert.deepEqual(problems, []);
+  assert.equal(report.counts.settings.updated.targets, 1);
+  assert.equal((await getDocFromServer(c.store.refs.settings)).data().targets[target.account][target.month].value, target.value + 11);
+  await stop(c);
+});
+
+test("a sample deleted in the old app is deleted in the cloud, unless the cloud copy is newer", async () => {
+  const c = await open();
+  const payload = parsePayload(textOf("v2.9.1"));
+  const [first, second, third] = payload.samples;
+  const ghost = "99999999-9999-4999-8999-999999999999"; // a sample whose row is gone: only its tombstone remains
+  const text = withLines("v2.9.1", (lines) => {
+    lines.push({ t: "tombstone", kind: "sample", id: first.id, at: first.clientUpdatedAt + 10 });
+    lines.push({ t: "tombstone", kind: "sample", id: ghost, at: 1234 });
+    lines.push({ t: "tombstone", kind: "sample", id: second.id, at: second.clientUpdatedAt - 10 }); // an edit after the deletion: the sample is alive
+  });
+  await setWhole(c.store.refs.sample(third.id), { schema: 1, account: third.account, productName: "cloud edit", status: "todo", clientUpdatedAt: Timestamp.fromMillis(third.clientUpdatedAt + 99), updatedAt: serverTimestamp() });
+  const { report, problems } = await migrate(c, text);
+  assert.deepEqual(problems, []);
+  assert.equal((await getDocFromServer(c.store.refs.sample(first.id))).data().status, "deleted");
+  const stored = (await getDocFromServer(c.store.refs.sample(ghost))).data();
+  assert.deepEqual([stored.status, stored.account, stored.clientUpdatedAt.toMillis()], ["deleted", "ALL", 1234]);
+  assert.notEqual((await getDocFromServer(c.store.refs.sample(second.id))).data().status, "deleted");
+  assert.deepEqual(report.counts.samples.keptCloud, [third.id], "the newer cloud copy stayed and is listed");
+  assert.equal(report.counts.samples.deleted, 2);
+  assert.equal(report.counts.samples.after.deleted, 2);
+  await stop(c);
+});
+
+test("a tombstoned import batch that the cloud still holds blocks the freeze", async () => {
+  const c = await open();
+  const payload = parsePayload(textOf("v2.9.1"));
+  await migrate(c, textOf("v2.9.1"));
+  const [kept] = payload.batches;
+  const text = withLines("v2.9.1", (lines) => lines.push({ t: "tombstone", kind: "import_batch", id: kept.id, at: 1 }));
+  const { report, problems } = await migrate(c, text);
+  assert.deepEqual(report.engine.tombstoned, [kept.filename]);
+  assert.equal(problems.length, 1);
+  await stop(c);
+});
+
+test("a note over its cap is listed in full and only cut after the user agreed; the link is never cut", async () => {
+  const c = await open();
+  const payload = parsePayload(textOf("v2.9.1"));
+  const [target] = payload.samples;
+  const link = "ftp://files.example.test/clip.mp4";
+  const text = withLines("v2.9.1", (lines) => {
+    const line = lines.find((item) => item.t === "sample" && item.id === target.id);
+    Object.assign(line, { note: "n".repeat(700), videoUrl: link });
+  });
+  const refused = await migrate(c, text);
+  assert.equal(refused.report.counts.samples.cuts.length, 1);
+  assert.equal(refused.report.counts.samples.cuts[0].accepted, false);
+  assert.ok(refused.problems.some((item) => /cắt bớt/.test(item)));
+  assert.equal((await getDocFromServer(c.store.refs.sample(target.id))).exists(), false, "nothing of it was written without consent");
+  const agreed = await migrate(c, text, { acceptTruncation: true });
+  assert.deepEqual(agreed.problems, []);
+  const stored = (await getDocFromServer(c.store.refs.sample(target.id))).data();
+  assert.equal(stored.note.length, 500);
+  assert.ok(stored.note.endsWith(` ${link}`));
+  assert.equal(stored.videoUrl ?? null, null);
+  assert.equal(agreed.report.counts.samples.cuts[0].accepted, true);
+  await stop(c);
+});
+
+test("a sample the cloud holds differently without being newer is a verification difference", async () => {
+  const c = await open();
+  const [target] = parsePayload(textOf("v2.9.1")).samples;
+  await setWhole(c.store.refs.sample(target.id), { schema: 1, account: target.account, productName: "x", note: "someone else wrote this", status: "todo", clientUpdatedAt: Timestamp.fromMillis(target.clientUpdatedAt), updatedAt: serverTimestamp() });
+  const { report, problems } = await migrate(c, textOf("v2.9.1"));
+  assert.ok(report.counts.samples.differences.some((item) => item.startsWith(`${target.id}: `)));
+  assert.ok(problems.some((item) => /hàng mẫu/.test(item)));
+  await stop(c);
+});
+
+test("the stored report stays small however long its lists are", () => {
+  const report = {
+    source: "legacy",
+    counts: { batches: { exported: 0, uploaded: 0, alreadyThere: 0, repaired: 0, blocked: Array(4000).fill("b".repeat(900)) }, rows: 0, samples: { before: { todo: 0, posted: 0 }, after: { todo: 0, posted: 0, deleted: 0 }, created: 0, updated: 0, kept: 0, deleted: 0, missing: Array(4000).fill("m"), adjusted: 0, differences: Array(4000).fill("d"), keptCloud: [], cuts: [] }, settings: { accounts: 0, targets: 0, prefs: 0, views: 0, updated: { targets: 0, prefs: 0, views: 0 }, skipped: Array(4000).fill("s"), conflicts: Array(4000).fill("c") } },
+    parserDrift: { versionsChecked: 0, versionsDiffer: 0, keysDiffer: 0, keyChanged: 0, orphanVersions: 0, acknowledged: false },
+    engine: { batchesChecked: 0, batchDifferences: [], oracle: [], skipped: Array(4000).fill("k"), undone: Array(4000).fill("u"), tombstoned: [] },
+    undoDelta: { total: 0, d1: 0, unexplained: 0, keys: Array(4000).fill("k") },
+    totals: {},
+  };
+  assert.ok(JSON.stringify(reportDoc(report, Array(4000).fill("p"))).length < 20000);
 });
 
 test("peers and parser drift stop the migration until the user confirms", async () => {
@@ -202,20 +328,36 @@ test("peers and parser drift stop the migration until the user confirms", async 
   await stop(c);
 });
 
-test("a backup written from the cloud restores into an empty user", async () => {
+test("a backup written from the cloud restores into an empty user with the same totals and sample counts", async () => {
   const c = await open();
-  await migrate(c, textOf("v2.9.1"));
-  const backup = await cloudBackup(c.store, { appVersion: "test", device, fresh: true });
-  const original = await state(c);
+  const original = await migrate(c, textOf("v2.9.1"));
+  const backup = await cloudBackup(c.store, { appVersion: "test", device });
+  const before = await state(c);
   await stop(c);
   const empty = await open();
   const { problems, report } = await restoreBackup(empty.store, backup, { device, oracle });
   assert.deepEqual(problems, []);
   const restored = await state(empty);
-  assert.deepEqual(Object.keys(restored.batches).sort(), Object.keys(original.batches).sort());
-  assert.deepEqual(restored.samples, original.samples);
+  assert.deepEqual(Object.keys(restored.batches).sort(), Object.keys(before.batches).sort());
+  assert.deepEqual(restored.samples, before.samples);
   assert.equal(report.counts.samples.missing.length, 0);
+  assert.deepEqual(report.totals, original.report.totals, "every account and month adds up to the same figures");
+  assert.deepEqual(report.counts.samples.after, original.report.counts.samples.after, "open, posted and deleted samples are the same");
+  assert.ok(report.counts.samples.after.todo + report.counts.samples.after.posted > 0);
   await stop(empty);
+});
+
+test("a backup refuses to be written when a committed batch lost its data or the server can not be reached", async () => {
+  const c = await open();
+  await migrate(c, textOf("v2.9.1"));
+  const [chunk] = await adminList(`users/${c.uid}/chunks`);
+  const wipe = createBatch(c.store.db);
+  wipe.delete(c.store.refs.chunk(chunk));
+  await wipe.commit();
+  await stop(c);
+  const again = await client(`migrate-backup-${++counter}`);
+  await assert.rejects(cloudBackup(again.store, { appVersion: "test", device }), /thiếu dữ liệu/);
+  await stop(again);
 });
 
 test("verification flags a cloud batch that differs from the export, and the next run repairs a batch whose chunks vanished", async () => {

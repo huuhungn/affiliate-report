@@ -8,7 +8,8 @@ docs/FIRESTORE-ARCHITECTURE.md ("Migration of existing SQLite data") is the desi
   rebuild of this database would produce today, and the parser-drift count says how far that is from what is stored.
 - `replay_oracle`: replays a set of cloud batches into a temporary SQLite database with "remaining files" semantics
   (each batch imported oldest first, the way `db.import_rows` would) so the TypeScript engine can be compared to it.
-- `freeze` / `is_frozen`: after a verified migration the file stays on disk but refuses writes.
+- `freeze` / `is_frozen`: after a verified migration the file stays on disk but refuses writes (`db.py` enforces it in the
+  engine; `freeze` takes the write lock so a write can not slip in between the check and the marker).
 
 Everything here goes away at the legacy cutoff (2027-06-30), together with the endpoints that call it.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import tempfile
 from collections import defaultdict
@@ -25,9 +27,11 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from sqlalchemy import exists, func, select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import OperationalError
 
 from .db import (
+    FROZEN_NAME,
     accounts,
     device_identity,
     get_engine,
@@ -53,8 +57,7 @@ LOCAL_PRINCIPAL = "local:local-owner"
 PAIRED_PHONE_LABEL = "Điện thoại đã ghép cặp"
 RECENT_DAYS = 90
 MAX_DELTA_ITEMS = 500
-FROZEN_NAME = "legacy-frozen.json"
-MAX_ORACLE_BYTES = 256 * 1024 * 1024
+MAX_ORACLE_BYTES = 64 * 1024 * 1024
 
 ORDER_COLUMNS = (
     "business_key", "h", "order_id", "sku_id", "product_id", "product_name", "shop_id", "shop_name", "content_type",
@@ -143,31 +146,45 @@ def backup_before_migration(engine: Engine) -> dict[str, Any]:
     return {"path": str(target), "bytes": target.stat().st_size}
 
 
-def fingerprint(engine: Engine) -> str:
-    """Hash of everything the migration carries except the raw rows (a batch is identified by its sha)."""
+def fingerprint(conn: Connection) -> str:
+    """Hash of everything the migration carries except the raw rows (a batch is identified by its sha), read on the
+    caller's connection so it belongs to the same moment as the reads around it."""
     digest = hashlib.sha256()
-    with engine.connect() as conn:
-        for table, order in (
-            (accounts, accounts.c.code),
-            (monthly_targets, monthly_targets.c.id),
-            (import_batches, import_batches.c.id),
-            (sample_tasks, sample_tasks.c.id),
-            (user_ui_preferences, user_ui_preferences.c.principal_key),
-            (saved_report_views, saved_report_views.c.id),
-        ):
-            digest.update(table.name.encode())
-            for row in conn.execute(select(table).order_by(order)).mappings():
-                digest.update(json.dumps(dict(row), default=str, sort_keys=True, ensure_ascii=False).encode())
+    for table, order in (
+        (accounts, accounts.c.code),
+        (monthly_targets, monthly_targets.c.id),
+        (import_batches, import_batches.c.id),
+        (sample_tasks, sample_tasks.c.id),
+        (user_ui_preferences, user_ui_preferences.c.principal_key),
+        (saved_report_views, saved_report_views.c.id),
+        (sync_tombstones, sync_tombstones.c.id),
+    ):
+        digest.update(table.name.encode())
+        for row in conn.execute(select(table).order_by(order)).mappings():
+            digest.update(json.dumps(dict(row), default=str, sort_keys=True, ensure_ascii=False).encode())
     return digest.hexdigest()
 
 
 def freeze(engine: Engine, expected_fingerprint: str) -> dict[str, Any]:
-    """Marks the database read-only for good. Refused when it changed since the export the caller verified."""
-    if fingerprint(engine) != expected_fingerprint:
-        raise ValueError("Dữ liệu trên máy đã thay đổi trong lúc chuyển lên đám mây. Hãy chạy lại bước chuyển dữ liệu.")
+    """Marks the database read-only for good. Refused when it changed since the export the caller verified.
+
+    The check and the marker happen under SQLite's write lock (`BEGIN IMMEDIATE`): a writer is either finished before the
+    fingerprint is read, or waits and is refused by the engine once the marker exists."""
     marker = _data_dir(engine) / FROZEN_NAME
-    if not marker.exists():
-        marker.write_text(json.dumps({"frozenAt": datetime.now(UTC).isoformat(), "appVersion": APP_VERSION, "fingerprint": expected_fingerprint}), encoding="utf-8")
+    with engine.connect() as conn:
+        try:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        except OperationalError as exc:
+            raise ValueError("Dữ liệu trên máy đang được ghi. Hãy thử lại sau vài giây.") from exc
+        try:
+            if fingerprint(conn) != expected_fingerprint:
+                raise ValueError("Dữ liệu trên máy đã thay đổi trong lúc chuyển lên đám mây. Hãy chạy lại bước chuyển dữ liệu.")
+            if not marker.exists():
+                scratch = marker.with_suffix(".tmp")
+                scratch.write_text(json.dumps({"frozenAt": datetime.now(UTC).isoformat(), "appVersion": APP_VERSION, "fingerprint": expected_fingerprint}), encoding="utf-8")
+                os.replace(scratch, marker)
+        finally:
+            conn.rollback()
     return {"frozen": True}
 
 
@@ -201,14 +218,24 @@ def _peer_evidence(conn, own_device: str | None, pairing_enabled: bool) -> dict[
 
 def _batch_plan(conn) -> list[dict[str, Any]]:
     """Every batch with its migration time: whole seconds from the legacy clock, plus the rank among batches of the
-    same second so two imports of one second keep the order they had (the fold sorts by `order`)."""
+    same second so two imports of one second keep the order they had (the fold sorts by `order`).
+
+    The order is the one that produced the legacy "current" rows: `source_created_at` (`created_at` without it) at full
+    precision, as `SyncService._rebuild_versions` replays it. Within one instant that rebuild breaks ties by `sync_id`;
+    a database that never received a sync package was only ever imported one batch after another, so there the row id
+    (the order the imports ran in) is the tie-break."""
     rows = conn.execute(select(import_batches).order_by(import_batches.c.id)).mappings().all()
-    stamped = sorted(
-        ((_ms(row["source_created_at"] or row["created_at"]) or 0) // 1000, row["id"], row) for row in rows
-    )
+    rebuilt = bool(conn.execute(select(exists().where(sync_history.c.direction == "import"))).scalar())
+
+    def moment(row) -> float:
+        parsed = _parse_datetime(row["source_created_at"] or row["created_at"])
+        return parsed.timestamp() if parsed else 0.0
+
+    stamped = sorted(((moment(row), (row["sync_id"] or "") if rebuilt else "", row["id"], row) for row in rows), key=lambda item: item[:3])
     plan: list[dict[str, Any]] = []
     previous, rank = None, 0
-    for seconds, _, row in stamped:
+    for instant, _, _, row in stamped:
+        seconds = int(instant)
         rank = rank + 1 if seconds == previous else 0
         previous = seconds
         plan.append({"row": row, "importedAt": seconds * 1000, "order": seconds * 1000 + min(rank, 999)})
@@ -230,6 +257,10 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
             for row in conn.execute(select(order_line_versions.c.batch_id, order_line_versions.c.business_key, order_line_versions.c.normalized_hash)).mappings()
         }
         undone_any = bool(conn.execute(select(exists().where(sync_tombstones.c.entity_type == "import_batch"))).scalar())
+        tombstones = conn.execute(
+            select(sync_tombstones).where(sync_tombstones.c.entity_type.in_(("sample", "import_batch", "account"))).order_by(sync_tombstones.c.id)
+        ).mappings().all()
+        start_fingerprint = fingerprint(conn)
         sample_rows = [exported_sample(row) for row in conn.execute(select(sample_tasks).order_by(sample_tasks.c.id)).mappings()]
         statuses = defaultdict(int)
         for sample in sample_rows:
@@ -247,9 +278,9 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
             "appVersion": APP_VERSION,
             "createdAt": datetime.now(UTC).isoformat(),
             "device": {"id": own_device, "name": device["device_name"] if device else None},
-            "fingerprint": fingerprint(engine),
+            "fingerprint": start_fingerprint,
             "counts": {
-                "accounts": len(account_rows), "targets": len(target_rows), "views": len(views), "batches": len(plan),
+                "tombstones": len(tombstones), "accounts": len(account_rows), "targets": len(target_rows), "views": len(views), "batches": len(plan),
                 "rawRows": raw_count, "samples": {"todo": statuses["todo"], "posted": statuses["posted"], "total": len(sample_rows)},
             },
             "peers": _peer_evidence(conn, own_device, pairing_enabled),
@@ -272,22 +303,31 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
             yield {"t": "view", "id": str(row["id"]), "route": row["route"], "name": row["name"],
                    "filters": json.loads(filters) if isinstance(filters, str) else filters,
                    "isDefault": bool(row["is_default"]), "createdAt": _ms(row["created_at"]), "updatedAt": _ms(row["updated_at"])}
-        # A stamp written while this clock ran ahead is pulled back, as sync does (the rules refuse more than a day ahead).
+        # A stamp written while this clock ran ahead (the rules refuse more than a day ahead) falls back to the sample's
+        # creation time, never to "now": a fixed value keeps a rerun from overwriting what was edited on the cloud since.
         ceiling = int((datetime.now(UTC) + SAMPLE_CLOCK_SLACK).timestamp() * 1000)
-        now_ms = int(datetime.now(UTC).timestamp() * 1000)
         for sample in sample_rows:
-            updated = _ms(sample["updated_at"]) or now_ms
+            created = _ms(sample["created_at"])
+            updated = _ms(sample["updated_at"]) or created or 0
+            if updated > ceiling:
+                updated = created if created is not None and created <= ceiling else 0
             yield {
                 "t": "sample", "id": sample["sync_id"], "account": sample["account"], "productName": sample["product_name"],
                 "deadlineAt": _ms(sample["deadline_at"]), "status": sample["status"], "extended": sample["extended"],
                 "videoUrl": sample["video_url"], "note": sample["note"], "postedAt": _ms(sample["posted_at"]),
-                "createdAt": _ms(sample["created_at"]), "clientUpdatedAt": now_ms if updated > ceiling else updated,
+                "createdAt": created, "clientUpdatedAt": updated,
             }
+        for row in tombstones:
+            yield {"t": "tombstone", "kind": row["entity_type"], "id": row["entity_key"], "at": _ms(row["deleted_at"]) or 0}
 
         drift = {"versionsChecked": 0, "versionsDiffer": 0, "keysDiffer": set(), "keyChanged": 0, "orphanVersions": 0}
         last: dict[str, tuple[str, int]] = {}  # business key -> (hash, index of the batch of its newest occurrence)
         position = {}
         seen_versions: set[tuple[int, str]] = set()
+        # The legacy current version of a key, normalized by today's parser: a difference that is only parser drift is
+        # already counted in `drift` and must not read as an undo difference as well.
+        wanted = {(batch_id, key) for key, (_, batch_id) in current.items()}
+        renormalized: dict[tuple[int, str], str] = {}
         for index, item in enumerate(plan):
             batch = item["row"]
             position[batch["id"]] = index
@@ -304,6 +344,8 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
                     if version_hash != row["h"]:
                         drift["versionsDiffer"] += 1
                         drift["keysDiffer"].add(row["business_key"])
+                if (batch["id"], raw["business_key"]) in wanted:
+                    renormalized.setdefault((batch["id"], raw["business_key"]), row["h"])
                 last[row["business_key"]] = (row["h"], index)
                 rows.append(row)
             yield {
@@ -318,6 +360,7 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
         for key in sorted(set(current) | set(last)):
             legacy_hash, legacy_batch = current.get(key, (None, None))
             fold_hash, fold_index = last.get(key, (None, None))
+            legacy_hash = renormalized.get((legacy_batch, key), legacy_hash)
             if legacy_hash == fold_hash:
                 continue
             # The D1 pattern: some batch was undone (its tombstone exists) and either the legacy current version sits in an older
@@ -327,6 +370,8 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
             delta.append({"key": key, "legacy": legacy_hash and legacy_hash[:12], "fold": fold_hash and fold_hash[:12], "d1": d1})
         yield {
             "t": "summary",
+            # Taken on the same connection after the last read: it differs from the header's when a write landed meanwhile.
+            "fingerprint": fingerprint(conn),
             "drift": {**drift, "keysDiffer": len(drift["keysDiffer"])},
             "undoDelta": {"total": len(delta), "d1": sum(1 for item in delta if item["d1"]), "unexplained": sum(1 for item in delta if not item["d1"]), "items": delta[:MAX_DELTA_ITEMS]},
         }
@@ -373,10 +418,6 @@ def replay_oracle(account: str, lines: list[dict[str, Any]]) -> dict[str, Any]:
                         }
                         version_id = conn.execute(order_line_versions.insert().values(**values)).inserted_primary_key[0]
                         versions[row["business_key"]] = (version_id, row["h"], values["version"])
-                for target in (line for line in lines if line["t"] == "target"):
-                    conn.execute(monthly_targets.insert().values(
-                        account=account, month=datetime.fromisoformat(target["month"] + "-01").date(), daily_target_commission=target["value"],
-                    ))
                 for sample in (line for line in lines if line["t"] == "sample"):
                     conn.execute(sample_tasks.insert().values(
                         sync_id=sample["id"], account=account, product_name="x", status=sample["status"],
@@ -384,7 +425,6 @@ def replay_oracle(account: str, lines: list[dict[str, Any]]) -> dict[str, Any]:
                     ))
             with engine.connect() as conn:
                 current = conn.execute(select(order_line_versions).where(order_line_versions.c.is_current.is_(True))).mappings().all()
-                targets = conn.execute(select(func.count()).select_from(monthly_targets)).scalar_one()
                 samples = conn.execute(select(func.count()).select_from(sample_tasks)).scalar_one()
                 batch_count = conn.execute(select(func.count()).select_from(import_batches)).scalar_one()
             months: dict[str, dict[str, int]] = {}
@@ -398,7 +438,7 @@ def replay_oracle(account: str, lines: list[dict[str, Any]]) -> dict[str, Any]:
             frame = overview(engine, [account])
             items = [{key: _plain(value) for key, value in item.items()} for item in frame.to_dict(orient="records")]
             return {
-                "account": account, "batches": batch_count, "targets": targets, "samples": samples,
+                "account": account, "batches": batch_count, "samples": samples,
                 "currentRows": len(current), "months": months, "overview": items,
             }
         finally:

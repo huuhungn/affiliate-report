@@ -47,7 +47,7 @@ from .accounts import (
 from .auth import AuthService, AuthSettings, Principal, is_loopback_host
 from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
-from .db import ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
+from .db import LegacyFrozenError, ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
 from .imports import ImportChangedError, import_changes, order_line_history, undo_import, undo_preview
 from .kpi_definitions import KPI_HELP
 from .legacy_migration import (
@@ -669,6 +669,10 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     app.state.sync_export_lock = threading.Lock()
     app.state.sync_export_tokens = {}
     _sweep_sync_export_spool(app.state.engine)
+
+    @app.exception_handler(LegacyFrozenError)
+    async def frozen_write_refused(_: Request, exc: LegacyFrozenError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=423)
 
     @app.middleware("http")
     async def refuse_writes_when_frozen(request: Request, call_next):
@@ -1783,28 +1787,37 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > MAX_ORACLE_BYTES:
             raise HTTPException(status_code=413, detail="Dữ liệu đối chiếu quá lớn.")
-        body = bytearray()
-        async for part in request.stream():
-            body.extend(part)
-            if len(body) > MAX_ORACLE_BYTES:
-                raise HTTPException(status_code=413, detail="Dữ liệu đối chiếu quá lớn.")
+        # Parsed as it arrives: only the decoded lines stay in memory, never a second copy of the whole text.
+        lines: list[dict[str, Any]] = []
+        pending = bytearray()
+        received = 0
         try:
-            lines = [json.loads(line) for line in bytes(body).decode("utf-8").splitlines() if line.strip()]
+            async for part in request.stream():
+                received += len(part)
+                if received > MAX_ORACLE_BYTES:
+                    raise HTTPException(status_code=413, detail="Dữ liệu đối chiếu quá lớn.")
+                pending.extend(part)
+                while (end := pending.find(b"\n")) >= 0:
+                    text = bytes(pending[:end]).strip()
+                    del pending[: end + 1]
+                    if text:
+                        lines.append(json.loads(text))
+            if pending.strip():
+                lines.append(json.loads(bytes(pending)))
             return await run_in_threadpool(replay_oracle, account, lines)
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=f"Dữ liệu đối chiếu không hợp lệ: {exc}") from exc
 
     @app.post("/api/v1/legacy/freeze")
     def legacy_freeze_endpoint(body: LegacyFreeze, _: None = Depends(csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
-        try:
-            result = freeze_legacy(source, body.fingerprint)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        for name in ("pairing", "cloud_pairing"):  # a phone must not import into a database nobody reads any more
+        for name in ("pairing", "cloud_pairing"):  # first, so no phone upload lands while the freeze reads the database
             runner = getattr(app.state, name, None)
             if runner is not None:
                 runner.tat()
-        return result
+        try:
+            return freeze_legacy(source, body.fingerprint)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/api/v1/admin/reset-data")
     def reset_data_endpoint(
