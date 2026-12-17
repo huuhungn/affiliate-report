@@ -1,0 +1,282 @@
+# Firestore architecture: Cloud Firestore + Firebase Auth as the single source of truth
+
+## Status
+
+- **Approved** by the owner on 2026-12-17. Delivery is phased; **Phase 0 is in progress** (scaffolding, spikes, rules, emulator CI; no release).
+- Base: `main` at `ccf9c05` (v2.9.1).
+- This file is the durable copy of the design. The working plan (`.omc/plans/firestore-rewrite.md`) is local-only and not in git.
+- Supersedes the "no business math in TypeScript" rule in `docs/PHASE-2-ARCHITECTURE.md`.
+- Owner setup steps (needed at Phase 2): [FIREBASE-OWNER-SETUP.md](FIREBASE-OWNER-SETUP.md).
+
+## Goals and owner decisions
+
+| Decision | Choice |
+|---|---|
+| Source of truth | Full rewrite: Cloud Firestore is the only authority. Every local store is a disposable cache. |
+| Sign-in | Email + password and Google, through Firebase Auth. |
+| Encryption | No client-side encryption. |
+| Plan | Spark only: no Blaze, no Storage, no Functions. Zero spend. |
+| KPI math | A TypeScript engine in the web client. The Python engine stays as a live CI oracle until v3.1. |
+| Undo | "Newest remaining file wins" (explicit, tested behavior change; see [Undo semantics](#undo-semantics)). |
+| Raw Excel rows (`raw_json`) | Not uploaded. Parsed fields only (about 3x less storage and egress). |
+| Who may use the cloud | Email allowlist (hashes in the rules) plus a verified email. |
+| Rules deploy | The owner deploys rules locally. |
+| Legacy cutoff | 2027-06-30. After that date the legacy export and oracle endpoints are deleted. |
+| Going back from cloud | One-way. The legacy SQLite file is frozen (kept, read-only); the JSON backup restores into the cloud only. |
+| Users | Up to about 10 people, 1-3 devices each. No cross-account sharing for now. |
+
+Principles:
+
+1. Firestore is the only authority.
+2. Cost scales with documents, not rows: immutable chunk docs, small revisioned index docs, no listener on chunks, cache-first reads by known ids.
+3. One implementation of business math in production; the old one is a test oracle until deleted.
+4. Every release keeps users working. Rules are additive. The app never deletes legacy SQLite.
+5. Zero spend, clean licenses (MIT/Apache code). Android binary deps pulled by the auth plugin include proprietary Google libraries under Google's SDK terms: redistributable in an APK, never copied into the repo.
+
+## Document model
+
+All paths live under `users/{uid}`.
+
+| Path | Content |
+|---|---|
+| `users/{uid}` | `{schema, createdAt, displayName}` |
+| `meta/index` | `{schema, shards: {<shardId>: rev}, settingsRev}`. One listener; the only always-on doc listener besides samples. |
+| `manifest/{account}_{yyyy}` | Shard by account and **import year**: `{schema, batches: {<batchId>: Entry}}` |
+| `chunks/{batchId}~{attemptId}~{nnn}` | `{schema, batchId, attemptId, index, rowCount, payload: string}`. `payload` is JSON of columnar arrays (Firestore forbids arrays of arrays); the field is exempt from indexing. |
+| `meta/settings` | Accounts map, targets `targets.<account>.<yyyy-mm> = {value, at}`, `prefs`, `views.<id>`. All edits are field-path updates. |
+| `samples/{syncId}` | `{account, productName<=200, deadlineAt, status: todo/posted/deleted, extended, videoUrl<=500, note<=500, postedAt, createdAt, clientUpdatedAt, updatedAt}` |
+| `devices/{deviceId}` | `{label, platform, appVersion, lastSeenAt, fcmToken: null}`. Heartbeat at most once a day. |
+| `meta/migration_{deviceId}` | Migration report (counts, totals, drift, verifiedAt). |
+
+### Entry
+
+`Entry` = `{fileSha, filename (<=120 UTF-8 bytes), importedAt, order, rowCount, plannedChunkCount, chunkCount, attemptId, staleAttempts: [{attemptId, plannedChunkCount}], spanFirst, spanLast, stats{inserted,updated,unchanged,rejected}, state, undoneAt, uploadedBy{deviceId, label<=40}}`.
+
+- `state` is one of `pending`, `committed`, `undone`, `compacted`.
+- `order` = `importedAt`; compacted entries keep theirs.
+- The fold sorts **row occurrences** by `(order of the source batch, batchId)`. Snapshot rows use the `order` of each attributed source batch, never the snapshot's own.
+- No `chunkHashes`: chunk ids are attempt-unique and immutable; integrity comes from `rowCount` and JSON parse.
+
+### Map keys and `FieldPath`
+
+Account codes can contain `.` (for example `SARAH.REIGN`), and Firestore treats `.` in a string field path as a separator. Every map-key write and update (`targets.<account>.<month>`, `index.shards.<shardId>`, `batches.<batchId>`, `views.<id>`) is built with `new FieldPath(...)` segments, never a dotted string. A lint rule bans string field paths in `web/src/lib/cloud/`. Doc ids (`{account}_{yyyy}`, chunk ids) may contain `.` safely.
+
+### Not stored
+
+`raw_json`, version numbers and `is_current` (both derived), legacy auth tables, and tombstone/sync-history tables. Cloud tombstones are `status: deleted` sample docs and `undone` entries.
+
+## Sizes and caps
+
+Firestore storage formula: doc name bytes + 32 per doc; strings UTF-8 bytes + 1; field names bytes + 1; int/timestamp 8; map/array = sum of contents.
+
+| Item | Size and cap |
+|---|---|
+| Entry | Worst case about 650 B (120-byte filename, 40-byte label, 2 stale attempts); typical about 520 B. |
+| Manifest shard | Rules cap `batches.size() <= 900`; worst-case entry 710 B, so a full shard is about 640 KB (< 1 MiB with more than 30% headroom). A unit test computes the sizes with the formula and asserts `900 * maxEntry + overhead < 1,048,576 * 0.7`; the rules cap is derived from that test. |
+| Chunk | Rows are appended until the encoded payload exceeds **400 KB** (byte-based). About 600-650 B per row columnar, so about 600 rows per chunk (quota math uses 500). Rules cap `payload.size() < 900000`. |
+| `meta/settings` | About 30 KB for 5 accounts, 36 months of targets and 50 views. Rules cap `views.size() <= 200`. |
+
+## Import, retry, undo and cleanup
+
+No query ever runs over chunks. Pending and commit are each a `runTransaction` over one shard doc plus the index rev. Chunks are written outside the transaction, so no transaction spans thousands of docs. Transactions need the network; import, undo and compaction already require it (a `getDocFromServer(index)` preflight). Settings and samples edit offline.
+
+1. **Pending** (transaction on the shard doc and index rev). If the entry is `committed`, `undone` or `compacted`, stop (dedupe). Otherwise write `Entry{state: pending, attemptId: <8 random chars>, plannedChunkCount}`. A previous pending attempt moves into `staleAttempts` in the same transaction.
+2. **Chunks** `{batchId}~{attemptId}~000..` are written outside the transaction. Rules make them create-only; ids are unique per attempt, so retries never update.
+3. **Commit** (transaction on the shard doc and index rev). Abort if the entry's `attemptId` is no longer ours or the state is not `pending`. Otherwise set `committed`, `chunkCount`, `stats`, `spanFirst/Last`.
+4. **Loser cleanup.** An attempt that aborts in step 3, or finds its id in `staleAttempts`, deletes its own chunks by derived ids. After commit the winner deletes ids derived from each `staleAttempts` item (`000 .. plannedChunkCount - 1`; deleting a never-written id is a no-op) and clears the list in a final transaction.
+5. **Undo:** a transaction sets `state: undone, undoneAt` plus the index rev, then deletes the entry's chunks by derived ids.
+6. **Readers** count only `committed` and `compacted` entries. A committed entry with a missing chunk shows "this import needs to be re-imported" for that batch and is excluded from totals (never silent).
+7. **Dedupe.** `batchId` = the existing `import_batch_sync_id(account, file_sha)`. Re-importing a committed or undone file is a no-op; re-import after undo is an explicit "restore" action that creates a new attempt.
+
+### Undo semantics
+
+Batch1 key=A, batch2 key=B, batch3 key=B (unchanged, so no version row today). Undo batch2.
+
+| Option | Result | Verdict |
+|---|---|---|
+| **D1. Newest remaining file wins** (fold over remaining batches) | B | Chosen. Matches replaying the remaining files from scratch; order-independent across devices. |
+| D2. Reproduce today ("highest remaining version") | A | Needs delta storage computed against each device's view at import time, which is not order-independent with two importing devices. |
+
+D1 is an explicit behavior change with its own fixture. Measured real databases hold no overlap and no undo gaps, so D1 changes nothing for them.
+
+## Compaction
+
+Frozen into chunk schema 1 before v2.10.
+
+- Chunk rows may carry an optional `seen` column: for each distinct `(key, content)` run, the source batches that carried it, as indexes into a per-chunk `batches` table (self-contained; included in the byte cap). The fold expands these into occurrences ordered by each source batch's `order`, so a batch migrated later with an `order` inside the compacted range interleaves exactly as in the uncompacted fold. Readers refuse `schema > known` with "update the app".
+- **Content identity.** Each chunk row stores `h` = Python's `normalized_hash` (a hash over all 47 headers plus derived fields, `parser.py:178-180`). Versioning and dedupe compare `(business_key, h)`, so a change in a non-uploaded header still creates a version exactly as today. The TS engine reproduces the canonical JSON byte for byte.
+- **Trigger** (per account, client-side, online, after an import): stored row-occurrences > 2x distinct versions **and** at least 3 committed batches older than 90 days.
+- **Snapshot** = one entry with deterministic id `snapshot-{account}-{S batchId}`, stored in batch S's shard. Its commit transaction spans every `{account}_{yyyy}` shard holding a batch <= S plus the index, aborts if any of those batches changed since pending, and marks them `compacted`. Two devices compacting at once contend on the same entry; the loser deletes its own chunks. Compacted chunks are then deleted by derived ids.
+- **Successive compactions:** S2 expands S1's `seen` lists back to original source batches, merges later batches, and names only original batches. A snapshot id never appears in a `seen` list. S2's commit marks S1 `compacted`.
+- **Limits:** one compaction covers at most 10 shard-years (10 MiB request limit); larger histories compact in successive runs.
+- **Effect:** storage and first-load reads fall to about 1.1x distinct rows (3x without compaction in the worst case). **Undo is disabled for compacted batches**; newer batches undo normally.
+
+## Quota math
+
+Per user: 5 accounts, 36 target months, 20 open plus 10 recently posted samples. Spark limits per **project**: 50k reads, 20k writes, 20k deletes per day; 1 GiB storage; 10 GiB/month egress; 1 MiB per doc.
+
+| Scenario | Reads | Writes / deletes | Egress |
+|---|---|---|---|
+| New device today (5.5k rows, 13 chunks, 3 shards) | about 48 | 1 | about 3.8 MB |
+| New device at 60k distinct rows (about 125 chunks, 15 shards) | about 170 | 1 | about 42 MB |
+| One daily open (index, settings, 30 samples; chunks are cache-first) | about 32 | heartbeat <= 1/day | about 40 KB plus samples |
+| 10 opens a day | about 320 | <= 2 | about 0.5 MB |
+| Import of 2k rows | importer: 1 preflight + about 4 transaction reads; other device: 1 index + 1 shard + 4 chunks | about 10 | about 1.3 MB per device |
+| Edit a sample or target | other device: 1 | 1 | negligible |
+| Undo | other device: 2 | 1 batched write + about 5 deletes | negligible |
+| Compaction of 60k occurrences into 20k distinct | other device: about 40 | about 40 chunk writes + about 120 deletes, once | about 13 MB |
+| Manifest re-read (rev changed) | 1 shard, <= 65 KB per import per device | | < 5 MB/month |
+
+Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that is about 70 active users on reads. Egress is dominated by first loads (about 42 MB each).
+
+## Where code runs
+
+- **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter, migrate, backup, delete-my-data). `api.ts` keeps its signatures; `data-source.ts` routes each call to legacy HTTP or the engine, so pages do not change.
+- **Desktop Python:** launcher, tray, static server, `/health`, updater endpoints, shutdown, and (until the legacy cutoff) `GET /api/v1/legacy/export`, `POST /api/v1/legacy/backup` and the oracle endpoint. In cloud mode a busy saved port fails loudly (no silent origin change), because the origin includes the port and Auth and IndexedDB are per origin.
+- **Android:** Chaquopy keeps serving the same shell on `127.0.0.1:8765` until the optional Phase 6.
+- **Pairing and `.affsync`:** phone imports go straight to Firestore. Legacy sync and pairing exist only in legacy mode; a cloud-mode device refuses them. `infra/cloudflare` stays (free) until the cutoff.
+- **xlsx:** `read-excel-file` parses with the same 47-header validation and 20 MiB / 50,000-row limits; `write-excel-file` produces the exports. Not npm SheetJS.
+- **Backup:** JSON export from the local cache (0 reads); restore uses the same idempotent uploader. Spark has no managed backups.
+- **Delete my data:** deletes chunks by derived ids, shards, settings, samples, devices, then the Auth user, after a typed confirmation. Listing samples and devices costs one read per doc. `auth/requires-recent-login` triggers re-authentication and resume; the run is idempotent.
+
+## Offline behavior and outbox
+
+- Cache: `persistentLocalCache({tabManager: persistentMultipleTabManager(), cacheSizeBytes: 256 MB})`.
+- **Works offline:** all reports (cached index, shards, chunks, settings); sample and settings edits (queued).
+- **Needs the network:** first sign-in, new-device load, import, undo, compaction, migration, restore, delete-my-data.
+- **Outbox.** Every queued write is mirrored in a small localStorage outbox until acknowledged. A server rejection (stale `clientUpdatedAt`, sample deleted elsewhere, rules change) becomes a visible notice, never a silent drop. After a restart, once online, the outbox reads each pending doc from the server and compares it with the entry; a match clears it, a mismatch or `deleted` doc raises the notice.
+- **Sign-out** waits for pending writes (timeout plus warning), then `terminate` and `clearIndexedDbPersistence`.
+- **`resource-exhausted`:** keep rendering from cache, show a banner with the reset time (midnight Pacific = 15:00 Vietnam time), and trip the meter circuit breaker so the session stops server fetches.
+
+## Auth
+
+- **Desktop:** email + password (sign up, sign in, reset, email verification) and Google via `signInWithPopup`; persistence `indexedDBLocalPersistence`. Projects created after 2025-04-28 do not list `localhost` as authorized by default, and a bare `127.0.0.1` entry is unverified, so the Phase 0 **authorized-domain spike** decides the origin. Fallback: the launcher opens `http://localhost:<port>` (binding both `127.0.0.1` and `::1`) and the owner authorizes `localhost`. This is a one-time origin change before any cloud data exists.
+- **API key:** left unrestricted by default (Firebase keys are identifiers; protection is rules plus allowlist).
+- **Android:** email + password through the JS SDK. Google through `@capacitor-firebase/authentication@8.7.0` `signInWithGoogle({skipNativeAuth: true})`, then `signInWithCredential`. Needs `google-services.json` and the release key SHA-1; `minWebViewVersion` is raised to the Firebase 12 minimum.
+- Same email on both providers: handle `auth/account-exists-with-different-credential`; Settings links providers.
+- One signed-in user per app instance; switching clears the cache.
+- Legacy `auth.py`, OIDC and session tables serve only the legacy HTTP API and are deleted in Phase 5.
+
+## Security Rules
+
+Summary only; the rules file and its tests are the reference.
+
+- **Gate for every path:** `request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true && allowed()`. `allowed()` checks `hashing.sha256(request.auth.token.email).toHexString()` against a list of hashes in `firestore.rules`, so the public repo shows hashes only and the check costs no read. Fallback: a custom claim set by an owner-run Admin SDK script. Real emails are never committed.
+- **`chunks`:** create-only (update only if identical), key whitelist, `payload` is a string under 900000 bytes, `rowCount <= 5000`, id regex `^[A-Za-z0-9_.-]+~[a-z0-9]{8}~[0-9]{3}$`; owner may delete.
+- **`manifest/{shard}`:** `batches.size() <= 900`, key whitelist.
+- **`samples`:** enums, length caps (200/500/500), `updatedAt == request.time`, `clientUpdatedAt <= request.time + 1d` (keeps the v2.9.0 clock guard), last-writer-wins on `clientUpdatedAt`, and `status == 'deleted'` is terminal.
+- **`meta/*`, `devices`:** owner only, whitelists, size caps.
+- No `get()` or `exists()` (each bills a read).
+- Residual risk: denied requests from strangers still bill a read each. App Check is unusable for a sideloaded APK, so it stays a follow-up.
+
+### Change policy
+
+- **Additive only.** A deployed rules version must accept every write shape of the released N-1 client.
+- `web/rules-tests/fixtures/<version>/*.json` records the write shapes of each released client; tests replay all of them.
+- Rules are deployed before the tag and never rolled back with the feed.
+- Clients refuse a `schema` higher than they know with "update the app".
+
+## Migration of existing SQLite data
+
+One-way. Pre-migration SQLite copy first.
+
+- **Export (Python, loopback):** per batch, all accepted rows re-normalized by the extracted `sync_service._rebuild_versions` path, plus accounts, targets, samples (legacy `updated_at` becomes `clientUpdatedAt`; status `filmed` maps to `todo`), prefs and views.
+- **Upload (TS):** per batch, the import protocol above with `importedAt` from the legacy batch time. Idempotent and resumable by deterministic batch ids. Merge with an existing cloud account: batches present in any state (including `undone`) are skipped; samples are created if missing and updated only if newer and not `deleted`; settings are filled only where the cloud has none.
+- **Peer guard:** the opt-in screen warns and blocks while `sync_history` or recent pairing shows peers, until the user confirms every peer is on the cloud release.
+- **Old clients:** the legacy export and `migrations.py` stay until the cutoff. A packaged test migrates fixture DBs from historical schemas (v2.0.29, v2.3.0, v2.5.0, v2.7.0, v2.9.1), built by `scripts/dev/build_legacy_fixtures.py`.
+
+Three separate reports, stored in `meta/migration_{deviceId}`:
+
+| Report | What it checks | Rule |
+|---|---|---|
+| 1. Parser drift (Python only) | Stored current versions vs re-normalized rows; counts keys whose stored hash differs from today's parser. | Non-zero needs owner acknowledgment; never blocks silently. |
+| 2. Engine error | (a) Per exported batch, rows equal the decoded cloud chunks of that batchId. (b) The TS engine decodes all committed/compacted cloud batches and streams them per account to the Python oracle (`POST /api/v1/legacy/oracle`, replay with `fold_semantics="remaining-files"`); both must agree on current rows, GMV, commission, final received, batch/target/sample counts and the overview JSON. | Both must be zero. |
+| 3. Undo-semantics delta | Keys where legacy current differs from the remaining-files result, listed per key. | Tolerated only for the D1 pattern (an undone batch between two batches carrying the key). Measured real DBs: 0. |
+
+## Phases
+
+Each phase is shippable. Release procedure: `affiliate_report/version.py`, `python -m scripts.sync_version`, PR, CI green, then on the exact merge SHA `windows-installer-smoke.yml` and `android-candidate.yml` green, rules deployed if changed, `pnpm --dir web audit --prod` clean, tag (never moved), `release.yml`. Release bundles hard-disable emulators; emulator variants are CI-only and a packaging contract test asserts it.
+
+| Phase | Scope | Release | Effort |
+|---|---|---|---|
+| 0 | Scaffolding, rules hashing spike, size test, rules and fixtures, indexes, emulator CI, these docs (authorized-domain spike moves to the owner setup in Phase 2; WebView minimum to Phase 3) | none | 4-5 days |
+| 1 | TS engine and live Python oracle (`engine-oracle` CI job); no user-visible change | none | 3-4 weeks |
+| 2 | Cloud mode on desktop and Android in one release, opt-in; migration with the three reports; owner smoke on the signed `arm64Release` APK and the release installer before tagging | **v2.10.0** | 3-4 weeks |
+| 3 | Cloud default, JSON backup/restore, delete-my-data, compaction on, heartbeat, quota banner and circuit breaker, docs | **v3.0.0** | 1-1.5 weeks |
+| 4 | Retire sync, pairing, OIDC/session auth and reset; oracle modules and pandas stay; oracle CI job moves to frozen golden JSON for engine PRs | **v3.1.0** | 1 week |
+| 5 | Legacy cutoff (2027-06-30): delete legacy export/oracle endpoints, `reports.py`, `imports.py`, `parser.py`, `migrations.py`, pandas, `infra/cloudflare` | next release | 3-4 days |
+| 6 (optional) | Android without Chaquopy: `https://localhost` origin, JS update check with `@noble/ed25519`; users sign in once more | later | 1.5-2 weeks |
+
+Total: about 10-13 weeks to v3.1, 12-15 with Phase 6. Long poles: Phase 1 parity and the Phase 2 two-platform cutover.
+
+## Risks and pre-mortem
+
+| Risk | Mitigation |
+|---|---|
+| Shared quota (users, strangers) | Allowlist and verified email; meter and circuit breaker; cache-first reads; user-count check (about 10 expected) |
+| TS vs Python drift | Live oracle until v3.1, frozen golden JSON after |
+| Overlap growth | Compaction from v3.0; schema frozen in v2.10 |
+| Origin instability | Phase 0 spike; fixed port with loud failure; Phase 6 isolated |
+| Rules vs released clients | Additive policy, N-1 write fixtures, schema refusal |
+| Lost offline edits | Outbox with visible rejections |
+| No managed backups | JSON backup; legacy SQLite kept |
+
+Pre-mortem scenarios:
+
+1. **Quota meltdown.** A regression listens to `chunks` or loops `getDocFromServer`. Prevention: chunk access only through `chunks.ts` (lint rule), read-budget e2e, circuit breaker, cache render on `resource-exhausted`.
+2. **Numbers differ.** TS parses `order_date` with a timezone. Prevention: oracle on every PR, naive datetime strings in the payload, the three migration reports, legacy read-only through v3.0.x.
+3. **Locked out.** Release APK Google sign-in fails (missing release SHA-1) or the desktop origin is not authorized. Prevention: email + password fallback, Phase 0 domain spike, owner pre-tag smoke.
+4. **Manifest growth.** A heavy user nears a shard cap. Prevention: account-year shards, size-derived cap with 30% headroom, compaction, a warning at 70% of cap in Settings.
+
+## ADR
+
+### Decision
+
+Firestore (Spark) is the only source of truth, with Firebase Auth (email + password and Google; a native plugin on Android). Order data is stored as immutable chunk docs per import attempt, with account-year manifest shards, a revisioned index doc and compaction snapshots. Undo means "newest remaining file wins". Business logic lives in a TypeScript engine verified by a live Python oracle until v3.1. Python is reduced to the desktop and Android shell.
+
+### Drivers
+
+1. Shared Spark quotas (per project) and 1 MiB documents.
+2. Realtime, offline-capable sync on a system browser and an Android WebView, where Google OAuth is blocked in WebViews.
+3. KPI parity: migrated numbers must equal today's, and any intended semantic change is named and tested.
+
+### Alternatives considered
+
+| Alternative | Verdict |
+|---|---|
+| A2. Python computes over a disposable SQLite mirror fed by the JS layer | Viable documented fallback. Needs a mirror bridge, keeps pandas and Chaquopy permanently, and blocks Phase 6. |
+| A3. Python reads Firestore over REST | Invalid: no listeners (polling bills reads), token handling, no client cache. |
+| B1. One doc per row or version | Invalid: 60k rows = 60k reads for a new device. |
+| B3. Mutable current-state doc per account-month | Loses history and undo; overlapping imports rewrite months. |
+| D2. Reproduce today's undo | Not order-independent across devices. |
+| E2. One transaction over manifest and all chunks | Invalid: near the 10 MiB / 500-write limits, retries as a whole. |
+| C2. New desktop shell (Tauri/Electron) | Redoes the signed updater and release pipeline for no gain. |
+| C3. Drop Chaquopy at cutover | Too much risk at once; deferred to Phase 6. |
+| SQLite authority plus a Firestore sync channel | Rejected by the owner. |
+
+### Why chosen
+
+Reads are bounded by chunk count with about 140x headroom per user. The end state has one runtime. The signed updater and release pipeline stay untouched. Parity risk is handled by the live oracle.
+
+### Consequences
+
+- "No business math in TypeScript" in `docs/PHASE-2-ARCHITECTURE.md` is superseded.
+- Version numbers become dense ordinals; undo semantics change for one rare pattern; compacted batches cannot be undone.
+- Sign-in and internet are needed for first load, import and undo.
+- The cloud switch is one-way. `.affsync`, pairing, OIDC and roles retire.
+- Spark has no managed backups; the JSON backup is the recovery path.
+
+### Follow-ups
+
+- Local notifications from `samples.deadlineAt` (`@capacitor/local-notifications`).
+- FCM needs a trusted sender, which Spark without Functions lacks.
+- App Check if distribution moves to Play.
+- Capacitor 9 upgrade unlocks the auth plugin 9.x and firebase 13.
+- Phase 6.
+
+## Running the rules tests locally
+
+`pnpm --dir web test:rules` starts the Firestore emulator through the pinned `firebase-tools@16.0.0`, which needs **Java 25** or newer (`firebase-tools no longer supports Java version before 25`). CI installs Temurin 25 in the `firestore-rules` job. Locally, point `JAVA_HOME` (and `PATH`) at a JDK 25 for this command only; the Android build keeps its own JDK 21.
+
+Facts verified in Phase 0: `hashing.sha256(string).toHexString()` returns upper-case hex, so the rules hash the lower-cased email and the render script writes upper-case hashes. The worst-case manifest entry measures 710 B with the Firestore size formula (the plan estimated 650 B), so the shard cap is 900 entries (about 640 KB) instead of the planned 1000, which would have left about 3% of the 70% budget; `web/src/lib/firestore-size.test.mjs` fails if an Entry field grows past it. One shard holds one account's imports for one year, so 900 is far above real use.
+

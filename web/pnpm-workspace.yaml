@@ -1,6 +1,9 @@
 allowBuilds:
   sharp: true
   unrs-resolver: true
+  # Firebase SDK install scripts only write optional defaults and print a version notice.
+  "@firebase/util": false
+  protobufjs: false
 minimumReleaseAgeExclude:
   - postcss@8.5.25
   - nanoid@3.3.18
