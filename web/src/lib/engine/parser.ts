@@ -1,0 +1,448 @@
+// TypeScript port of affiliate_report/parser.py. Python stays the live oracle: scripts/dev/export_golden.py
+// writes the Python result for every fixture and parser.test.mjs deep-equals this module against it.
+//
+// Representation choices (all pinned by the oracle):
+// - Dates are naive local strings "YYYY-MM-DD HH:MM:SS", exactly Python's str(datetime). No Date object is
+//   ever built from a parsed value, so the machine time zone cannot change a value or a hash.
+// - Every cell is turned into the string pandas would produce for read_excel(dtype=str,
+//   keep_default_na=False): see cellToString.
+// - Integers are JS numbers. A value beyond 2^53 - 1 rejects its row (Python would keep the big int).
+//
+// Known limits against Python, none of them seen in TikTok exports:
+// - Error cells (#DIV/0!) read as "" here and as NaN in Python's _raw. Normalized rows are equal, but an error
+//   cell alone on the last row, or beyond the header width, still counts for Python: it keeps an extra
+//   rejected row, or adds "Unnamed" columns and their warning. Here those cells vanish.
+// - Strings holding "_xHHHH_" escapes differ, in t="s", t="inlineStr" and t="str" cells alike: read-excel-file
+//   decodes them, openpyxl keeps them literal. A carriage return written as the character reference &#13; is
+//   read as LF here and kept by openpyxl.
+// - Duration formats ([h]:mm) and 1904-epoch time-only cells are not mirrored.
+// - Numeric header cells are read as their text; pandas keeps them as numbers (they never match a header).
+// - The oracle runs on the lock's pandas 3, not the Android pin (pandas 2.1.3); they agreed when checked by hand.
+import { readSheet } from "read-excel-file/universal";
+
+import { sha256Hex } from "./sha256.ts";
+
+export const EXPECTED_HEADERS: readonly string[] = [
+  "ID đơn hàng", "ID SKU", "Tên sản phẩm", "ID sản phẩm", "Giá", "Số món bán ra",
+  "Số món đã hoàn tiền", "Tên cửa hàng", "Mã cửa hàng", "Đối tác liên kết", "Agency",
+  "Đơn vị tiền tệ", "Loại đơn hàng", "Trạng thái quyết toán đơn hàng", "Gián tiếp",
+  "Loại hoa hồng", "Loại nội dung", "Id nội dung", "Tiêu chuẩn", "Quảng cáo cửa hàng",
+  "TikTok thưởng", "Đối tác thưởng", "Phần chia doanh thu", "GMV", "Cơ sở hoa hồng ước tính",
+  "Hoa hồng tiêu chuẩn ước tính", "Hoa hồng Quảng cáo cửa hàng ước tính", "Thưởng ước tính",
+  "Thưởng ước tính của đối tác liên kết", "IVA ước tính", "ISR ước tính", "Est. CedularTax",
+  "PIT ước tính", "Ước tính phần chia doanh thu", "Cơ sở hoa hồng thực tế", "Hoa hồng tiêu chuẩn",
+  "Hoa hồng Quảng cáo cửa hàng", "Thưởng", "Thưởng của đối tác liên kết", "Thuế - ISR",
+  "Thuế - IVA", "cedular_tax", "Thuế - PIT", "Đã chia sẻ với đối tác",
+  "Tổng số tiền nhận được cuối cùng", "Ngày đặt hàng", "Ngày quyết toán hoa hồng",
+];
+
+// TikTok renames columns over time; mapping to the canonical name keeps old and new row hashes equal.
+export const HEADER_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)", "PIT ước tính"],
+  ["Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)", "ISR ước tính"],
+  ["Ước tính VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)", "IVA ước tính"],
+  ["Thuế thu nhập cá nhân - do nhà sáng tạo chi trả (TikTok Shop nộp thay)", "Thuế - ISR"],
+  ["VAT - do nhà sáng tạo chi trả (TikTok Shop nộp thay)", "Thuế - IVA"],
+]);
+
+// Tax columns feed no KPI: a missing one is read as empty instead of rejecting the whole file.
+export const OPTIONAL_HEADERS: ReadonlySet<string> = new Set([
+  "IVA ước tính", "ISR ước tính", "Est. CedularTax", "PIT ước tính",
+  "Thuế - ISR", "Thuế - IVA", "cedular_tax", "Thuế - PIT",
+]);
+
+export const MAX_IMPORT_ROWS = 50_000;
+// No Python equivalent: Python keeps big ints, JS numbers cannot, so the row is rejected instead.
+const OVERSIZED_INTEGER = "Số nguyên vượt quá giới hạn xử lý";
+// Exported with the other tables so the oracle pins them against parser.py.
+export const ID_FIELDS: ReadonlySet<string> = new Set(["ID đơn hàng", "ID SKU", "ID sản phẩm", "Mã cửa hàng", "Id nội dung"]);
+export const INT_FIELDS: ReadonlySet<string> = new Set([
+  "Giá", "Số món bán ra", "Số món đã hoàn tiền", "Tiêu chuẩn", "Quảng cáo cửa hàng", "TikTok thưởng",
+  "Đối tác thưởng", "Phần chia doanh thu", "GMV", "Cơ sở hoa hồng ước tính",
+  "Hoa hồng tiêu chuẩn ước tính", "Hoa hồng Quảng cáo cửa hàng ước tính", "Thưởng ước tính",
+  "Thưởng ước tính của đối tác liên kết", "IVA ước tính", "ISR ước tính", "Est. CedularTax",
+  "PIT ước tính", "Ước tính phần chia doanh thu", "Cơ sở hoa hồng thực tế", "Hoa hồng tiêu chuẩn",
+  "Hoa hồng Quảng cáo cửa hàng", "Thưởng", "Thưởng của đối tác liên kết", "Thuế - ISR",
+  "Thuế - IVA", "cedular_tax", "Thuế - PIT", "Đã chia sẻ với đối tác",
+  "Tổng số tiền nhận được cuối cùng",
+]);
+export const DATE_FIELDS: ReadonlySet<string> = new Set(["Ngày đặt hàng", "Ngày quyết toán hoa hồng"]);
+export const COMMISSION_EST_FIELDS: readonly string[] = [
+  "Hoa hồng tiêu chuẩn ước tính",
+  "Hoa hồng Quảng cáo cửa hàng ước tính",
+  "Thưởng ước tính",
+  "Thưởng ước tính của đối tác liên kết",
+  "Ước tính phần chia doanh thu",
+];
+
+export const STATUS_MAP: ReadonlyMap<string, string> = new Map([
+  ["đã quyết toán", "settled"],
+  ["da quyet toan", "settled"],
+  ["settled", "settled"],
+  ["không đủ điều kiện", "ineligible"],
+  ["khong du dieu kien", "ineligible"],
+  ["đã hủy", "ineligible"],
+  ["da huy", "ineligible"],
+  ["ineligible", "ineligible"],
+  ["đang chờ", "pending"],
+  ["dang cho", "pending"],
+  ["pending", "pending"],
+  ["chờ xử lý", "pending"],
+  ["cho xu ly", "pending"],
+  ["chờ thanh toán", "pending"],
+  ["cho thanh toan", "pending"],
+  ["awaiting payment", "pending"],
+  ["awaitingpayment", "pending"],
+]);
+
+const FILENAME_PATTERN = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_)?affiliate_orders[^\n]*\.xlsx$/iu;
+export const FILENAME_REJECT_MESSAGE =
+  'Chỉ nhận tệp export TikTok dạng .xlsx có tên bắt đầu bằng "affiliate_orders" ' +
+  "(vd. affiliate_orders_1234567890.xlsx).";
+
+/** A value as it arrives from a spreadsheet row: pandas gives strings, or NaN for an error cell. */
+export type RawValue = string | number | null | undefined;
+export type RawRow = Record<string, RawValue>;
+export type NormalizedRow = Record<string, string | number | null>;
+/** A normalized row plus `_raw` and `_row_number`, or `{_row_number, _rejected}`; same flat shape as Python. */
+export type ImportRow = Record<string, unknown>;
+
+/** Python's ValueError: the only error normalizeRow and readXlsx turn into a rejected row or a file error. */
+export class ValueError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ValueError";
+  }
+}
+
+// ---- Python string semantics ------------------------------------------------------------------
+
+// str.strip(), \s and isspace() use Python's whitespace set: it adds \x1c-\x1f and \x85 to JS's and drops \ufeff.
+const PY_SPACE = "\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "g");
+
+export function pyStrip(text: string): string {
+  return text.replace(STRIP, "");
+}
+
+const isDecimalDigit = (char: string) => (char >= "0" && char <= "9") || (char > "\x7f" && /^\p{Nd}$/u.test(char));
+
+// int() and \d accept every Unicode decimal digit; each script's block is contiguous 0-9.
+function decimalDigitValue(char: string): number {
+  const code = char.codePointAt(0)!;
+  if (code < 0x80) return code - 48;
+  let start = code;
+  while (start > 0 && isDecimalDigit(String.fromCodePoint(start - 1))) start--;
+  return (code - start) % 10;
+}
+
+/** Python repr() of a float: shortest round-trip digits, exponent form outside 1e-4 <= |x| < 1e16. */
+export function pyFloatRepr(value: number): string {
+  if (Number.isNaN(value)) return "nan";
+  if (!Number.isFinite(value)) return value < 0 ? "-inf" : "inf";
+  if (value === 0) return Object.is(value, -0) ? "-0.0" : "0.0";
+  const [mantissa, exponentText] = Math.abs(value).toExponential().split("e");
+  const digits = mantissa.replace(".", "");
+  const exponent = Number(exponentText);
+  const sign = value < 0 ? "-" : "";
+  if (exponent < -4 || exponent >= 16) {
+    const rest = digits.length > 1 ? `.${digits.slice(1)}` : "";
+    return `${sign}${digits[0]}${rest}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
+  }
+  if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${digits}`;
+  const whole = digits.padEnd(exponent + 1, "0");
+  return `${sign}${whole.slice(0, exponent + 1)}.${whole.slice(exponent + 1) || "0"}`;
+}
+
+const NON_PRINTABLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u;
+
+/** Python repr() of a str, used in the user-facing date error. */
+export function pyRepr(text: string): string {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
+  let out = quote;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    if (char === quote || char === "\\") out += `\\${char}`;
+    else if (char === "\n") out += "\\n";
+    else if (char === "\r") out += "\\r";
+    else if (char === "\t") out += "\\t";
+    else if (char !== " " && NON_PRINTABLE.test(char)) {
+      if (code <= 0xff) out += `\\x${code.toString(16).padStart(2, "0")}`;
+      else if (code <= 0xffff) out += `\\u${code.toString(16).padStart(4, "0")}`;
+      else out += `\\U${code.toString(16).padStart(8, "0")}`;
+    } else out += char;
+  }
+  return out + quote;
+}
+
+function pyStr(value: string | number): string {
+  if (typeof value === "string") return value;
+  return Number.isInteger(value) ? BigInt(value).toString() : pyFloatRepr(value);
+}
+
+// Orders by code point, not by UTF-16 unit: surrogates (astral characters) sort after U+E000-U+FFFF.
+function compareCodePoints(a: string, b: string): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    let left = a.charCodeAt(i);
+    let right = b.charCodeAt(i);
+    if (left === right) continue;
+    if (left >= 0xd800 && right >= 0xd800) {
+      left += left >= 0xe000 ? -0x800 : 0x2000;
+      right += right >= 0xe000 ? -0x800 : 0x2000;
+    }
+    return left - right;
+  }
+  return a.length - b.length;
+}
+
+/** json.dumps(value, sort_keys=True, ensure_ascii=False) with Python's ", " and ": " separators. */
+export function canonicalJson(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) return "NaN";
+    if (!Number.isFinite(value)) return value < 0 ? "-Infinity" : "Infinity";
+    return Number.isInteger(value) ? BigInt(value).toString() : pyFloatRepr(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(", ")}]`;
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => compareCodePoints(a, b));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}: ${canonicalJson(item)}`).join(", ")}}`;
+  }
+  throw new TypeError(`canonicalJson cannot encode ${typeof value}`);
+}
+
+// ---- Parser.py functions ----------------------------------------------------------------------
+
+export function isValidExportFilename(filename: string | null | undefined): boolean {
+  return FILENAME_PATTERN.test(pyStrip(filename ?? ""));
+}
+
+export function fileSha256(data: Uint8Array | ArrayBuffer): string {
+  return sha256Hex(data instanceof Uint8Array ? data : new Uint8Array(data));
+}
+
+export function nullish(value: RawValue): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "number" && Number.isNaN(value)) return true;
+  const text = pyStrip(pyStr(value));
+  return text === "" || text === "/";
+}
+
+export function parseInteger(value: RawValue): number | null {
+  if (nullish(value)) return null;
+  if (typeof value === "number") return Math.trunc(value) || 0;
+  const text = pyStrip(value as string).replaceAll("₫", "").replaceAll("VND", "").replaceAll(",", "");
+  const digits = Array.from(text).filter(isDecimalDigit).map(decimalDigitValue).join("");
+  if (!digits) return null;
+  const magnitude = BigInt(digits);
+  const parsed = text.startsWith("-") ? -magnitude : magnitude;
+  if (parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new ValueError(OVERSIZED_INTEGER);
+  }
+  return Number(parsed);
+}
+
+// datetime.strptime(text, "%d/%m/%Y %H:%M:%S"): the same alternations as CPython's _strptime regex, with
+// \d as any Unicode digit and the format's space as \s+. Unanchored on purpose: strptime matches a prefix
+// and then rejects leftover text, which can differ from an anchored regex that backtracks into a longer match.
+const D = "\\p{Nd}";
+const DATE_PATTERN = new RegExp(
+  `^(3[0-1]|[1-2]${D}|0[1-9]|[1-9]| [1-9])/(1[0-2]|0[1-9]|[1-9])/(${D}{4})[${PY_SPACE}]+` +
+    `(2[0-3]|[0-1]${D}|${D}):([0-5]${D}|${D}):(6[0-1]|[0-5]${D}|${D})`,
+  "u",
+);
+
+const number2 = (text: string) => Number(Array.from(text, decimalDigitValue).join(""));
+const pad = (value: number, width: number) => String(value).padStart(width, "0");
+
+/** Returns the naive local timestamp as "YYYY-MM-DD HH:MM:SS" (Python's str(datetime)), or null when empty. */
+export function parseDate(value: RawValue, field?: string): string | null {
+  if (nullish(value)) return null;
+  const text = pyStrip(pyStr(value as string | number));
+  const match = DATE_PATTERN.exec(text);
+  if (match && match[0].length === text.length) {
+    const [day, month, year, hour, minute, second] = match.slice(1).map((part) => number2(part.trim()));
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+    // datetime() range rules: year 1-9999, a real calendar day, seconds 0-59 (the regex also lets 60 and 61 through).
+    if (year >= 1 && day <= daysInMonth && second <= 59) {
+      return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)} ${pad(hour, 2)}:${pad(minute, 2)}:${pad(second, 2)}`;
+    }
+  }
+  const label = field ? `${field}: ` : "";
+  throw new ValueError(`${label}ngày ${pyRepr(text)} không đúng định dạng dd/mm/yyyy hh:mm:ss`);
+}
+
+export function normalizeStatus(value: RawValue): string {
+  if (nullish(value)) return "unknown";
+  return STATUS_MAP.get(pyStrip(pyStr(value as string | number)).toLowerCase()) ?? "unknown";
+}
+
+export function normalizeRow(row: RawRow, account: string): NormalizedRow {
+  const accountKey = pyStrip(account).toUpperCase();
+  if (!accountKey) throw new ValueError("Affiliate account không được để trống");
+  const out: NormalizedRow = { account: accountKey };
+  for (const header of EXPECTED_HEADERS) {
+    const value = row[header];
+    if (INT_FIELDS.has(header)) out[header] = parseInteger(value);
+    else if (DATE_FIELDS.has(header)) out[header] = parseDate(value, header);
+    // Id columns (ID_FIELDS) and text columns are both stripped text.
+    else out[header] = nullish(value) ? null : pyStrip(pyStr(value as string | number));
+  }
+  out.status = normalizeStatus(out["Trạng thái quyết toán đơn hàng"]);
+  if (!out["ID đơn hàng"] || !out["ID SKU"]) throw new ValueError("Thiếu ID đơn hàng hoặc ID SKU");
+  out.estimated_commission = COMMISSION_EST_FIELDS.reduce((sum, field) => {
+    const total = sum + ((out[field] as number | null) || 0);
+    if (!Number.isSafeInteger(total)) throw new ValueError(OVERSIZED_INTEGER);
+    return total;
+  }, 0);
+  out.gmv = out.GMV || 0;
+  out.units_sold = out["Số món bán ra"] || 0;
+  out.units_refunded = out["Số món đã hoàn tiền"] || 0;
+  out.final_received = out["Tổng số tiền nhận được cuối cùng"];
+  out.product_id = out["ID sản phẩm"];
+  out.shop_id = out["Mã cửa hàng"];
+  out.shop_name = out["Tên cửa hàng"];
+  out.content_type = out["Loại nội dung"];
+  out.content_id = out["Id nội dung"];
+  out.order_type = out["Loại đơn hàng"];
+  out.commission_type = out["Loại hoa hồng"];
+  out.currency = out["Đơn vị tiền tệ"];
+  out.business_key = `${accountKey}|${out["ID đơn hàng"] || ""}|${out["ID SKU"] || ""}`;
+  out.normalized_hash = sha256Hex(new TextEncoder().encode(canonicalJson(out)));
+  return out;
+}
+
+// ---- Workbook reading -------------------------------------------------------------------------
+
+// read-excel-file hands numbers to this callback as text. Wrapping them keeps a numeric cell apart from a
+// text cell that merely looks like a number, which pandas stringifies differently.
+type NumberText = { numberText: string };
+const parseNumber = (numberText: string): NumberText => ({ numberText });
+
+// pandas: openpyxl int/float cells; a float with an integer value becomes an int (no ".0"), others use repr().
+function numberToString(text: string): string {
+  const trimmed = text.trim();
+  if (!/[.eE]/.test(trimmed)) return BigInt(trimmed).toString();
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) ? BigInt(parsed).toString() : pyFloatRepr(parsed);
+}
+
+// openpyxl datetimes through dtype=str are str(datetime); a time-only cell is str(time). read-excel-file
+// returns a Date whose UTC fields hold the wall-clock value and puts time-only cells on 1899-12-31.
+function dateToString(date: Date): string {
+  const micro = date.getUTCMilliseconds() ? `.${pad(date.getUTCMilliseconds() * 1000, 6)}` : "";
+  const time = `${pad(date.getUTCHours(), 2)}:${pad(date.getUTCMinutes(), 2)}:${pad(date.getUTCSeconds(), 2)}${micro}`;
+  if (date.getUTCFullYear() === 1899 && date.getUTCMonth() === 11 && date.getUTCDate() === 31) return time;
+  return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1, 2)}-${pad(date.getUTCDate(), 2)} ${time}`;
+}
+
+function cellToString(cell: string | boolean | Date | NumberText | null): string {
+  if (cell === null) return "";
+  // XML parsers (expat under openpyxl) turn a literal CR or CRLF in text into LF; read-excel-file keeps it.
+  if (typeof cell === "string") return cell.replace(/\r\n?/g, "\n");
+  if (typeof cell === "boolean") return cell ? "True" : "False";
+  if (cell instanceof Date) return dateToString(cell);
+  return numberToString(cell.numberText);
+}
+
+// pandas.io.common.mangle_dupe_names: a repeated header gets ".1", ".2" ...; unnamed columns are mangled last.
+function mangleDupeNames(header: string[]): string[] {
+  const names = header.map((name, i) => (name === "" ? `Unnamed: ${i}` : name));
+  const unnamed = header.flatMap((name, i) => (name === "" ? [i] : []));
+  const order = [...names.keys()].filter((i) => !unnamed.includes(i)).concat(unnamed);
+  const counts = new Map<string, number>();
+  for (const i of order) {
+    const original = names[i];
+    let name = original;
+    let count = counts.get(name) ?? 0;
+    while (count > 0) {
+      counts.set(original, count + 1);
+      name = `${original}.${count}`;
+      count = names.includes(name) ? count + 1 : (counts.get(name) ?? 0);
+    }
+    names[i] = name;
+    counts.set(name, count + 1);
+  }
+  return names;
+}
+
+// pandas sniffs the zip signature before anything else; api.py shows its ValueError text to the user.
+const NOT_XLSX_MESSAGE = "Excel file format cannot be determined, you must specify an engine manually.";
+// Python lets BadZipFile, KeyError and the like escape (a 500); here every unreadable workbook is a ValueError.
+const UNREADABLE_MESSAGE = "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx hợp lệ.";
+
+async function readTable(data: Uint8Array | ArrayBuffer): Promise<string[][]> {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new ValueError(NOT_XLSX_MESSAGE);
+  try {
+    const sheet = await readSheet(bytes, { trim: false, parseNumber, worker: false });
+    return sheet.map((row) => row.map(cellToString));
+  } catch (error) {
+    throw new ValueError(UNREADABLE_MESSAGE, { cause: error });
+  }
+}
+
+const pyList = (items: string[]) => `[${items.map(pyRepr).join(", ")}]`;
+
+/**
+ * Reads a TikTok export. A broken row comes back as `{_row_number, _rejected}` so the rest of the file still
+ * imports; only a file that cannot be read, lacks columns or has too many rows throws, always as a ValueError. `warnings` mirrors the
+ * warnings.warn() calls of parser.read_xlsx (missing optional tax columns, unknown extra columns).
+ */
+export async function readXlsx(
+  data: Uint8Array | ArrayBuffer,
+  account: string,
+): Promise<{ rows: ImportRow[]; warnings: string[] }> {
+  let table = await readTable(data);
+  // pandas drops trailing empty cells and rows, then pads every row to the widest one.
+  const lastRow = table.findLastIndex((row) => row.some((cell) => cell !== ""));
+  table = table.slice(0, lastRow + 1);
+  const width = table.reduce((widest, row) => Math.max(widest, row.findLastIndex((cell) => cell !== "") + 1), 0);
+  table = table.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
+
+  const dataRows = table.slice(1);
+  if (dataRows.length > MAX_IMPORT_ROWS) {
+    throw new ValueError(
+      `File có ${dataRows.length.toLocaleString("en-US")} dòng, vượt giới hạn ${MAX_IMPORT_ROWS.toLocaleString("en-US")} dòng`,
+    );
+  }
+  let columns = mangleDupeNames(table[0] ?? []);
+  // Rename only when the file lacks the canonical column, so two columns never end up with one name.
+  const original = new Set(columns);
+  columns = columns.map((name) => {
+    const canonical = HEADER_ALIASES.get(name);
+    return canonical !== undefined && !original.has(canonical) ? canonical : name;
+  });
+
+  const warnings: string[] = [];
+  const present = new Set(columns);
+  const missingOptional = EXPECTED_HEADERS.filter((h) => !present.has(h) && OPTIONAL_HEADERS.has(h));
+  if (missingOptional.length) {
+    warnings.push(`Thiếu ${missingOptional.length} cột thuế, để trống: ${pyList(missingOptional)}`);
+  }
+  const missing = EXPECTED_HEADERS.filter((h) => !present.has(h) && !OPTIONAL_HEADERS.has(h));
+  if (missing.length) {
+    const examples = missing.slice(0, 3).join(", ");
+    throw new ValueError(
+      `File thiếu ${missing.length} cột bắt buộc của TikTok (vd. ${examples}${missing.length > 3 ? "…" : ""}). ` +
+        "Hãy kiểm tra lại đúng file affiliate_orders vừa xuất từ TikTok.",
+    );
+  }
+  const unknown = columns.filter((h) => !EXPECTED_HEADERS.includes(h));
+  if (unknown.length) warnings.push(`Bỏ qua ${unknown.length} cột lạ ngoài 47 cột TikTok: ${pyList(unknown)}`);
+
+  const rows = dataRows.map((cells, offset): ImportRow => {
+    const rowNumber = offset + 2; // row 1 of the Excel file is the header
+    const raw: Record<string, string> = Object.fromEntries(columns.map((name, i) => [name, cells[i]]));
+    try {
+      return { ...normalizeRow(raw, account), _raw: raw, _row_number: rowNumber };
+    } catch (error) {
+      if (!(error instanceof ValueError)) throw error;
+      return { _row_number: rowNumber, _rejected: { row_number: rowNumber, reason: error.message } };
+    }
+  });
+  return { rows, warnings };
+}

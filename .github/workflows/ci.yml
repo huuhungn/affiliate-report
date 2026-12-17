@@ -98,6 +98,38 @@ jobs:
       - run: pnpm test:unit
       - run: pnpm build
 
+  # The TypeScript engine is checked against the Python code it replaces: the exporter runs the Python
+  # parser over the fixtures and parser.test.mjs deep-equals the TS parser with that output. ENGINE_ORACLE=1
+  # turns a missing golden directory into a failure instead of a skip; the odd TZ proves no value depends on it.
+  engine-oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
+      - name: Export the Python golden files
+        run: python -m scripts.dev.export_golden --out web/.engine-golden
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.18.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - name: Run the engine tests against the golden files
+        run: pnpm test:engine
+        working-directory: web
+        env:
+          ENGINE_ORACLE: "1"
+          TZ: Pacific/Auckland
+
   # Security Rules tests against the Firestore emulator. firebase-tools 16 needs Java 25 or newer.
   firestore-rules:
     runs-on: ubuntu-latest

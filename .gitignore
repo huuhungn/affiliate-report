@@ -36,3 +36,6 @@ omni*.png
 firestore.allowlist.local.txt
 firestore.rules.deploy*
 firebase.deploy.json
+
+# Python parser output the TS engine is checked against (scripts/dev/export_golden.py).
+web/.engine-golden/
