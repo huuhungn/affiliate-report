@@ -1,3 +1,4 @@
+import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
 import { CLOUD_ONLY_MESSAGE, isCloud } from "./data-source.ts";
 import type { SampleTask } from "./samples";
 
@@ -869,8 +870,8 @@ export async function loadCurrentUser() {
   return request<CurrentUser>("/auth/me");
 }
 
-export async function logout() {
-  if (isCloud()) return viaCloud((cloud) => cloud.logout());
+export async function logout(force = false): Promise<Record<string, unknown>> {
+  if (isCloud()) return viaCloud((cloud) => cloud.logout(force));
   return request<Record<string, unknown>>("/auth/logout", { method: "POST" });
 }
 
@@ -1021,20 +1022,21 @@ export async function loadOrderIds(filters: ReportFilters & OrderIdFilters & { s
   return request<{ ids: string[]; total: number; limit: number }>(`/api/v1/orders/ids${reportQuery(filters)}`);
 }
 
-// shortcut: the Excel exports are built by the desktop server from its own database, so cloud mode has none yet ("#" keeps the link inert).
+// In cloud mode the Excel files are built in the browser: the link carries a marker that components/cloud-exports.tsx answers.
 export function ordersExportUrl(filters: ReportFilters & OrderIdFilters & { search?: string }) {
-  if (isCloud()) return "#";
+  if (isCloud()) return `${CLOUD_EXPORT_PREFIX}orders${reportQuery(filters)}`;
   return `${apiUrl()}/api/v1/orders/export.xlsx${reportQuery(filters)}`;
 }
 
 export function dailyReportExportUrl(filters: ReportFilters) {
-  if (isCloud()) return "#";
-  return `${apiUrl()}/api/v1/reports/daily.xlsx${queryString({
+  const query = queryString({
     account: filters.accounts,
     status: filters.statuses,
     start: filters.start,
     end: filters.end,
-  })}`;
+  });
+  if (isCloud()) return `${CLOUD_EXPORT_PREFIX}daily${query}`;
+  return `${apiUrl()}/api/v1/reports/daily.xlsx${query}`;
 }
 
 export function visibleRejectedRows(rows: RejectedRow[] = []) {

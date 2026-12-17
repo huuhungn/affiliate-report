@@ -5,7 +5,7 @@ import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
 import { ValueError, FILENAME_REJECT_MESSAGE, fileSha256, isValidExportFilename, readXlsx } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
-import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
+import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
 import { CloudError } from "./sample-model.ts";
 import type { CloudStore, IndexDoc } from "./store.ts";
@@ -73,6 +73,55 @@ async function writeChunks(store: CloudStore, batchId: string, attemptId: string
 
 const orderDay = (row: OrderRow) => row.order_date?.slice(0, 10) ?? null;
 
+export interface ClaimParams {
+  account: string;
+  batchId: string;
+  attemptId: string;
+  clock: number;
+  base: Omit<Entry, "importedAt" | "staleAttempts" | "state">;
+  /** The batch is committed but its chunks are gone: import it again to restore them, keeping its place in the history. */
+  repair: boolean;
+}
+
+export type Claim = { shardId: string; entry: Entry | null; dropped: { attemptId: string; plannedChunkCount: number }[] };
+
+/**
+ * Step 1, pending: claims the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
+ * shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too). Running it
+ * again after its own write landed changes nothing: the SDK re-runs transactions that failed with `unavailable`.
+ */
+export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Promise<Claim> {
+  const candidates = neighbourShardIds(p.account, p.clock);
+  const snaps = await Promise.all(candidates.map((id) => tx.get(store.refs.shard(id))));
+  const holder = candidates.findIndex((_, i) => (snaps[i].data() as ShardDoc | undefined)?.batches?.[p.batchId]);
+  const at = holder >= 0 ? holder : candidates.indexOf(shardIdFor(p.account, p.clock));
+  const shardId = candidates[at];
+  const current = (snaps[at].data() as ShardDoc | undefined)?.batches?.[p.batchId];
+  if (current?.attemptId === p.attemptId && (current.state === "pending" || current.state === "committed")) return { shardId, entry: null, dropped: [] }; // our own earlier run
+  if (current?.state === "compacted" || (current?.state === "committed" && !p.repair)) return { shardId, entry: current, dropped: [] };
+  // An undone attempt's chunks are normally gone already; listing it covers a crash between the undo and its cleanup.
+  const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
+  const keepOrder = current?.state === "committed" ? { importedAt: current.importedAt, order: orderOf(current) } : { importedAt: serverTimestamp() };
+  putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
+  return { shardId, entry: null, dropped: previous.slice(0, -2) };
+}
+
+export type Commit = { won: true; stale: { attemptId: string; plannedChunkCount: number }[] } | { won: false };
+
+/** Step 3, commit: only the attempt that still owns the pending entry wins; our own earlier commit counts as won. */
+export async function commitStep(tx: Tx, store: CloudStore, p: { shardId: string; batchId: string; attemptId: string; chunkCount: number }): Promise<Commit> {
+  const shardSnap = await tx.get(store.refs.shard(p.shardId));
+  const indexSnap = await tx.get(store.refs.index);
+  const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[p.batchId];
+  if (!current || current.attemptId !== p.attemptId) return { won: false };
+  if (current.state === "committed") return { won: true, stale: current.staleAttempts ?? [] };
+  if (current.state !== "pending") return { won: false };
+  const importedAt = current.importedAt as unknown as Timestamp;
+  putEntry(tx, store, shardSnap, p.shardId, p.batchId, { ...current, state: "committed", chunkCount: p.chunkCount, order: current.order ?? importedAt.toMillis() });
+  bumpIndex(tx, store, indexSnap, p.shardId);
+  return { won: true, stale: current.staleAttempts ?? [] };
+}
+
 export async function importFile(store: CloudStore, input: ImportInput): Promise<ImportOutcome> {
   const { account, filename, bytes, device } = input;
   const now = input.now ?? Date.now;
@@ -90,7 +139,13 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const index = await store.serverIndex();
   const shards = await store.readShards(index);
   const existing = [...shards].flatMap(([shardId, doc]) => (doc.batches?.[batchId] ? [{ shardId, entry: doc.batches[batchId] }] : []))[0];
-  if (existing && (existing.entry.state === "committed" || existing.entry.state === "compacted")) return duplicate(existing.entry.stats ?? zero);
+  let repair: Entry | null = null; // a committed batch whose chunks are gone: the same file imports again to restore them
+  if (existing?.entry.state === "compacted") return duplicate(existing.entry.stats ?? zero);
+  if (existing?.entry.state === "committed") {
+    const complete = (await store.loaded()).live.some((item) => item.id === batchId);
+    if (complete) return duplicate(existing.entry.stats ?? zero);
+    repair = existing.entry;
+  }
 
   const parsed = await readXlsx(bytes, account).catch((error) => {
     throw error instanceof ValueError ? new CloudError(error.message) : error;
@@ -118,8 +173,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const days = accepted.map(orderDay).filter((day): day is string => day !== null).sort();
 
   const attemptId = input.attemptId ?? newAttemptId();
-  const shardId = existing?.shardId ?? shardIdFor(account, now());
-  const shardRef = store.refs.shard(shardId);
+  const clock = now();
   const base = {
     fileSha: fileSha256(bytes),
     filename: truncateUtf8(filename, MAX_FILENAME_BYTES),
@@ -134,33 +188,23 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     uploadedBy: { deviceId: device.deviceId, label: truncateUtf8(device.label, MAX_LABEL_CHARS) },
   };
 
-  // 1. Pending: claim the batch id for this attempt (an earlier pending attempt becomes stale).
-  const claimed = await runTx(store.db, async (tx) => {
-    const shardSnap = await tx.get(shardRef);
-    const indexSnap = await tx.get(store.refs.index);
-    const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
-    if (current && (current.state === "committed" || current.state === "compacted")) return current;
-    const stale = current?.state === "pending" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: current.plannedChunkCount }].slice(-2) : [];
-    putEntry(tx, store, shardSnap, shardId, batchId, { ...base, importedAt: serverTimestamp(), staleAttempts: stale, state: "pending" });
-    bumpIndex(tx, store, indexSnap, shardId);
-    return null;
-  });
-  if (claimed) return duplicate(claimed.stats ?? zero);
+  // Every step below may run twice: the SDK re-runs a transaction after `unavailable` even when the first commit landed,
+  // and the re-run then sees its own write. So each step compares attempt ids instead of assuming a clean slate.
+
+  // 1. Pending: claim the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
+  // shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too).
+  const claimed = await runTx(store.db, (tx) => claimStep(tx, store, { account, batchId, attemptId, clock, base, repair: repair !== null }));
+  if (claimed.entry) return duplicate(claimed.entry.stats ?? zero);
+  const { shardId } = claimed;
+  const shardRef = store.refs.shard(shardId);
+  // The oldest attempt fell off the two-entry list: nothing else knows its chunks any more.
+  if (claimed.dropped.length) await deleteDocs(store, claimed.dropped.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
 
   // 2. Chunks, outside any transaction; their ids belong to this attempt alone.
   await writeChunks(store, batchId, attemptId, chunks);
 
   // 3. Commit, unless another attempt took the batch meanwhile.
-  const committed = await runTx(store.db, async (tx) => {
-    const shardSnap = await tx.get(shardRef);
-    const indexSnap = await tx.get(store.refs.index);
-    const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
-    if (!current || current.attemptId !== attemptId || current.state !== "pending") return { won: false as const, current };
-    const importedAt = current.importedAt as unknown as Timestamp;
-    putEntry(tx, store, shardSnap, shardId, batchId, { ...current, state: "committed", chunkCount: chunks.length, order: importedAt.toMillis() });
-    bumpIndex(tx, store, indexSnap, shardId);
-    return { won: true as const, stale: current.staleAttempts ?? [] };
-  });
+  const committed = await runTx(store.db, (tx) => commitStep(tx, store, { shardId, batchId, attemptId, chunkCount: chunks.length }));
 
   if (!committed.won) {
     // 4a. The loser removes its own chunks and reports what the winner stored.
@@ -173,9 +217,10 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     throw new CloudError("Lần nhập bị gián đoạn bởi một thiết bị khác, hãy thử lại.", 409);
   }
 
-  // 4b. The winner removes what its stale predecessors may have written, then clears the list.
+  // 4b. The winner removes what its stale predecessors may have written (never its own attempt), then clears the list.
+  const stale = committed.stale.filter((item) => item.attemptId !== attemptId);
   if (committed.stale.length) {
-    await deleteDocs(store, committed.stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
+    await deleteDocs(store, stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
     await runTx(store.db, async (tx) => {
       const shardSnap = await tx.get(shardRef);
       const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
@@ -187,27 +232,38 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   return { duplicate: false, batchId, stats, rejectedRows, warnings: parsed.warnings };
 }
 
-/** Marks a committed batch undone and deletes its chunks. Compacted batches cannot be undone. */
-export async function undoBatch(store: CloudStore, batchId: string): Promise<void> {
+const CHANGED_SINCE_PREVIEW = "Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.";
+
+/** The undo transaction: a committed entry of the validated identity becomes undone; one this identity already undid stays so. */
+export async function undoStep(tx: Tx, store: CloudStore, p: { shardId: string; batchId: string; same: (entry: Entry) => boolean }): Promise<Entry> {
+  const shardRef = store.refs.shard(p.shardId);
+  const shardSnap = await tx.get(shardRef);
+  const indexSnap = await tx.get(store.refs.index);
+  const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[p.batchId];
+  if (current?.state === "undone" && p.same(current)) return current; // our own earlier run landed
+  if (current?.state !== "committed" || !p.same(current)) throw new CloudError(CHANGED_SINCE_PREVIEW, 409);
+  tx.updateFields(shardRef, [[batchPath(p.batchId), { ...current, state: "undone", undoneAt: serverTimestamp() }]]);
+  bumpIndex(tx, store, indexSnap, p.shardId);
+  return current;
+}
+
+/**
+ * Marks a committed batch undone and deletes its chunks. Compacted batches cannot be undone. `expected` is the identity the
+ * caller validated (the preview's file and attempt): a different entry under the same id is refused, never undone by mistake.
+ * Safe to repeat: an entry this identity already undid counts as done, and its chunks are deleted again.
+ */
+export async function undoBatch(store: CloudStore, batchId: string, expected?: { fileSha: string; attemptId: string }): Promise<void> {
   const index = await store.serverIndex();
   const shards = await store.readShards(index);
   const found = [...shards].find(([, doc]) => doc.batches?.[batchId]);
   if (!found) throw new CloudError("Không tìm thấy lần nhập.", 404);
   const [shardId, doc] = found;
-  const shardRef = store.refs.shard(shardId);
   const before = doc.batches![batchId];
   if (before.state === "compacted") throw new CloudError("Lần nhập này đã được gộp vào bản nén nên không hoàn tác được. Các lần nhập mới hơn vẫn hoàn tác bình thường.", 409);
-  if (before.state !== "committed") throw new CloudError("Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.", 409);
+  const same = (entry: Entry) => entry.attemptId === (expected?.attemptId ?? before.attemptId) && entry.fileSha === (expected?.fileSha ?? before.fileSha);
+  if (before.state !== "committed" || !same(before)) throw new CloudError(CHANGED_SINCE_PREVIEW, 409);
 
-  const entry = await runTx(store.db, async (tx) => {
-    const shardSnap = await tx.get(shardRef);
-    const indexSnap = await tx.get(store.refs.index);
-    const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
-    if (current?.state !== "committed") throw new CloudError("Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.", 409);
-    tx.updateFields(shardRef, [[batchPath(batchId), { ...current, state: "undone", undoneAt: serverTimestamp() }]]);
-    bumpIndex(tx, store, indexSnap, shardId);
-    return current as Entry;
-  });
+  const entry = await runTx(store.db, (tx) => undoStep(tx, store, { shardId, batchId, same }));
   await deleteDocs(store, [
     ...chunkIds(batchId, entry.attemptId, entry.chunkCount),
     ...(entry.staleAttempts ?? []).flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)),

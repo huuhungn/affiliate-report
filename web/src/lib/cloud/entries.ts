@@ -57,6 +57,12 @@ export function assertKnownSchema(doc: { schema?: number } | undefined) {
 /** `<account>_<yyyy>` where yyyy is the UTC year of the import. */
 export const shardIdFor = (account: string, importedAtMs: number) => `${account}_${new Date(importedAtMs).getUTCFullYear()}`;
 
+/** The shards of the previous, current and next UTC year: a batch already stored in one of them stays there. */
+export const neighbourShardIds = (account: string, ms: number): string[] => {
+  const year = new Date(ms).getUTCFullYear();
+  return [year - 1, year, year + 1].map((y) => `${account}_${String(y).padStart(4, "0")}`);
+};
+
 /** The account is everything before the last `_` (codes may contain `_` and `.`). */
 export const accountOfShard = (shardId: string) => shardId.slice(0, shardId.lastIndexOf("_"));
 
@@ -88,16 +94,41 @@ export interface LiveEntry {
   entry: Entry;
 }
 
-/** Entries readers count: committed and compacted ones, oldest first. A pending or undone entry never reaches a report. */
-export function liveEntries(shards: ReadonlyMap<string, ShardDoc>): LiveEntry[] {
-  const live: LiveEntry[] = [];
+/**
+ * Entries readers count: committed and compacted ones, oldest first. A pending or undone entry never reaches a report.
+ * A batch id held live by two shards (a clock that moved the shard year) counts once, the newest copy; `onDuplicate` hears of it.
+ */
+export function liveEntries(shards: ReadonlyMap<string, ShardDoc>, onDuplicate?: (id: string, shardIds: string[]) => void): LiveEntry[] {
+  const byId = new Map<string, LiveEntry[]>();
   for (const [shardId, doc] of shards) {
     assertKnownSchema(doc);
     for (const [id, entry] of Object.entries(doc.batches ?? {})) {
-      if (entry.state === "committed" || entry.state === "compacted") live.push({ id, shardId, account: accountOfShard(shardId), entry });
+      if (entry.state === "committed" || entry.state === "compacted") byId.set(id, [...(byId.get(id) ?? []), { id, shardId, account: accountOfShard(shardId), entry }]);
     }
   }
+  const live: LiveEntry[] = [];
+  for (const [id, copies] of byId) {
+    copies.sort((a, b) => orderOf(b.entry) - orderOf(a.entry) || (a.shardId < b.shardId ? -1 : 1));
+    if (copies.length > 1) onDuplicate?.(id, copies.map((copy) => copy.shardId));
+    live.push(copies[0]);
+  }
   return live.sort((a, b) => orderOf(a.entry) - orderOf(b.entry) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * The number the legacy pages use for a batch (links, the undo phrase): the import second, so it never changes when an
+ * older batch is undone. Two batches in the same second take the next free number in replay order.
+ */
+export function publicBatchIds(batches: readonly { id: string; order: number }[]): Map<string, number> {
+  const ids = new Map<string, number>();
+  const taken = new Set<number>();
+  for (const batch of [...batches].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))) {
+    let n = Math.floor(batch.order / 1000);
+    while (taken.has(n)) n += 1;
+    taken.add(n);
+    ids.set(batch.id, n);
+  }
+  return ids;
 }
 
 /** The chunk ids a live entry needs: none for a compacted batch (its rows are in the snapshot) or a superseded snapshot. */

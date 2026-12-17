@@ -1,7 +1,6 @@
 // Counts the documents the server sent us (what Spark bills), per kind. `window.__cloudMeter` exists in emulator builds
 // only, so the read-budget e2e can assert "warm reopen: at most 40 server reads and no chunk read".
 import type { DocumentSnapshot, QuerySnapshot } from "firebase/firestore";
-import { FIREBASE_EMULATOR } from "../firebase-config.ts";
 
 export type ReadKind = "index" | "settings" | "shard" | "chunk" | "samples" | "other";
 
@@ -41,4 +40,5 @@ export function countQuery(kind: ReadKind, snap: QuerySnapshot) {
   if (!snap.metadata.fromCache) countRead(kind, snap.docChanges({ includeMetadataChanges: true }).length);
 }
 
-if (FIREBASE_EMULATOR && typeof window !== "undefined") (window as unknown as { __cloudMeter: CloudMeter }).__cloudMeter = meter;
+// The flag is read here, not through firebase-config, so the bundler sees a literal and drops the branch from releases.
+if (process.env.NEXT_PUBLIC_FIREBASE_EMULATOR === "1" && typeof window !== "undefined") (window as unknown as { __cloudMeter: CloudMeter }).__cloudMeter = meter;

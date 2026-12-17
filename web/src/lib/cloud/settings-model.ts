@@ -87,7 +87,7 @@ export function targetRows(settings: SettingsDoc, month?: string, accounts?: rea
   const wanted = accounts?.length ? new Set(accounts.map((code) => code.trim().toUpperCase())) : null;
   const rows: TargetRow[] = [];
   for (const [account, months] of Object.entries(settings.targets ?? {})) {
-    if (account === "ALL" || (wanted && !wanted.has(account))) continue;
+    if (wanted && !wanted.has(account)) continue; // "ALL" is the scope-wide target and is listed like an account
     for (const [m, target] of Object.entries(months)) if (!month || m === month) rows.push({ account, month: m, daily_target_commission: Math.trunc(target.value) });
   }
   return rows.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));

@@ -15,9 +15,10 @@ import {
   type User,
 } from "firebase/auth";
 import { getDocFromServer, waitForPendingWrites } from "firebase/firestore";
-import { closeCloud, type Cloud } from "./app.ts";
+import { closeCloud, openCloud, type Cloud } from "./app.ts";
+import type { KeyValue } from "./outbox.ts";
 import { refsFor } from "./refs.ts";
-import { DENIED_MESSAGE, type CloudStore } from "./store.ts";
+import { DENIED_MESSAGE, browserStorage, clearLocalFor, type CloudStore } from "./store.ts";
 
 export type AuthState =
   | { status: "loading" }
@@ -37,11 +38,13 @@ export async function currentUser(cloud: Cloud): Promise<AuthState> {
   return describe(cloud.auth.currentUser);
 }
 
+export const MIN_PASSWORD = 10;
+
 const MESSAGES: Record<string, string> = {
   "auth/invalid-email": "Email không hợp lệ.",
   "auth/missing-password": "Hãy nhập mật khẩu.",
-  "auth/weak-password": "Mật khẩu cần ít nhất 6 ký tự.",
-  "auth/email-already-in-use": "Email này đã có tài khoản. Hãy đăng nhập, hoặc đặt lại mật khẩu nếu bạn quên.",
+  "auth/weak-password": `Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự.`,
+  "auth/email-already-in-use": "Không tạo được tài khoản với email này. Nếu bạn đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu.",
   "auth/invalid-credential": "Email hoặc mật khẩu không đúng.",
   "auth/wrong-password": "Email hoặc mật khẩu không đúng.",
   "auth/user-not-found": "Email hoặc mật khẩu không đúng.",
@@ -58,6 +61,7 @@ const MESSAGES: Record<string, string> = {
 export const authMessage = (error: unknown): string => MESSAGES[(error as { code?: string })?.code ?? ""] ?? "Không đăng nhập được. Hãy thử lại sau.";
 
 export async function signUp(cloud: Cloud, email: string, password: string): Promise<User> {
+  if (password.length < MIN_PASSWORD) throw Object.assign(new Error("weak password"), { code: "auth/weak-password" });
   const { user } = await createUserWithEmailAndPassword(cloud.auth, email, password);
   await sendEmailVerification(user);
   return user;
@@ -121,22 +125,40 @@ export { DENIED_MESSAGE };
 
 export interface SignOutResult {
   signedOut: boolean;
-  /** Writes still waiting for the server when the wait ran out (nothing was signed out). */
+  /** Sample edits still waiting for the server; with `signedOut` false and 0 here, the SDK itself holds unsent writes. */
   pending: number;
+  /** False when the local cache could not be wiped (another tab holds it); the next start retries. */
+  cacheCleared: boolean;
+}
+
+const CLEAR_PENDING_KEY = "ar.cloud.clearCache";
+
+/** True when an earlier sign-out left the SDK cache behind (another tab held it). */
+export const cacheClearPending = (storage: KeyValue = browserStorage()) => storage.getItem(CLEAR_PENDING_KEY) === "1";
+
+/** Retries the wipe a sign-out could not finish; call it before opening Firestore of a new session. */
+export async function retryCacheClear(storage: KeyValue = browserStorage()): Promise<boolean> {
+  if (!cacheClearPending(storage) || typeof indexedDB === "undefined") return true;
+  const cleared = await closeCloud(openCloud()); // terminate + clear, then drop the app so the next openCloud starts clean
+  if (cleared) storage.removeItem(CLEAR_PENDING_KEY);
+  return cleared;
 }
 
 /**
  * Waits for the writes the server has not taken yet, then signs out and wipes this device's cache. When the wait times
- * out with writes pending, nothing is signed out unless `force` is set, so the caller can warn first.
+ * out with writes unflushed (sample or settings, whatever the outbox says), nothing is signed out unless `force` is set,
+ * so the caller can warn first. The per-user localStorage keys go even when no store was started.
  */
-export async function signOutCloud(cloud: Cloud, store: CloudStore | null, options: { timeoutMs?: number; force?: boolean } = {}): Promise<SignOutResult> {
-  const { timeoutMs = 8000, force = false } = options;
+export async function signOutCloud(cloud: Cloud, store: CloudStore | null, options: { timeoutMs?: number; force?: boolean; storage?: KeyValue } = {}): Promise<SignOutResult> {
+  const { timeoutMs = 8000, force = false, storage = browserStorage() } = options;
   const flushed = await Promise.race([waitForPendingWrites(cloud.db).then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs))]).catch(() => false);
   const pending = store?.outbox.pending().length ?? 0;
-  if (!flushed && pending && !force) return { signedOut: false, pending };
+  if (!flushed && !force) return { signedOut: false, pending, cacheCleared: true };
+  const uid = cloud.auth.currentUser?.uid ?? store?.uid;
   store?.dispose();
-  store?.clearLocal();
+  if (uid) clearLocalFor(storage, uid);
   await signOut(cloud.auth);
-  await closeCloud(cloud);
-  return { signedOut: true, pending: flushed ? 0 : pending };
+  const cacheCleared = await closeCloud(cloud);
+  if (!cacheCleared) storage.setItem(CLEAR_PENDING_KEY, "1");
+  return { signedOut: true, pending: flushed ? 0 : pending, cacheCleared };
 }

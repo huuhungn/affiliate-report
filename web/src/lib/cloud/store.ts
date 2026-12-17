@@ -7,6 +7,7 @@ import {
   getDocFromServer,
   onSnapshot,
   query,
+  Timestamp,
   where,
   type DocumentReference,
   type DocumentSnapshot,
@@ -17,10 +18,10 @@ import {
 import { CHUNK_SCHEMA, decodeChunk, type ChunkRow } from "../engine/chunk.ts";
 import { fold, type FoldInput, type FoldResult } from "../engine/fold.ts";
 import { buildReportModel, type ReportModel, type ReportSettings } from "../engine/report-model.ts";
-import { SchemaTooNew, assemble, assertKnownSchema, liveEntries, neededChunkIds, type LiveEntry, type ShardDoc } from "./entries.ts";
+import { SchemaTooNew, assemble, assertKnownSchema, liveEntries, neededChunkIds, publicBatchIds, type LiveEntry, type ShardDoc } from "./entries.ts";
 import { addNotice, removeNotice } from "./notices.ts";
 import { countDoc, countQuery, countRead, type ReadKind } from "./meter.ts";
-import { Outbox, type KeyValue } from "./outbox.ts";
+import { Outbox, SettingsJournal, type KeyValue } from "./outbox.ts";
 import { CloudError, type SampleDoc } from "./sample-model.ts";
 import { type SettingsDoc } from "./settings-model.ts";
 import { refsFor, type Refs } from "./refs.ts";
@@ -42,13 +43,29 @@ export interface Loaded {
   model: ReportModel;
   fold: FoldResult;
   live: LiveEntry[];
-  /** Batch id -> rank, the numeric id the legacy pages use. */
+  /** Batch id -> the numeric id the legacy pages use; stable when an older batch is undone (see publicBatchIds). */
   rankOf: ReadonlyMap<string, number>;
   /** Rank -> batch id. */
   batchOfRank: ReadonlyMap<number, string>;
+  /** The engine's replay-order rank -> the stable number above (the engine numbers its history rows by replay order). */
+  engineRank: ReadonlyMap<number, number>;
 }
 
+/** Posted samples older than this are not listened to (the page shows the keep-live window and recent history). */
+export const POSTED_WINDOW_DAYS = 14;
+const QUOTA_MESSAGE = "Đã dùng hết hạn mức đọc miễn phí trong ngày. Dữ liệu đã lưu trên máy vẫn xem được; hạn mức làm mới lúc 15:00 giờ Việt Nam.";
+const SIGNED_OUT_MESSAGE = "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.";
+
 export const DENIED_MESSAGE = "Email này chưa được cấp quyền dùng dữ liệu đám mây. Hãy nhờ chủ ứng dụng thêm email của bạn vào danh sách được phép.";
+
+const seenKey = (uid: string) => `ar.cloud.shardRev.${uid}`;
+const outboxKey = (uid: string) => `ar.cloud.outbox.${uid}`;
+const journalKey = (uid: string) => `ar.cloud.settingsJournal.${uid}`;
+
+/** Everything this device keeps in localStorage for a user; sign-out calls it even when no store was started. */
+export function clearLocalFor(storage: KeyValue, uid: string) {
+  [seenKey(uid), outboxKey(uid), journalKey(uid)].forEach((key) => storage.removeItem(key));
+}
 
 export function memoryStorage(): KeyValue {
   const map = new Map<string, string>();
@@ -63,6 +80,13 @@ export class CloudStore {
   private readonly storage: KeyValue;
   readonly refs: Refs;
   readonly outbox: Outbox;
+  readonly journal: SettingsJournal;
+  /** The session sets this so a permission error after the user vanished reads as "sign in", not "not allowlisted". */
+  signedIn: () => boolean = () => true;
+  private quota = false;
+  private readonly signatures = new Map<string, string>();
+  private readonly revisionListeners = new Set<() => void>();
+  private revisionTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly unsubscribers: Unsubscribe[] = [];
   private index: IndexDoc | null = null;
   private settingsDoc: SettingsDoc | null = null;
@@ -79,14 +103,17 @@ export class CloudStore {
     this.uid = uid;
     this.storage = storage;
     this.refs = refsFor(db, uid);
-    this.outbox = new Outbox(storage, `ar.cloud.outbox.${uid}`);
+    this.outbox = new Outbox(storage, outboxKey(uid));
+    this.journal = new SettingsJournal(storage, journalKey(uid));
     this.watchDoc(this.refs.index, "index", (data) => {
       assertKnownSchema(data as IndexDoc | undefined);
       this.index = (data as IndexDoc | undefined) ?? null;
+      this.revised("index", JSON.stringify(this.index?.shards ?? {}));
     });
     this.watchDoc(this.refs.settings, "settings", (data) => {
       assertKnownSchema(data as SettingsDoc | undefined);
       this.settingsDoc = (data as SettingsDoc | undefined) ?? null;
+      this.revised("settings", JSON.stringify(data ?? null));
     });
     this.watchSamples();
     this.ready = Promise.all(this.readyPieces).then(() => undefined);
@@ -97,10 +124,36 @@ export class CloudStore {
 
   private fail(error: unknown) {
     if (error instanceof SchemaTooNew) this.failure = new CloudError(error.message, 409);
-    else if ((error as FirestoreError)?.code === "permission-denied") this.failure = new CloudError(DENIED_MESSAGE, 403);
+    else if ((error as FirestoreError)?.code === "permission-denied") this.failure = this.signedIn() ? new CloudError(DENIED_MESSAGE, 403) : new CloudError(SIGNED_OUT_MESSAGE, 401);
     else if ((error as FirestoreError)?.code === "resource-exhausted") {
-      this.failure = new CloudError("Đã dùng hết hạn mức đọc miễn phí trong ngày. Dữ liệu đã lưu trên máy vẫn xem được; hạn mức làm mới lúc 15:00 giờ Việt Nam.", 429);
-      addNotice({ id: "quota", tone: "warning", text: this.failure.message });
+      // Not a failure: what the cache holds stays readable, only fetching from the server stops.
+      this.quota = true;
+      addNotice({ id: "quota", tone: "warning", text: QUOTA_MESSAGE });
+    }
+  }
+
+  /** Runs `listener` (debounced) when the index or the settings changed after their first answer: other devices' imports, undos and edits. */
+  onRevision(listener: () => void): () => void {
+    this.revisionListeners.add(listener);
+    return () => this.revisionListeners.delete(listener);
+  }
+
+  private revised(kind: string, signature: string) {
+    const before = this.signatures.get(kind);
+    this.signatures.set(kind, signature);
+    if (before === undefined || before === signature) return;
+    clearTimeout(this.revisionTimer);
+    this.revisionTimer = setTimeout(() => this.revisionListeners.forEach((listener) => listener()), 250);
+  }
+
+  /** One document from the server, or only from the cache once the daily quota is gone. */
+  private async fetch(ref: DocumentReference): Promise<DocumentSnapshot> {
+    try {
+      return this.quota ? await getDocFromCache(ref) : await getDoc(ref);
+    } catch (error) {
+      this.fail(error);
+      if (this.quota) throw new CloudError(QUOTA_MESSAGE, 429);
+      throw error;
     }
   }
 
@@ -145,34 +198,43 @@ export class CloudStore {
     );
   }
 
+  /** Open samples plus the recently posted ones: two queries, merged (the status+postedAt index serves the second). */
   private watchSamples() {
-    const open = query(this.refs.samples, where("status", "in", ["todo", "posted"]));
-    let settled = false;
-    this.readyPieces.push(
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(() => resolve(), FRESH_WAIT_MS);
-        this.unsubscribers.push(
-          onSnapshot(
-            open,
-            { includeMetadataChanges: true },
-            (snap) => {
-              countQuery("samples", snap);
-              this.sampleRecords = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }]));
-              this.sampleListeners.forEach((listener) => listener([...this.sampleRecords.values()]));
-              if (!snap.metadata.fromCache && !settled) {
-                settled = true;
-                clearTimeout(timer);
+    const cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000);
+    const parts = new Map<string, Map<string, SampleRecord>>();
+    const queries = {
+      todo: query(this.refs.samples, where("status", "==", "todo")),
+      posted: query(this.refs.samples, where("status", "==", "posted"), where("postedAt", ">=", cutoff)),
+    };
+    for (const [name, listened] of Object.entries(queries)) {
+      let settled = false;
+      this.readyPieces.push(
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(() => resolve(), FRESH_WAIT_MS);
+          this.unsubscribers.push(
+            onSnapshot(
+              listened,
+              { includeMetadataChanges: true },
+              (snap) => {
+                countQuery("samples", snap);
+                parts.set(name, new Map(snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }])));
+                this.sampleRecords = new Map([...parts.values()].flatMap((part) => [...part]));
+                this.sampleListeners.forEach((listener) => listener([...this.sampleRecords.values()]));
+                if (!snap.metadata.fromCache && !settled) {
+                  settled = true;
+                  clearTimeout(timer);
+                  resolve();
+                }
+              },
+              (error) => {
+                this.fail(error);
                 resolve();
-              }
-            },
-            (error) => {
-              this.fail(error);
-              resolve();
-            },
-          ),
-        );
-      }),
-    );
+              },
+            ),
+          );
+        }),
+      );
+    }
   }
 
   /** Every open sample, after the first answer; later changes come through `onSamples`. */
@@ -192,13 +254,13 @@ export class CloudStore {
   }
 
   dispose() {
+    clearTimeout(this.revisionTimer);
     this.unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
   }
 
   /** Forgets what this device keeps in localStorage for the user (sign-out wipes the SDK cache the same way). */
   clearLocal() {
-    this.storage.removeItem(this.seenKey());
-    this.storage.removeItem(`ar.cloud.outbox.${this.uid}`);
+    clearLocalFor(this.storage, this.uid);
   }
 
   private assertAllowed() {
@@ -242,7 +304,7 @@ export class CloudStore {
 
   // ---- shards and chunks -------------------------------------------------------------------------
 
-  private seenKey = () => `ar.cloud.shardRev.${this.uid}`;
+  private seenKey = () => seenKey(this.uid);
 
   private seenRevs(): Record<string, number> {
     try {
@@ -266,7 +328,7 @@ export class CloudStore {
         let snap: DocumentSnapshot | null = null;
         if (seen[shardId] === rev) snap = await getDocFromCache(ref).catch(() => null);
         if (!snap?.exists()) {
-          snap = await getDoc(ref);
+          snap = await this.fetch(ref);
           countDoc("shard", snap);
           if (!snap.metadata.fromCache) this.rememberRev(shardId, rev);
         }
@@ -282,7 +344,7 @@ export class CloudStore {
     const ref = this.refs.chunk(id);
     let snap = await getDocFromCache(ref).catch(() => null);
     if (!snap?.exists()) {
-      snap = await getDoc(ref);
+      snap = await this.fetch(ref);
       countDoc("chunk", snap);
     }
     let rows: ChunkRow[] | null = null;
@@ -322,7 +384,9 @@ export class CloudStore {
 
   private async build(index: IndexDoc | null, settings: SettingsDoc): Promise<Loaded> {
     const shards = await this.readShards(index);
-    const live = liveEntries(shards);
+    const live = liveEntries(shards, (id, shardIds) =>
+      addNotice({ id: `duplicate:${id}`, tone: "warning", text: `Một lần nhập được ghi ở nhiều nơi (${shardIds.join(", ")}); số liệu chỉ tính bản mới nhất.` }),
+    );
     const rows = new Map<string, ChunkRow[] | null>();
     await Promise.all(live.map(async (item) => rows.set(item.id, await this.entryRows(item))));
     const { input, metas, missing } = assemble(live, (item) => rows.get(item.id) ?? null);
@@ -333,13 +397,15 @@ export class CloudStore {
     const reportSettings = { accounts: settings.accounts ?? {}, targets: settings.targets ?? {} } as ReportSettings;
     const folded = fold(input);
     const model = buildReportModel(input, metas, reportSettings, folded);
+    const publicIds = publicBatchIds(model.batches);
     return {
       input,
       model,
       fold: folded,
       live: live.filter((item) => !missing.includes(item)),
-      rankOf: new Map(model.batches.map((b) => [b.id, b.rank])),
-      batchOfRank: new Map(model.batches.map((b) => [b.rank, b.id])),
+      rankOf: publicIds,
+      batchOfRank: new Map([...publicIds].map(([id, n]) => [n, id])),
+      engineRank: new Map(model.batches.map((b) => [b.rank, publicIds.get(b.id)!])),
     };
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SchemaTooNew, accountOfShard, assemble, chunkId, chunkIds, isSnapshotId, liveEntries, neededChunkIds, orderOf, shardIdFor, truncateUtf8 } from "./entries.ts";
+import { SchemaTooNew, accountOfShard, assemble, chunkId, chunkIds, isSnapshotId, liveEntries, neededChunkIds, neighbourShardIds, orderOf, publicBatchIds, shardIdFor, truncateUtf8 } from "./entries.ts";
 
 const ts = (ms) => ({ toMillis: () => ms });
 const stats = { inserted: 1, updated: 0, unchanged: 0, rejected: 0 };
@@ -71,4 +71,28 @@ test("a snapshot's rows go to the fold input and cover the compacted batch", () 
   assert.equal(input.snapshot.length, 1);
   assert.deepEqual(input.batches.map((b) => b.id), ["x"]);
   assert.equal(input.batches[0].rows, undefined);
+});
+
+test("a batch id live in two shards counts once, as the newest copy, and the duplicate is reported", () => {
+  const heard = [];
+  const shards = new Map([
+    ["A_2026", { schema: 1, batches: { b: entry("committed", 100) } }],
+    ["A_2027", { schema: 1, batches: { b: entry("committed", 200), c: entry("committed", 300) } }],
+  ]);
+  const live = liveEntries(shards, (id, shardIds) => heard.push([id, shardIds]));
+  assert.deepEqual(live.map((item) => [item.id, item.shardId]), [["b", "A_2027"], ["c", "A_2027"]]);
+  assert.deepEqual(heard, [["b", ["A_2027", "A_2026"]]]);
+});
+
+test("the neighbouring shard ids span the years before and after", () => {
+  assert.deepEqual(neighbourShardIds("A.B", Date.UTC(2026, 11, 31)), ["A.B_2025", "A.B_2026", "A.B_2027"]);
+});
+
+test("a batch keeps its public number when an older batch disappears; same-second batches take the next free number", () => {
+  const all = [{ id: "x", order: 1_000_000 }, { id: "y", order: 2_000_000 }, { id: "z", order: 3_000_100 }, { id: "w", order: 3_000_900 }];
+  const before = publicBatchIds(all);
+  assert.deepEqual([...before], [["x", 1000], ["y", 2000], ["z", 3000], ["w", 3001]]);
+  const after = publicBatchIds(all.filter((b) => b.id !== "x"));
+  assert.equal(after.get("y"), before.get("y"));
+  assert.equal(after.get("w"), before.get("w"));
 });

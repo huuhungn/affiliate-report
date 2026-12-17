@@ -25,8 +25,9 @@ test("accounts list in display order, ties by code; new ones go 10 past the last
 
 test("targets: rows by month then account, month and value checked, previous month wraps the year", () => {
   const settings = { targets: { B: { "2026-12": { value: 5 } }, A: { "2026-12": { value: 7 }, "2026-11": { value: 1 } }, ALL: { "2026-12": { value: 99 } } } };
-  assert.deepEqual(targetRows(settings, "2026-12"), [{ account: "A", month: "2026-12", daily_target_commission: 7 }, { account: "B", month: "2026-12", daily_target_commission: 5 }]);
-  assert.equal(targetRows(settings).length, 3);
+  assert.deepEqual(targetRows(settings, "2026-12"), [{ account: "A", month: "2026-12", daily_target_commission: 7 }, { account: "ALL", month: "2026-12", daily_target_commission: 99 }, { account: "B", month: "2026-12", daily_target_commission: 5 }]);
+  assert.equal(targetRows(settings).length, 4); // ALL, the scope-wide target, is listed like legacy
+  assert.deepEqual(targetRows(settings, "2026-12", ["ALL"]).map((row) => row.account), ["ALL"]);
   assert.equal(previousMonth("2027-01"), "2026-12");
   assert.equal(previousMonth("2026-12"), "2026-11");
   assert.throws(() => checkMonth("2026-13"), CloudError);

@@ -5,13 +5,15 @@ import { Dialog } from "radix-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
-import { CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
+import { CloudExports } from "@/components/cloud-exports";
 import { CloudNotices } from "@/components/cloud-notices";
+import { addNotice, removeNotice } from "@/lib/cloud/notices";
 import { useUrlFilters } from "@/components/filters";
 import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
@@ -219,12 +221,28 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     }
   }
 
-  async function handleLogout() {
+  async function handleLogout(force = false) {
     try {
-      await logout();
-    } finally {
-      window.location.href = loginUrl();
+      await logout(force);
+    } catch (reason) {
+      // Cloud mode refuses (409) while edits are unsent: stay here and let the user choose, instead of losing them.
+      if (reason instanceof ApiError && reason.status === 409) {
+        addNotice({
+          id: "signout",
+          tone: "warning",
+          text: reason.message,
+          action: {
+            label: "Đăng xuất và bỏ thay đổi",
+            run: async () => {
+              removeNotice("signout");
+              await handleLogout(true);
+            },
+          },
+        });
+        return;
+      }
     }
+    window.location.href = loginUrl();
   }
 
   async function handleExit() {
@@ -264,7 +282,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         <div className="sidebar-footer">
           {exitError ? <span className="exit-error" role="alert">{exitError}</span> : null}
           <div className="sidebar-actions">
-            {sharedDeployment ? <button type="button" onClick={handleLogout} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
+            {sharedDeployment ? <button type="button" onClick={() => void handleLogout()} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
             {runtimePlatform !== "android" && user.desktop_app && user.desktop_control_token ? <button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
           </div>
         </div>
@@ -301,7 +319,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               </button>
             </>
           ) : null}
-          <div className="workspace-content"><CloudNotices />{children}</div>
+          <div className="workspace-content"><CloudExports /><CloudNotices />{children}</div>
         </div>
       </main>
 

@@ -18,7 +18,13 @@ export function CloudNotices() {
           tone={notice.tone}
           title={notice.tone === "danger" ? "Có thay đổi chưa được lưu" : "Lưu ý về dữ liệu đám mây"}
           actions={
-            <Button
+            <>
+              {notice.action ? (
+                <Button size="sm" onClick={() => void notice.action!.run()}>
+                  {notice.action.label}
+                </Button>
+              ) : null}
+              <Button
               size="sm"
               tone="quiet"
               onClick={() => {
@@ -27,7 +33,8 @@ export function CloudNotices() {
               }}
             >
               Đã hiểu
-            </Button>
+              </Button>
+            </>
           }
         >
           {notice.text}

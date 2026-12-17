@@ -6,7 +6,7 @@ import type { SampleTask } from "../samples.ts";
 import { accountPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
-import { judge, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
+import { DELETED, judge, settingsMatch, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
 import {
   CloudError,
   MAX_NAMES_PER_REQUEST,
@@ -38,7 +38,7 @@ import {
   type StoredView,
 } from "./settings-model.ts";
 import { SCHEMA } from "./entries.ts";
-import { newSampleId } from "./ids.ts";
+import { newAttemptId, newSampleId } from "./ids.ts";
 import type { CloudStore } from "./store.ts";
 import { createBatch, setMergedFields, updateFields, type Segments } from "./write.ts";
 
@@ -92,9 +92,21 @@ function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unk
   return root;
 }
 
+const transient = (error: unknown) => ["unavailable", "deadline-exceeded"].includes((error as { code?: string })?.code ?? "");
+const settingsNotice = (error: CloudError) => addNotice({ id: "settings", tone: "danger", text: error.message });
+
+/** Sends one settings write and keeps a journal copy until the server settles it, so a restart can still check it. */
+async function journaled(store: CloudStore, writes: readonly (readonly [Path, unknown])[], send: () => Promise<void>) {
+  const id = newAttemptId();
+  store.journal.put({ id, writes: writes.map(([path, value]) => [[...path], value]) });
+  const write = send();
+  write.then(() => store.journal.ack(id), (error) => (transient(error) ? undefined : store.journal.ack(id)));
+  await acknowledged(write, settingsNotice);
+}
+
 async function editSettings(store: CloudStore, writes: readonly (readonly [Path, unknown])[]) {
   const all = [...writes, [["schema"], SCHEMA] as const];
-  await acknowledged(setMergedFields(store.refs.settings, nest(all), all.map(([path]) => path as Segments)), (error) => addNotice({ id: "settings", tone: "danger", text: error.message }));
+  await journaled(store, all, () => setMergedFields(store.refs.settings, nest(all), all.map(([path]) => path as Segments)));
 }
 
 // ---- accounts ------------------------------------------------------------------------------------
@@ -152,7 +164,7 @@ export async function deleteAccount(store: CloudStore, rawCode: string): Promise
 export async function saveTarget(store: CloudStore, rawAccount: string, month: string, value: number): Promise<TargetRow> {
   const settings = await store.settings();
   const account = rawAccount.trim().toUpperCase();
-  if (!settings.accounts?.[account]) throw new CloudError("Account access denied", 403);
+  if (account !== "ALL" && !settings.accounts?.[account]) throw new CloudError("Account access denied", 403);
   checkMonth(month);
   checkTarget(value);
   await editSettings(store, [[targetPath(account, month), { value, at: Date.now() }]]);
@@ -164,7 +176,7 @@ export async function copyPreviousTargets(store: CloudStore, month: string) {
   checkMonth(month);
   const from = previousMonth(month);
   const targets = settings.targets ?? {};
-  const source = Object.keys(targets).filter((account) => account !== "ALL" && settings.accounts?.[account] && targets[account][from]).sort();
+  const source = Object.keys(targets).filter((account) => (account === "ALL" || settings.accounts?.[account]) && targets[account][from]).sort();
   const kept = source.filter((account) => targets[account][month]);
   const copied = source.filter((account) => !targets[account][month]);
   if (copied.length) await editSettings(store, copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const));
@@ -250,7 +262,7 @@ export async function deleteView(store: CloudStore, viewId: number) {
   const settings = await store.settings();
   const id = String(viewId);
   if (!settings.views?.[id]) throw new CloudError("Không tìm thấy chế độ xem.", 404);
-  await acknowledged(updateFields(store.refs.settings, [[viewPath(id), deleteField()]]), (error) => addNotice({ id: "settings", tone: "danger", text: error.message }));
+  await journaled(store, [[viewPath(id), DELETED]], () => updateFields(store.refs.settings, [[viewPath(id), deleteField()]]));
   return { deleted: true };
 }
 
@@ -352,6 +364,26 @@ export function sampleList(ids: SampleIds, records: readonly (SampleDoc & { id: 
 
 // ---- outbox after a restart ----------------------------------------------------------------------
 
+/** A settings write the last run left unacknowledged: either the server holds it now, or the user is told it is not there. */
+async function reconcileSettings(store: CloudStore): Promise<void> {
+  const entries = store.journal.list();
+  if (!entries.length || !online()) return;
+  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  const snap = await getDocFromServer(store.refs.settings).catch(() => null);
+  if (!snap) return; // offline again: try on the next start
+  countDoc("settings", snap);
+  for (const entry of entries) {
+    if (!settingsMatch(snap.data(), entry)) {
+      addNotice({
+        id: `settings:${entry.id}`,
+        tone: "danger",
+        text: "Một thay đổi về tài khoản, mục tiêu, chế độ xem đã lưu hoặc tuỳ chọn chưa được lưu lên máy chủ (hoặc đã bị thiết bị khác ghi đè). Hãy kiểm tra lại và làm lại nếu cần.",
+      });
+    }
+    store.journal.ack(entry.id);
+  }
+}
+
 const PLAIN = ["schema", "clientUpdatedAt", "updatedAt"];
 
 function serverSample(data: Record<string, unknown> | undefined): ServerSample {
@@ -370,6 +402,7 @@ function serverSample(data: Record<string, unknown> | undefined): ServerSample {
  * notice. Rejected entries from an earlier run are shown again until the user dismisses them.
  */
 export async function reconcileOutbox(store: CloudStore): Promise<void> {
+  await reconcileSettings(store);
   for (const entry of store.outbox.list().filter((e) => e.status === "rejected")) {
     sampleNotice(store, entry.id, entry.reason ?? "máy chủ từ chối.");
   }

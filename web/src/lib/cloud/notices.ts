@@ -6,6 +6,8 @@ export interface CloudNotice {
   text: string;
   /** Runs when the user dismisses the notice (a rejected sample leaves the outbox then). */
   onDismiss?: () => void;
+  /** An extra button (for example "sign out and discard"); the notice stays until it is dismissed or `run` removes it. */
+  action?: { label: string; run: () => void | Promise<void> };
 }
 
 let notices: readonly CloudNotice[] = [];

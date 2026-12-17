@@ -78,6 +78,8 @@ if (-not $SkipWebBuild) {
         if ($LASTEXITCODE -ne 0) { throw "pnpm install failed" }
         & pnpm build
         if ($LASTEXITCODE -ne 0) { throw "web production build failed" }
+        & pnpm test:bundle
+        if ($LASTEXITCODE -ne 0) { throw "web release bundle check failed" }
     } finally {
         Pop-Location
     }

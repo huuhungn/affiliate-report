@@ -16,6 +16,8 @@ type View =
   | { kind: "offline" };
 type Tab = "signin" | "signup" | "reset";
 
+const CACHE_MESSAGE = "Dữ liệu đã lưu trên máy chưa xoá hết vì còn tab khác của ứng dụng đang mở. Hãy đóng các tab khác rồi tải lại trang này.";
+
 const TITLES: Record<Tab, string> = { signin: "Đăng nhập", signup: "Tạo tài khoản", reset: "Đặt lại mật khẩu" };
 
 export default function LoginPage() {
@@ -44,7 +46,9 @@ export default function LoginPage() {
   useEffect(() => {
     let stop = () => {};
     let active = true;
-    void load().then(([{ openCloud }, auth]) => {
+    void load().then(async ([{ openCloud }, auth]) => {
+      // A sign-out another tab blocked left the old cache behind; say so until it can be wiped.
+      if (!(await auth.retryCacheClear())) setError(CACHE_MESSAGE);
       if (!active) return;
       stop = auth.watchAuth(openCloud(), (state) => void route(state));
     });
@@ -99,8 +103,9 @@ export default function LoginPage() {
 
   async function leave() {
     const [{ openCloud }, auth] = await load();
-    await auth.signOutCloud(openCloud(), null, { force: true });
-    window.location.reload();
+    const result = await auth.signOutCloud(openCloud(), null, { force: true });
+    if (result.cacheCleared) window.location.reload();
+    else setError(CACHE_MESSAGE);
   }
 
   const backToLocal = () => {
@@ -122,7 +127,7 @@ export default function LoginPage() {
               {(field) => <TextInput {...field} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />}
             </Field>
             {tab !== "reset" ? (
-              <Field label="Mật khẩu" hint={tab === "signup" ? "Ít nhất 6 ký tự." : undefined}>
+              <Field label="Mật khẩu" hint={tab === "signup" ? "Ít nhất 10 ký tự." : undefined}>
                 {(field) => (
                   <TextInput {...field} type="password" autoComplete={tab === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} required />
                 )}
@@ -185,6 +190,7 @@ export default function LoginPage() {
             <Alert tone="danger" title="Email chưa được cấp quyền">
               {view.email} chưa nằm trong danh sách được dùng dữ liệu đám mây. Hãy nhờ chủ ứng dụng thêm email này.
             </Alert>
+            {error ? <Alert tone="warning" title={error} /> : null}
             <Button onClick={() => void leave()}>Đăng xuất</Button>
           </div>
         ) : null}

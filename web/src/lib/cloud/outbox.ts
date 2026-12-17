@@ -89,3 +89,60 @@ export function judge(entry: OutboxEntry, server: ServerSample): Verdict {
   if (same) return { kind: "match" };
   return { kind: "rejected", reason: "Mẫu đã được sửa muộn hơn ở thiết bị khác nên chỉnh sửa này không được lưu." };
 }
+
+/** Marks a field a settings write deleted (a JSON journal cannot hold the SDK's deleteField sentinel). */
+export const DELETED = "__deleted__";
+
+export interface SettingsEntry {
+  id: string;
+  /** Field path segments and the value written there (DELETED for a removal). */
+  writes: [string[], unknown][];
+}
+
+// Firestore hands maps back with sorted keys, so compare with sorted keys on both sides.
+const canonical = (value: unknown): unknown =>
+  Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, canonical(v)])) : value;
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
+/** Whether the settings document already holds every field a journal entry wrote. Timestamps compare as written (ms). */
+export function settingsMatch(data: Record<string, unknown> | undefined, entry: SettingsEntry): boolean {
+  return entry.writes.every(([path, value]) => {
+    let at: unknown = data;
+    for (const segment of path) at = at && typeof at === "object" ? (at as Record<string, unknown>)[segment] : undefined;
+    return value === DELETED ? at === undefined : sameJson(at, value);
+  });
+}
+
+/** The settings counterpart of the Outbox: writes the SDK took but the server has not acknowledged yet. */
+export class SettingsJournal {
+  private readonly storage: KeyValue;
+  private readonly key: string;
+
+  constructor(storage: KeyValue, key: string) {
+    this.storage = storage;
+    this.key = key;
+  }
+
+  list(): SettingsEntry[] {
+    try {
+      const parsed = JSON.parse(this.storage.getItem(this.key) ?? "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private save(entries: SettingsEntry[]) {
+    if (entries.length) this.storage.setItem(this.key, JSON.stringify(entries));
+    else this.storage.removeItem(this.key);
+  }
+
+  put(entry: SettingsEntry) {
+    this.save([...this.list(), entry].slice(-50)); // shortcut: only the newest 50 unacknowledged edits are remembered
+  }
+
+  /** The write was settled (taken or refused); either way it is no longer waiting. */
+  ack(id: string) {
+    this.save(this.list().filter((entry) => entry.id !== id));
+  }
+}

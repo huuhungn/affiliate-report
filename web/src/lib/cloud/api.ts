@@ -19,15 +19,18 @@ import type {
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
 import { analytics, orderHours } from "../engine/analytics.ts";
-import { type DataRange, daily, importHistory, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
+import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { type Cloud, openCloud } from "./app.ts";
-import { currentUser, signOutCloud } from "./auth.ts";
+import { onAuthStateChanged } from "firebase/auth";
+import { currentUser, retryCacheClear, signOutCloud } from "./auth.ts";
 import * as commands from "./commands.ts";
+import { sheetToXlsx } from "./export-xlsx.ts";
 import { importFile, undoBatch, type Device } from "./importer.ts";
 import { CloudError } from "./sample-model.ts";
 import { accountItems, preferences } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
+import { undoImpact } from "./undo-impact.ts";
 
 export { CloudError };
 
@@ -39,7 +42,6 @@ interface Session {
 }
 
 let current: Promise<Session> | null = null;
-let forceSignOut = false;
 
 function deviceIdentity(): Device {
   let deviceId = typeof localStorage === "undefined" ? null : localStorage.getItem("ar.cloud.deviceId");
@@ -54,11 +56,21 @@ function deviceIdentity(): Device {
 /** The signed-in user's store, started once per page load; 401 when nobody is signed in or the email is not verified. */
 export function session(): Promise<Session> {
   current ??= (async () => {
+    await retryCacheClear();
     const cloud = openCloud();
     const state = await currentUser(cloud);
     if (state.status === "signed-out") throw new CloudError("Chưa đăng nhập đám mây.", 401);
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);
-    const store = new CloudStore(cloud.db, state.user.uid);
+    const uid = state.user.uid;
+    const store = new CloudStore(cloud.db, uid);
+    store.signedIn = () => cloud.auth.currentUser?.uid === uid;
+    // The user vanished (token revoked, account removed, signed out elsewhere): the next call must say "sign in", not "denied".
+    const stopAuth = onAuthStateChanged(cloud.auth, (user) => {
+      if (user?.uid === uid) return;
+      stopAuth();
+      void current?.then((s) => (s.store === store ? resetSession() : undefined));
+    });
+    store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));
     const ids = new commands.SampleIds();
     store.onSamples((items) => {
       // The nav badge, dashboard and samples page share one list (sample-store.ts); keep it live.
@@ -97,16 +109,15 @@ export async function loadMeta(): Promise<{ accounts: string[]; account_items: A
   return { accounts: items.map((item) => item.code), account_items: items };
 }
 
-export async function logout() {
+/** 409 while edits are still unsent; the shell then offers `logout(true)`, which discards them. */
+export async function logout(force = false) {
   const s = await session();
-  const result = await signOutCloud(s.cloud, s.store, { force: forceSignOut });
+  const result = await signOutCloud(s.cloud, s.store, { force });
   if (!result.signedOut) {
-    forceSignOut = true; // the next click leaves anyway
-    throw new CloudError(`Còn ${result.pending} thay đổi chưa gửi lên máy chủ. Hãy kết nối mạng rồi thử lại, hoặc bấm Đăng xuất lần nữa để bỏ chúng.`, 409);
+    throw new CloudError(`Còn thay đổi chưa gửi lên máy chủ${result.pending ? ` (${result.pending} mẫu)` : ""}. Hãy kết nối mạng rồi thử lại, hoặc chọn đăng xuất và bỏ các thay đổi này.`, 409);
   }
-  forceSignOut = false;
   resetSession();
-  return { ok: true };
+  return { ok: true, cacheCleared: result.cacheCleared };
 }
 
 // ---- preferences, views, accounts, targets -------------------------------------------------------
@@ -183,12 +194,24 @@ export async function loadMonthlyKpi(filters: Filters) {
   return monthlyKpi(await model(), { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
 }
 
+/** The Excel files of the two report pages, as xlsx bytes (the desktop server's `/orders/export.xlsx` and `/reports/daily.xlsx`). */
+export async function ordersExport(filters: Filters) {
+  return sheetToXlsx(ordersSheet(await model(), request(filters)));
+}
+
+export async function dailyExport(filters: Filters) {
+  return sheetToXlsx(dailySheet(await model(), request(filters)));
+}
+
 export async function dailyReport(filters: Filters) {
   return daily(await model(), request(filters));
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]): Promise<ListResponse<ImportHistoryRow> & { limit: number }> {
-  return importHistory(await model(), { account: accounts ?? null, limit }) as unknown as ListResponse<ImportHistoryRow> & { limit: number };
+  const { model: m, engineRank } = await (await store()).loaded();
+  const history = importHistory(m, { account: accounts ?? null, limit }) as unknown as ListResponse<ImportHistoryRow> & { limit: number };
+  // The engine numbers batches by replay order; the pages get the number that survives an older batch being undone.
+  return { ...history, items: history.items.map((row) => ({ ...row, id: engineRank.get(row.id) ?? row.id })) };
 }
 
 // ---- imports -------------------------------------------------------------------------------------
@@ -204,19 +227,12 @@ async function batchOf(rank: number) {
 const identityOf = (account: string, fileSha: string, order: number) => `${account}:${fileSha}@${utcIsoformat(order)}`;
 const undoPhrase = (rank: number) => `HOAN TAC ${rank}`;
 
-export async function previewUndoImport(rank: number): Promise<UndoImportPreview> {
-  const { loaded, id, batch, entry } = await batchOf(rank);
-  const introduced = loaded.fold.introduced.get(id) ?? [];
-  const mine = new Set(introduced.map((v) => v.row.business_key));
-  let removedLines = 0;
-  let restoredLines = 0;
-  for (const key of mine) {
-    const history = loaded.fold.history.get(key) ?? [];
-    const others = history.filter((v) => v.batchId !== id);
-    if (!others.length) removedLines += 1;
-    else if (history.find((v) => v.isCurrent)?.batchId === id) restoredLines += 1;
-  }
-  const newer = loaded.model.batches.filter((b) => b.account === batch.account && b.rank > rank).length;
+type Resolved = Awaited<ReturnType<typeof batchOf>>;
+
+/** What undoing the batch does, found by folding the remaining batches again (the newest remaining file wins). */
+function undoPreview(rank: number, { loaded, id, batch, entry }: Resolved): UndoImportPreview {
+  const impact = undoImpact(loaded.fold, loaded.input, id);
+  const newer = loaded.model.batches.filter((b) => b.account === batch.account && b.order > batch.order).length;
   return {
     batch_id: rank,
     account: batch.account,
@@ -225,22 +241,26 @@ export async function previewUndoImport(rank: number): Promise<UndoImportPreview
     uploaded_by_label: batch.uploadedByLabel,
     is_latest: newer === 0,
     newer_batches: newer,
-    removed_versions: introduced.length,
+    removed_versions: impact.removedVersions,
     removed_raw_rows: 0,
-    removed_lines: removedLines,
-    restored_lines: restoredLines,
+    removed_lines: impact.removedLines,
+    restored_lines: impact.restoredLines,
     confirmation: undoPhrase(rank),
     identity: identityOf(batch.account, entry.fileSha, batch.order),
     warning: newer === 0 ? null : `Đây không phải lần nhập mới nhất của ${batch.account}; còn ${newer} lần nhập mới hơn. Hoàn tác chỉ gỡ đúng các phiên bản của lần nhập này, số liệu hiện tại do lần nhập mới hơn quyết định.`,
   };
 }
 
+export async function previewUndoImport(rank: number): Promise<UndoImportPreview> {
+  return undoPreview(rank, await batchOf(rank));
+}
+
 export async function undoImport(rank: number, confirmation: string, identity: string): Promise<UndoImportResult> {
-  const preview = await previewUndoImport(rank);
+  const resolved = await batchOf(rank); // resolved once: the batch validated below is the batch undone
+  const preview = undoPreview(rank, resolved);
   if (confirmation !== preview.confirmation) throw new CloudError(`confirmation must be '${preview.confirmation}'`);
   if (identity !== preview.identity) throw new CloudError("Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.", 409);
-  const { id } = await batchOf(rank);
-  await undoBatch(await store(), id);
+  await undoBatch(await store(), resolved.id, { fileSha: resolved.entry.fileSha, attemptId: resolved.entry.attemptId });
   return { batch_id: rank, account: preview.account, filename: preview.filename, removed_versions: preview.removed_versions, removed_raw_rows: 0, removed_lines: preview.removed_lines, restored_lines: preview.restored_lines, backup_path: null };
 }
 
