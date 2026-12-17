@@ -80,7 +80,7 @@ Firestore storage formula: doc name bytes + 32 per doc; strings UTF-8 bytes + 1;
 
 No query ever runs over chunks. Pending and commit are each a `runTransaction` over one shard doc plus the index rev. Chunks are written outside the transaction, so no transaction spans thousands of docs. Transactions need the network; import, undo and compaction already require it (a `getDocFromServer(index)` preflight). Settings and samples edit offline.
 
-1. **Pending** (transaction on the shard doc and index rev). If the entry is `committed`, `undone` or `compacted`, stop (dedupe). Otherwise write `Entry{state: pending, attemptId: <8 random chars>, plannedChunkCount}`. A previous pending attempt moves into `staleAttempts` in the same transaction.
+1. **Pending** (transaction on the shard doc and index rev). If the entry is `committed`, `undone` or `compacted`, stop (dedupe). Otherwise write `Entry{state: pending, attemptId: <8 random chars>, plannedChunkCount}`. A previous pending attempt moves into `staleAttempts` in the same transaction; clients keep at most 2 entries there (the oldest drops out), which the size test assumes.
 2. **Chunks** `{batchId}~{attemptId}~000..` are written outside the transaction. Rules make them create-only; ids are unique per attempt, so retries never update.
 3. **Commit** (transaction on the shard doc and index rev). Abort if the entry's `attemptId` is no longer ours or the state is not `pending`. Otherwise set `committed`, `chunkCount`, `stats`, `spanFirst/Last`.
 4. **Loser cleanup.** An attempt that aborts in step 3, or finds its id in `staleAttempts`, deletes its own chunks by derived ids. After commit the winner deletes ids derived from each `staleAttempts` item (`000 .. plannedChunkCount - 1`; deleting a never-written id is a no-op) and clears the list in a final transaction.
@@ -161,12 +161,13 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 
 Summary only; the rules file and its tests are the reference.
 
-- **Gate for every path:** `request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true && allowed()`. `allowed()` checks `hashing.sha256(request.auth.token.email).toHexString()` against a list of hashes in `firestore.rules`, so the public repo shows hashes only and the check costs no read. Fallback: a custom claim set by an owner-run Admin SDK script. Real emails are never committed.
-- **`chunks`:** create-only (update only if identical), key whitelist, `payload` is a string under 900000 bytes, `rowCount <= 5000`, id regex `^[A-Za-z0-9_.-]+~[a-z0-9]{8}~[0-9]{3}$`; owner may delete.
-- **`manifest/{shard}`:** `batches.size() <= 900`, key whitelist.
-- **`samples`:** enums, length caps (200/500/500), `updatedAt == request.time`, `clientUpdatedAt <= request.time + 1d` (keeps the v2.9.0 clock guard), last-writer-wins on `clientUpdatedAt`, and `status == 'deleted'` is terminal.
+- **Gate for every path:** `request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true && allowed()`. `allowed()` checks `hashing.sha256(request.auth.token.email.lower()).toHexString()` against a list of hashes in `firestore.rules`, so the public repo shows hashes only and the check costs no read. Fallback: a custom claim set by an owner-run Admin SDK script. Real emails are never committed.
+- **`chunks`:** create-only (update only if identical), key whitelist, `payload` is a string under 900000 characters (`size()` counts characters; the 1 MiB document limit bounds multi-byte text), `rowCount <= 5000`, id regex `^[A-Za-z0-9_.-]+~[a-z0-9]{8}~[0-9]{3}$`, and the body is bound to its id: `batchId`, `attemptId` and `index` (`>= 0`) must equal the three `~` parts; owner may delete.
+- **`manifest/{shard}`:** `batches.size() <= 900`, key whitelist. Rules cannot check lists nested inside the `batches` map, so the cap of 2 `staleAttempts` per Entry is enforced by clients only.
+- **`samples`:** id is a lower-case UUID (the legacy `sync_id`), `account` matches `ACCOUNT_CODE_RE` (`^[A-Z0-9_.-]{1,64}$`), enums, length caps (200/500/500), `updatedAt == request.time`, `clientUpdatedAt <= request.time + 1d` (keeps the v2.9.0 clock guard, `SAMPLE_CLOCK_SLACK`), last-writer-wins with `>=` on `clientUpdatedAt` so a retried queued write is not rejected, and `status == 'deleted'` is a frozen tombstone: an update may only change `updatedAt` and `clientUpdatedAt`.
 - **`meta/*`, `devices`:** owner only, whitelists, size caps.
 - No `get()` or `exists()` (each bills a read).
+- Owner deletes stay allowed on every path except `samples`: update rights already let the owner overwrite a document, so denying delete would add no protection. The mitigation for a bad client or a stolen session is the JSON backup (Phase 3) plus the allowlist.
 - Residual risk: denied requests from strangers still bill a read each. App Check is unusable for a sideloaded APK, so it stays a follow-up.
 
 ### Change policy
@@ -276,7 +277,7 @@ Reads are bounded by chunk count with about 140x headroom per user. The end stat
 
 ## Running the rules tests locally
 
-`pnpm --dir web test:rules` starts the Firestore emulator through the pinned `firebase-tools@16.0.0`, which needs **Java 25** or newer (`firebase-tools no longer supports Java version before 25`). CI installs Temurin 25 in the `firestore-rules` job. Locally, point `JAVA_HOME` (and `PATH`) at a JDK 25 for this command only; the Android build keeps its own JDK 21.
+`pnpm --dir web test:rules` starts the Firestore emulator through `firebase-tools`, pinned to exactly 16.0.0 as a web devDependency (so the lockfile covers it), which needs **Java 25** or newer (`firebase-tools no longer supports Java version before 25`). CI installs Temurin 25 in the `firestore-rules` job. Locally, point `JAVA_HOME` (and `PATH`) at a JDK 25 for this command only; the Android build keeps its own JDK 21.
 
 Facts verified in Phase 0: `hashing.sha256(string).toHexString()` returns upper-case hex, so the rules hash the lower-cased email and the render script writes upper-case hashes. The worst-case manifest entry measures 710 B with the Firestore size formula (the plan estimated 650 B), so the shard cap is 900 entries (about 640 KB) instead of the planned 1000, which would have left about 3% of the 70% budget; `web/src/lib/firestore-size.test.mjs` fails if an Entry field grows past it. One shard holds one account's imports for one year, so 900 is far above real use.
 

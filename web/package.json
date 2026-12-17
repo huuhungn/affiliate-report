@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/*.test.mjs",
-    "test:rules": "cd .. && pnpm dlx firebase-tools@16.0.0 emulators:exec --only firestore --project demo-affiliate-report \"node --test web/rules-tests/*.test.mjs\"",
+    "test:rules": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore --project demo-affiliate-report \"node --test rules-tests/*.test.mjs\"",
     "test:e2e": "playwright test --grep-invert @shots",
     "shots": "playwright test --grep @shots"
   },
@@ -35,6 +35,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
     "firebase": "^12.19.0",
+    "firebase-tools": "16.0.0",
     "typescript": "^5"
   }
 }

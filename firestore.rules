@@ -107,9 +107,11 @@ service cloud.firestore {
           && data().keys().hasOnly(['schema', 'batchId', 'attemptId', 'index', 'rowCount', 'payload'])
           && data().keys().hasAll(['batchId', 'attemptId', 'index', 'rowCount', 'payload'])
           && optInt(data(), 'schema')
-          && data().batchId is string
-          && data().attemptId is string
+          && data().batchId == chunkId.split('~')[0]
+          && data().attemptId == chunkId.split('~')[1]
           && data().index is int
+          && data().index >= 0
+          && data().index == int(chunkId.split('~')[2])
           && data().rowCount is int
           && data().rowCount >= 0
           && data().rowCount <= 5000
@@ -119,14 +121,19 @@ service cloud.firestore {
       }
 
       // Last writer wins on clientUpdatedAt; status 'deleted' is a terminal tombstone, so no hard
-      // delete either (a missing doc could be recreated as 'todo').
+      // delete either (a missing doc could be recreated as 'todo'). sampleId is the legacy sync_id,
+      // str(uuid4()) in affiliate_report/samples.py.
       match /samples/{sampleId} {
         allow read: if owner(uid);
-        allow create: if owner(uid) && validSample();
+        allow create: if owner(uid) && validSampleId(sampleId) && validSample();
         allow update: if owner(uid)
+          && validSampleId(sampleId)
           && validSample()
+          // >= rather than >: a queued write retried with the same clientUpdatedAt must still land.
           && data().clientUpdatedAt >= resource.data.clientUpdatedAt
-          && (resource.data.status != 'deleted' || data().status == 'deleted');
+          && (resource.data.status != 'deleted'
+            // A tombstone is frozen: a re-delete may only bump its timestamps.
+            || data().diff(resource.data).affectedKeys().hasOnly(['updatedAt', 'clientUpdatedAt']));
       }
 
       match /devices/{deviceId} {
@@ -143,13 +150,17 @@ service cloud.firestore {
       }
     }
 
+    function validSampleId(sampleId) {
+      return sampleId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}');
+    }
+
     function validSample() {
       let d = request.resource.data;
       return d.keys().hasOnly(['schema', 'account', 'productName', 'deadlineAt', 'status', 'extended',
           'videoUrl', 'note', 'postedAt', 'createdAt', 'clientUpdatedAt', 'updatedAt'])
         && d.keys().hasAll(['account', 'status', 'clientUpdatedAt', 'updatedAt'])
         && optInt(d, 'schema')
-        && d.account is string && d.account.size() <= 64
+        && d.account is string && d.account.matches('[A-Z0-9_.-]{1,64}') // ACCOUNT_CODE_RE in accounts.py
         && d.status in ['todo', 'posted', 'deleted']
         && optString(d, 'productName', 200)
         && optString(d, 'videoUrl', 500)
@@ -160,6 +171,7 @@ service cloud.firestore {
         && (!('extended' in d) || d.extended is bool)
         && d.updatedAt == request.time
         && d.clientUpdatedAt is timestamp
+        // One day of client clock skew, the same as SAMPLE_CLOCK_SLACK in sync_service.py.
         && d.clientUpdatedAt <= request.time + duration.value(1, 'd');
     }
   }

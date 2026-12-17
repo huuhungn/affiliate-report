@@ -14,6 +14,13 @@ Do every step in the Firebase console (<https://console.firebase.google.com>) un
 
 In Authentication, enable **Email/Password** and **Google**.
 
+Before you share the app or the allowlist with anyone:
+
+1. Create your own account first: sign up with Email/Password for your address (and verify it), or sign in once with Google.
+2. In Authentication settings, under User actions, enable **Email enumeration protection**.
+
+Otherwise someone who knows an allowlisted address can register it first with a password of their choosing and keep a way into that account after the real owner signs in with Google (pre-account takeover).
+
 ## 3. Create Firestore
 
 1. Create the database in **production mode**.
@@ -43,10 +50,11 @@ Projects created after 2025-04-28 do not list `localhost` as an authorized domai
 ## 7. Log in to the Firebase CLI once
 
 ```powershell
-pnpm dlx firebase-tools@16.0.0 login
+pnpm --dir web install
+pnpm --dir web exec firebase login
 ```
 
-The version is pinned. Node 22 or newer is required.
+`firebase-tools` is pinned to 16.0.0 in `web/package.json` and the lockfile. Node 22 or newer is required. Run the commands from the repo root.
 
 ## 8. Email allowlist and rules deploy
 
@@ -57,8 +65,10 @@ Only emails on the allowlist (with a verified address) can use the cloud. The ru
 3. Deploy rules and indexes, using `firestore.rules.deploy` as the rules file:
 
    ```powershell
-   pnpm dlx firebase-tools@16.0.0 deploy --config firebase.deploy.json --only firestore:rules,firestore:indexes --project <id>
+   pnpm --dir web exec firebase --config ../firebase.deploy.json deploy --only firestore:rules,firestore:indexes --project <id>
    ```
+
+   `pnpm --dir web exec` runs in `web/`, so the config path is `../firebase.deploy.json`; paths inside it resolve from the repo root.
 
 4. Repeat steps 2-3 whenever the allowlist changes or a PR changes the rules.
 

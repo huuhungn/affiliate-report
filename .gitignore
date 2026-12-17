@@ -34,5 +34,5 @@ omni*.png
 
 # Firestore allowlist: real emails stay local; only the rendered deploy rules carry their hashes.
 firestore.allowlist.local.txt
-firestore.rules.deploy
+firestore.rules.deploy*
 firebase.deploy.json

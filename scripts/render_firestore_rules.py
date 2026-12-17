@@ -31,12 +31,13 @@ def email_hash(email: str) -> str:
 
 def read_allowlist(text: str) -> list[str]:
     emails = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), start=1):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
         if not EMAIL_RE.match(line):
-            raise ValueError(f"not an email address: {line!r}")
+            # The number only: the line may hold a real address with a typo, and stderr lands in logs.
+            raise ValueError(f"line {number} is not an email address")
         emails.append(line.lower())
     if not emails:
         raise ValueError("allowlist is empty")

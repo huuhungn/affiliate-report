@@ -4,9 +4,14 @@ allowBuilds:
   # Firebase SDK install scripts only write optional defaults and print a version notice.
   "@firebase/util": false
   protobufjs: false
+  # Optional native regex engine of superstatic (hosting emulator only); it falls back to RegExp
+  # and the Firestore emulator never loads it, so skip the node-gyp/GitHub-download build.
+  re2: false
 minimumReleaseAgeExclude:
   - postcss@8.5.25
   - nanoid@3.3.18
+  # Published 2026-12-16; the rules tests and deploy docs pin this exact release.
+  - firebase-tools@16.0.0
 overrides:
   "next>postcss": 8.5.25
   # postcss 8.5.25 khai nanoid ^3.3.16, mà 3.3.16 dính GHSA-2v37-7h3g-55p8. Ghim bản đã vá mới
@@ -17,3 +22,5 @@ overrides:
   # GHSA-rfgr-cjwv-66j6. Pin the patched release of each major they already use.
   "semver@>=7.0.0 <7.8.6": 7.8.6
   "semver@>=6.0.0 <6.3.2": 6.3.2
+  # @firebase/firestore still resolves @grpc/grpc-js 1.9.x, hit by GHSA-m9gg-hp2v-232j.
+  "@grpc/grpc-js": ">=1.13.6"

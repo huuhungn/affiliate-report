@@ -10,6 +10,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   FieldPath,
@@ -57,12 +58,14 @@ async function seed(path, data) {
   await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), path), data));
 }
 
-function chunk(overrides = {}) {
+// The body is bound to its id: batchId~attemptId~index.
+function chunk(id = CHUNK_ID, overrides = {}) {
+  const [batchId, attemptId = "ab12cd34", index = "000"] = id.split("~");
   return {
     schema: 1,
-    batchId: "SARAH.REIGN_b1",
-    attemptId: "ab12cd34",
-    index: 0,
+    batchId,
+    attemptId,
+    index: Number(index),
     rowCount: 2,
     payload: JSON.stringify({ orderId: ["1", "2"] }),
     ...overrides,
@@ -87,8 +90,12 @@ function sample(overrides = {}) {
   };
 }
 
-const CHUNK_PATH = "users/alice/chunks/SARAH.REIGN_b1~ab12cd34~000";
-const SAMPLE_PATH = "users/alice/samples/s1";
+const CHUNK_ID = "SARAH.REIGN_b1~ab12cd34~000";
+const CHUNK_PATH = `users/alice/chunks/${CHUNK_ID}`;
+// Sample ids are lower-case UUIDs (the legacy sync_id).
+const sampleId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const samplePath = (n, uid = "alice") => `users/${uid}/samples/${sampleId(n)}`;
+const SAMPLE_PATH = samplePath(1);
 
 test("allowlisted verified owner reads and writes their own data", async () => {
   await assertSucceeds(setDoc(doc(db(), "users/alice"), { schema: 1, displayName: "Alice" }));
@@ -101,7 +108,7 @@ test("allowlisted verified owner reads and writes their own data", async () => {
 test("another uid is denied even when allowlisted", async () => {
   await seed("users/bob", { schema: 1 });
   await assertFails(getDoc(doc(db(), "users/bob")));
-  await assertFails(setDoc(doc(db(), "users/bob/chunks/x~ab12cd34~000"), chunk()));
+  await assertFails(setDoc(doc(db(), "users/bob/chunks/x~ab12cd34~000"), chunk("x~ab12cd34~000")));
 });
 
 test("unauthenticated, unverified and non-allowlisted users are denied", async () => {
@@ -118,36 +125,62 @@ test("unauthenticated, unverified and non-allowlisted users are denied", async (
 
 test("chunk create checks id, keys, payload and row count", async () => {
   await assertSucceeds(setDoc(doc(db(), CHUNK_PATH), chunk()));
-  await assertSucceeds(
-    setDoc(doc(db(), "users/alice/chunks/b2~ab12cd35~001"), chunk({ payload: "x".repeat(899_999) })),
-  );
-  await assertFails(
-    setDoc(doc(db(), "users/alice/chunks/b3~ab12cd35~001"), chunk({ payload: "x".repeat(900_000) })),
-  );
-  await assertFails(setDoc(doc(db(), "users/alice/chunks/b4~ab12cd35~001"), chunk({ rowCount: 5001 })));
-  await assertFails(setDoc(doc(db(), "users/alice/chunks/b5~ab12cd35~001"), chunk({ extra: 1 })));
-  await assertFails(setDoc(doc(db(), "users/alice/chunks/b6~ab12cd35~001"), chunk({ payload: ["a"] })));
+  const put = (id, overrides) => setDoc(doc(db(), `users/alice/chunks/${id}`), chunk(id, overrides));
+  await assertSucceeds(put("b2~ab12cd35~001", { payload: "x".repeat(899_999) }));
+  await assertFails(put("b3~ab12cd35~001", { payload: "x".repeat(900_000) }));
+  await assertFails(put("b4~ab12cd35~001", { rowCount: 5001 }));
+  await assertFails(put("b5~ab12cd35~001", { extra: 1 }));
+  await assertFails(put("b6~ab12cd35~001", { payload: ["a"] }));
+  const noPayload = chunk("b7~ab12cd35~001");
+  delete noPayload.payload;
+  await assertFails(setDoc(doc(db(), "users/alice/chunks/b7~ab12cd35~001"), noPayload));
   for (const badId of ["b1~AB12CD34~000", "b1~ab12cd3~000", "b1~ab12cd34~00", "b1 x~ab12cd34~000", "b1"]) {
-    await assertFails(setDoc(doc(db(), `users/alice/chunks/${badId}`), chunk()));
+    await assertFails(put(badId));
   }
 });
 
 test("chunks are immutable: identical rewrite allowed, changed content denied, delete allowed", async () => {
   await seed(CHUNK_PATH, chunk());
   await assertSucceeds(setDoc(doc(db(), CHUNK_PATH), chunk()));
-  await assertFails(setDoc(doc(db(), CHUNK_PATH), chunk({ payload: "{}" })));
+  await assertFails(setDoc(doc(db(), CHUNK_PATH), chunk(CHUNK_ID, { payload: "{}" })));
   await assertFails(updateDoc(doc(db(), CHUNK_PATH), { rowCount: 3 }));
   await assertSucceeds(deleteDoc(doc(db(), CHUNK_PATH)));
 });
 
 test("sample create validates enums, caps and server time", async () => {
   await assertSucceeds(setDoc(doc(db(), SAMPLE_PATH), sample()));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s2"), sample({ status: "filmed" })));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s3"), sample({ productName: "x".repeat(201) })));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s4"), sample({ videoUrl: "x".repeat(501) })));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s5"), sample({ note: "x".repeat(501) })));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s6"), sample({ updatedAt: Timestamp.now() })));
-  await assertFails(setDoc(doc(db(), "users/alice/samples/s7"), sample({ unknown: true })));
+  const bad = [
+    { status: "filmed" },
+    { productName: "x".repeat(201) },
+    { videoUrl: "x".repeat(501) },
+    { note: "x".repeat(501) },
+    { updatedAt: Timestamp.now() },
+    { unknown: true },
+    { extended: "yes" },
+    { clientUpdatedAt: new Date().toISOString() },
+  ];
+  for (const [i, overrides] of bad.entries()) {
+    await assertFails(setDoc(doc(db(), samplePath(10 + i)), sample(overrides)));
+  }
+});
+
+test("sample requires account, clientUpdatedAt and updatedAt", async () => {
+  for (const [i, key] of ["account", "clientUpdatedAt", "updatedAt"].entries()) {
+    const missing = sample();
+    delete missing[key];
+    await assertFails(setDoc(doc(db(), samplePath(20 + i)), missing));
+  }
+});
+
+test("sample account mirrors ACCOUNT_CODE_RE and the id must be a lower-case UUID", async () => {
+  for (const [i, account] of ["sarah.reign", "", "SARAH REIGN", "A".repeat(65)].entries()) {
+    await assertFails(setDoc(doc(db(), samplePath(30 + i)), sample({ account })));
+  }
+  await assertSucceeds(setDoc(doc(db(), samplePath(34)), sample({ account: "A".repeat(64) })));
+  const upper = "ABCDEF00-0000-4000-8000-000000000035";
+  for (const badId of ["s1", upper, sampleId(36).replaceAll("-", ""), `${sampleId(37)}0`]) {
+    await assertFails(setDoc(doc(db(), `users/alice/samples/${badId}`), sample()));
+  }
 });
 
 test("sample clientUpdatedAt more than one day ahead is denied", async () => {
@@ -171,15 +204,16 @@ test("sample last writer wins on clientUpdatedAt", async () => {
   );
 });
 
-test("deleted sample is terminal and cannot be hard-deleted", async () => {
+test("deleted sample is a frozen tombstone and cannot be hard-deleted", async () => {
   const t0 = Date.now() - 60_000;
-  await seed(SAMPLE_PATH, {
-    ...sample({ status: "deleted", clientUpdatedAt: Timestamp.fromMillis(t0) }),
-    updatedAt: Timestamp.now(),
-  });
-  await assertFails(setDoc(doc(db(), SAMPLE_PATH), sample({ status: "todo" })));
-  await assertFails(setDoc(doc(db(), SAMPLE_PATH), sample({ status: "posted" })));
-  await assertSucceeds(setDoc(doc(db(), SAMPLE_PATH), sample({ status: "deleted" })));
+  const tombstone = sample({ status: "deleted", clientUpdatedAt: Timestamp.fromMillis(t0) });
+  await seed(SAMPLE_PATH, { ...tombstone, updatedAt: Timestamp.now() });
+  const later = (overrides) => ({ ...tombstone, clientUpdatedAt: Timestamp.now(), ...overrides });
+  await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ status: "todo" })));
+  await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ status: "posted" })));
+  await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ note: "edited" })));
+  await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ productName: "Cup" })));
+  await assertSucceeds(setDoc(doc(db(), SAMPLE_PATH), later()));
   await assertFails(deleteDoc(doc(db(), SAMPLE_PATH)));
 });
 
@@ -236,11 +270,17 @@ test("settings, devices and migration reports are whitelisted and capped", async
   await assertSucceeds(setDoc(doc(db(), "users/alice/devices/dev-1"), device));
   await assertFails(setDoc(doc(db(), "users/alice/devices/dev-2"), { ...device, label: "x".repeat(41) }));
   await assertFails(setDoc(doc(db(), "users/alice/devices/dev-3"), { ...device, fcmToken: "t" }));
+  for (const badId of ["dev.4", "x".repeat(65)]) {
+    await assertFails(setDoc(doc(db(), `users/alice/devices/${badId}`), device));
+  }
 
   const report = { schema: 1, counts: { batches: 3 }, totals: {}, drift: {}, verifiedAt: Timestamp.now() };
   await assertSucceeds(setDoc(doc(db(), "users/alice/meta/migration_dev-1"), report));
   await assertFails(setDoc(doc(db(), "users/alice/meta/migration_dev-1"), { ...report, extra: 1 }));
   await assertFails(setDoc(doc(db(), "users/alice/meta/other"), report));
+
+  await assertFails(setDoc(doc(db(), "users/alice"), { schema: 1, role: "admin" }));
+  await assertFails(setDoc(doc(db(), "users/alice/meta/index"), { schema: 1, shards: {}, extra: 1 }));
 });
 
 test("unknown paths are denied", async () => {
@@ -248,4 +288,35 @@ test("unknown paths are denied", async () => {
   await assertFails(getDoc(doc(db(), "public/doc")));
   await assertFails(setDoc(doc(db(), "users/alice/other/doc"), { a: 1 }));
   await assertFails(setDoc(doc(db(), "users/alice/samples/s1/nested/doc"), { a: 1 }));
+});
+
+test("chunk body must match its id, and the index cannot be negative", async () => {
+  const put = (body) => setDoc(doc(db(), CHUNK_PATH), body);
+  await assertFails(put(chunk(CHUNK_ID, { batchId: "OTHER_b1" })));
+  await assertFails(put(chunk(CHUNK_ID, { attemptId: "zz12cd34" })));
+  await assertFails(put(chunk(CHUNK_ID, { index: 1 })));
+  await assertFails(put(chunk(CHUNK_ID, { index: -1 })));
+  await assertFails(put(chunk(CHUNK_ID, { index: "000" })));
+  await assertSucceeds(setDoc(doc(db(), "users/alice/chunks/b1~ab12cd34~012"), chunk("b1~ab12cd34~012")));
+});
+
+test("another user's samples, settings, manifest and devices are denied, read and write", async () => {
+  const bob = {
+    [samplePath(1, "bob")]: sample(),
+    "users/bob/meta/settings": { schema: 1, prefs: {} },
+    "users/bob/manifest/SARAH.REIGN_2026": { schema: 1, batches: {} },
+    "users/bob/devices/dev-1": { label: "Phone" },
+  };
+  for (const [path, data] of Object.entries(bob)) {
+    await seed(path, data);
+    await assertFails(getDoc(doc(db(), path)));
+    await assertFails(setDoc(doc(db(), path), data));
+  }
+  await assertFails(getDocs(collection(db(), "users/bob/samples")));
+});
+
+test("collection-group queries on samples are denied", async () => {
+  await seed(SAMPLE_PATH, { ...sample(), updatedAt: Timestamp.now() });
+  await assertFails(getDocs(collectionGroup(db(), "samples")));
+  await assertFails(getDocs(query(collectionGroup(db(), "samples"), where("account", "==", "SARAH.REIGN"))));
 });
