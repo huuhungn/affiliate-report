@@ -39,6 +39,14 @@ test("an export whose database changed while it was read is refused", () => {
   assert.equal(parsePayload(text(cloud)).header.source, "cloud", "a cloud backup has no fingerprint");
 });
 
+test("restore rejects prototype names as target account codes", () => {
+  for (const account of ["__proto__", "constructor", "prototype"]) {
+    const payload = { accounts: [], targets: [{ account, month: "2026-12", value: 1 }], pref: null, views: [] };
+    assert.throws(() => planSettings({}, payload, [], 1, () => "view"), CloudError);
+    assert.equal(Object.hasOwn(Object.prototype, "2026-12"), false);
+  }
+});
+
 test("peers block until confirmed; only real exchanges count", () => {
   assert.deepEqual(peerReasons(undefined), []);
   const quiet = { syncPackages: 0, recentSyncPackages: 0, lastSyncAt: null, peerDevices: 0, pairedPhoneBatches: 4, recentPairedBatches: 0, lastPairedAt: null, pairingEnabled: false };

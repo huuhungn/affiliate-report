@@ -289,6 +289,9 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
   }
   for (const code of deletedAccounts) if (known[code]) conflicts.push(`account ${code}: đã xoá trên máy cũ nhưng còn trên đám mây`);
   for (const line of payload.targets) {
+    if (typeof line.account !== "string" || !ACCOUNT_CODE_RE.test(line.account)) {
+      throw new CloudError("Mã tài khoản mục tiêu trong bản sao lưu không hợp lệ.");
+    }
     try {
       checkMonth(line.month);
       checkTarget(line.value);
@@ -296,7 +299,7 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
       skipped.push(`target ${line.account} ${line.month}`);
       continue;
     }
-    if (line.account !== "ALL" && !known[line.account]) {
+    if (line.account !== "ALL" && !Object.hasOwn(known, line.account)) {
       skipped.push(`target ${line.account} ${line.month}`);
       continue;
     }

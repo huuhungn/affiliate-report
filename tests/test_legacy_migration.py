@@ -218,6 +218,26 @@ def test_a_write_during_the_export_is_visible_in_the_closing_fingerprint(tmp_pat
     assert not is_frozen(engine)
 
 
+def test_a_write_between_batch_plan_and_header_cannot_pass_freeze(tmp_path, monkeypatch):
+    from affiliate_report import legacy_migration
+
+    _, engine = api(tmp_path)
+    batch(engine, "1", [line("O1")])
+    original = legacy_migration._batch_plan
+
+    def plan_then_import(conn):
+        plan = original(conn)
+        batch(engine, "2", [line("O2")])
+        return plan
+
+    monkeypatch.setattr(legacy_migration, "_batch_plan", plan_then_import)
+    lines = list(export_lines(engine))
+    assert lines[0]["fingerprint"] != lines[-1]["fingerprint"]
+    with pytest.raises(ValueError):
+        freeze(engine, lines[0]["fingerprint"])
+    assert not is_frozen(engine)
+
+
 def test_an_undisturbed_export_opens_and_closes_with_the_same_fingerprint(tmp_path):
     client, engine = api(tmp_path)
     batch(engine, "1", [line("O1")])

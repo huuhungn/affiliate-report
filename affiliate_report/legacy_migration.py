@@ -245,6 +245,8 @@ def _batch_plan(conn) -> list[dict[str, Any]]:
 def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict[str, Any]]:
     """The migration payload, one JSON-able dict per line. Read-only: nothing here writes to the database."""
     with engine.connect() as conn:
+        # Guard every exported read, including the batch plan; a concurrent write must invalidate this export.
+        start_fingerprint = fingerprint(conn)
         device = conn.execute(select(device_identity).where(device_identity.c.id == 1)).mappings().first()
         own_device = device["device_id"] if device else None
         plan = _batch_plan(conn)
@@ -260,7 +262,6 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
         tombstones = conn.execute(
             select(sync_tombstones).where(sync_tombstones.c.entity_type.in_(("sample", "import_batch", "account"))).order_by(sync_tombstones.c.id)
         ).mappings().all()
-        start_fingerprint = fingerprint(conn)
         sample_rows = [exported_sample(row) for row in conn.execute(select(sample_tasks).order_by(sample_tasks.c.id)).mappings()]
         statuses = defaultdict(int)
         for sample in sample_rows:

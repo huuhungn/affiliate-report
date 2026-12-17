@@ -328,6 +328,21 @@ test("peers and parser drift stop the migration until the user confirms", async 
   await stop(c);
 });
 
+test("restore refuses a prototype target account without writing destination settings", async () => {
+  const c = await open();
+  try {
+    const backup = await cloudBackup(c.store, { appVersion: "test", device });
+    const lines = backup.split("\n").filter(Boolean).map((raw) => JSON.parse(raw));
+    lines[0].counts.targets = 1;
+    lines.push({ t: "target", account: "__proto__", month: "2026-12", value: 1, at: 1 });
+    await assert.rejects(restoreBackup(c.store, asText(lines), { device, oracle }), /không hợp lệ/);
+    assert.equal(Object.hasOwn(Object.prototype, "2026-12"), false);
+    assert.equal((await getDocFromServer(c.store.refs.settings)).exists(), false);
+  } finally {
+    await stop(c);
+  }
+});
+
 test("a backup written from the cloud restores into an empty user with the same totals and sample counts", async () => {
   const c = await open();
   const original = await migrate(c, textOf("v2.9.1"));
