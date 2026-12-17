@@ -37,6 +37,7 @@ ROUTES = (
     "/settings/sync/",
     "/settings/update/",
     "/settings/users/",
+    "/login/",  # the cloud-mode sign-in page ships in the APK
 )
 
 

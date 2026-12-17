@@ -7,7 +7,8 @@ const config: CapacitorConfig = {
   android: {
     path: "native",
     backgroundColor: "#f6f7f4",
-    minWebViewVersion: 60,
+    // Firebase JS SDK 12 is compiled to ES2020 (optional chaining, nullish coalescing): Chrome 80 is the first WebView that parses it.
+    minWebViewVersion: 80,
     webContentsDebuggingEnabled: false,
   },
   server: {

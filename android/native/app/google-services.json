@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "115269316053",
+    "project_id": "affiliate-report-app",
+    "storage_bucket": "affiliate-report-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:115269316053:android:7f5253cc26b4d4246c215c",
+        "android_client_info": {
+          "package_name": "vn.io.huuhungn.affiliatereport"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "115269316053-q3j5pf63ovbiplcu9q8et6cjiqphjbrq.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "vn.io.huuhungn.affiliatereport",
+            "certificate_hash": "85227ca92b8169740dcc96a1b18d10f3fa6407cc"
+          }
+        },
+        {
+          "client_id": "115269316053-12jrgjjn22ono1ns1ann77jd178et1ji.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8HP6oOp5zMzpeIyRd_7tcefiPs3Z-OuQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "115269316053-12jrgjjn22ono1ns1ann77jd178et1ji.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

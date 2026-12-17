@@ -49,3 +49,25 @@ test("sign-out wipes the session", async () => {
   assert.equal(result.signedOut, true);
   assert.equal(result.pending, 0);
 });
+
+test("the Android Google path signs in with the ID token the app hands over, without the web popup", async () => {
+  const cloud = mod.app.openCloud("auth-android-google");
+  clients.push({ cloud, store: { dispose() {} } });
+  // The Auth emulator reads an unsigned JSON object as a Google ID token.
+  const idToken = JSON.stringify({ sub: "google-sub-1", email: "android.google@example.test", email_verified: true });
+  const result = await mod.auth.signInWithGoogle(cloud, async () => idToken);
+  assert.equal(result.kind, "signed-in");
+  assert.equal(result.user.email, "android.google@example.test");
+  assert.deepEqual(result.user.providerData.map((p) => p.providerId), ["google.com"]);
+  assert.equal((await mod.auth.currentUser(cloud)).status, "ready");
+});
+
+test("a refused Android Google sheet surfaces its Firebase code, so the login page words it", async () => {
+  const cloud = mod.app.openCloud("auth-android-google-cancel");
+  clients.push({ cloud, store: { dispose() {} } });
+  const cancelled = Object.assign(new Error("cancelled"), { code: "auth/popup-closed-by-user" });
+  await assert.rejects(mod.auth.signInWithGoogle(cloud, async () => { throw cancelled; }), (error) => {
+    assert.match(mod.auth.authMessage(error), /đã đóng/);
+    return true;
+  });
+});

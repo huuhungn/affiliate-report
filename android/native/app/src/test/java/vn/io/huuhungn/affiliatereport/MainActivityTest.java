@@ -110,4 +110,81 @@ public final class MainActivityTest {
         assertFalse(first.getParentFile().exists());
         assertTrue(second.isFile());
     }
+
+    @Test
+    public void savedFileStringIsBoundedBeforeDecoding() {
+        int limit = ((25 * 1024 * 1024 + 2) / 3) * 4;
+        assertTrue(MainActivity.isEncodedWithinSavedFileLimit("UEsDBA=="));
+        assertTrue(MainActivity.isEncodedWithinSavedFileLimit("A".repeat(limit)));
+        assertFalse(MainActivity.isEncodedWithinSavedFileLimit("A".repeat(limit + 1)));
+        assertFalse(MainActivity.isEncodedWithinSavedFileLimit(null));
+    }
+
+    @Test
+    public void savedFileMustBeAZipWithinTheLimit() {
+        byte[] xlsx = {'P', 'K', 3, 4, 0, 0};
+        assertTrue(MainActivity.isSavableXlsx(xlsx));
+        assertFalse(MainActivity.isSavableXlsx(new byte[] {'M', 'Z', 0, 0, 0}));
+        assertFalse(MainActivity.isSavableXlsx(new byte[] {'P', 'K', 3}));
+        assertFalse(MainActivity.isSavableXlsx(null));
+        byte[] huge = new byte[25 * 1024 * 1024 + 1];
+        System.arraycopy(xlsx, 0, huge, 0, 4);
+        assertFalse(MainActivity.isSavableXlsx(huge));
+    }
+
+    @Test
+    public void savedFilenameIsAPlainXlsxName() {
+        assertEquals("affiliate-orders.xlsx", MainActivity.safeSavedFilename("affiliate-orders.xlsx"));
+        assertEquals("affiliate-orders.xlsx", MainActivity.safeSavedFilename("../../affiliate-orders.xlsx"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename("report.apk"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename("bad name.xlsx"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename(null));
+    }
+
+    @Test
+    public void nullUrlIsNotTrustedInsteadOfThrowing() {
+        assertFalse(MainActivity.isTrustedLoopbackUrl(null));
+    }
+
+    @Test
+    public void bridgeCallersMustBeTheAppOriginInTheMainFrame() {
+        assertTrue(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", false));
+        assertFalse(MainActivity.isTrustedBridgeCaller("https://example.com", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:9000", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("null", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller(null, true));
+    }
+
+    @Test
+    public void requestIdsAreShortPlainTokens() {
+        assertTrue(MainActivity.isRequestId("m3x9k2-12"));
+        assertFalse(MainActivity.isRequestId(""));
+        assertFalse(MainActivity.isRequestId(null));
+        assertFalse(MainActivity.isRequestId("a\"b"));
+        assertFalse(MainActivity.isRequestId("a".repeat(65)));
+    }
+
+    @Test
+    public void googleNonceIsFreshHexAndTheTokenMustCarryIt() {
+        String first = MainActivity.newNonce();
+        assertEquals(32, first.length());
+        assertTrue(first.matches("[0-9A-F]{32}"));
+        assertNotEquals(first, MainActivity.newNonce());
+        assertTrue(MainActivity.payloadHasNonce("{\"sub\":\"1\",\"nonce\":\"" + first + "\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"nonce\":\"OTHER\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"sub\":\"1\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("not json", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"nonce\":\"\"}", ""));
+    }
+
+    @Test
+    public void aSavedFileMustLiveInsideItsDirectory() throws IOException {
+        File directory = Files.createTempDirectory("shared").toFile();
+        assertTrue(MainActivity.isInsideDirectory(directory, new File(directory, "id/a.xlsx")));
+        assertFalse(MainActivity.isInsideDirectory(directory, new File(directory, "../escape.xlsx")));
+        assertFalse(MainActivity.isInsideDirectory(directory, directory));
+        assertFalse(MainActivity.isInsideDirectory(directory, new File("/etc/passwd")));
+    }
 }
+

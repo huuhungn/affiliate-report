@@ -375,7 +375,7 @@ function useCompactAnalytics() {
 
 function trendInterpretation(rows: AnalyticsResponse["trend"]) {
   // Read from the last period with a value; a not-imported neighbour is no comparison, not a drop to 0.
-  // A reverse loop, not findLastIndex: Android WebViews before 97 do not have it (minWebViewVersion 60).
+  // A reverse loop, not findLastIndex: Android WebViews before 97 do not have it (minWebViewVersion 80 still allows them).
   let index = rows.length - 1;
   while (index >= 0 && rows[index].actual_commission == null) index -= 1;
   if (index < 0) return "Chưa có mốc thời gian đủ để đọc xu hướng trong phạm vi này.";
