@@ -19,6 +19,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import androidx.credentials.CredentialManager;
 import androidx.credentials.CredentialManagerCallback;
 import androidx.credentials.CustomCredential;
@@ -41,10 +44,13 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends BridgeActivity {
     private static final int API_PORT = 8765;
@@ -56,11 +62,14 @@ public final class MainActivity extends BridgeActivity {
     private static final int MAX_SHARED_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final long SHARED_IMAGE_RETENTION_MS = 24L * 60 * 60 * 1000;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-    // Cloud-mode Excel exports are built in the page, so they arrive as bytes. The page waits on this source name.
-    private static final String SAVED_FILE_SOURCE = "saved-file";
+    // The page's message channel for the cloud mode (Google sign-in, saving a file); see registerMessageBridge.
+    private static final String MESSAGE_OBJECT = "AffiliateReportAndroidMessages";
+    private static final String APP_ORIGIN = "http://127.0.0.1:8765";
     private static final String XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final int MAX_SAVED_FILE_BYTES = 25 * 1024 * 1024;
     private static final byte[] ZIP_SIGNATURE = {'P', 'K', 3, 4};
+    private static final String STATE_SAVED_FILE = "affiliate_report_saved_file";
+    private static final String STATE_SAVED_REQUEST = "affiliate_report_saved_request";
     private static final String STATE_DOWNLOAD_URL = "affiliate_report_download_url";
     private static final String STATE_INSTALL_FILE = "affiliate_report_install_file";
     private static final String STATE_INSTALL_VERSION = "affiliate_report_install_version";
@@ -72,6 +81,11 @@ public final class MainActivity extends BridgeActivity {
     private String pendingDownloadUrl;
     // The page's bytes, written to the cache and waiting for the user to pick where they go. Also the "busy" mark.
     private File pendingSavedFile;
+    private String pendingSavedRequestId;
+    // Only while this activity lives: after a process restart the page that asked is gone too, so nobody is left to answer.
+    private JavaScriptReplyProxy pendingSavedReply;
+    private final AtomicBoolean googleSignInPending = new AtomicBoolean();
+    private CancellationSignal googleSignInCancel;
     private File pendingInstallFile;
     private String pendingInstallVersion;
     private long pendingInstallSize;
@@ -82,13 +96,17 @@ public final class MainActivity extends BridgeActivity {
             result -> {
                 Uri destination = result.getData() == null ? null : result.getData().getData();
                 File saved = pendingSavedFile;
+                String savedId = pendingSavedRequestId;
+                JavaScriptReplyProxy savedReply = pendingSavedReply;
                 pendingSavedFile = null;
+                pendingSavedRequestId = null;
+                pendingSavedReply = null;
                 if (saved != null) {
                     if (result.getResultCode() == RESULT_OK && destination != null) {
-                        shareExecutor.execute(() -> copySavedFile(saved, destination));
+                        shareExecutor.execute(() -> copySavedFile(saved, destination, savedId, savedReply));
                     } else {
                         saved.delete();
-                        dispatchDownloadEvent("affiliate-report-download-error", SAVED_FILE_SOURCE, 0, "Đã hủy chọn nơi lưu.");
+                        replyError(savedReply, savedId, "Đã hủy chọn nơi lưu.");
                     }
                     return;
                 }
@@ -137,8 +155,14 @@ public final class MainActivity extends BridgeActivity {
                 new AndroidDownloadBridge(),
                 "AffiliateReportAndroid"
         );
+        registerMessageBridge();
         if (savedInstanceState != null) {
             pendingDownloadUrl = savedInstanceState.getString(STATE_DOWNLOAD_URL);
+            String savedPath = savedInstanceState.getString(STATE_SAVED_FILE);
+            if (savedPath != null && isInsideDirectory(sharedImageDirectory(), new File(savedPath))) {
+                pendingSavedFile = new File(savedPath);
+                pendingSavedRequestId = savedInstanceState.getString(STATE_SAVED_REQUEST);
+            }
             String installPath = savedInstanceState.getString(STATE_INSTALL_FILE);
             if (installPath != null) pendingInstallFile = new File(installPath);
             pendingInstallVersion = savedInstanceState.getString(STATE_INSTALL_VERSION);
@@ -188,56 +212,116 @@ public final class MainActivity extends BridgeActivity {
         public void shareImage(String pngBase64, String filename) {
             runOnUiThread(() -> handleShareImage(pngBase64, filename));
         }
+    }
 
-        // Cloud-mode exports (xlsx) are built in the page: bytes in, the system "save as" picker out.
-        @JavascriptInterface
-        public void saveFile(String base64, String filename, String mimeType) {
-            runOnUiThread(() -> handleSaveFile(base64, filename, mimeType));
-        }
+    // The cloud mode's requests (Google sign-in, saving a file) do not use addJavascriptInterface, which reaches every frame
+    // of the WebView. This listener is injected only into frames of the app's origin and tells which frame and origin each
+    // message came from. A WebView without the feature gets no channel: the page then asks for an app update instead.
+    private void registerMessageBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.addWebMessageListener(
+                getBridge().getWebView(),
+                MESSAGE_OBJECT,
+                Collections.singleton(APP_ORIGIN),
+                (view, message, sourceOrigin, isMainFrame, replyProxy) ->
+                        onBridgeMessage(message.getData(), sourceOrigin.toString(), isMainFrame, replyProxy)
+        );
+    }
 
-        // Google's web popup does not work in a WebView: the page gets a Google ID token from Android's account sheet.
-        @JavascriptInterface
-        public void googleSignIn() {
-            runOnUiThread(MainActivity.this::handleGoogleSignIn);
+    static boolean isTrustedBridgeCaller(String origin, boolean isMainFrame) {
+        return isMainFrame && isTrustedLoopbackUrl(origin);
+    }
+
+    // An id the page makes up and the app echoes: it ties each reply to its request.
+    static boolean isRequestId(String id) {
+        return id != null && id.matches("[A-Za-z0-9-]{1,64}");
+    }
+
+    private void onBridgeMessage(String data, String origin, boolean isMainFrame, JavaScriptReplyProxy reply) {
+        // An untrusted caller gets no answer at all. The size cap keeps a huge string from being parsed.
+        if (data == null || !isTrustedBridgeCaller(origin, isMainFrame)
+                || data.length() > ((MAX_SAVED_FILE_BYTES + 2) / 3) * 4 + 4096) return;
+        String id = null;
+        try {
+            org.json.JSONObject request = new org.json.JSONObject(data);
+            id = request.getString("id");
+            if (!isRequestId(id)) return;
+            String type = request.getString("type");
+            if ("google-sign-in".equals(type)) {
+                handleGoogleSignIn(id, reply);
+            } else if ("save-file".equals(type)) {
+                handleSaveFile(id, request.getString("base64"), request.getString("filename"), request.getString("mimeType"), reply);
+            } else {
+                replyError(reply, id, "failed");
+            }
+        } catch (org.json.JSONException error) {
+            if (isRequestId(id)) replyError(reply, id, "failed");
         }
     }
 
-    private void handleGoogleSignIn() {
-        if (!isTrustedLoopbackUrl(getBridge().getWebView().getUrl())) {
-            dispatchGoogleSignIn(null, "failed");
+    private static void replyError(JavaScriptReplyProxy reply, String id, String message) {
+        sendReply(reply, id, "error", message);
+    }
+
+    private static void sendReply(JavaScriptReplyProxy reply, String id, String key, Object value) {
+        if (reply == null || id == null) return;
+        try {
+            reply.postMessage(new org.json.JSONObject().put("id", id).put(key, value).toString());
+        } catch (org.json.JSONException impossible) {
+            // a string and a number always serialize
+        }
+    }
+
+    // Google's web popup does not work in a WebView: the page gets a Google ID token from Android's account sheet.
+    // Each request carries a fresh nonce that Google puts into the token, and only one request runs at a time.
+    private void handleGoogleSignIn(String id, JavaScriptReplyProxy reply) {
+        if (!googleSignInPending.compareAndSet(false, true)) {
+            replyError(reply, id, "busy");
             return;
         }
-        GetCredentialRequest request = new GetCredentialRequest.Builder()
-                .addCredentialOption(new GetSignInWithGoogleOption.Builder(getString(R.string.default_web_client_id)).build())
-                .build();
-        CredentialManager.create(this).getCredentialAsync(
-                this,
-                request,
-                new CancellationSignal(),
-                ContextCompat.getMainExecutor(this),
-                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
-                    @Override
-                    public void onResult(GetCredentialResponse response) {
-                        try {
-                            if (!(response.getCredential() instanceof CustomCredential)) throw new IllegalStateException("Unexpected credential");
-                            CustomCredential credential = (CustomCredential) response.getCredential();
-                            if (!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
-                                throw new IllegalStateException("Unexpected credential type");
+        String nonce = newNonce();
+        googleSignInCancel = new CancellationSignal();
+        try {
+            GetCredentialRequest request = new GetCredentialRequest.Builder()
+                    .addCredentialOption(new GetSignInWithGoogleOption.Builder(getString(R.string.default_web_client_id)).setNonce(nonce).build())
+                    .build();
+            CredentialManager.create(this).getCredentialAsync(
+                    this,
+                    request,
+                    googleSignInCancel,
+                    ContextCompat.getMainExecutor(this),
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override
+                        public void onResult(GetCredentialResponse response) {
+                            googleSignInPending.set(false);
+                            try {
+                                if (!(response.getCredential() instanceof CustomCredential)) throw new IllegalStateException("Unexpected credential");
+                                CustomCredential credential = (CustomCredential) response.getCredential();
+                                if (!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
+                                    throw new IllegalStateException("Unexpected credential type");
+                                }
+                                String idToken = GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken();
+                                if (!tokenCarriesNonce(idToken, nonce)) throw new IllegalStateException("The ID token does not carry this request's nonce");
+                                sendReply(reply, id, "idToken", idToken);
+                            } catch (Exception error) {
+                                Log.e("AffiliateReport", "Google sign-in returned no usable ID token", error);
+                                replyError(reply, id, "failed");
                             }
-                            dispatchGoogleSignIn(GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken(), null);
-                        } catch (Exception error) {
-                            Log.e("AffiliateReport", "Google sign-in returned no ID token", error);
-                            dispatchGoogleSignIn(null, "failed");
+                        }
+
+                        @Override
+                        public void onError(GetCredentialException error) {
+                            googleSignInPending.set(false);
+                            Log.e("AffiliateReport", "Google sign-in failed: " + error.getType());
+                            replyError(reply, id, googleSignInError(error));
                         }
                     }
-
-                    @Override
-                    public void onError(GetCredentialException error) {
-                        Log.e("AffiliateReport", "Google sign-in failed: " + error.getType());
-                        dispatchGoogleSignIn(null, googleSignInError(error));
-                    }
-                }
-        );
+            );
+        } catch (RuntimeException error) {
+            googleSignInPending.set(false);
+            Log.e("AffiliateReport", "Google sign-in could not start", error);
+            replyError(reply, id, "failed");
+        }
     }
 
     static String googleSignInError(Exception error) {
@@ -246,37 +330,52 @@ public final class MainActivity extends BridgeActivity {
         return "failed";
     }
 
-    private void dispatchGoogleSignIn(String idToken, String error) {
-        org.json.JSONObject detail = new org.json.JSONObject();
-        try {
-            if (idToken != null) detail.put("idToken", idToken);
-            if (error != null) detail.put("error", error);
-        } catch (org.json.JSONException impossible) {
-            return;
-        }
-        getBridge().getWebView().evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('affiliate-report-google-sign-in', {detail:" + detail + "}))",
-                null
-        );
+    static String newNonce() {
+        byte[] bytes = new byte[16];
+        new SecureRandom().nextBytes(bytes);
+        return hexDigest(bytes);
     }
 
-    private void handleSaveFile(String base64, String filename, String mimeType) {
-        if (!isTrustedLoopbackUrl(getBridge().getWebView().getUrl())) {
-            reportSaveFileError("Chỉ có thể lưu tệp từ ứng dụng cục bộ.");
-            return;
+    // The ID token's claims are read, not trusted: Firebase verifies the signature when the page signs in with it.
+    // This only checks that Google minted the token for this request, so a token from an earlier request is refused.
+    private static boolean tokenCarriesNonce(String idToken, String nonce) {
+        if (idToken == null) return false;
+        String[] parts = idToken.split("\\.");
+        if (parts.length != 3) return false;
+        try {
+            byte[] payload = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            return payloadHasNonce(new String(payload, java.nio.charset.StandardCharsets.UTF_8), nonce);
+        } catch (IllegalArgumentException error) {
+            return false;
         }
+    }
+
+    static boolean payloadHasNonce(String payloadJson, String nonce) {
+        if (nonce == null || nonce.isEmpty()) return false;
+        try {
+            return nonce.equals(new org.json.JSONObject(payloadJson).optString("nonce", null));
+        } catch (org.json.JSONException error) {
+            return false;
+        }
+    }
+
+    // Cloud-mode exports (xlsx) are built in the page: bytes in, the system "save as" picker out.
+    private void handleSaveFile(String id, String base64, String filename, String mimeType, JavaScriptReplyProxy reply) {
         if (pendingSavedFile != null || pendingDownloadUrl != null) {
-            reportSaveFileError("Một tệp khác đang chờ chọn nơi lưu.");
+            replyError(reply, id, "Một tệp khác đang chờ chọn nơi lưu.");
+            Toast.makeText(this, "Một tệp khác đang chờ chọn nơi lưu.", Toast.LENGTH_LONG).show();
             return;
         }
         // Checked before decoding: an oversized string would otherwise allocate its bytes first.
         if (!XLSX_MIME_TYPE.equals(mimeType) || !isEncodedWithinSavedFileLimit(base64)) {
-            reportSaveFileError("Tệp Excel không hợp lệ hoặc quá lớn.");
+            reportSaveFileError(reply, id, "Tệp Excel không hợp lệ hoặc quá lớn.");
             return;
         }
         String name = safeSavedFilename(filename);
         File saved = new File(new File(sharedImageDirectory(), UUID.randomUUID().toString()), name);
         pendingSavedFile = saved;
+        pendingSavedRequestId = id;
+        pendingSavedReply = reply;
         shareExecutor.execute(() -> {
             try {
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
@@ -294,40 +393,53 @@ public final class MainActivity extends BridgeActivity {
                     try {
                         createDocument.launch(intent);
                     } catch (RuntimeException error) {
-                        pendingSavedFile = null;
-                        saved.delete();
-                        reportSaveFileError("Không mở được bảng chọn nơi lưu của Android. Hãy thử lại.");
+                        clearPendingSave(saved);
+                        reportSaveFileError(reply, id, "Không mở được bảng chọn nơi lưu của Android. Hãy thử lại.");
                     }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    pendingSavedFile = null;
-                    saved.delete();
-                    reportSaveFileError("Không thể chuẩn bị tệp để lưu. Hãy thử lại.");
+                    clearPendingSave(saved);
+                    reportSaveFileError(reply, id, "Không thể chuẩn bị tệp để lưu. Hãy thử lại.");
                 });
             }
         });
     }
 
-    private void copySavedFile(File file, Uri destination) {
+    private void clearPendingSave(File saved) {
+        pendingSavedFile = null;
+        pendingSavedRequestId = null;
+        pendingSavedReply = null;
+        saved.delete();
+    }
+
+    private void copySavedFile(File file, Uri destination, String id, JavaScriptReplyProxy reply) {
         try (InputStream input = new FileInputStream(file);
              OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
             if (output == null) throw new IllegalStateException("Không thể mở tệp đích");
             long copied = copyStream(input, output);
             runOnUiThread(() -> {
-                dispatchDownloadEvent("affiliate-report-download-ready", SAVED_FILE_SOURCE, copied, null);
+                sendReply(reply, id, "saved", copied);
                 Toast.makeText(this, "Đã lưu tệp.", Toast.LENGTH_SHORT).show();
             });
         } catch (Exception error) {
-            runOnUiThread(() -> reportSaveFileError("Không thể lưu tệp. Hãy chọn lại nơi lưu."));
+            runOnUiThread(() -> reportSaveFileError(reply, id, "Không thể lưu tệp. Hãy chọn lại nơi lưu."));
         } finally {
             file.delete();
         }
     }
 
-    private void reportSaveFileError(String message) {
-        dispatchDownloadEvent("affiliate-report-download-error", SAVED_FILE_SOURCE, 0, message);
+    private void reportSaveFileError(JavaScriptReplyProxy reply, String id, String message) {
+        replyError(reply, id, message);
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    static boolean isInsideDirectory(File directory, File file) {
+        try {
+            return file.getCanonicalPath().startsWith(directory.getCanonicalPath() + File.separator);
+        } catch (java.io.IOException error) {
+            return false;
+        }
     }
 
     static boolean isEncodedWithinSavedFileLimit(String base64) {
@@ -511,6 +623,10 @@ public final class MainActivity extends BridgeActivity {
     public void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_DOWNLOAD_URL, pendingDownloadUrl);
+        if (pendingSavedFile != null) {
+            outState.putString(STATE_SAVED_FILE, pendingSavedFile.getAbsolutePath());
+            outState.putString(STATE_SAVED_REQUEST, pendingSavedRequestId);
+        }
         if (pendingInstallFile != null) outState.putString(STATE_INSTALL_FILE, pendingInstallFile.getAbsolutePath());
         if (pendingInstallVersion != null) outState.putString(STATE_INSTALL_VERSION, pendingInstallVersion);
         if (pendingInstallSize > 0) outState.putLong(STATE_INSTALL_SIZE, pendingInstallSize);
@@ -519,12 +635,14 @@ public final class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (googleSignInCancel != null) googleSignInCancel.cancel();
         fileExecutor.shutdownNow();
         shareExecutor.shutdownNow();
         super.onDestroy();
     }
 
     static boolean isTrustedLoopbackUrl(String value) {
+        if (value == null) return false;
         try {
             URI uri = URI.create(value);
             return "http".equals(uri.getScheme())

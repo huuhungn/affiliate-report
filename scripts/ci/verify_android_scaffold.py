@@ -66,11 +66,13 @@ require(
     'addJavascriptInterface(',
     '"AffiliateReportAndroid"',
     "public void shareImage(String pngBase64, String filename)",
-    # The cloud mode's Google sign-in and xlsx save: the page calls these, and both check the page origin.
-    "public void saveFile(String base64, String filename, String mimeType)",
-    "public void googleSignIn()",
+    # The cloud mode's Google sign-in and xlsx save use a message listener scoped to the app origin and main frame,
+    # not the JavaScript interface that every frame can call.
+    "WebViewCompat.addWebMessageListener(",
+    "isTrustedBridgeCaller(origin, isMainFrame)",
     "GetSignInWithGoogleOption",
-    'dispatchDownloadEvent("affiliate-report-download-ready", SAVED_FILE_SOURCE, copied, null)',
+    ".setNonce(nonce)",
+    "tokenCarriesNonce(idToken, nonce)",
     # The dashboard waits for this before it says the share sheet is open.
     'dispatchDownloadEvent("affiliate-report-download-ready", SHARED_IMAGE_SOURCE, 0, null)',
 )
@@ -87,6 +89,7 @@ if not share_image or "shareExecutor.execute(" not in share_image.group(0) or "s
 # R.string.default_web_client_id); Firebase JS SDK 12 needs a WebView that parses ES2020 (Chrome 80).
 require(
     "android/native/app/build.gradle",
+    "androidx.webkit:webkit:",
     "androidx.credentials:credentials:",
     "androidx.credentials:credentials-play-services-auth:",
     "com.google.android.libraries.identity.googleid:googleid:",
@@ -99,6 +102,8 @@ if not any(client.get("client_type") == 3 for client in google_services["client"
 min_webview = re.search(r"minWebViewVersion:\s*(\d+)", (ROOT / "android/capacitor.config.ts").read_text(encoding="utf-8"))
 if not min_webview or int(min_webview.group(1)) < 80:
     raise SystemExit("android/capacitor.config.ts: minWebViewVersion must be at least 80 (Firebase JS SDK 12 is ES2020)")
+if re.search(r"@JavascriptInterface\s+public void (saveFile|googleSignIn)\(", main_activity):
+    raise SystemExit("saveFile and googleSignIn must stay off the JavaScript interface (it reaches every frame)")
 require_valid_android_resources()
 native_bootstrap = (ROOT / "android/native/app/src/main/assets/public/index.html").read_text(encoding="utf-8")
 for forbidden in ("fetch(`${appUrl}health`", "location.replace(appUrl)"):

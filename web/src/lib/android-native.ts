@@ -2,15 +2,21 @@ type AffiliateReportAndroidBridge = {
   download: (url: string, filename: string, mimeType: string) => void;
   /** Opens the Android share sheet for a PNG given as base64 (APKs built after 2.5.0). */
   shareImage?: (pngBase64: string, filename: string) => void;
-  /** Asks Android where to save a file given as base64 (cloud-mode exports; APKs built for 3.0). */
-  saveFile?: (base64: string, filename: string, mimeType: string) => void;
-  /** Starts Android's Google account sheet; the answer comes back as the `affiliate-report-google-sign-in` event (3.0). */
-  googleSignIn?: () => void;
+};
+
+/**
+ * The app's message channel (WebViewCompat.addWebMessageListener, APKs built for 3.0). Unlike the JavaScript interface
+ * above it exists only in frames of the app's own origin, and the app answers each request on it by id.
+ */
+type AndroidMessagePort = {
+  postMessage: (message: string) => void;
+  onmessage: ((event: { data: unknown }) => void) | null;
 };
 
 declare global {
   interface Window {
     AffiliateReportAndroid?: AffiliateReportAndroidBridge;
+    AffiliateReportAndroidMessages?: AndroidMessagePort;
   }
 }
 
@@ -31,11 +37,53 @@ export function androidImageShare() {
   return typeof share === "function" ? (pngBase64: string, filename: string) => share.call(bridge, pngBase64, filename) : null;
 }
 
-/** Must match SAVED_FILE_SOURCE in MainActivity.java: the app answers a save through the download events under this name. */
-export const SAVED_FILE_SOURCE = "saved-file";
+const messagePort = () => {
+  const port = typeof window === "undefined" ? undefined : window.AffiliateReportAndroidMessages;
+  return port && typeof port.postMessage === "function" ? port : null;
+};
+
+/** Mirrors MAX_SAVED_FILE_BYTES in MainActivity.java: the app refuses more, so the page says so before sending it. */
+export const MAX_SAVED_FILE_BYTES = 25 * 1024 * 1024;
 /** The picker waits for the user, so this is generous; it only frees the page when the app never answers. */
-const SAVE_TIMEOUT_MS = 5 * 60_000;
-const GOOGLE_TIMEOUT_MS = 5 * 60_000;
+const REQUEST_TIMEOUT_MS = 5 * 60_000;
+
+type Reply = { id?: unknown; error?: unknown; [key: string]: unknown };
+const pending = new Map<string, (reply: Reply) => void>();
+let requests = 0;
+
+const onReply = (event: { data: unknown }) => {
+  let reply: Reply;
+  try {
+    reply = JSON.parse(String(event.data));
+  } catch {
+    return;
+  }
+  if (typeof reply?.id === "string") pending.get(reply.id)?.(reply);
+};
+
+/** One request to the app and its answer, matched by id, so two requests in flight never see each other's reply. */
+function ask(port: AndroidMessagePort, request: Record<string, unknown>, timeoutMs: number, timeoutMessage: string) {
+  return new Promise<Reply>((resolve, reject) => {
+    const id = `${Date.now().toString(36)}-${(requests += 1)}`;
+    const timer = window.setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+    pending.set(id, (reply) => {
+      window.clearTimeout(timer);
+      pending.delete(id);
+      resolve(reply);
+    });
+    port.onmessage = onReply;
+    try {
+      port.postMessage(JSON.stringify({ ...request, id }));
+    } catch (reason) {
+      window.clearTimeout(timer);
+      pending.delete(id);
+      reject(reason);
+    }
+  });
+}
 
 function toBase64(bytes: Uint8Array) {
   let binary = "";
@@ -43,65 +91,22 @@ function toBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/** Resolves on the first event of `names` that `read` turns into a value; rejects on timeout or when starting throws. */
-function nativeAnswer<T>(names: string[], timeoutMs: number, timeoutMessage: string, read: (event: Event) => T | undefined, start: () => void) {
-  return new Promise<T>((resolve, reject) => {
-    let timer = 0;
-    const cleanup = () => {
-      window.clearTimeout(timer);
-      for (const name of names) window.removeEventListener(name, settle);
-    };
-    const settle = (event: Event) => {
-      let value: T | undefined;
-      try {
-        value = read(event);
-      } catch (reason) {
-        cleanup();
-        reject(reason);
-        return;
-      }
-      if (value === undefined) return;
-      cleanup();
-      resolve(value);
-    };
-    for (const name of names) window.addEventListener(name, settle);
-    timer = window.setTimeout(() => {
-      cleanup();
-      reject(new Error(timeoutMessage));
-    }, timeoutMs);
-    try {
-      start();
-    } catch (reason) {
-      cleanup();
-      reject(reason);
-    }
-  });
-}
-
 /**
  * The Android app's "save as" for bytes built in the page (the cloud mode has no server to download from), or null
  * outside the app. Resolves once the file is written, rejects with the app's reason (a cancelled picker included).
  */
 export function androidFileSave() {
-  const bridge = androidBridge();
-  const save = bridge?.saveFile;
-  if (typeof save !== "function") return null;
-  return (bytes: ArrayBuffer | Uint8Array, filename: string, mimeType: string) =>
-    nativeAnswer<true>(
-      ["affiliate-report-download-ready", "affiliate-report-download-error"],
-      SAVE_TIMEOUT_MS,
-      "Android chưa lưu được tệp. Hãy thử lại.",
-      (event) => {
-        const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
-        if (detail?.source !== SAVED_FILE_SOURCE) return undefined;
-        if (event.type === "affiliate-report-download-error") throw new Error(detail.message || "Android không lưu được tệp.");
-        return true;
-      },
-      () => save.call(bridge, toBase64(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)), filename, mimeType),
-    ).then(() => undefined);
+  const port = messagePort();
+  if (!port) return null;
+  return async (bytes: ArrayBuffer | Uint8Array, filename: string, mimeType: string) => {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (data.length > MAX_SAVED_FILE_BYTES) throw new Error("Tệp quá lớn để lưu trên Android.");
+    const reply = await ask(port, { type: "save-file", base64: toBase64(data), filename, mimeType }, REQUEST_TIMEOUT_MS, "Android chưa lưu được tệp. Hãy thử lại.");
+    if (reply.error !== undefined) throw new Error(typeof reply.error === "string" && reply.error ? reply.error : "Android không lưu được tệp.");
+  };
 }
 
-/** The codes the app puts in `error` of the Google sign-in event, as the Firebase codes the login page already words. */
+/** The codes the app puts in `error` of a Google sign-in reply, as the Firebase codes the login page already words. */
 const GOOGLE_ERRORS: Record<string, string> = {
   cancelled: "auth/popup-closed-by-user",
   "no-account": "auth/android-no-google-account",
@@ -114,19 +119,11 @@ const withCode = (message: string, code: string) => Object.assign(new Error(mess
  * returns a Google ID token and the page signs in to Firebase with it (`signInWithCredential`).
  */
 export function androidGoogleSignIn() {
-  const bridge = androidBridge();
-  const start = bridge?.googleSignIn;
-  if (typeof start !== "function") return null;
-  return () =>
-    nativeAnswer<string>(
-      ["affiliate-report-google-sign-in"],
-      GOOGLE_TIMEOUT_MS,
-      "Android chưa trả lời đăng nhập Google.",
-      (event) => {
-        const detail = (event as CustomEvent<{ idToken?: string; error?: string }>).detail;
-        if (typeof detail?.idToken === "string" && detail.idToken) return detail.idToken;
-        throw withCode("Google sign-in failed", GOOGLE_ERRORS[detail?.error ?? ""] ?? "auth/android-google-failed");
-      },
-      () => start.call(bridge),
-    );
+  const port = messagePort();
+  if (!port) return null;
+  return async () => {
+    const reply = await ask(port, { type: "google-sign-in" }, REQUEST_TIMEOUT_MS, "Android chưa trả lời đăng nhập Google.");
+    if (typeof reply.idToken === "string" && reply.idToken) return reply.idToken;
+    throw withCode("Google sign-in failed", GOOGLE_ERRORS[String(reply.error)] ?? "auth/android-google-failed");
+  };
 }

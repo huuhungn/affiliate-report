@@ -140,5 +140,51 @@ public final class MainActivityTest {
         assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename("bad name.xlsx"));
         assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename(null));
     }
+
+    @Test
+    public void nullUrlIsNotTrustedInsteadOfThrowing() {
+        assertFalse(MainActivity.isTrustedLoopbackUrl(null));
+    }
+
+    @Test
+    public void bridgeCallersMustBeTheAppOriginInTheMainFrame() {
+        assertTrue(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", false));
+        assertFalse(MainActivity.isTrustedBridgeCaller("https://example.com", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:9000", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("null", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller(null, true));
+    }
+
+    @Test
+    public void requestIdsAreShortPlainTokens() {
+        assertTrue(MainActivity.isRequestId("m3x9k2-12"));
+        assertFalse(MainActivity.isRequestId(""));
+        assertFalse(MainActivity.isRequestId(null));
+        assertFalse(MainActivity.isRequestId("a\"b"));
+        assertFalse(MainActivity.isRequestId("a".repeat(65)));
+    }
+
+    @Test
+    public void googleNonceIsFreshHexAndTheTokenMustCarryIt() {
+        String first = MainActivity.newNonce();
+        assertEquals(32, first.length());
+        assertTrue(first.matches("[0-9A-F]{32}"));
+        assertNotEquals(first, MainActivity.newNonce());
+        assertTrue(MainActivity.payloadHasNonce("{\"sub\":\"1\",\"nonce\":\"" + first + "\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"nonce\":\"OTHER\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"sub\":\"1\"}", first));
+        assertFalse(MainActivity.payloadHasNonce("not json", first));
+        assertFalse(MainActivity.payloadHasNonce("{\"nonce\":\"\"}", ""));
+    }
+
+    @Test
+    public void aSavedFileMustLiveInsideItsDirectory() throws IOException {
+        File directory = Files.createTempDirectory("shared").toFile();
+        assertTrue(MainActivity.isInsideDirectory(directory, new File(directory, "id/a.xlsx")));
+        assertFalse(MainActivity.isInsideDirectory(directory, new File(directory, "../escape.xlsx")));
+        assertFalse(MainActivity.isInsideDirectory(directory, directory));
+        assertFalse(MainActivity.isInsideDirectory(directory, new File("/etc/passwd")));
+    }
 }
 
