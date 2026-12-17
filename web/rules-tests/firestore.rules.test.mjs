@@ -26,6 +26,9 @@ import {
   where,
 } from "firebase/firestore";
 
+import { targetPath } from "../src/lib/cloud/field-paths.ts";
+import { createBatch, runTx, setMergedFields, updateFields } from "../src/lib/cloud/write.ts";
+
 const RULES = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
 const OWNER = "owner@example.test"; // the only hash in the committed allowlist
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -250,6 +253,31 @@ test("dotted account codes work as FieldPath map keys and in shard ids", async (
   await assertSucceeds(setDoc(index, { schema: 1, shards: {}, settingsRev: 0 }));
   await assertSucceeds(updateDoc(index, new FieldPath("shards", "SARAH.REIGN_2026"), 1));
   await assertFails(setDoc(doc(db(), "users/alice/manifest/sarah.reign_2026"), { schema: 1, batches: {} }));
+});
+
+test("write.ts stores a dotted account code as one key through update, merge, batch and transaction", async () => {
+  const store = db();
+  const settings = doc(store, "users/alice/meta/settings");
+  await assertSucceeds(setDoc(settings, { schema: 1, targets: {} }));
+  const at = Timestamp.now();
+  const target = (account, month, value) => [targetPath(account, month), { value, at }];
+  await assertSucceeds(updateFields(settings, [target("SARAH.REIGN", "2026-12", 1), target("CHIISTORE", "2026-12", 2)]));
+  await assertSucceeds(createBatch(store).updateFields(settings, [target("SARAH.REIGN", "2027-01", 3)]).commit());
+  await assertSucceeds(
+    runTx(store, async (tx) => {
+      await tx.get(settings);
+      tx.updateFields(settings, [target("SARAH.REIGN", "2027-02", 4)]);
+    }),
+  );
+  await assertSucceeds(setMergedFields(settings, { targets: { "SARAH.REIGN": { "2027-03": { value: 5, at } } } }, [targetPath("SARAH.REIGN", "2027-03")]));
+  const { targets } = (await getDoc(settings)).data();
+  if (JSON.stringify(Object.keys(targets).sort()) !== JSON.stringify(["CHIISTORE", "SARAH.REIGN"])) {
+    throw new Error(`target keys were split: ${Object.keys(targets)}`);
+  }
+  const months = Object.fromEntries(Object.entries(targets["SARAH.REIGN"]).map(([month, entry]) => [month, entry.value]));
+  if (JSON.stringify(months) !== JSON.stringify({ "2026-12": 1, "2027-01": 3, "2027-02": 4, "2027-03": 5 })) {
+    throw new Error(`unexpected months: ${JSON.stringify(months)}`);
+  }
 });
 
 test("manifest shard caps batches at 900 and whitelists keys", async () => {

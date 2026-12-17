@@ -16,6 +16,7 @@ import {
   namesAccounts,
   resolveAccounts,
   idFilter,
+  parseDateRange,
   splitList,
   utcIsoformat,
   type Line,
@@ -37,15 +38,16 @@ export interface Request {
 }
 
 /** The arguments every endpoint derives from the query string. */
-export function scope(model: ReportModel, request: Request) {
+export function scope(model: ReportModel, request: Request, tableFilters = false) {
+  // FastAPI checks the parameters before the route runs, so a bad date answers before an unknown account does.
+  const { start, end } = parseDateRange(request.start, request.end);
   const query: Query = {
     accounts: resolveAccounts(model.settings, request.account),
-    start: request.start || null,
-    end: request.end || null,
+    start,
+    end,
     statuses: splitList(request.status),
-    search: request.search ?? null,
-    productIds: idFilter(request.product_id),
-    shopIds: idFilter(request.shop_id),
+    // Only the orders table and its id list take these; the other endpoints ignore them, so they are never validated either.
+    ...(tableFilters ? { search: request.search ?? null, productIds: idFilter(request.product_id), shopIds: idFilter(request.shop_id) } : {}),
   };
   return { query, explicit: namesAccounts(request.account) };
 }
@@ -191,7 +193,7 @@ export function dailyRows(model: ReportModel, query: Query, explicit = false): D
       }
       totals.actual_gmv += a.actual_gmv;
       totals.actual_commission += a.actual_commission;
-      totals.final_received += a.final_received;
+      totals.final_received += a.received;
     }
   }
   const target = dailyTargetResolver(model.settings, query.accounts, query.statuses, explicit);
@@ -317,7 +319,7 @@ export function orders(model: ReportModel, request: OrdersRequest) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new ReportError(422, "limit must be between 1 and 1000");
   if (!Number.isInteger(offset) || offset < 0) throw new ReportError(422, "offset must not be negative");
   if (direction !== "asc" && direction !== "desc") throw new ReportError(422, "direction must be asc or desc");
-  const { query } = scope(model, request);
+  const { query } = scope(model, request, true);
   const filtered = filterLines(model.lines, query);
   const items = filtered.sort(orderComparator(sort, direction)).slice(offset, offset + limit).map(orderItem);
   const total = filtered.length;
@@ -335,7 +337,7 @@ export function orders(model: ReportModel, request: OrdersRequest) {
 
 /** GET /api/v1/orders/ids: distinct order ids of the filtered lines, newest order first, at most 500. */
 export function orderIds(model: ReportModel, request: Request) {
-  const { query } = scope(model, request);
+  const { query } = scope(model, request, true);
   const newest = new Map<string, string | null>();
   for (const line of filterLines(model.lines, query)) {
     if (line.order_id === null || line.order_id === "") continue;

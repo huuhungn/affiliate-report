@@ -4,13 +4,15 @@
 import { expandBatches, fold, type FoldInput, type FoldResult, type OrderRow } from "./fold.ts";
 import { pyStrip } from "./parser.ts";
 
-/** A request the legacy API answered with an HTTP error; the same status and text. */
+/** A request the legacy API answered with an HTTP error; the same status and `detail` (the text, or FastAPI's list of errors). */
 export class ReportError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly detail: unknown;
+  constructor(status: number, message: string, detail: unknown = message) {
     super(message);
     this.name = "ReportError";
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -46,6 +48,18 @@ export interface Line extends OrderRow {
   version: number;
   /** Naive UTC "YYYY-MM-DDTHH:MM:SS" of the import that introduced this version. */
   created_at: string;
+  /** The order day of `order_date`, cut once. */
+  day: string | null;
+  // reports._with_actuals, computed once because the reports sum these over and over.
+  ineligible: boolean;
+  actual_gmv: number;
+  actual_commission: number;
+  /** `final_received`, 0 where there is none. */
+  received: number;
+  /** "<account>|<order id>": lines of one order share it. */
+  order_key: string;
+  /** A dense number per distinct `order_key` of the model, to count orders without hashing strings. */
+  order_no: number;
 }
 
 export interface BatchRow extends BatchMeta {
@@ -80,6 +94,7 @@ export function buildReportModel(
   const batches: BatchRow[] = [];
   const lines: Line[] = [];
   let id = 0;
+  const orderNo = new Map<string, number>();
   for (const [batchId, versions] of result.introduced) {
     const batch = meta.get(batchId);
     if (!batch) throw new Error(`batch ${batchId} has no manifest entry`);
@@ -88,7 +103,26 @@ export function buildReportModel(
     for (const version of versions) {
       id++;
       if (version.isCurrent) {
-        lines.push({ ...version.row, id, account: version.row.business_key.split("|")[0], version: version.version, created_at: created });
+        const row = version.row;
+        const account = row.business_key.split("|")[0];
+        const ineligible = row.status === "ineligible";
+        const orderKey = `${account}|${row.order_id ?? ""}`;
+        let order_no = orderNo.get(orderKey);
+        if (order_no === undefined) orderNo.set(orderKey, (order_no = orderNo.size));
+        lines.push({
+          ...row,
+          id,
+          account,
+          version: version.version,
+          created_at: created,
+          day: day(row.order_date),
+          ineligible,
+          actual_gmv: ineligible ? 0 : row.gmv,
+          actual_commission: ineligible ? 0 : row.estimated_commission,
+          received: row.final_received ?? 0,
+          order_key: orderKey,
+          order_no,
+        });
       }
     }
   }
@@ -124,17 +158,24 @@ export function buildReportModel(
 const DAY_MS = 86_400_000;
 
 export const day = (value: string | null): string | null => (value === null ? null : value.slice(0, 10));
-export const dayNumber = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY_MS;
+/** Date.UTC reads the years 0-99 as 1900-1999; setUTCFullYear does not, and Python dates run from year 1. */
+function utcMs(year: number, month: number, dayOfMonth: number, hour = 0, minute = 0, second = 0): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, dayOfMonth);
+  date.setUTCHours(hour, minute, second, 0);
+  return date.getTime();
+}
+export const dayNumber = (iso: string) => utcMs(+iso.slice(0, 4), +iso.slice(5, 7), +iso.slice(8, 10)) / DAY_MS;
 export const fromDayNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 export const addDays = (iso: string, n: number) => fromDayNumber(dayNumber(iso) + n);
 /** Whole days from `from` to `to` (to - from), as timedelta.days of two dates. */
 export const daysBetween = (from: string, to: string) => dayNumber(to) - dayNumber(from);
 /** Monday = 0, as pandas day_of_week. */
 export const weekday = (iso: string) => (((dayNumber(iso) + 3) % 7) + 7) % 7;
-export const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+export const daysInMonth = (year: number, month: number) => new Date(utcMs(year, month + 1, 0)).getUTCDate();
 /** Epoch ms of a naive "YYYY-MM-DD HH:MM:SS" read as UTC: only differences of two such values are used. */
 export const instant = (value: string) =>
-  Date.UTC(+value.slice(0, 4), +value.slice(5, 7) - 1, +value.slice(8, 10), +value.slice(11, 13), +value.slice(14, 16), +value.slice(17, 19));
+  utcMs(+value.slice(0, 4), +value.slice(5, 7), +value.slice(8, 10), +value.slice(11, 13), +value.slice(14, 16), +value.slice(17, 19));
 /** pandas Timestamp.isoformat() of a stored order or settlement time. */
 export const isoformat = (value: string | null) => (value === null ? null : value.replace(" ", "T"));
 
@@ -161,6 +202,68 @@ export const utcIsoformat = (ms: number | null): string | null => (ms === null ?
 export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // ---- Scope and filters ---------------------------------------------------------------------------
+
+/** What FastAPI/pydantic put in `detail` for one query parameter that is not a date. */
+interface DateIssue {
+  type: string;
+  loc: ["query", string];
+  msg: string;
+  input: string;
+  ctx?: { error: string };
+}
+
+const issue = (name: string, input: string, type: string, error: string | null, msg?: string): DateIssue => ({
+  type,
+  loc: ["query", name],
+  msg: msg ?? `Input should be a valid date or datetime, ${error}`,
+  input,
+  ...(error === null ? {} : { ctx: { error } }),
+});
+
+const isLeap = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+const DIGITS = /^\d+$/;
+
+/**
+ * The `date` query parameters (start, end) as FastAPI reads them: ISO YYYY-MM-DD naming a real day (years 1-9999), or the
+ * same day with a zero time. Anything else is a 422 with FastAPI's error item.
+ *
+ * shortcut: pydantic also takes a number of seconds as a timestamp (multiples of a day are exact dates) and its messages
+ * for malformed text under a valid date prefix are only mirrored for the common cases; the status and shape always match.
+ */
+function dateIssue(name: string, text: string): DateIssue | null {
+  const tooShort = () => issue(name, text, "date_from_datetime_parsing", "input is too short");
+  if (/^-?\d+(\.\d+)?$/.test(text)) return issue(name, text, "date_from_datetime_inexact", null, "Datetimes provided to dates should have zero time - e.g. be exact dates");
+  if (text.length < 10) return tooShort();
+  const bad = (error: string) => issue(name, text, "date_from_datetime_parsing", error);
+  if (!DIGITS.test(text.slice(0, 4))) return bad("invalid character in year");
+  if (text[4] !== "-") return bad("invalid date separator, expected `-`");
+  if (!DIGITS.test(text.slice(5, 7))) return bad("invalid character in month");
+  if (text[7] !== "-") return bad("invalid date separator, expected `-`");
+  if (!DIGITS.test(text.slice(8, 10))) return bad("invalid character in day");
+  const year = +text.slice(0, 4);
+  const month = +text.slice(5, 7);
+  const dayOfMonth = +text.slice(8, 10);
+  if (year === 0) return issue(name, text, "date_parsing", "year 0 is out of range", "Input should be a valid date in the format YYYY-MM-DD, year 0 is out of range");
+  if (month < 1 || month > 12) return bad("month value is outside expected range of 1-12");
+  if (dayOfMonth < 1 || dayOfMonth > [31, isLeap(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]) return bad("day value is outside expected range");
+  if (text.length === 10) return null;
+  if (!"Tt_ ".includes(text[10])) return bad("invalid datetime separator, expected `T`, `t`, `_` or space");
+  const time = /^(\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)?$/.exec(text.slice(11));
+  if (!time) return text.length === 11 ? tooShort() : bad("invalid character in hour");
+  return +time[1] || +time[2] || +(time[3] ?? 0) || +(time[4] ?? 0)
+    ? issue(name, text, "date_from_datetime_inexact", null, "Datetimes provided to dates should have zero time - e.g. be exact dates")
+    : null;
+}
+
+/** The start and end parameters, `null` when absent; a 422 naming every bad one, as FastAPI answers. */
+export function parseDateRange(start: string | null | undefined, end: string | null | undefined): { start: string | null; end: string | null } {
+  const issues = ([["start", start], ["end", end]] as const).flatMap(([name, value]) => {
+    const found = value === undefined || value === null ? null : dateIssue(name, value);
+    return found ? [found] : [];
+  });
+  if (issues.length) throw new ReportError(422, issues[0].msg, issues);
+  return { start: start ? start.slice(0, 10) : null, end: end ? end.slice(0, 10) : null };
+}
 
 export interface Query {
   /** The resolved account list (see resolveAccounts); null means every account. */
@@ -235,7 +338,7 @@ export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
     if (accountSet && !accountSet.has(line.account)) return false;
     if (statusSet && !statusSet.has(line.status)) return false;
     if (dated) {
-      const when = day(line.order_date);
+      const when = line.day;
       if (when === null || (start && when < start) || (end && when > end)) return false;
     }
     if (needle !== null) {
@@ -249,17 +352,7 @@ export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
 }
 
 /** reports._with_actuals for one line: an ineligible line earns no commission and no actual GMV. */
-export const actuals = (line: Line) => {
-  const ineligible = line.status === "ineligible";
-  return {
-    ineligible,
-    gmv: line.gmv,
-    actual_gmv: ineligible ? 0 : line.gmv,
-    actual_commission: ineligible ? 0 : line.estimated_commission,
-    final_received: line.final_received ?? 0,
-    order_key: `${line.account}|${line.order_id ?? ""}`,
-  };
-};
+export const actuals = (line: Line) => line;
 
 // ---- Targets -------------------------------------------------------------------------------------
 

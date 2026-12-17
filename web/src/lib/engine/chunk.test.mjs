@@ -83,10 +83,10 @@ test("a single row over the cap is refused instead of written", () => {
 // ---- Snapshot chunks ----------------------------------------------------------------------------
 
 function snapshotRows(count, random, pool, perRow) {
-  return Array.from({ length: count }, (_, n) => ({
-    ...row(`ACC1|O-${n}|S-1`, n % 5),
-    seen: shuffle(pool, random).slice(0, perRow),
-  }));
+  return Array.from({ length: count }, (_, n) => {
+    const seen = shuffle(pool, random).slice(0, perRow);
+    return { ...row(`ACC1|O-${n}|S-1`, n % 5), seen, pos: seen.map((_, at) => (n + at) * 7) };
+  });
 }
 
 test("snapshot chunks carry a seen column and their own batches table, both inside the cap", () => {
@@ -109,16 +109,19 @@ test("snapshot chunks carry a seen column and their own batches table, both insi
 
 test("ids shared across rows share one table slot; a batch twice in one seen list is refused", () => {
   const rows = [
-    { ...row("ACC1|O-1|S-1", 0), seen: ["b2", "b1"] },
-    { ...row("ACC1|O-2|S-1", 1), seen: ["b1"] },
-    { ...row("ACC1|O-3|S-1", 2), seen: [] },
+    { ...row("ACC1|O-1|S-1", 0), seen: ["b2", "b1"], pos: [4, 1] },
+    { ...row("ACC1|O-2|S-1", 1), seen: ["b1"], pos: [0] },
+    { ...row("ACC1|O-3|S-1", 2), seen: [], pos: [] },
   ];
   const [chunk] = encodeChunks(rows);
   assert.deepStrictEqual(JSON.parse(chunk.payload).batches, ["b2", "b1"]);
   assert.deepStrictEqual(decodeChunk(chunk), rows);
   assertPacked(rows, [chunk], CHUNK_PAYLOAD_CAP);
   assert.throws(() => encodeChunks([rows[0], row("ACC1|O-9|S-1", 0)]), /either snapshot rows or plain rows/);
-  assert.throws(() => encodeChunks([{ ...rows[0], seen: ["b2", "b1", "b2"] }]), /column seen must list each batch id once/);
+  assert.throws(() => encodeChunks([{ ...rows[0], seen: ["b2", "b1", "b2"], pos: [1, 2, 3] }]), /column seen must list each batch id once/);
+  for (const pos of [[1], [1, 2, 3], [-1, 2], [0.5, 1], undefined]) {
+    assert.throws(() => encodeChunks([{ ...rows[0], pos }]), /column pos must hold one file index per seen batch/);
+  }
   assert.throws(() => encodeChunks([{ ...rows[0], seen: [1] }]), /column seen/);
 });
 
@@ -158,7 +161,7 @@ test("a reader refuses a newer schema, a bad schema and a payload that disagrees
 
 test("a reader checks every value: types, finite numbers, batch slots", () => {
   const plainChunk = encodeChunks([row("ACC1|O-1|S-1", 0)])[0];
-  const withSeen = encodeChunks([{ ...row("ACC1|O-1|S-1", 0), seen: ["b1", "b2"] }])[0];
+  const withSeen = encodeChunks([{ ...row("ACC1|O-1|S-1", 0), seen: ["b1", "b2"], pos: [3, 9] }])[0];
   const edit = (chunk, change) => {
     const payload = JSON.parse(chunk.payload);
     change(payload);
@@ -179,6 +182,11 @@ test("a reader checks every value: types, finite numbers, batch slots", () => {
     [withSeen, (p) => (p.seen = [[0, 0]]), "seen"],
     [withSeen, (p) => (p.seen = [0]), "seen"],
     [withSeen, (p) => (p.seen = []), "seen"],
+    [withSeen, (p) => (p.pos = [[1]]), "pos"],
+    [withSeen, (p) => (p.pos = [[-1, 2]]), "pos"],
+    [withSeen, (p) => (p.pos = [[0.5, 2]]), "pos"],
+    [withSeen, (p) => (p.pos = []), "pos"],
+    [withSeen, (p) => delete p.pos, "pos"],
     [withSeen, (p) => (p.batches = ["b1", 2]), "batches"],
     [withSeen, (p) => delete p.batches, "batches"],
   ];
@@ -186,6 +194,7 @@ test("a reader checks every value: types, finite numbers, batch slots", () => {
     assert.throws(() => decodeChunk(edit(chunk, change)), new RegExp(`^Error: chunk corrupt: column ${column} `), `${column}: ${change}`);
   }
   assert.deepStrictEqual(decodeChunk(edit(withSeen, () => {}))[0].seen, ["b1", "b2"]);
+  assert.deepStrictEqual(decodeChunk(edit(withSeen, () => {}))[0].pos, [3, 9]);
 });
 
 

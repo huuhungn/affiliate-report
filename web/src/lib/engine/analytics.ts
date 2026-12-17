@@ -8,7 +8,6 @@ import {
   addDays,
   compareText,
   dailyTargetResolver,
-  day,
   dayNumber,
   daysBetween,
   fromDayNumber,
@@ -27,9 +26,9 @@ import {
 
 export type Span = [string, string];
 
-/** The date of `nowMs` in Asia/Bangkok, where the legacy endpoint read "today"; independent of the machine's zone. */
+/** The date of `nowMs` in Asia/Bangkok, where the legacy endpoint read "today". Bangkok is a fixed UTC+7 with no DST, so this is plain arithmetic. */
 export function bangkokToday(nowMs: number): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(nowMs);
+  return new Date(nowMs + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
 function push<K, V>(groups: Map<K, V[]>, key: K, value: V) {
@@ -97,40 +96,70 @@ export interface Summary {
   latest_order_date: string | null;
 }
 
-function summary(lines: readonly Line[]): Summary {
-  const keys = new Set<string>();
+// Orders are counted with a stamp per order number instead of a Set per group: each group takes a fresh token.
+let stamp = new Int32Array(4096);
+let token = 0;
+
+/** How many distinct orders `lines` hold; with `only`, counting just the lines it accepts. */
+function countOrders(lines: readonly Line[], only?: (line: Line) => boolean): number {
+  token++;
+  let count = 0;
+  for (const line of lines) {
+    if (only && !only(line)) continue;
+    const no = line.order_no;
+    if (no >= stamp.length) {
+      const grown = new Int32Array(Math.max(no + 1, stamp.length * 2));
+      grown.set(stamp);
+      stamp = grown;
+    }
+    if (stamp[no] !== token) {
+      stamp[no] = token;
+      count++;
+    }
+  }
+  return count;
+}
+
+const isIneligible = (line: Line) => line.ineligible;
+
+function sums(lines: readonly Line[]) {
   let gross = 0, actualGmv = 0, initial = 0, actualCommission = 0, received = 0, sold = 0, refunded = 0, ineligible = 0;
   let latest: string | null = null;
   for (const line of lines) {
-    const a = actuals(line);
-    keys.add(a.order_key);
+    const a = line;
     gross += line.gmv;
     actualGmv += a.actual_gmv;
     initial += line.estimated_commission;
     actualCommission += a.actual_commission;
-    received += a.final_received;
+    received += a.received;
     sold += line.units_sold;
     refunded += line.units_refunded;
     if (a.ineligible) ineligible++;
     if (line.order_date !== null && (latest === null || line.order_date > latest)) latest = line.order_date;
   }
+  return { gross, actualGmv, initial, actualCommission, received, sold, refunded, ineligible, latest, orders: countOrders(lines) };
+}
+
+function toSummary(total: ReturnType<typeof sums>, lines: number): Summary {
   return {
-    orders: keys.size,
-    order_lines: lines.length,
-    gross_gmv: gross,
-    actual_gmv: actualGmv,
-    initial_commission: initial,
-    actual_commission: actualCommission,
-    final_received: received,
-    units_sold: sold,
-    units_refunded: refunded,
-    effective_commission_rate: safeRate(actualCommission, actualGmv),
-    refund_rate: safeRate(refunded, sold),
-    ineligible_rate: safeRate(ineligible, lines.length),
-    final_received_variance: received - actualCommission,
-    latest_order_date: isoformat(latest),
+    orders: total.orders,
+    order_lines: lines,
+    gross_gmv: total.gross,
+    actual_gmv: total.actualGmv,
+    initial_commission: total.initial,
+    actual_commission: total.actualCommission,
+    final_received: total.received,
+    units_sold: total.sold,
+    units_refunded: total.refunded,
+    effective_commission_rate: safeRate(total.actualCommission, total.actualGmv),
+    refund_rate: safeRate(total.refunded, total.sold),
+    ineligible_rate: safeRate(total.ineligible, lines),
+    final_received_variance: total.received - total.actualCommission,
+    latest_order_date: isoformat(total.latest),
   };
 }
+
+const summary = (lines: readonly Line[]): Summary => toSummary(sums(lines), lines.length);
 
 const TREND_VALUES = ["orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received"] as const;
 export const DENSE_TREND_MAX_DAYS = 366;
@@ -146,10 +175,9 @@ export type TrendRow = { period: string } & Record<(typeof TREND_VALUES)[number]
 function trendRows(lines: readonly Line[], groupBy: string): TrendRow[] {
   const periods = new Map<string, Line[]>();
   for (const line of lines) {
-    const when = day(line.order_date);
+    const when = line.day;
     if (when === null) continue;
-    const period = groupBy === "month" ? when.slice(0, 7) : groupBy === "week" ? addDays(when, -weekday(when)) : when;
-    push(periods, period, line);
+    push(periods, groupBy === "month" ? when.slice(0, 7) : groupBy === "week" ? addDays(when, -weekday(when)) : when, line);
   }
   return [...periods]
     .sort(([a], [b]) => compareText(a, b))
@@ -229,7 +257,7 @@ const label = (value: string | null) => (value === null || value === "" ? "unkno
 function breakdown(lines: readonly Line[], column: "status" | "account"): BreakdownRow[] {
   const groups = new Map<string, Line[]>();
   for (const line of lines) push(groups, label(line[column]), line);
-  const totalOrders = Math.max(summary(lines).orders, 1);
+  const totalOrders = Math.max(countOrders(lines), 1);
   const rows = [...groups]
     .sort(([a], [b]) => compareText(a, b))
     .map(([value, group]) => ({ value, total: summary(group) }));
@@ -273,21 +301,25 @@ function dimension(lines: readonly Line[], kind: "product" | "shop" | "content",
     "product_id" | "shop_id" | "content_id",
     "product_name" | "shop_name" | "content_type",
   ];
-  const groups = new Map<string, { id: string; label: string; lines: Line[] }>();
+  // id -> label -> lines: two lookups per line instead of a joined key string.
+  const groups = new Map<string, Map<string, { id: string; label: string; lines: Line[] }>>();
   for (const line of lines) {
     const id = label(line[idColumn]);
     const name = label(line[labelColumn]);
-    const key = `${id}\0${name}`;
-    const group = groups.get(key) ?? { id, label: name, lines: [] };
-    groups.set(key, group);
+    let named = groups.get(id);
+    if (!named) groups.set(id, (named = new Map()));
+    let group = named.get(name);
+    if (!group) named.set(name, (group = { id, label: name, lines: [] }));
     group.lines.push(line);
   }
   return [...groups.values()]
+    .flatMap((named) => [...named.values()])
     .sort((a, b) => compareText(a.id, b.id) || compareText(a.label, b.label))
     .map((group) => {
-      const total = summary(group.lines);
-      const cancelled = new Set(group.lines.filter((line) => line.status === "ineligible").map((line) => actuals(line).order_key));
-      const ineligibleRows = group.lines.filter((line) => line.status === "ineligible").length;
+      const sum = sums(group.lines);
+      const total = toSummary(sum, group.lines.length);
+      const ineligibleRows = sum.ineligible;
+      const cancelled = ineligibleRows ? countOrders(group.lines, isIneligible) : 0;
       return {
         id: group.id,
         label: kind === "content" ? group.id : group.label,
@@ -299,8 +331,8 @@ function dimension(lines: readonly Line[], kind: "product" | "shop" | "content",
         actual_gmv: total.actual_gmv,
         actual_commission: total.actual_commission,
         ineligible_rate: safeRate(ineligibleRows, total.order_lines),
-        cancelled_orders: cancelled.size,
-        cancellation_rate: safeRate(cancelled.size, total.orders),
+        cancelled_orders: cancelled,
+        cancellation_rate: safeRate(cancelled, total.orders),
       };
     })
     .sort((a, b) => b.actual_commission - a.actual_commission || b.actual_gmv - a.actual_gmv)
@@ -354,11 +386,14 @@ function scopeCoverage(model: ReportModel, current: readonly Line[], accounts: r
   const spans = importCoverage(model, counted, start, last);
   const covered = new Map([...spans].map(([account, list]) => [account, list.map((span): Span => [...span])]));
   // A day with a real row of an account is covered for it, even if its raw rows are gone.
-  const orderDays = new Set<string>();
+  const orderDays = new Map<string, Set<string>>();
   for (const line of current) {
-    const when = day(line.order_date);
-    if (when !== null && !orderDays.has(`${line.account}\0${when}`)) {
-      orderDays.add(`${line.account}\0${when}`);
+    const when = line.day;
+    if (when === null) continue;
+    let days = orderDays.get(line.account);
+    if (!days) orderDays.set(line.account, (days = new Set()));
+    if (!days.has(when)) {
+      days.add(when);
       push(covered, line.account, [when, when]);
     }
   }
@@ -465,12 +500,13 @@ export interface AnalyticsRequest extends Request {
 
 const inDays = (lines: readonly Line[], start: string, end: string) =>
   lines.filter((line) => {
-    const when = day(line.order_date);
+    const when = line.day;
     return when !== null && when >= start && when <= end;
   });
 
-/** GET /api/v1/analytics; `today` is "YYYY-MM-DD" (bangkokToday of the request time). */
-export function analytics(model: ReportModel, request: AnalyticsRequest, today: string) {
+/** GET /api/v1/analytics; `nowMs` is the request time, whose Bangkok date is "today" (as the endpoint read it). */
+export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: number) {
+  const today = bangkokToday(nowMs);
   const { group_by: groupBy = "day", top = 20 } = request;
   if (!["day", "week", "month"].includes(groupBy)) throw new ReportError(422, "group_by must be day, week or month");
   if (!Number.isInteger(top) || top < 1 || top > 100) throw new ReportError(422, "top must be between 1 and 100");

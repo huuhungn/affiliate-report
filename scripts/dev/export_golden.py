@@ -633,6 +633,34 @@ def _report_fixtures(work: Path) -> None:
         at(5, "A", "/"), at(5, "B", "/", **{status: "Không đủ điều kiện"}),
         at(6, "A", "09/12/2026 09:59:59"), at(7, "A", "09/12/2026 10:00:00"),
     ])
+    # Edges: one order with a dated and an undated line (the undated commission goes to the dated cell), a settlement 12 hours
+    # before its order (floors to -1 day, kept out of the lag median), a week across New Year, and the days around Feb 29.
+    def edge(n: int, sku: str, stamp: str, **changes: Any) -> list[Any]:
+        return _api_cells(**{"ID đơn hàng": f"E{n}", "ID SKU": sku, "Ngày đặt hàng": stamp}, **changes)
+
+    save("edges", [
+        edge(1, "A", "10/12/2026 11:00:00"), edge(1, "B", "/", **{"Hoa hồng tiêu chuẩn ước tính": "50.000"}),
+        edge(2, "A", "11/12/2026 20:00:00", **{"Ngày quyết toán hoa hồng": "11/12/2026 08:00:00"}),
+        edge(3, "A", "29/12/2026 10:00:00"), edge(4, "A", "01/01/2027 10:00:00"), edge(5, "A", "03/01/2027 23:59:59"),
+        edge(6, "A", "04/01/2027 00:00:00"), edge(7, "A", "01/03/2027 08:00:00"),
+        edge(8, "A", "28/02/2028 08:00:00"), edge(9, "A", "29/02/2028 08:00:00"), edge(10, "A", "01/03/2028 08:00:00"),
+    ])
+    # Dates the pandas 2 build of the Android app turns into NaT (outside 1677-09-22..2262-04-11); the locked pandas 3 keeps them.
+    save("extremes", [
+        edge(1, "A", "15/06/1500 10:00:00"), edge(2, "A", "21/09/1677 23:59:59"), edge(3, "A", "01/03/0099 10:00:00"),
+        edge(4, "A", "12/04/2262 00:00:00"), edge(5, "A", "20/05/2300 10:00:00"),
+        edge(6, "A", "20/12/2026 10:00:00", **{"Ngày quyết toán hoa hồng": "01/01/0500 00:00:00", status: "Chờ xử lý"}),
+        edge(7, "A", "20/12/2026 11:00:00", **{"Ngày quyết toán hoa hồng": "01/01/2400 00:00:00"}),
+    ])
+    # K goes A -> B -> A and X is new in the last file, placed before K: with equal sort values the table order follows the
+    # order the versions were created in, which compaction has to keep.
+    def tie(order: str, gmv: str) -> list[Any]:
+        return _api_cells(**{"ID đơn hàng": order, "ID SKU": "S1", "GMV": gmv})
+
+    save("tie-a", [tie("K1", "100.000")])
+    save("tie-b", [tie("K1", "200.000")])
+    save("tie-c", [tie("X1", "300.000"), tie("K1", "100.000")])
+    save("inactive", [_api_cells(**{"ID đơn hàng": f"I{n}", "ID SKU": f"S{n}"}) for n in range(3)])
     save("accents", [
         _api_cells(**{"ID đơn hàng": "A1", "ID SKU": "S1", "Tên sản phẩm": "Áo thun nam", "ID sản phẩm": "P1", "Mã cửa hàng": "SH1"}),
         _api_cells(**{"ID đơn hàng": "A2", "ID SKU": "S2", "Tên sản phẩm": "ÁO KHOÁC", "ID sản phẩm": "P2", "Mã cửa hàng": "SH1"}),
@@ -650,7 +678,7 @@ def _instant(day: date, hour: int = NOW_NOON, minute: int = 0) -> int:
 
 
 def _spec(name: str, steps: list[dict[str, Any]], **options: Any) -> dict[str, Any]:
-    return {"name": name, "steps": steps, "undone": [], "targets": [], "accounts": None, "requests": None, **options}
+    return {"name": name, "steps": steps, "undone": [], "targets": [], "accounts": None, "requests": None, "standard": True, **options}
 
 
 def _api_step(step_id: str, name: str, account: str, day: str = "2026-03-02") -> dict[str, Any]:
@@ -732,8 +760,74 @@ def _report_specs() -> list[dict[str, Any]]:
             {**_step("b1", "affiliate_orders_rpt-quality.xlsx", "ACC1", _instant(date(2026, 12, 12), 3)), "label": "Desktop"},
             _step("b2", "affiliate_orders_rpt-quality.xlsx", "ACC2", _instant(date(2026, 12, 13), 3)),
         ], accounts=[("ACC1", True), ("ACC2", True), ("NEVER", True)], targets="auto"),
+        _spec("rpt-edges", [_step("b1", "affiliate_orders_rpt-edges.xlsx", "ACC1", _instant(date(2028, 3, 5), 3))],
+              accounts=[("ACC1", True)], targets="auto", requests=[
+            # 366 days is the last range that gets a dense day trend, 367 the first that does not.
+            {"path": an, "params": {"start": "2027-03-01", "end": "2028-02-29"}, "now_ms": _instant(date(2028, 3, 5))},
+            {"path": an, "params": {"start": "2027-03-01", "end": "2028-03-01"}, "now_ms": _instant(date(2028, 3, 5))},
+            {"path": an, "params": {"start": "2027-02-28", "end": "2028-02-28"}, "now_ms": _instant(date(2028, 3, 5))},
+            {"path": an, "params": {"start": "2026-12-28", "end": "2027-01-10", "group_by": "week"}, "now_ms": _instant(date(2027, 1, 20))},
+            {"path": an, "params": {"start": "2026-12-28", "end": "2027-01-10", "group_by": "month"}, "now_ms": _instant(date(2027, 1, 20))},
+            {"path": an, "params": {"start": "2028-02-29", "end": "2028-02-29"}, "now_ms": _instant(date(2028, 3, 5))},
+            {"path": an, "params": {"start": "2028-02-01", "end": "2028-02-29"}, "now_ms": _instant(date(2028, 2, 29), 18)},
+            {"path": an, "params": {"start": "2028-03-01", "end": "2028-03-31"}, "now_ms": _instant(date(2028, 2, 29), 18)},
+            {"path": kpi, "params": {"start": "2028-02-01", "end": "2028-03-31"}, "now_ms": _instant(date(2028, 3, 5))},
+            {"path": "/api/v1/analytics/order-hours", "params": {"start": "2026-12-10", "end": "2026-12-11"}},
+            {"path": "/api/v1/analytics/order-hours", "params": {"start": "2026-12-28", "end": "2027-01-04"}},
+        ]),
+        # The standard ranges would start in year 99 and make Python's previous-period date underflow (a 500), so the requests are listed.
+        _spec("rpt-extremes", [_step("b1", "affiliate_orders_rpt-extremes.xlsx", "ACC1", _instant(date(2026, 12, 15), 3))],
+              accounts=[("ACC1", True)], targets="auto", standard=False, requests=[
+            {"path": an, "params": {"start": "1500-06-01", "end": "1500-06-30"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "0099-02-01", "end": "0099-03-31"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "2300-05-01", "end": "2300-05-31"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": daily, "params": {"start": "0099-01-01", "end": "0099-12-31"}},
+            {"path": "/api/v1/analytics/order-hours", "params": {"start": "0099-01-01", "end": "0099-12-31"}},
+            {"path": an, "params": {}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": "/api/v1/analytics/order-hours", "params": {}},
+            {"path": "/api/v1/overview", "params": {}}, {"path": daily, "params": {}}, {"path": kpi, "params": {}},
+            {"path": "/api/v1/orders/ids", "params": {}}, {"path": "/api/v1/imports", "params": {}},
+            *[{"path": "/api/v1/orders", "params": params} for params in (
+                {}, {"sort": "order_date", "direction": "asc"}, {"sort": "order_date", "direction": "desc"},
+                {"start": "0099-01-01", "end": "1600-01-01"}, {"start": "2200-01-01"},
+            )],
+        ]),
+        _spec("rpt-compaction-ties", [
+            _step("b1", "affiliate_orders_rpt-tie-a.xlsx", "ACC1", _instant(date(2026, 12, 10), 3)),
+            _step("b2", "affiliate_orders_rpt-tie-b.xlsx", "ACC1", _instant(date(2026, 12, 11), 3)),
+            _step("b3", "affiliate_orders_rpt-tie-c.xlsx", "ACC1", _instant(date(2026, 12, 12), 3)),
+        ], accounts=[("ACC1", True)]),
+        _spec("rpt-inactive", [
+            _step("b1", "affiliate_orders_rpt-inactive.xlsx", "ACC1", _instant(date(2026, 12, 12), 3)),
+            _step("b2", "affiliate_orders_rpt-inactive.xlsx", "OLD", _instant(date(2026, 12, 13), 3)),
+        ], accounts=[("ACC1", True), ("OLD", False)], targets="auto", requests=[
+            {"path": path, "params": {"account": "OLD"}} for path in ("/api/v1/overview", daily, kpi, an, "/api/v1/orders", "/api/v1/imports")
+        ] + [{"path": "/api/v1/orders", "params": {"account": ["ACC1", "old"]}}]),
+        _spec("rpt-no-active", [_step("b1", "affiliate_orders_rpt-inactive.xlsx", "ACC1", _instant(date(2026, 12, 12), 3))],
+              accounts=[("ACC1", False)], targets="auto"),
+        _spec("rpt-many-accounts", [
+            _step(f"b{n}", "affiliate_orders_rpt-one.xlsx", f"ACC{n:02d}", _instant(date(2026, 12, 1), 3) + n * 1000) for n in range(1, 21)
+        ], accounts=[(f"ACC{n:02d}", True) for n in range(1, 21)], targets="auto"),
+        _spec("rpt-bad-dates", [], accounts=[("ACC1", True)], requests=[
+            {"path": path, "params": params}
+            for path in ("/api/v1/overview", daily, kpi, an, "/api/v1/analytics/order-hours", "/api/v1/orders", "/api/v1/orders/ids")
+            for params in (
+                {"start": "2026-02-30"}, {"end": "2026-13-01"}, {"start": "abc", "end": "2026-1-1"}, {"start": ""}, {"start": "0000-01-01"},
+                {"start": "2026-12-01T10:00:00"}, {"start": "2026-12-01T00:00:00", "end": "2026-12-01"}, {"start": "20261201"},
+                {"start": "2026-12-01Z"}, {"start": "10000-01-01"}, {"start": "2027-02-29"}, {"start": "2028-02-29", "end": "2028-02-29"},
+                {"start": "2026-12-05", "end": "2026-12-01"}, {"start": "0099-03-01", "end": "0099-03-01"},
+            )
+        ]),
         _spec("rpt-hours", [_step("b1", "affiliate_orders_rpt-hours.xlsx", "ACC1", _instant(date(2026, 12, 15), 3))], accounts=[("ACC1", True)]),
-        _spec("rpt-accents", [_step("b1", "affiliate_orders_rpt-accents.xlsx", "ACC1", _instant(date(2026, 12, 15), 3))], accounts=[("ACC1", True)]),
+        _spec("rpt-accents", [_step("b1", "affiliate_orders_rpt-accents.xlsx", "ACC1", _instant(date(2026, 12, 15), 3))], accounts=[("ACC1", True)], requests=[
+            # search and the id filters belong to the orders table: the other endpoints ignore them, and validate nothing about them.
+            {"path": path, "params": {"product_id": [f"P{n}" for n in range(21)], "shop_id": "x" * 200, "search": "zz"}}
+            for path in ("/api/v1/overview", daily, kpi, an, "/api/v1/analytics/order-hours", "/api/v1/imports")
+        ] + [
+            {"path": "/api/v1/orders/ids", "params": {"product_id": [f"P{n}" for n in range(21)]}},
+            {"path": "/api/v1/orders/ids", "params": {"shop_id": "x" * 129}},
+            {"path": "/api/v1/orders", "params": {"shop_id": ["S", "S", " "]}},
+        ]),
         _spec("rpt-empty", [], accounts=[("ACC1", True), ("ACC2", False)], targets="auto"),
         _spec("rpt-targets-only", [], accounts=[("ACC1", True), ("ACC2", True)], targets=[("ACC1", "2026-12", 5), ("ALL", "2026-12", 9)],
               requests=[{"path": path, "params": {"start": "2026-12-01", "end": "2026-12-31"}} for path in (an, kpi, daily, "/api/v1/overview")]),
@@ -905,7 +999,7 @@ def _report_case(work: Path, spec: dict[str, Any]) -> dict[str, Any]:
                 for account, month, value in targets:
                     conn.execute(monthly_targets.insert().values(
                         account=account, month=date.fromisoformat(f"{month}-01"), daily_target_commission=value))
-            requests = (spec["requests"] or []) + _standard_requests(info, spec["name"].startswith("api-"))
+            requests = (spec["requests"] or []) + (_standard_requests(info, spec["name"].startswith("api-")) if spec["standard"] else [])
             recorded = []
             # One portal for every request (a bare TestClient starts a thread per call); the app has no lifespan hooks.
             with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:

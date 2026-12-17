@@ -1,7 +1,6 @@
 // Segments of every Firestore map path the cloud store writes. An account code may contain "." (SARAH.REIGN) and
-// Firestore reads a dotted string as a path, so callers pass these to `new FieldPath(...segments)`, never a joined
-// string. The segments are plain data here so this module needs no Firestore SDK; the lint rule in eslint.config.mjs
-// rejects dotted string paths in this folder.
+// Firestore reads a dotted string as a path, so callers pass these to write.ts (`updateFields`, `fieldPath`), which
+// builds the FieldPath, never a joined string. The segments are plain data here so this module needs no Firestore SDK.
 
 /** `meta/settings`: `accounts.<code>` */
 export const accountPath = (code: string): string[] => ["accounts", code];

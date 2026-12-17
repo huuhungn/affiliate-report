@@ -1,13 +1,19 @@
 // Account codes contain dots, so a map path must reach Firestore as separate segments. Build every map path of the
-// cloud store for SARAH.REIGN with FieldPath and check the code survives as one segment.
+// cloud store for SARAH.REIGN, hand it to the SDK's FieldPath through write.ts and check that the code stays one
+// segment, where the SDK's parse of the same text as a dotted string splits it.
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FieldPath } from "firebase/firestore";
-
+import { fieldPath } from "./cloud/write.ts";
 import { accountPath, batchPath, prefPath, shardRevPath, targetPath, viewPath } from "./cloud/field-paths.ts";
 
 const CODE = "SARAH.REIGN";
+
+// The SDK parses a dotted string path by splitting on "." (fieldPathFromDotSeparatedString); its canonical form quotes
+// a segment that holds a dot, so the two spellings of one path differ exactly when a code is dotted.
+const segmentsOf = (path) => path._internalPath.toArray();
+const canonical = (path) => path._internalPath.canonicalString();
+const parsedFromDots = (text) => text.split(".");
 
 const cases = [
   ["accounts.<code>", accountPath(CODE), ["accounts", CODE]],
@@ -22,9 +28,19 @@ const cases = [
 for (const [name, segments, expected] of cases) {
   test(`${name} keeps a dotted code as one segment`, () => {
     assert.deepStrictEqual(segments, expected);
-    const path = new FieldPath(...segments);
-    assert.ok(path.isEqual(new FieldPath(...expected)));
-    // The same text as one dotted string is a different path: it would split the code in two.
-    assert.ok(!path.isEqual(new FieldPath(segments.join("."))));
+    const path = fieldPath(...segments);
+    // The path the SDK holds has exactly the segments we gave, dots inside a segment included.
+    assert.deepStrictEqual(segmentsOf(path), expected);
+    const dotted = expected.join(".");
+    if (expected.some((segment) => segment.includes("."))) {
+      // The same text as a dotted string would have been split into more segments, which is the bug this prevents.
+      assert.ok(parsedFromDots(dotted).length > expected.length);
+      assert.notStrictEqual(canonical(path), dotted);
+    }
   });
 }
+
+test("a path needs at least one segment and no empty one", () => {
+  assert.throws(() => fieldPath(), /./);
+  assert.throws(() => fieldPath("targets", ""), /./);
+});

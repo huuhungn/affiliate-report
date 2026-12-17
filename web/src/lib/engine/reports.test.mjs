@@ -12,7 +12,8 @@ import test from "node:test";
 import { GOLDEN, ORACLE_REQUIRED, assertSameJson, batch, loadRows } from "./engine-testkit.mjs";
 import { analytics, bangkokToday, orderHours } from "./analytics.ts";
 import { KPI_DEFINITIONS, KPI_HELP } from "./kpi-definitions.ts";
-import { ReportError, buildReportModel, pyRound, resolveAccounts, weekday } from "./report-model.ts";
+import { ReportError, addDays, buildReportModel, dayNumber, daysBetween, daysInMonth, instant, parseDateRange, pyRound, resolveAccounts, weekday } from "./report-model.ts";
+import { compact } from "./compact.ts";
 import { daily, importHistory, monthlyKpi, orderIds, orders, overview } from "./reports.ts";
 
 const REPORT_CASES = `${GOLDEN}report-cases.json`;
@@ -39,6 +40,37 @@ test("weekdays count from Monday = 0", () => {
   assert.deepStrictEqual(["2026-12-14", "2026-12-15", "2026-12-20", "2026-12-21", "1970-01-01"].map(weekday), [0, 1, 6, 0, 3]);
 });
 
+test("years 0-99 are years 0-99: Date.UTC would read them as 1900-1999", () => {
+  // Values of Python's datetime for the same dates.
+  assert.equal(weekday("0099-03-01"), 6);
+  assert.equal(daysBetween("0098-03-01", "0099-03-01"), 365);
+  assert.equal(dayNumber("0099-03-01") - dayNumber("0001-01-01") + 1, 35854);
+  assert.equal(instant("0050-01-02 10:00:00") - instant("0050-01-01 04:00:00"), 108_000_000);
+  assert.equal(weekday("0004-02-28"), 5);
+  assert.equal(addDays("0004-02-28", 1), "0004-02-29");
+  assert.equal(daysInMonth(4, 2), 29);
+  assert.equal(daysInMonth(99, 2), 28);
+  assert.equal(daysInMonth(2028, 2), 29);
+});
+
+test("start and end are validated like FastAPI's date parameters", () => {
+  assert.deepStrictEqual(parseDateRange(undefined, null), { start: null, end: null });
+  assert.deepStrictEqual(parseDateRange("2028-02-29", "0099-03-01T00:00:00"), { start: "2028-02-29", end: "0099-03-01" });
+  const bad = (start, end) => {
+    try {
+      parseDateRange(start, end);
+    } catch (error) {
+      assert.ok(error instanceof ReportError && error.status === 422);
+      return error.detail;
+    }
+    throw new Error(`${start} ${end} was accepted`);
+  };
+  assert.deepStrictEqual(bad("2027-02-29")[0].ctx.error, "day value is outside expected range");
+  assert.deepStrictEqual(bad("2026-12-01", "x").map((item) => item.loc), [["query", "end"]]);
+  assert.deepStrictEqual(bad("", "2026-13-01").map((item) => item.loc[1]), ["start", "end"]);
+  assert.equal(bad("2026-12-01T01:00:00")[0].type, "date_from_datetime_inexact");
+});
+
 test("account scope: ALL stands alone, unknown accounts are refused, inactive ones are not in scope", () => {
   assert.deepStrictEqual(resolveAccounts(settings, null), ["A", "S.R"]);
   assert.deepStrictEqual(resolveAccounts(settings, ["ALL"]), ["A", "S.R"]);
@@ -62,7 +94,7 @@ test("the reports never read the clock: running them with Date.now and new Date(
   });
   try {
     const query = { start: "2026-12-01", end: "2026-12-31" };
-    analytics(model, query, "2026-12-17");
+    analytics(model, query, Date.UTC(2026, 11, 17));
     orderHours(model, query);
     overview(model, query);
     daily(model, query);
@@ -99,16 +131,22 @@ test("oracle: report-cases.json exists when ENGINE_ORACLE=1", () => {
   if (ORACLE_REQUIRED) assert.ok(ready, `ENGINE_ORACLE=1 but ${REPORT_CASES} is missing`);
 });
 
+/** `input` with the batches in `covered` folded into a snapshot, the way the cloud layer stores them. */
+function compactedInput(input, covered) {
+  const cover = new Set(covered);
+  return { batches: input.batches.map((b) => (cover.has(b.id) ? { id: b.id, order: b.order } : b)), snapshot: compact(input, covered) };
+}
+
 const array = (value) => (value === undefined ? null : Array.isArray(value) ? value : [value]);
 
 /** The TypeScript answer to a recorded request: the report function of the endpoint with the same query string. */
-function answer(model, { path, params, today }) {
+function answer(model, { path, params, now_ms }) {
   const request = { account: array(params.account), status: array(params.status), start: params.start, end: params.end, search: params.search, product_id: array(params.product_id), shop_id: array(params.shop_id) };
   switch (path) {
     case "/api/v1/overview": return overview(model, request);
     case "/api/v1/daily": return daily(model, request);
     case "/api/v1/monthly-kpi": return monthlyKpi(model, { ...request, month: params.month });
-    case "/api/v1/analytics": return analytics(model, { ...request, group_by: params.group_by, top: params.top }, today);
+    case "/api/v1/analytics": return analytics(model, { ...request, group_by: params.group_by, top: params.top }, now_ms);
     case "/api/v1/analytics/order-hours": return orderHours(model, request);
     case "/api/v1/orders": return orders(model, { ...request, limit: params.limit, offset: params.offset, sort: params.sort, direction: params.direction });
     case "/api/v1/orders/ids": return orderIds(model, request);
@@ -160,20 +198,33 @@ if (ready) {
           if (!skipped.has(step.id)) batches.push({ id: step.id, order: step.order, rows: await loadRows(step.file, step.account) });
         }
         const metas = testCase.batches.map((b) => ({ id: b.id, account: b.account, filename: b.filename, order: b.order, stats: b.stats, uploadedByLabel: b.uploaded_by_label }));
-        const model = buildReportModel({ batches }, metas, testCase.settings);
+        // The same answer from the uncompacted batches, from everything compacted into one snapshot and from the
+        // older half compacted with the newer half left as plain batches.
+        const input = { batches };
+        const models = [
+          ["plain", buildReportModel(input, metas, testCase.settings)],
+          ["compacted", buildReportModel(compactedInput(input, batches.map((b) => b.id)), metas, testCase.settings)],
+          ["half compacted", buildReportModel(compactedInput(input, batches.slice(0, Math.ceil(batches.length / 2)).map((b) => b.id)), metas, testCase.settings)],
+        ];
         for (const request of testCase.requests) {
           const label = `${testCase.name} ${request.path} ${JSON.stringify(request.params)}`;
           assert.equal(bangkokToday(request.now_ms), request.today, `${label}: today`);
-          if (request.status === 200) {
-            assertSameJson(tiesInKeyOrder(request, answer(model, request)), tiesInKeyOrder(request, legacyNaT(request)), label);
-          } else {
-            assert.throws(() => answer(model, request), (error) => {
-              assert.ok(error instanceof ReportError, `${label}: ${error}`);
-              assert.equal(error.status, request.status, label);
-              // FastAPI's own validation answers with a list; only the messages the app wrote are ours to match.
-              if (typeof request.json.detail === "string") assert.equal(error.message, request.json.detail, label);
-              return true;
-            }, label);
+          for (const [kind, model] of models) {
+            if (request.status === 200) {
+              assertSameJson(tiesInKeyOrder(request, answer(model, request)), tiesInKeyOrder(request, legacyNaT(request)), `${kind} ${label}`);
+              // Compaction must not move anything, ties included.
+              if (kind !== "plain") assert.deepStrictEqual(answer(model, request), answer(models[0][1], request), `${kind} ${label}: differs from the uncompacted answer`);
+            } else {
+              assert.throws(() => answer(model, request), (error) => {
+                assert.ok(error instanceof ReportError, `${kind} ${label}: ${error}`);
+                assert.equal(error.status, request.status, label);
+                // The app's own errors have a text; FastAPI's validation answers with a list, which the engine mirrors for
+                // the start and end dates (the other lists, limit and top among them, are matched on the status).
+                if (typeof request.json.detail === "string") assert.equal(error.message, request.json.detail, label);
+                else if (request.json.detail.every((item) => item.loc[1] === "start" || item.loc[1] === "end")) assert.deepStrictEqual(error.detail, request.json.detail, label);
+                return true;
+              }, label);
+            }
           }
         }
       });
