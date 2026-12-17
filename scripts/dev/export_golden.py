@@ -5,7 +5,16 @@ Usage: python -m scripts.dev.export_golden [--out web/.engine-golden]
 For every fixture workbook the output directory gets the xlsx itself and `<name>.json` with the file hash,
 the filename verdict, and either the parsed rows and warnings or the error read_xlsx raised. The web test
 `web/src/lib/engine/parser.test.mjs` parses the same bytes with the TypeScript port and deep-equals the two.
-The output is deterministic: rerunning it produces byte-identical files.
+
+`fold-cases.json` holds sequences of those files imported through the real import path (read_xlsx + import_rows)
+into a fresh SQLite database: current lines, the version history of every key and the per-batch import changes.
+`web/src/lib/engine/fold.test.mjs` folds the same files with the TypeScript engine and deep-equals the result.
+Undo cases use the "remaining-files" semantics (D1, "newest remaining file wins"): the reference replays only the
+files that are not undone into a fresh database, which is what D1 means by definition. For those cases the
+export also runs Python's real undo_import and records its result as `python_undo`; where D1 and Python agree
+(no key left unchanged across the undone batch) the export asserts they are equal, and for the one case where
+they differ it asserts that they differ, so the documented divergence cannot silently vanish.
+Parsed rows and `fold-cases.json` are deterministic; generated .xlsx bytes (and their file hashes) change per run because openpyxl stamps a creation time.
 """
 
 from __future__ import annotations
@@ -25,8 +34,11 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+from sqlalchemy import select
 
 from affiliate_report import parser
+from affiliate_report.db import get_engine, import_rows, init_db, order_line_versions
+from affiliate_report.imports import import_changes, order_line_history, undo_confirmation_phrase, undo_import
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "fixtures"
@@ -308,6 +320,192 @@ def _golden(path: Path) -> dict[str, Any]:
     return record
 
 
+# ---- Fold sequences ---------------------------------------------------------------------------------
+
+SEQ = "affiliate_orders_seq-"
+
+
+def _order_cells(order: str, **changes: Any) -> list[Any]:
+    """The base row for one order id with some cells replaced (`changes` is keyed by header)."""
+    cells = dict(zip(parser.EXPECTED_HEADERS, _row())) | {"ID đơn hàng": order} | changes
+    return [cells[h] for h in parser.EXPECTED_HEADERS]
+
+
+GMV, COMMISSION, STATUS = "GMV", "Hoa hồng tiêu chuẩn ước tính", "Trạng thái quyết toán đơn hàng"
+
+
+def _seq_fixtures(work: Path) -> None:
+    """Small overlapping exports: a window of orders per file, some rows changed, some changed back."""
+    def order(n: int, **changes: Any) -> list[Any]:
+        return _order_cells(f"O-{n:02d}", **changes)
+
+    def b(n: int) -> list[Any]:  # the second version of an order: more GMV
+        return order(n, **{GMV: "500.000", COMMISSION: "50.000"})
+
+    def c(n: int) -> list[Any]:  # a third, distinct version
+        return order(n, **{GMV: "650.000", COMMISSION: "65.000"})
+
+    files = {
+        "a": [order(n) for n in range(1, 9)],
+        "b": [b(5), b(6), order(7, **{STATUS: "Chờ xử lý"}), order(8), *[order(n) for n in range(9, 13)]],
+        # 5 and 6 go back to the first version (A, B, A), 7 is ineligible, 9 changes.
+        "c": [*[order(n) for n in range(1, 7)], order(7, **{STATUS: "Đã hủy"}), order(8), order(9, **{GMV: "700.000"}),
+              *[order(n) for n in range(10, 13)]],
+        # Every row differs from a, b and c, so undoing b leaves no unchanged gap.
+        "d": [c(5), c(6), order(7, **{STATUS: "Không đủ điều kiện"}), order(8), *[c(n) for n in range(9, 13)]],
+        "e": [order(1, **{GMV: "111.000"}), order(2), order(3, **{STATUS: "Chờ xử lý"}), *[order(n) for n in range(4, 9)]],
+        # The D1 fixture: K goes A, B, B; every file also carries an order of its own so the bytes differ.
+        "k1": [order(20), order(21)],
+        "k2": [b(20), order(22)],
+        "k3": [b(20), order(23)],
+    }
+    for name, rows in files.items():
+        _save(rows, work / f"{SEQ}{name}.xlsx")
+
+
+def _step(step_id: str, name: str, account: str, order: int) -> dict[str, Any]:
+    file = name if name.endswith(".xlsx") else f"{SEQ}{name}.xlsx"
+    return {"id": step_id, "file": file, "account": account, "order": order}
+
+
+def _steps(account: str, *names: str, order: int = 1000) -> list[dict[str, Any]]:
+    return [_step(f"b{i}", name, account, order * i) for i, name in enumerate(names, start=1)]
+
+
+# Each case: steps (the fold input), the batches undone (the reference replays the others), and whether Python's
+# real undo is expected to agree with the replay (None: no undo in the case).
+FOLD_CASES: list[dict[str, Any]] = [
+    {"name": "fixtures-overlap", "undone": [], "agree": None, "steps": [
+        _step("b1", "affiliate_orders_e2e-sample.xlsx", "ACC1", 1000),
+        _step("b2", "affiliate_orders_generated-shifted.xlsx", "ACC1", 2000),
+        _step("b3", "affiliate_orders_e2e-sample.xlsx", "ACC1", 3000),  # exact re-import: a duplicate, no batch
+        _step("b4", "affiliate_orders_generated-many.xlsx", "ACC1", 4000),
+        _step("b5", "affiliate_orders_e2e-hours.xlsx", "ACC1", 5000),
+        _step("b6", "affiliate_orders_e2e-ids.xlsx", "ACC1", 6000),
+    ]},
+    {"name": "synthetic-overlap", "undone": [], "agree": None, "steps": _steps("ACC1", "a", "b", "c")},
+    {"name": "exact-reimport", "undone": [], "agree": None, "steps": _steps("ACC1", "a", "a", "b", "b")},
+    {"name": "changed-reexport", "undone": [], "agree": None, "steps": _steps("ACC1", "a", "e", "b")},
+    {"name": "multi-account", "undone": [], "agree": None, "steps": [
+        _step("b1", "a", "ACC1", 1000), _step("b2", "b", "SARAH.REIGN", 2000), _step("b3", "b", "ACC1", 3000),
+        _step("b4", "a", "SARAH.REIGN", 4000), _step("b5", "c", "ACC1", 5000), _step("b6", "c", "SARAH.REIGN", 6000),
+    ]},
+    # Equal orders break ties by batch id, whatever order the steps are listed in.
+    {"name": "equal-order", "undone": [], "agree": None, "steps": [
+        _step("b3", "c", "ACC1", 5000), _step("b1", "a", "ACC1", 5000), _step("b2", "b", "ACC1", 5000)]},
+    # b3 was migrated late: its order lies between b1 and b2.
+    {"name": "late-migrated", "undone": [], "agree": None, "steps": [
+        _step("b1", "a", "ACC1", 1000), _step("b2", "b", "ACC1", 3000), _step("b3", "c", "ACC1", 2000)]},
+    {"name": "d1-undo-gap", "undone": ["b2"], "agree": False, "steps": _steps("ACC1", "k1", "k2", "k3")},
+    {"name": "undo-middle-agree", "undone": ["b2"], "agree": True, "steps": _steps("ACC1", "a", "b", "d")},
+    {"name": "undo-newest-agree", "undone": ["b3"], "agree": True, "steps": _steps("ACC1", "a", "b", "d")},
+]
+
+ROW_FIELDS = (
+    "order_id", "sku_id", "product_id", "product_name", "shop_id", "shop_name", "content_type", "content_id",
+    "order_type", "commission_type", "currency", "status", "order_date", "settlement_date", "gmv", "units_sold",
+    "units_refunded", "estimated_commission", "final_received",
+)
+HISTORY_FIELDS = (
+    "account", "order_id", "sku_id", "status", "gmv", "units_sold", "units_refunded", "estimated_commission",
+    "final_received", "order_date", "settlement_date",
+)
+
+
+def _text(value: Any) -> Any:
+    return str(value) if isinstance(value, datetime) else value
+
+
+def _state(engine: Any, ids: dict[int, str]) -> dict[str, Any]:
+    """Current lines, the history of every key (newest first, as order_line_history returns it) and every
+    remaining batch's import changes, all keyed by step id."""
+    with engine.connect() as conn:
+        versions = list(conn.execute(select(order_line_versions).order_by(
+            order_line_versions.c.business_key, order_line_versions.c.version)).mappings())
+        batch_ids = [row[0] for row in conn.exec_driver_sql("SELECT id FROM import_batches ORDER BY id")]
+    hashes = {(row["business_key"], row["version"]): row["normalized_hash"] for row in versions}
+    current = [
+        {"business_key": row["business_key"], "h": row["normalized_hash"], **{f: _text(row[f]) for f in ROW_FIELDS}}
+        for row in versions if row["is_current"]
+    ]
+    history: dict[str, list[dict[str, Any]]] = {}
+    for key in sorted({row["business_key"] for row in versions}):
+        history[key] = [
+            {
+                "version": item["version"], "is_current": bool(item["is_current"]), "batch": ids[item["batch_id"]],
+                "h": hashes[(key, item["version"])], **{f: _text(item[f]) for f in HISTORY_FIELDS},
+            }
+            for item in order_line_history(engine, key)
+        ]
+    changes = {}
+    for batch_id in batch_ids:
+        change = import_changes(engine, batch_id)
+        for name in ("batch_id", "account", "filename", "created_at"):
+            del change[name]
+        changes[ids[batch_id]] = change
+    return {"current": current, "history": history, "changes": changes}
+
+
+def _replay(work: Path, steps: list[dict[str, Any]], undone: tuple[str, ...] = (), python_undo: bool = False) -> dict[str, Any]:
+    """Import the steps oldest first (by order, then id) into a fresh database through the real import path.
+
+    By default the undone steps are skipped, which is the D1 reference ("remaining-files"). With python_undo
+    every step is imported and the undone ones are then removed with Python's own undo_import."""
+    skipped = set() if python_undo else set(undone)
+    duplicates: list[str] = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        engine = get_engine("sqlite:///" + (Path(scratch) / "reference.db").as_posix())
+        try:
+            init_db(engine)
+            ids: dict[int, str] = {}
+            for step in sorted(steps, key=lambda s: (s["order"], s["id"])):
+                if step["id"] in skipped:
+                    continue
+                data = (work / step["file"]).read_bytes()
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    rows = parser.read_xlsx(BytesIO(data), step["account"])
+                result = import_rows(engine, filename=step["file"], file_bytes=data, account=step["account"], rows=rows)
+                if result["duplicate"]:
+                    duplicates.append(step["id"])
+                else:
+                    ids[result["batch_id"]] = step["id"]
+            if python_undo:
+                by_step = {step_id: batch_id for batch_id, step_id in ids.items()}
+                for step_id in undone:
+                    undo_import(engine, by_step[step_id], undo_confirmation_phrase(by_step[step_id]))
+                    del ids[by_step[step_id]]
+            return _state(engine, ids) | {"duplicates": duplicates}
+        finally:
+            engine.dispose()
+
+
+def _comparable(state: dict[str, Any]) -> dict[str, Any]:
+    """A state without what a real undo legitimately changes: version numbers keep gaps and the undone-predecessor
+    count is non-zero, while the replay numbers versions densely."""
+    history = {key: [{k: v for k, v in item.items() if k != "version"} for item in items] for key, items in state["history"].items()}
+    changes = {step: {k: v for k, v in change.items() if k != "lines_with_undone_predecessor"} for step, change in state["changes"].items()}
+    return {"current": state["current"], "history": history, "changes": changes}
+
+
+def _fold_cases(work: Path) -> list[dict[str, Any]]:
+    cases = []
+    for case in FOLD_CASES:
+        undone = tuple(case["undone"])
+        record = {k: case[k] for k in ("name", "steps", "undone", "agree")}
+        record["expected"] = _replay(work, case["steps"], undone)
+        record["python_undo"] = None
+        if undone:
+            real = _replay(work, case["steps"], undone, python_undo=True)
+            same = _comparable(real) == _comparable(record["expected"])
+            if same != case["agree"]:
+                raise SystemExit(f"fold case {case['name']}: Python's undo and the remaining-files replay "
+                                 f"{'differ' if case['agree'] else 'agree'}, the case says the opposite")
+            record["python_undo"] = real
+        cases.append(record)
+    return cases
+
+
 MANIFEST = ".export_golden_manifest.json"
 
 
@@ -354,12 +552,14 @@ def _build(work: Path) -> list[dict[str, Any]]:
     (work / "affiliate_orders_not-xlsx.xlsx").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(200))
     (work / "affiliate_orders_truncated.xlsx").write_bytes(sample.read_bytes()[:3000])
     _corrupt_number(work / "affiliate_orders_synthetic-rows.xlsx", work / "affiliate_orders_corrupt-number.xlsx")
+    _seq_fixtures(work)
 
     records = [_golden(path) for path in sorted(work.glob("*.xlsx"))]
     for record in records:
         _dump(work / f"{record['fixture']}.json", record, sort_keys=True)
     _dump(work / "filenames.json", [{"name": n, "valid": parser.is_valid_export_filename(n)} for n in FILENAME_CASES])
     _dump(work / "constants.json", _constants(), sort_keys=True)
+    _dump(work / "fold-cases.json", {"cases": _fold_cases(work)}, sort_keys=True)
     return records
 
 
