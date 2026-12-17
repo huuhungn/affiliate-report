@@ -1,0 +1,178 @@
+rules_version = '2';
+
+// Every user's data lives under users/{uid}; any other path is denied.
+// No document lookups inside rules: each one bills a read on every request.
+// Change policy: additive only, so the deployed rules keep accepting every write shape of the
+// released N-1 client (see web/rules-tests/fixtures/).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Upper-case hex SHA-256 of lower-cased allowlisted emails. The committed list holds only test
+    // addresses; scripts/render_firestore_rules.py writes firestore.rules.deploy with the real ones.
+    function allowlist() {
+      return ['B2096DBC5111B6305225657FFDFAB205AAFF1DFB30D71805AEA56922B2CBB24F']; // allowlist-hashes
+    }
+
+    function allowed() {
+      return hashing.sha256(request.auth.token.email.lower()).toHexString() in allowlist();
+    }
+
+    function owner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && allowed();
+    }
+
+    function data() {
+      return request.resource.data;
+    }
+
+    function optString(d, key, max) {
+      return !(key in d) || d[key] == null || (d[key] is string && d[key].size() <= max);
+    }
+
+    function optTimestamp(d, key) {
+      return !(key in d) || d[key] == null || d[key] is timestamp;
+    }
+
+    function optMap(d, key, max) {
+      return !(key in d) || (d[key] is map && d[key].size() <= max);
+    }
+
+    function optInt(d, key) {
+      return !(key in d) || d[key] is int;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if owner(uid);
+      allow create, update: if owner(uid)
+        && data().keys().hasOnly(['schema', 'createdAt', 'displayName'])
+        && optInt(data(), 'schema')
+        && optTimestamp(data(), 'createdAt')
+        && optString(data(), 'displayName', 200);
+
+      // {schema, shards: {<shardId>: rev}, settingsRev}
+      match /meta/index {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && data().keys().hasOnly(['schema', 'shards', 'settingsRev'])
+          && optInt(data(), 'schema')
+          && optMap(data(), 'shards', 5000)
+          && optInt(data(), 'settingsRev');
+      }
+
+      // accounts, targets.<account>.<yyyy-mm>, prefs, views.<id>; always edited by field path.
+      match /meta/settings {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && data().keys().hasOnly(['schema', 'accounts', 'targets', 'prefs', 'views'])
+          && optInt(data(), 'schema')
+          && optMap(data(), 'accounts', 200)
+          && optMap(data(), 'targets', 200)
+          && optMap(data(), 'prefs', 200)
+          && optMap(data(), 'views', 200);
+      }
+
+      // Migration report of one device: meta/migration_{deviceId}.
+      match /meta/{reportId} {
+        allow read, delete: if owner(uid) && reportId.matches('migration_[A-Za-z0-9_-]{1,64}');
+        allow create, update: if owner(uid)
+          && reportId.matches('migration_[A-Za-z0-9_-]{1,64}')
+          && data().keys().hasOnly(['schema', 'counts', 'totals', 'drift', 'verifiedAt'])
+          && optInt(data(), 'schema')
+          && optMap(data(), 'counts', 200)
+          && optMap(data(), 'totals', 200)
+          && optMap(data(), 'drift', 200)
+          && optTimestamp(data(), 'verifiedAt');
+      }
+
+      // One shard per account and import year, e.g. SARAH.REIGN_2026. 900 batches is derived from
+      // the worst-case entry size in web/src/lib/firestore-size.test.mjs.
+      match /manifest/{shardId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && shardId.matches('[A-Z0-9_.-]{1,64}_[0-9]{4}')
+          && data().keys().hasOnly(['schema', 'batches'])
+          && optInt(data(), 'schema')
+          && data().batches is map
+          && data().batches.size() <= 900;
+      }
+
+      // Immutable: ids are unique per upload attempt, so a retry may only rewrite identical content.
+      match /chunks/{chunkId} {
+        allow read, delete: if owner(uid);
+        allow create: if owner(uid)
+          && chunkId.matches('[A-Za-z0-9_.-]+~[a-z0-9]{8}~[0-9]{3}')
+          && data().keys().hasOnly(['schema', 'batchId', 'attemptId', 'index', 'rowCount', 'payload'])
+          && data().keys().hasAll(['batchId', 'attemptId', 'index', 'rowCount', 'payload'])
+          && optInt(data(), 'schema')
+          && data().batchId == chunkId.split('~')[0]
+          && data().attemptId == chunkId.split('~')[1]
+          && data().index is int
+          && data().index >= 0
+          && data().index == int(chunkId.split('~')[2])
+          && data().rowCount is int
+          && data().rowCount >= 0
+          && data().rowCount <= 5000
+          && data().payload is string
+          && data().payload.size() < 900000;
+        allow update: if owner(uid) && data() == resource.data;
+      }
+
+      // Last writer wins on clientUpdatedAt; status 'deleted' is a terminal tombstone, so no hard
+      // delete either (a missing doc could be recreated as 'todo'). sampleId is the legacy sync_id,
+      // str(uuid4()) in affiliate_report/samples.py.
+      match /samples/{sampleId} {
+        allow read: if owner(uid);
+        allow create: if owner(uid) && validSampleId(sampleId) && validSample();
+        allow update: if owner(uid)
+          && validSampleId(sampleId)
+          && validSample()
+          // >= rather than >: a queued write retried with the same clientUpdatedAt must still land.
+          && data().clientUpdatedAt >= resource.data.clientUpdatedAt
+          && (resource.data.status != 'deleted'
+            // A tombstone is frozen: a re-delete may only bump its timestamps.
+            || data().diff(resource.data).affectedKeys().hasOnly(['updatedAt', 'clientUpdatedAt']));
+      }
+
+      match /devices/{deviceId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && deviceId.matches('[A-Za-z0-9_-]{1,64}')
+          && data().keys().hasOnly(['schema', 'label', 'platform', 'appVersion', 'lastSeenAt', 'fcmToken'])
+          && optInt(data(), 'schema')
+          && optString(data(), 'label', 40)
+          && optString(data(), 'platform', 20)
+          && optString(data(), 'appVersion', 40)
+          && optTimestamp(data(), 'lastSeenAt')
+          && (!('fcmToken' in data()) || data().fcmToken == null);
+      }
+    }
+
+    function validSampleId(sampleId) {
+      return sampleId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}');
+    }
+
+    function validSample() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['schema', 'account', 'productName', 'deadlineAt', 'status', 'extended',
+          'videoUrl', 'note', 'postedAt', 'createdAt', 'clientUpdatedAt', 'updatedAt'])
+        && d.keys().hasAll(['account', 'status', 'clientUpdatedAt', 'updatedAt'])
+        && optInt(d, 'schema')
+        && d.account is string && d.account.matches('[A-Z0-9_.-]{1,64}') // ACCOUNT_CODE_RE in accounts.py
+        && d.status in ['todo', 'posted', 'deleted']
+        && optString(d, 'productName', 200)
+        && optString(d, 'videoUrl', 500)
+        && optString(d, 'note', 500)
+        && optTimestamp(d, 'deadlineAt')
+        && optTimestamp(d, 'postedAt')
+        && optTimestamp(d, 'createdAt')
+        && (!('extended' in d) || d.extended is bool)
+        && d.updatedAt == request.time
+        && d.clientUpdatedAt is timestamp
+        // One day of client clock skew, the same as SAMPLE_CLOCK_SLACK in sync_service.py.
+        && d.clientUpdatedAt <= request.time + duration.value(1, 'd');
+    }
+  }
+}

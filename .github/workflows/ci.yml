@@ -97,3 +97,30 @@ jobs:
       - run: pnpm exec tsc --noEmit --pretty false
       - run: pnpm test:unit
       - run: pnpm build
+
+  # Security Rules tests against the Firestore emulator. firebase-tools 16 needs Java 25 or newer.
+  firestore-rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.18.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-firebase-tools-16.0.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:rules

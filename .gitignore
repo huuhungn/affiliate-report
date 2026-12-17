@@ -31,3 +31,8 @@ Thumbs.db
 
 # Ảnh chụp tham khảo tải về khi so sánh thiết kế, không thuộc repo này.
 omni*.png
+
+# Firestore allowlist: real emails stay local; only the rendered deploy rules carry their hashes.
+firestore.allowlist.local.txt
+firestore.rules.deploy*
+firebase.deploy.json
