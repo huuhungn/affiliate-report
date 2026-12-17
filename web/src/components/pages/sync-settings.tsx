@@ -19,6 +19,7 @@ import {
 import { ConfirmDialog } from "@/components/ui";
 import { backendLabel, countsText, errorMessage, formatBytes, formatDateTime, integer } from "@/lib/format";
 import { invalidateApiCache } from "@/lib/use-api";
+import { reloadSamples } from "@/lib/sample-store";
 import { requestAndroidNativeDownload } from "@/lib/android-native";
 import styles from "./settings-commerce.module.css";
 
@@ -273,6 +274,7 @@ export function SyncSettingsPage({ capability, backend, runtimePlatform }: {
     try {
       const result = await importSyncPackage(preview.preview_id, resolutions, IMPORT_CONFIRMATION);
       invalidateApiCache();
+      reloadSamples();
       setConfirming(false);
       setPreview(null);
       setFile(null);

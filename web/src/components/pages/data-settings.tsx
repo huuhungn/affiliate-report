@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BackupItem, CapabilityState, loadBackups, resetData, restoreBackup } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui";
 import { invalidateApiCache } from "@/lib/use-api";
+import { reloadSamples } from "@/lib/sample-store";
 import { backendLabel, countsText, errorMessage, formatBytes, formatDateTime, integer } from "@/lib/format";
 import { Database, ServerCog, ShieldCheck } from "lucide-react";
 import styles from "./settings-commerce.module.css";
@@ -57,6 +58,7 @@ export function DataSettingsPage({ capability, backend }: { capability: Capabili
     try {
       const result = await resetData(RESET_PHRASE);
       invalidateApiCache();
+      reloadSamples();
       setAsking(null);
       setMessage(`Đã xóa dữ liệu báo cáo và tạo bản sao lưu an toàn trước khi xóa.${result.targets_preserved ? " Mục tiêu tháng của bạn vẫn được giữ nguyên." : ""}`);
       await refresh();
@@ -73,6 +75,7 @@ export function DataSettingsPage({ capability, backend }: { capability: Capabili
     try {
       const result = await restoreBackup(selectedBackup.id, RESTORE_PHRASE);
       invalidateApiCache();
+      reloadSamples();
       setAsking(null);
       setMessage(`Đã khôi phục xong. Hệ thống đã tự sao lưu dữ liệu trước đó để phòng khi cần quay lại. ${countsText(result.restored_counts)}.`);
       await refresh();

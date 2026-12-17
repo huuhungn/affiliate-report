@@ -65,6 +65,17 @@ test("samples group by deadline day, turn red at 3 days and amber at 5, and reco
   await page.getByRole("button", { name: /^Chưa đăng/ }).click();
 });
 
+test("opening the board asks for the sample list once, shared with the nav badge", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === "/api/v1/samples") asked.push(request.url());
+  });
+  await page.goto("/samples/");
+  await expect(page.getByRole("heading", { name: "Hàng mẫu cần lên video" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(asked).toHaveLength(1);
+});
+
 test("the priority panel names the most urgent sample and ranks accounts by risk", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const ACCOUNT = `SAMPLE_P_${RUN}`;
@@ -232,11 +243,20 @@ test("the dashboard puts overdue samples of the scoped account first and links t
   await expect(page.locator(".import-result")).toHaveAttribute("data-outcome", "imported");
   const created = await page.request.post("/api/v1/samples", { data: { account: ACCOUNT, product_names: ["Son quá hạn"], deadline_at: new Date(Date.now() - 86_400_000).toISOString() }, headers });
   expect(created.status()).toBe(201);
+  // Another account's overdue sample: the board opened from the alert must leave it out.
+  const OTHER = `SAMPLE_E_${RUN}`;
+  expect((await page.request.post("/api/v1/accounts", { data: { code: OTHER, display_name: OTHER }, headers })).status()).toBe(201);
+  const other = await page.request.post("/api/v1/samples", { data: { account: OTHER, product_names: ["Kem của account khác"], deadline_at: new Date(Date.now() - 86_400_000).toISOString() }, headers });
+  expect(other.status()).toBe(201);
 
   await page.goto(`/?start=2026-03-01&end=2026-03-31&account=${ACCOUNT}`);
   const alerts = page.locator("[data-widget-id='action_alerts']");
   await expect(alerts).toContainText("1 video hàng mẫu cần đăng gấp");
   await expect(alerts).toContainText("Son quá hạn");
   await alerts.getByRole("link", { name: "Mở Hàng mẫu" }).click();
-  await expect(page).toHaveURL(/\/samples\/?/);
+  // The dashboard is scoped to one account, so the board opens filtered to it.
+  await expect(page).toHaveURL(new RegExp(`/samples/?\\?account=${ACCOUNT}$`));
+  await expect(page.getByRole("main").getByLabel("Tài khoản", { exact: true })).toHaveValue(ACCOUNT);
+  await expect(page.getByLabel("Quá hạn1 sản phẩm").getByText("Son quá hạn")).toBeVisible();
+  await expect(page.getByText("Kem của account khác")).toHaveCount(0);
 });

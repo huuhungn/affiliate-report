@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
 import { useNow } from "@/lib/use-now";
-import { publishSamples } from "@/lib/sample-store";
+import { fetchSamples, publishSamples } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadSamples, updateSample, type CurrentUser } from "@/lib/api";
+import { createSamples, deleteSample, updateSample, type CurrentUser } from "@/lib/api";
 import {
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
@@ -57,10 +57,15 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
   const [filter, setFilter] = useState<Filter>("open");
-  const [account, setAccount] = useState("");
+  const searchParams = useSearchParams();
+  // The dashboard's sample alert opens this page with ?account= when it is scoped to one account.
+  const [account, setAccount] = useState(() => {
+    const asked = searchParams.get("account") ?? "";
+    return accounts.includes(asked) ? asked : "";
+  });
   const [query, setQuery] = useState("");
   // The command palette opens this page with ?new=1; closing the dialog drops the flag so the action works again here.
-  const askedToAdd = useSearchParams().get("new") === "1";
+  const askedToAdd = searchParams.get("new") === "1";
   const router = useRouter();
   const pathname = usePathname();
   const [addingState, setAdding] = useState(false);
@@ -75,8 +80,9 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    loadSamples().then(
-      (data) => { if (active) { setItems(data.items); setLoadError(""); } },
+    // Shared with the nav badge, which asks for the same list as this page opens.
+    fetchSamples().then(
+      (list) => { if (active) { setItems([...list]); setLoadError(""); } },
       (reason) => { if (active) setLoadError(errorMessage(reason, "Không thể tải danh sách hàng mẫu.")); },
     );
     return () => { active = false; };

@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$SkipAppBuild,
-    [string]$AppVersion = '2.9.0'
+    [string]$AppVersion = '2.9.1'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -5,6 +5,7 @@ import { Archive, ArchiveRestore, ChevronDown, Pencil, Plus, Save, ShieldAlert, 
 import { AccountDeletePreview, AccountItem, createAccount, deleteAccount, loadAccounts, previewDeleteAccount, updateAccount } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui";
 import { invalidateApiCache } from "@/lib/use-api";
+import { reloadSamples } from "@/lib/sample-store";
 import { countsText, errorMessage, formatDateTime, integer } from "@/lib/format";
 import styles from "./accounts.module.css";
 
@@ -51,6 +52,7 @@ export function AccountsPage({ onAccountsChanged }: { onAccountsChanged: () => P
 
   async function syncAfterMutation() {
     invalidateApiCache();
+    reloadSamples();
     try { await refreshAccounts(); }
     catch { /* Kết quả đã commit vẫn được giữ trong state cục bộ. */ }
     try {
