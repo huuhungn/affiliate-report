@@ -31,6 +31,7 @@ import { CloudError } from "./sample-model.ts";
 import { accountItems, preferences } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
 import { undoImpact } from "./undo-impact.ts";
+import { recordDevice } from "./devices.ts";
 
 export { CloudError };
 
@@ -77,7 +78,11 @@ export function session(): Promise<Session> {
       void import("../sample-store").then((m) => m.publishSamples(commands.sampleList(ids, items))).catch(() => undefined);
     });
     void commands.reconcileOutbox(store).catch(() => undefined);
-    return { cloud, store, ids, device: deviceIdentity() };
+    const device = deviceIdentity();
+    void store.settings().then(() => recordDevice(store, device,
+      typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent) ? "android" : "web",
+    )).catch(() => undefined); // optional presence must not prevent offline reports
+    return { cloud, store, ids, device };
   })();
   current.catch(() => {
     current = null; // a 401 now must not stick after the user signs in
