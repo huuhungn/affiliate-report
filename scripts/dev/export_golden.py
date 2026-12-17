@@ -645,12 +645,13 @@ def _report_fixtures(work: Path) -> None:
         edge(6, "A", "04/01/2027 00:00:00"), edge(7, "A", "01/03/2027 08:00:00"),
         edge(8, "A", "28/02/2028 08:00:00"), edge(9, "A", "29/02/2028 08:00:00"), edge(10, "A", "01/03/2028 08:00:00"),
     ])
-    # Dates the pandas 2 build of the Android app turns into NaT (outside 1677-09-22..2262-04-11); the locked pandas 3 keeps them.
+    # The extreme dates every supported pandas can hold: the nanosecond range of the Android pins is 1677-09-21 00:12:43 to
+    # 2262-04-11 23:47:16 (the first day of the month must fit too), and a year below 1000 is formatted differently per platform.
     save("extremes", [
-        edge(1, "A", "15/06/1500 10:00:00"), edge(2, "A", "21/09/1677 23:59:59"), edge(3, "A", "01/03/0099 10:00:00"),
-        edge(4, "A", "12/04/2262 00:00:00"), edge(5, "A", "20/05/2300 10:00:00"),
-        edge(6, "A", "20/12/2026 10:00:00", **{"Ngày quyết toán hoa hồng": "01/01/0500 00:00:00", status: "Chờ xử lý"}),
-        edge(7, "A", "20/12/2026 11:00:00", **{"Ngày quyết toán hoa hồng": "01/01/2400 00:00:00"}),
+        edge(1, "A", "15/06/1700 10:00:00"), edge(2, "A", "15/10/1677 10:00:00"), edge(3, "A", "01/03/1900 10:00:00"),
+        edge(4, "A", "11/04/2262 10:00:00"), edge(5, "A", "20/05/2250 10:00:00"),
+        edge(6, "A", "20/12/2026 10:00:00", **{"Ngày quyết toán hoa hồng": "01/01/1800 00:00:00", status: "Chờ xử lý"}),
+        edge(7, "A", "20/12/2026 11:00:00", **{"Ngày quyết toán hoa hồng": "01/01/2200 00:00:00"}),
     ])
     # K goes A -> B -> A and X is new in the last file, placed before K: with equal sort values the table order follows the
     # order the versions were created in, which compaction has to keep.
@@ -775,21 +776,21 @@ def _report_specs() -> list[dict[str, Any]]:
             {"path": "/api/v1/analytics/order-hours", "params": {"start": "2026-12-10", "end": "2026-12-11"}},
             {"path": "/api/v1/analytics/order-hours", "params": {"start": "2026-12-28", "end": "2027-01-04"}},
         ]),
-        # The standard ranges would start in year 99 and make Python's previous-period date underflow (a 500), so the requests are listed.
+        # The standard ranges and a request without dates would reach a previous period before 1677, which the pandas 2 pins cannot compare.
         _spec("rpt-extremes", [_step("b1", "affiliate_orders_rpt-extremes.xlsx", "ACC1", _instant(date(2026, 12, 15), 3))],
               accounts=[("ACC1", True)], targets="auto", standard=False, requests=[
-            {"path": an, "params": {"start": "1500-06-01", "end": "1500-06-30"}, "now_ms": _instant(date(2026, 12, 20))},
-            {"path": an, "params": {"start": "0099-02-01", "end": "0099-03-31"}, "now_ms": _instant(date(2026, 12, 20))},
-            {"path": an, "params": {"start": "2300-05-01", "end": "2300-05-31"}, "now_ms": _instant(date(2026, 12, 20))},
-            {"path": daily, "params": {"start": "0099-01-01", "end": "0099-12-31"}},
-            {"path": "/api/v1/analytics/order-hours", "params": {"start": "0099-01-01", "end": "0099-12-31"}},
-            {"path": an, "params": {}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "1700-06-01", "end": "1700-06-30"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "1700-02-01", "end": "1700-03-31"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "2250-05-01", "end": "2250-05-31"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": an, "params": {"start": "2262-04-01", "end": "2262-04-11"}, "now_ms": _instant(date(2026, 12, 20))},
+            {"path": daily, "params": {"start": "1677-10-15", "end": "1677-12-31"}},
+            {"path": "/api/v1/analytics/order-hours", "params": {"start": "1678-01-01", "end": "1900-12-31"}},
             {"path": "/api/v1/analytics/order-hours", "params": {}},
             {"path": "/api/v1/overview", "params": {}}, {"path": daily, "params": {}}, {"path": kpi, "params": {}},
             {"path": "/api/v1/orders/ids", "params": {}}, {"path": "/api/v1/imports", "params": {}},
             *[{"path": "/api/v1/orders", "params": params} for params in (
                 {}, {"sort": "order_date", "direction": "asc"}, {"sort": "order_date", "direction": "desc"},
-                {"start": "0099-01-01", "end": "1600-01-01"}, {"start": "2200-01-01"},
+                {"start": "1678-01-01", "end": "1800-01-01"}, {"start": "2200-01-01"},
             )],
         ]),
         _spec("rpt-compaction-ties", [
