@@ -12,7 +12,7 @@ import type { CloudStore, IndexDoc } from "./store.ts";
 import { createBatch, runTx, setWhole, type Tx } from "./write.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const MAX_CHUNKS = 999; // the chunk id has three digits
+export const MAX_CHUNKS = 999; // the chunk id has three digits
 const PARALLEL_CHUNKS = 4;
 const DELETE_GROUP = 400;
 
@@ -81,6 +81,8 @@ export interface ClaimParams {
   base: Omit<Entry, "importedAt" | "staleAttempts" | "state">;
   /** The batch is committed but its chunks are gone: import it again to restore them, keeping its place in the history. */
   repair: boolean;
+  /** A migrated batch keeps the time of its legacy import (and its replay order) instead of the server's clock. */
+  stamp?: { importedAt: Timestamp; order: number };
 }
 
 export type Claim = { shardId: string; entry: Entry | null; dropped: { attemptId: string; plannedChunkCount: number }[] };
@@ -101,7 +103,7 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   if (current?.state === "compacted" || (current?.state === "committed" && !p.repair)) return { shardId, entry: current, dropped: [] };
   // An undone attempt's chunks are normally gone already; listing it covers a crash between the undo and its cleanup.
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
-  const keepOrder = current?.state === "committed" ? { importedAt: current.importedAt, order: orderOf(current) } : { importedAt: serverTimestamp() };
+  const keepOrder = current?.state === "committed" ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
   putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
   return { shardId, entry: null, dropped: previous.slice(0, -2) };
 }
@@ -188,13 +190,32 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     uploadedBy: { deviceId: device.deviceId, label: truncateUtf8(device.label, MAX_LABEL_CHARS) },
   };
 
+  const published = await publishBatch(store, { account, batchId, attemptId, clock, base, chunks, repair: repair !== null });
+  if (published.duplicate) return duplicate(published.stats ?? zero);
+  return { duplicate: false, batchId, stats, rejectedRows, warnings: parsed.warnings };
+}
+
+export interface PublishInput {
+  account: string;
+  batchId: string;
+  attemptId: string;
+  clock: number;
+  base: ClaimParams["base"];
+  chunks: { rowCount: number; payload: string }[];
+  repair: boolean;
+  stamp?: ClaimParams["stamp"];
+}
+
+/** Steps 1 to 4 of an import (pending, chunks, commit, cleanup) for a batch whose rows are already encoded. */
+export async function publishBatch(store: CloudStore, p: PublishInput): Promise<{ duplicate: true; stats: EntryStats | undefined } | { duplicate: false }> {
+  const { account, batchId, attemptId, clock, base, chunks } = p;
   // Every step below may run twice: the SDK re-runs a transaction after `unavailable` even when the first commit landed,
   // and the re-run then sees its own write. So each step compares attempt ids instead of assuming a clean slate.
 
   // 1. Pending: claim the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
   // shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too).
-  const claimed = await runTx(store.db, (tx) => claimStep(tx, store, { account, batchId, attemptId, clock, base, repair: repair !== null }));
-  if (claimed.entry) return duplicate(claimed.entry.stats ?? zero);
+  const claimed = await runTx(store.db, (tx) => claimStep(tx, store, { account, batchId, attemptId, clock, base, repair: p.repair, stamp: p.stamp }));
+  if (claimed.entry) return { duplicate: true, stats: claimed.entry.stats };
   const { shardId } = claimed;
   const shardRef = store.refs.shard(shardId);
   // The oldest attempt fell off the two-entry list: nothing else knows its chunks any more.
@@ -212,7 +233,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     const winner = (await store.readShards(await store.serverIndex())).get(shardId)?.batches?.[batchId];
     if (winner && (winner.state === "committed" || winner.state === "compacted")) {
       store.invalidate();
-      return duplicate(winner.stats ?? zero);
+      return { duplicate: true, stats: winner.stats };
     }
     throw new CloudError("Lần nhập bị gián đoạn bởi một thiết bị khác, hãy thử lại.", 409);
   }
@@ -229,7 +250,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   }
   store.invalidate();
   await store.serverIndex();
-  return { duplicate: false, batchId, stats, rejectedRows, warnings: parsed.warnings };
+  return { duplicate: false };
 }
 
 const CHANGED_SINCE_PREVIEW = "Lần nhập này đã thay đổi kể từ lúc xem trước nên chưa hoàn tác gì. Hãy xem lại lịch sử nhập rồi thử lại.";

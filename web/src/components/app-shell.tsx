@@ -47,6 +47,7 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
       { href: "/settings/preferences", label: "Giao diện", desc: "Sáng, tối hoặc theo hệ thống", icon: Settings },
       { href: "/settings/data", label: "Dữ liệu", desc: "Xóa, sao lưu, khôi phục", icon: Database, roles: ["owner"] },
       { href: "/settings/sync", label: "Thiết bị & đồng bộ", desc: "Chuyển dữ liệu bằng gói mã hóa", icon: RefreshCw, roles: ["owner"] },
+      { href: "/settings/cloud", label: "Chuyển lên đám mây", desc: "Chuyển dữ liệu cũ trên máy lên tài khoản", icon: UploadCloud, roles: ["owner"] },
       { href: "/settings/update", label: "Cập nhật", desc: "Kiểm tra và cài bản mới", icon: FileSpreadsheet, roles: ["owner"] },
       { href: "/settings/users", label: "Người dùng", desc: "Vai trò và phạm vi tài khoản", icon: Users, roles: ["owner"], sharedDeploymentOnly: true },
     ],

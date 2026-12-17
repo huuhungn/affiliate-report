@@ -43,7 +43,7 @@ interface Session {
 
 let current: Promise<Session> | null = null;
 
-function deviceIdentity(): Device {
+export function deviceIdentity(): Device {
   let deviceId = typeof localStorage === "undefined" ? null : localStorage.getItem("ar.cloud.deviceId");
   if (!deviceId) {
     deviceId = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");

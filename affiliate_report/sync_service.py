@@ -225,6 +225,40 @@ def _decrypt_payload(package: bytes, passphrase: str) -> dict[str, Any]:
     return payload
 
 
+def exported_sample(row: Any) -> dict[str, Any]:
+    """A `sample_tasks` row as sync (and the cloud migration) carry it."""
+    return {
+        "sync_id": row["sync_id"],
+        "account": row["account"],
+        "product_name": row["product_name"],
+        "deadline_at": _iso(_parse_datetime(row["deadline_at"])),
+        # "filmed" was dropped in v2.8: it reads as not posted.
+        "status": "posted" if row["status"] == "posted" else "todo",
+        "extended": bool(row["extended"]),
+        "video_url": row["video_url"],
+        "note": row["note"],
+        "posted_at": _iso(_parse_datetime(row["posted_at"])) if row["status"] == "posted" else None,
+        "created_at": _iso(_parse_datetime(row["created_at"])),
+        "updated_at": _iso(_parse_datetime(row["updated_at"])),
+    }
+
+
+def renormalize_raw(raw_json: Any, account: str) -> dict[str, Any]:
+    """The row a stored raw row normalizes to today (what `_rebuild_versions` and the cloud migration replay)."""
+    raw_json = dict(raw_json)
+    # Các caller nội bộ/test cũ đôi khi truyền thẳng dòng đã normalize thay vì
+    # `_raw`; SQLAlchemy đã JSON-hoá datetime thành ISO. Đổi lại thành datetime
+    # để parser cho ra đúng normalized_hash như lần nhập ban đầu.
+    for field in DATE_FIELDS:
+        value = raw_json.get(field)
+        if isinstance(value, str) and "-" in value:
+            try:
+                raw_json[field] = datetime.fromisoformat(value)
+            except ValueError:
+                pass
+    return normalize_row(raw_json, account)
+
+
 class SyncService:
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -740,23 +774,7 @@ class SyncService:
             "raw_rows": exported_rows,
             "tombstones": exported_tombstones,
         }
-        exported_samples = [
-            {
-                "sync_id": row["sync_id"],
-                "account": row["account"],
-                "product_name": row["product_name"],
-                "deadline_at": _iso(_parse_datetime(row["deadline_at"])),
-                # "filmed" was dropped in v2.8: it reads as not posted.
-                "status": "posted" if row["status"] == "posted" else "todo",
-                "extended": bool(row["extended"]),
-                "video_url": row["video_url"],
-                "note": row["note"],
-                "posted_at": _iso(_parse_datetime(row["posted_at"])) if row["status"] == "posted" else None,
-                "created_at": _iso(_parse_datetime(row["created_at"])),
-                "updated_at": _iso(_parse_datetime(row["updated_at"])),
-            }
-            for row in conn.execute(select(sample_tasks).order_by(sample_tasks.c.id)).mappings()
-        ]
+        exported_samples = [exported_sample(row) for row in conn.execute(select(sample_tasks).order_by(sample_tasks.c.id)).mappings()]
         # Apps before v2.9 reject an unknown table, so a device without samples keeps writing the old shape.
         if exported_samples:
             exported["samples"] = exported_samples
@@ -1419,18 +1437,7 @@ class SyncService:
             rows = conn.execute(select(raw_import_rows).where(raw_import_rows.c.batch_id == batch["id"]).order_by(raw_import_rows.c.row_number)).mappings()
             for raw in rows:
                 totals["raw_rows"] += 1
-                raw_json = dict(raw["raw_json"])
-                # Các caller nội bộ/test cũ đôi khi truyền thẳng dòng đã normalize thay vì
-                # `_raw`; SQLAlchemy đã JSON-hoá datetime thành ISO. Đổi lại thành datetime
-                # để parser cho ra đúng normalized_hash như lần nhập ban đầu.
-                for field in DATE_FIELDS:
-                    value = raw_json.get(field)
-                    if isinstance(value, str) and "-" in value:
-                        try:
-                            raw_json[field] = datetime.fromisoformat(value)
-                        except ValueError:
-                            pass
-                normalized = normalize_row(raw_json, batch["account"])
+                normalized = renormalize_raw(raw["raw_json"], batch["account"])
                 if normalized["business_key"] != raw["business_key"]:
                     raise SyncError("Raw row không khớp business_key; đã hủy đồng bộ.")
                 existing = current.get(normalized["business_key"])

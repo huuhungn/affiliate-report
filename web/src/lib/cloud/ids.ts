@@ -22,6 +22,9 @@ export async function uuid5(namespace: string, name: string): Promise<string> {
 export const batchIdFor = (account: string, fileSha: string) =>
   uuid5(SYNC_ID_NAMESPACE, `batch:${account.trim().toUpperCase()}:${fileSha.toLowerCase()}`);
 
+/** `account_sync_id(code)` of affiliate_report/db.py: the id the legacy app records when an account is deleted. */
+export const accountIdFor = (code: string) => uuid5(SYNC_ID_NAMESPACE, `account:${code.trim().toUpperCase()}`);
+
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 /** Eight characters of [a-z0-9], the shape the chunk id rule accepts. */

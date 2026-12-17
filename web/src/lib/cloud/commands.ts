@@ -80,12 +80,16 @@ async function acknowledged(write: Promise<void>, onLateFailure: (error: CloudEr
 }
 
 /** Builds `{a: {b: v}}` out of field paths and values, for `setMergedFields`. */
-function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unknown> {
-  const root: Record<string, unknown> = {};
+export function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unknown> {
+  const root: Record<string, unknown> = Object.create(null);
   for (const [path, value] of writes) {
+    if (!path.length || path.some((segment) => ["__proto__", "constructor", "prototype"].includes(segment))) {
+      throw new CloudError("Đường dẫn dữ liệu không hợp lệ.");
+    }
     let at = root;
     path.slice(0, -1).forEach((segment) => {
-      at = (at[segment] ??= {}) as Record<string, unknown>;
+      if (!Object.hasOwn(at, segment)) at[segment] = Object.create(null);
+      at = at[segment] as Record<string, unknown>;
     });
     at[path[path.length - 1]] = value;
   }

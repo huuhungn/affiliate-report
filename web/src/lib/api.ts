@@ -286,6 +286,10 @@ export type RuntimeCapabilities = {
   update_install: CapabilityState;
   sync?: CapabilityState;
   android_update?: CapabilityState;
+  /** SQLite data on this machine that the cloud migration can read; absent on older backends. */
+  legacy_export?: boolean;
+  /** The migration finished and this machine's SQLite refuses writes. */
+  legacy_frozen?: boolean;
 };
 
 export type AndroidUpdateSummary = {
@@ -783,6 +787,31 @@ async function requestBlob(path: string, init?: RequestInit) {
   const filename = encoded ? decodeURIComponent(encoded) : plain || `AffiliateReport-${new Date().toISOString().slice(0, 10)}.affsync`;
   return { blob: await response.blob(), filename };
 }
+
+// ---- migration of the SQLite data on this machine (affiliate_report/legacy_migration.py) ---------------------
+
+async function requestText(path: string) {
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl()}${path}`, { credentials: "include", headers: { Accept: "application/x-ndjson" } });
+  } catch {
+    throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
+  }
+  if (!response.ok) {
+    const detail = await response.json().then((payload: { detail?: unknown }) => detailMessage(payload.detail), () => undefined);
+    throw new ApiError(detail ?? httpFallbackMessage(response.status), response.status);
+  }
+  return response.text();
+}
+
+export const legacyApi = {
+  meta: () => request<MetaResponse>("/api/v1/meta"),
+  backup: () => request<{ path: string; bytes: number }>("/api/v1/legacy/backup", { method: "POST" }),
+  exportText: () => requestText("/api/v1/legacy/export"),
+  /** The old report code replays batch lines (NDJSON) of one account; the answer is what the cloud history is compared with. */
+  oracle: <T>(account: string, ndjson: string) => request<T>(`/api/v1/legacy/oracle${queryString({ account })}`, { method: "POST", body: ndjson }),
+  freeze: (fingerprint: string) => request<{ frozen: boolean }>("/api/v1/legacy/freeze", { method: "POST", body: JSON.stringify({ fingerprint }) }),
+};
 
 export function queryString(params: Record<string, string | string[] | number | undefined | null>) {
   const query = new URLSearchParams();

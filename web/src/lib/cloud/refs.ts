@@ -11,6 +11,7 @@ export function refsFor(db: Firestore, uid: string) {
     samples: collection(db, "users", uid, "samples"),
     sample: (id: string) => doc(db, "users", uid, "samples", id),
     device: (deviceId: string) => doc(db, "users", uid, "devices", deviceId),
+    migration: (deviceId: string) => doc(db, "users", uid, "meta", `migration_${deviceId}`),
   };
 }
 

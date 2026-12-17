@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
+import { legacyApi } from "@/lib/api";
 import { setDataMode } from "@/lib/data-source";
 
 // Firebase loads on demand: the static export and the legacy mode never start the SDK.
@@ -38,6 +39,9 @@ export default function LoginPage() {
     const access = await auth.checkAccess(openCloud(), state.user.uid);
     if (access === "denied") return setView({ kind: "denied", email: state.user.email ?? "" });
     if (access === "offline") return setView({ kind: "offline" });
+    // Data of this machine that has not moved to the cloud yet is offered first; nothing is switched until it is moved or skipped.
+    const legacy = await legacyApi.meta().catch(() => null);
+    if (legacy?.capabilities.legacy_export && !legacy.capabilities.legacy_frozen) return router.replace("/settings/cloud/");
     setDataMode("cloud");
     api.resetSession();
     router.replace("/");

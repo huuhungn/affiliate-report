@@ -5,6 +5,7 @@ import os
 import platform
 import re
 import socket
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -383,12 +384,59 @@ def _register_sqlite_unicode_lower(dbapi_connection, _record) -> None:
     dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
 
+# Written next to the database once its data has moved to the cloud (affiliate_report/legacy_migration.py).
+FROZEN_NAME = "legacy-frozen.json"
+_FROZEN_TABLES = frozenset({
+    "accounts", "monthly_targets", "import_batches", "raw_import_rows", "order_line_versions", "sample_tasks",
+    "user_ui_preferences", "saved_report_views", "sync_tombstones",
+})
+_WRITE_STATEMENT = re.compile(
+    r"""^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`\[]?(\w+)""", re.IGNORECASE
+)
+_schema_upgrade: ContextVar[bool] = ContextVar("schema_upgrade", default=False)
+
+
+class LegacyFrozenError(RuntimeError):
+    """A write reached a database whose data now lives in the cloud."""
+
+
+def _guard_frozen_writes(engine: Engine, marker: Path) -> None:
+    """Refuses every data write once `marker` exists, in the engine itself so no code path (a request, a paired phone,
+    a sync import) can slip past. A transaction that started writing before the marker appeared is refused at commit."""
+    state = {"frozen": False}  # the marker never goes away, so a hit is cached
+
+    def frozen() -> bool:
+        state["frozen"] = state["frozen"] or marker.exists()
+        return state["frozen"]
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _before_write(conn, cursor, statement, parameters, context, executemany) -> None:
+        hit = _WRITE_STATEMENT.match(statement)
+        if hit is None or hit.group(1) not in _FROZEN_TABLES or _schema_upgrade.get():
+            return
+        if frozen():
+            raise LegacyFrozenError("Dữ liệu trên máy đã được chuyển lên đám mây và chỉ còn đọc được.")
+        conn.info["frozen_guard_wrote"] = True
+
+    @event.listens_for(engine, "commit")
+    def _before_commit(conn) -> None:
+        if conn.info.pop("frozen_guard_wrote", False) and frozen():
+            raise LegacyFrozenError("Dữ liệu trên máy đã được chuyển lên đám mây và chỉ còn đọc được.")
+
+    @event.listens_for(engine, "rollback")
+    def _after_rollback(conn) -> None:
+        conn.info.pop("frozen_guard_wrote", None)
+
+
 def get_engine(database_url: str | None = None) -> Engine:
     url = database_url or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
     if url.startswith("sqlite:///"):
-        Path(url.removeprefix("sqlite:///").split("?", 1)[0]).parent.mkdir(parents=True, exist_ok=True)
+        file = Path(url.removeprefix("sqlite:///").split("?", 1)[0])
+        file.parent.mkdir(parents=True, exist_ok=True)
         engine = create_engine(url, future=True)
         event.listen(engine, "connect", _register_sqlite_unicode_lower)
+        if file.name not in ("", ":memory:"):
+            _guard_frozen_writes(engine, file.parent / FROZEN_NAME)
         return engine
     if url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url.removeprefix("postgres://")
@@ -402,7 +450,11 @@ def get_engine(database_url: str | None = None) -> Engine:
 def init_db(engine: Engine) -> None:
     from .migrations import apply_migrations
 
-    apply_migrations(engine)
+    token = _schema_upgrade.set(True)  # a frozen file may still need schema upgrades after an app update
+    try:
+        apply_migrations(engine)
+    finally:
+        _schema_upgrade.reset(token)
 
 
 def _normalize_account_code(code: str) -> str:

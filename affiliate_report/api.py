@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import secrets
@@ -46,9 +47,19 @@ from .accounts import (
 from .auth import AuthService, AuthSettings, Principal, is_loopback_host
 from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
-from .db import ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
+from .db import LegacyFrozenError, ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
 from .imports import ImportChangedError, import_changes, order_line_history, undo_import, undo_preview
 from .kpi_definitions import KPI_HELP
+from .legacy_migration import (
+    MAX_ORACLE_BYTES,
+    PAIRED_PHONE_LABEL,
+    backup_before_migration,
+    export_lines,
+    freeze as freeze_legacy,
+    has_legacy_data,
+    is_frozen,
+    replay_oracle,
+)
 from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
 from .samples import create_samples, delete_sample, list_samples, update_sample
@@ -111,6 +122,10 @@ class UserUpdate(BaseModel):
     role: Literal["owner", "operator", "viewer"] | None = None
     accounts: list[str] | None = None
     active: bool | None = None
+
+class LegacyFreeze(BaseModel):
+    fingerprint: str = Field(min_length=64, max_length=64)
+
 
 class PreferencesPatch(BaseModel):
     theme: Literal["system", "light", "dark"] | None = None
@@ -533,6 +548,9 @@ def _runtime_capabilities(app: FastAPI) -> dict[str, Any]:
         "auth_mode": auth_mode,
         "runtime_platform": runtime_platform,
         "data_admin": data_admin,
+        # The cloud migration: a legacy database with data exists, and whether it is already frozen read-only.
+        "legacy_export": auth_mode == "local" and has_legacy_data(engine),
+        "legacy_frozen": is_frozen(engine),
         "sync": _capability(sync_available, sync_reason),
         "update_check": _capability(update_check_available, update_reason),
         "update_install": _capability(install_available, install_reason),
@@ -627,6 +645,10 @@ def _sweep_sync_export_spool(engine: Engine) -> None:
                 candidate.unlink(missing_ok=True)
 
 
+# Mutating paths a frozen database still answers: the migration's own, updates and shutdown touch no data.
+FROZEN_WRITE_ALLOWED = ("/api/v1/legacy/", "/api/v1/admin/update", "/api/v1/admin/shutdown", "/api/v1/update/")
+
+
 def create_app(engine: Engine | None = None, auth: AuthService | None = None) -> FastAPI:
     android_local_token = _configured_android_local_token()
     app = FastAPI(
@@ -647,6 +669,23 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     app.state.sync_export_lock = threading.Lock()
     app.state.sync_export_tokens = {}
     _sweep_sync_export_spool(app.state.engine)
+
+    @app.exception_handler(LegacyFrozenError)
+    async def frozen_write_refused(_: Request, exc: LegacyFrozenError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=423)
+
+    @app.middleware("http")
+    async def refuse_writes_when_frozen(request: Request, call_next):
+        # After a verified migration the SQLite file is kept for reference only: no data write reaches it again.
+        if (
+            request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path.startswith("/api/v1/")
+            and not request.url.path.startswith(FROZEN_WRITE_ALLOWED)
+            and is_frozen(app.state.engine)
+        ):
+            return JSONResponse({"detail": "Dữ liệu trên máy đã được chuyển lên đám mây và chỉ còn đọc được."}, status_code=423)
+        return await call_next(request)
+
     origins = _cors_origins()
     if "*" in origins:
         raise ValueError("API_CORS_ORIGINS không được dùng * khi cookie credentials được bật.")
@@ -1365,7 +1404,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
                 file_bytes=data,
                 account=account,
                 rows=read_xlsx(BytesIO(data), account),
-                uploaded_by_label="Điện thoại đã ghép cặp",
+                uploaded_by_label=PAIRED_PHONE_LABEL,
                 auth_method="pairing",
                 auth_subject=account,
             )
@@ -1716,6 +1755,69 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             raise HTTPException(status_code=410, detail=str(exc)) from exc
         except SyncError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    def legacy_source(_: Principal = Depends(owner)) -> Engine:
+        if _auth(app).settings.mode != "local":
+            raise HTTPException(status_code=409, detail="Chuyển dữ liệu chỉ dùng được ở chế độ local với SQLite riêng trên thiết bị.")
+        _require_capability(_runtime_capabilities(app)["data_admin"])
+        return _engine(app)
+
+    @app.post("/api/v1/legacy/backup")
+    def legacy_backup_endpoint(_: None = Depends(csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
+        return backup_before_migration(source)
+
+    @app.get("/api/v1/legacy/export")
+    def legacy_export_endpoint(source: Engine = Depends(legacy_source)) -> StreamingResponse:
+        if not has_legacy_data(source):
+            raise HTTPException(status_code=404, detail="Không có dữ liệu trên máy để chuyển.")
+        pairing_on = any(
+            getattr(app.state, name, None) is not None and bool(getattr(app.state, name).trang_thai().get("enabled"))
+            for name in ("pairing", "cloud_pairing")
+        )
+        lines = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in export_lines(source, pairing_on))
+        return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/v1/legacy/oracle")
+    async def legacy_oracle_endpoint(
+        request: Request,
+        account: str = Query(..., pattern=r"^[A-Z0-9_.-]{1,64}$"),
+        _: None = Depends(csrf),
+        __: Engine = Depends(legacy_source),
+    ) -> dict[str, Any]:
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > MAX_ORACLE_BYTES:
+            raise HTTPException(status_code=413, detail="Dữ liệu đối chiếu quá lớn.")
+        # Parsed as it arrives: only the decoded lines stay in memory, never a second copy of the whole text.
+        lines: list[dict[str, Any]] = []
+        pending = bytearray()
+        received = 0
+        try:
+            async for part in request.stream():
+                received += len(part)
+                if received > MAX_ORACLE_BYTES:
+                    raise HTTPException(status_code=413, detail="Dữ liệu đối chiếu quá lớn.")
+                pending.extend(part)
+                while (end := pending.find(b"\n")) >= 0:
+                    text = bytes(pending[:end]).strip()
+                    del pending[: end + 1]
+                    if text:
+                        lines.append(json.loads(text))
+            if pending.strip():
+                lines.append(json.loads(bytes(pending)))
+            return await run_in_threadpool(replay_oracle, account, lines)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=f"Dữ liệu đối chiếu không hợp lệ: {exc}") from exc
+
+    @app.post("/api/v1/legacy/freeze")
+    def legacy_freeze_endpoint(body: LegacyFreeze, _: None = Depends(csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
+        for name in ("pairing", "cloud_pairing"):  # first, so no phone upload lands while the freeze reads the database
+            runner = getattr(app.state, name, None)
+            if runner is not None:
+                runner.tat()
+        try:
+            return freeze_legacy(source, body.fingerprint)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/api/v1/admin/reset-data")
     def reset_data_endpoint(

@@ -21,6 +21,8 @@ export const mod = {
   auth: await import("../src/lib/cloud/auth.ts"),
   store: await import("../src/lib/cloud/store.ts"),
   importer: await import("../src/lib/cloud/importer.ts"),
+  migrate: await import("../src/lib/cloud/migrate.ts"),
+  model: await import("../src/lib/cloud/migrate-model.ts"),
   commands: await import("../src/lib/cloud/commands.ts"),
   notices: await import("../src/lib/cloud/notices.ts"),
   entries: await import("../src/lib/cloud/entries.ts"),

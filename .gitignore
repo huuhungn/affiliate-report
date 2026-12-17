@@ -39,3 +39,7 @@ firebase.deploy.json
 
 # Python parser output the TS engine is checked against (scripts/dev/export_golden.py).
 web/.engine-golden/
+
+# Real legacy databases for the migration tests (tests/fixtures/legacy/README.md).
+!tests/fixtures/legacy/*.db
+web/.migration-fixtures/
