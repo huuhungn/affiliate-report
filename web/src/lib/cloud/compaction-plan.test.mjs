@@ -20,6 +20,23 @@ test("three overlapping old batches compact to one row with every source positio
   assert.deepEqual(plan.rows[0].pos, [0, 0, 0]);
 });
 
+test("successive compaction preserves original batch ids and refuses partial prior snapshots", () => {
+  const { input, live } = fixture();
+  const first = planCompaction(input, live, "A", now);
+  const additional = [4, 5, 6].map((n) => ({ id: `b${n}`, order: n, rows: [row] }));
+  const again = { batches: [...input.batches.map((batch) => ({ id: batch.id, order: batch.order })), ...additional], snapshot: first.rows };
+  const nextLive = [
+    ...live.map((item) => ({ ...item, entry: { ...item.entry, state: "compacted" } })),
+    { id: first.id, account: "A", shardId: "A_2026", entry: { state: "committed", order: 3, rowCount: 1 } },
+    ...additional.map((batch) => ({ id: batch.id, account: "A", shardId: "A_2026", entry: { state: "committed", order: batch.order, rowCount: 1 } })),
+  ];
+  const second = planCompaction(again, nextLive, "A", now);
+  assert.deepEqual(second.rows[0].seen, ["b1", "b2", "b3", "b4", "b5", "b6"]);
+  assert.ok(second.sources.some((source) => source.id === first.id));
+  const partial = nextLive.map((item) => item.id === "b1" ? { ...item, entry: { ...item.entry, order: now } } : item);
+  assert.equal(planCompaction(again, partial, "A", now), null);
+});
+
 test("young, incomplete and non-overlapping inputs do not trigger compaction", () => {
   const { input, live } = fixture();
   assert.equal(planCompaction(input, live, "A", 1), null);
