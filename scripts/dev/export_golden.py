@@ -836,6 +836,20 @@ def _report_specs() -> list[dict[str, Any]]:
     return specs
 
 
+def _xlsx_payload(content: bytes) -> dict[str, Any]:
+    """What an Excel export holds, for the oracle: the sheet, its first row, every row and which columns hold dates."""
+    book = openpyxl.load_workbook(BytesIO(content))
+    sheet = book.active
+    rows = [list(row) for row in sheet.iter_rows(min_row=1, values_only=False)]
+    header = [cell.value for cell in rows[0]] if rows else []
+    dates = sorted({header[cell.column - 1] for row in rows[1:] for cell in row if cell.is_date})
+    stamp = lambda value: value.strftime("%Y-%m-%d %H:%M:%S") if isinstance(value, datetime) else value
+    return {
+        "sheet": sheet.title, "freeze": sheet.freeze_panes, "filter": sheet.auto_filter.ref, "columns": header,
+        "date_columns": dates, "rows": [[stamp(cell.value) for cell in row] for row in rows[1:]],
+    }
+
+
 def _report_info(engine: Any, spec: dict[str, Any]) -> dict[str, Any]:
     current = order_line_versions.c.is_current.is_(True)
     with engine.connect() as conn:
@@ -906,6 +920,15 @@ def _standard_requests(info: dict[str, Any], light: bool) -> list[dict[str, Any]
     for now in nows:
         add("/api/v1/analytics", now, start=day(first), end=day(last))
         add("/api/v1/analytics", now, account=named, **ranges)
+    # The Excel exports of the two report pages, which the cloud mode builds in the browser.
+    for path in ("/api/v1/orders/export.xlsx", "/api/v1/reports/daily.xlsx"):
+        add(path)
+        add(path, account=named, **ranges)
+        add(path, account=two, status="settled")
+    add("/api/v1/reports/daily.xlsx", **ranges)
+    add("/api/v1/reports/daily.xlsx", start=day(first), end=day(last), account="ALL")
+    add("/api/v1/orders/export.xlsx", start="2031-01-01", end="2031-03-01")
+    add("/api/v1/reports/daily.xlsx", start="2031-01-01", end="2031-03-01")
     analytics = "/api/v1/analytics"
     if light:
         add("/api/v1/orders", limit=25)
@@ -1011,7 +1034,8 @@ def _report_case(work: Path, spec: dict[str, Any]) -> dict[str, Any]:
                     recorded.append({
                         "path": request["path"], "params": request["params"], "now_ms": now_ms,
                         "today": datetime.fromtimestamp(now_ms / 1000, ZoneInfo("Asia/Bangkok")).date().isoformat(),
-                        "status": response.status_code, "json": response.json(),
+                        "status": response.status_code,
+                        "json": _xlsx_payload(response.content) if response.status_code == 200 and request["path"].endswith(".xlsx") else response.json(),
                     })
             order_of = {step["id"]: step["order"] for step in steps}
             with engine.connect() as conn:

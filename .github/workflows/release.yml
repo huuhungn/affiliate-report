@@ -91,6 +91,7 @@ jobs:
           pnpm --dir web exec tsc --noEmit --pretty false
           pnpm --dir web test:unit
           pnpm --dir web build
+          pnpm --dir web test:bundle
           pnpm --dir web audit --prod
 
   windows-installer:

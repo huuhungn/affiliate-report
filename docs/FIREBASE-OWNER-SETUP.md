@@ -17,9 +17,15 @@ In Authentication, enable **Email/Password** and **Google**.
 Before you share the app or the allowlist with anyone:
 
 1. Create your own account first: sign up with Email/Password for your address (and verify it), or sign in once with Google.
-2. In Authentication settings, under User actions, enable **Email enumeration protection**.
+2. In Authentication settings, under User actions, enable **Email enumeration protection**. It stops the sign-up form from revealing which addresses already exist (the app shows the same neutral message either way). It does **not** stop someone from registering an address nobody has used yet.
 
-Otherwise someone who knows an allowlisted address can register it first with a password of their choosing and keep a way into that account after the real owner signs in with Google (pre-account takeover).
+The remaining risk is pre-registration: someone who knows an allowlisted address that has no account yet can register it first with a password of their choosing and keep a way into that account after the real owner signs in with Google (pre-account takeover). The allowlist cannot prevent this, because the attacker never needs the mailbox for the password path. Mitigation:
+
+- Ask every new allowlisted user to **sign in with Google first**. Google sign-in links to the existing account and replaces a password nobody verified, and email verification is required for the cloud rules in any case.
+- Add an address to the allowlist only right before its owner first signs in, and check Authentication > Users for an unexpected password account on it afterwards (delete that user when in doubt).
+- The password minimum is 10 characters (enforced by the app and by the project password policy you may also set in Authentication settings).
+
+Follow-up, not done yet: a Content-Security-Policy for the static site (it needs the Firebase and Google sign-in origins whitelisted and a report-only trial first).
 
 ## 3. Create Firestore
 

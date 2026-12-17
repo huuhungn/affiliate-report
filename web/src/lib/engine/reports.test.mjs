@@ -14,7 +14,7 @@ import { analytics, bangkokToday, orderHours } from "./analytics.ts";
 import { KPI_DEFINITIONS, KPI_HELP } from "./kpi-definitions.ts";
 import { ReportError, addDays, buildReportModel, dayNumber, daysBetween, daysInMonth, instant, parseDateRange, pyRound, resolveAccounts, weekday } from "./report-model.ts";
 import { compact } from "./compact.ts";
-import { daily, importHistory, monthlyKpi, orderIds, orders, overview } from "./reports.ts";
+import { daily, dailySheet, importHistory, monthlyKpi, orderIds, orders, ordersSheet, overview } from "./reports.ts";
 
 const REPORT_CASES = `${GOLDEN}report-cases.json`;
 const ready = existsSync(REPORT_CASES);
@@ -139,6 +139,30 @@ function compactedInput(input, covered) {
 
 const array = (value) => (value === undefined ? null : Array.isArray(value) ? value : [value]);
 
+const columnLetter = (n) => (n > 26 ? columnLetter(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(65 + ((n - 1) % 26));
+
+/** An export sheet in the shape the oracle records an .xlsx in: sheet, frozen cell, filter range, header, date columns, rows. */
+function sheetPayload(sheet) {
+  return {
+    sheet: sheet.name,
+    freeze: "A2",
+    filter: `A1:${columnLetter(sheet.columns.length)}${sheet.rows.length + 1}`,
+    columns: sheet.columns,
+    // openpyxl flags a column as dates only where a cell holds one
+    date_columns: sheet.dateColumns.filter((name) => sheet.rows.some((row) => row[sheet.columns.indexOf(name)] !== null)).sort(),
+    rows: sheet.rows,
+  };
+}
+
+/** The Excel order export leaves full ties unordered like the list; both sides are put in one order inside each tie. */
+function exportTies({ path, json }) {
+  if (path !== "/api/v1/orders/export.xlsx" || !json.rows) return json;
+  const at = (name) => json.columns.indexOf(name);
+  const nulls = (a, b, sign) => (a === null || b === null ? (a === b ? 0 : a === null ? 1 : -1) : sign * (a < b ? -1 : a > b ? 1 : 0));
+  const rows = [...json.rows].sort((a, b) => nulls(a[at("order_date")], b[at("order_date")], -1) || nulls(a[at("order_id")], b[at("order_id")], 1) || nulls(a[at("sku_id")], b[at("sku_id")], 1) || nulls(a[0], b[0], 1) || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+  return { ...json, rows };
+}
+
 /** The TypeScript answer to a recorded request: the report function of the endpoint with the same query string. */
 function answer(model, { path, params, now_ms }) {
   const request = { account: array(params.account), status: array(params.status), start: params.start, end: params.end, search: params.search, product_id: array(params.product_id), shop_id: array(params.shop_id) };
@@ -155,6 +179,8 @@ function answer(model, { path, params, now_ms }) {
       const result = importHistory(model, { account: request.account, limit: params.limit });
       return { ...result, items: result.items.map(({ batch_id, ...item }) => (assert.equal(typeof batch_id, "string"), item)) };
     }
+    case "/api/v1/orders/export.xlsx": return sheetPayload(ordersSheet(model, request));
+    case "/api/v1/reports/daily.xlsx": return sheetPayload(dailySheet(model, request));
     default: throw new Error(`no report for ${path}`);
   }
 }
@@ -211,7 +237,7 @@ if (ready) {
           assert.equal(bangkokToday(request.now_ms), request.today, `${label}: today`);
           for (const [kind, model] of models) {
             if (request.status === 200) {
-              assertSameJson(tiesInKeyOrder(request, answer(model, request)), tiesInKeyOrder(request, legacyNaT(request)), `${kind} ${label}`);
+              assertSameJson(exportTies({ path: request.path, json: tiesInKeyOrder(request, answer(model, request)) }), exportTies({ path: request.path, json: tiesInKeyOrder(request, legacyNaT(request)) }), `${kind} ${label}`);
               // Compaction must not move anything, ties included.
               if (kind !== "plain") assert.deepStrictEqual(answer(model, request), answer(models[0][1], request), `${kind} ${label}: differs from the uncompacted answer`);
             } else {

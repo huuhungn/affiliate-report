@@ -22,12 +22,27 @@ export function invalidateApiCache() {
   cache.clear();
 }
 
+// Mounted hooks reload when the data changed underneath them (the cloud store saw another device's import or edit).
+const refreshers = new Set<() => void>();
+
+export function refreshApi() {
+  cache.clear();
+  refreshers.forEach((refresh) => refresh());
+}
+
 export function useApi<T>(key: string, load: () => Promise<T>, fallback: string) {
   const [result, setResult] = useState<{ key: string; data: T | null; error: string } | null>(null);
+  const [round, setRound] = useState(0);
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
   });
+
+  useEffect(() => {
+    const refresh = () => setRound((value) => value + 1);
+    refreshers.add(refresh);
+    return () => void refreshers.delete(refresh);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -43,7 +58,7 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string)
     return () => {
       active = false;
     };
-  }, [key, fallback]);
+  }, [key, fallback, round]);
 
   const fresh = result?.key === key ? result : null;
   const data = (fresh?.data ?? (cache.get(key) as T | undefined)) ?? null;

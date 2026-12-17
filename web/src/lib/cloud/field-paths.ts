@@ -2,20 +2,23 @@
 // Firestore reads a dotted string as a path, so callers pass these to write.ts (`updateFields`, `fieldPath`), which
 // builds the FieldPath, never a joined string. The segments are plain data here so this module needs no Firestore SDK.
 
+/** At least one segment; the same shape as `Segments` in write.ts. */
+export type Path = readonly [string, ...string[]];
+
 /** `meta/settings`: `accounts.<code>` */
-export const accountPath = (code: string): string[] => ["accounts", code];
+export const accountPath = (code: string): Path => ["accounts", code];
 
 /** `meta/settings`: `targets.<account>.<yyyy-mm>` (an account `"ALL"` holds the cross-account target) */
-export const targetPath = (account: string, month: string): string[] => ["targets", account, month];
+export const targetPath = (account: string, month: string): Path => ["targets", account, month];
 
 /** `meta/settings`: `prefs.<name>` */
-export const prefPath = (name: string): string[] => ["prefs", name];
+export const prefPath = (name: string): Path => ["prefs", name];
 
 /** `meta/settings`: `views.<id>` */
-export const viewPath = (id: string): string[] => ["views", id];
+export const viewPath = (id: string): Path => ["views", id];
 
 /** `meta/index`: `shards.<shardId>` (a shard id is `<account>_<yyyy>`) */
-export const shardRevPath = (shardId: string): string[] => ["shards", shardId];
+export const shardRevPath = (shardId: string): Path => ["shards", shardId];
 
 /** `manifest/<shardId>`: `batches.<batchId>` */
-export const batchPath = (batchId: string): string[] => ["batches", batchId];
+export const batchPath = (batchId: string): Path => ["batches", batchId];

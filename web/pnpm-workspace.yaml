@@ -24,3 +24,6 @@ overrides:
   "semver@>=6.0.0 <6.3.2": 6.3.2
   # @firebase/firestore still resolves @grpc/grpc-js 1.9.x, hit by GHSA-m9gg-hp2v-232j.
   "@grpc/grpc-js": "^1.13.6"
+  # write-excel-file (Excel export in cloud mode) pulls archiver-node, whose minimatch 10.x hits two minimatch DoS advisories.
+  # archiver-node is the Node-only path; the browser bundle never loads it, so the patched major is safe to force.
+  "minimatch@>=7.0.0 <11.0.8": 11.0.13

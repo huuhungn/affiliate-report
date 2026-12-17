@@ -55,6 +55,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pnpm install failed" }
           pnpm --dir web build
           if ($LASTEXITCODE -ne 0) { throw "web production build failed" }
+          pnpm --dir web test:bundle
+          if ($LASTEXITCODE -ne 0) { throw "web release bundle check failed" }
           .\scripts\ci\build_android_candidate.ps1 -Variant ciDebug -SkipWebBuild
       - name: Verify generated Android scaffold contract
         run: python scripts/ci/verify_android_scaffold.py
@@ -142,6 +144,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pnpm install failed" }
           pnpm --dir web build
           if ($LASTEXITCODE -ne 0) { throw "web production build failed" }
+          pnpm --dir web test:bundle
+          if ($LASTEXITCODE -ne 0) { throw "web release bundle check failed" }
       - name: Build signed candidates in isolated secret scope
         shell: pwsh
         env:

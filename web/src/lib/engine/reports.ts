@@ -274,7 +274,7 @@ function orderComparator(sort: string | null | undefined, direction: string): (a
   return (a, b) => compareNullsLast(a[column], b[column], sign) || a.id - b.id;
 }
 
-function orderItem(line: Line): OrderListRow {
+export function orderItem(line: Line): OrderListRow {
   const a = actuals(line);
   return {
     business_key: line.business_key, account: line.account, order_id: line.order_id, sku_id: line.sku_id,
@@ -543,4 +543,78 @@ export function monthlyKpi(model: ReportModel, request: Request & { month?: stri
   // An explicit month narrows the rows on purpose, so only an unfiltered range is checked for missing months.
   const items = collapseKpiToScope(rows, request.month ? null : query.start, request.month ? null : query.end);
   return { items, count: items.length };
+}
+
+// ---- Excel exports -------------------------------------------------------------------------------
+
+/** What an Excel export holds: one sheet, a header row and the data rows. Date columns carry "YYYY-MM-DD HH:MM:SS" text. */
+export interface SheetData {
+  name: string;
+  columns: string[];
+  rows: (string | number | null)[][];
+  dateColumns: string[];
+}
+
+/** reports.ORDER_EXPORT_COLUMNS: the order list without the internal business key. */
+export const ORDER_EXPORT_COLUMNS = [
+  "account", "order_id", "sku_id", "product_id", "product_name", "shop_id", "shop_name", "content_type", "content_id",
+  "order_type", "commission_type", "currency", "status", "order_date", "settlement_date", "gmv", "actual_gmv", "units_sold",
+  "units_refunded", "estimated_commission", "actual_commission", "final_received", "version", "created_at",
+] as const;
+
+const ORDER_DATE_COLUMNS = ["order_date", "settlement_date", "created_at"];
+const sheetStamp = (value: string | null) => (value === null ? null : value.replace("T", " ").slice(0, 19));
+
+/** GET /api/v1/orders/export.xlsx: every filtered line in the default order, sheet "Orders". */
+export function ordersSheet(model: ReportModel, request: Request): SheetData {
+  const { query } = scope(model, request, true);
+  const rows = orderLines(model, query).map((line) => {
+    const item = orderItem(line) as unknown as Record<string, string | number | null>;
+    return ORDER_EXPORT_COLUMNS.map((column) => (ORDER_DATE_COLUMNS.includes(column) ? sheetStamp(item[column] as string | null) : item[column]));
+  });
+  return { name: "Orders", columns: [...ORDER_EXPORT_COLUMNS], rows, dateColumns: ORDER_DATE_COLUMNS };
+}
+
+const DAILY_METRICS = [
+  ["units_sold", "Số lượng bán"],
+  ["gross_gmv", "Tổng DT"],
+  ["initial_commission", "Tổng HH ban đầu"],
+  ["cancelled_gmv", "DT huỷ"],
+  ["cancelled_commission", "HH huỷ"],
+  ["actual_gmv", "DT thực tế"],
+  ["actual_commission", "HH thực tế"],
+] as const;
+
+/** reports.sheets_output: one row per calendar day of the range, a block of metrics per account, then the totals and the KPI. */
+export function dailySheet(model: ReportModel, request: Request): SheetData {
+  const { query, explicit } = scope(model, request);
+  const active = activeAccountCodes(model.settings);
+  const accounts = query.accounts ? [...query.accounts] : active;
+  const columns = ["Ngày", ...accounts.flatMap((account) => DAILY_METRICS.map(([, label]) => `${account} - ${label}`)), "Tổng DT thực tế", "Tổng HH thực tế", "KPI/ngày", "% đạt KPI"];
+  const found = dailyRows(model, query, explicit);
+  const days = found.map((row) => row.day).sort();
+  const first = query.start ?? days[0] ?? null;
+  const last = query.end ?? days.at(-1) ?? null;
+  const empty: SheetData = { name: "Daily report", columns, rows: [], dateColumns: [] };
+  if (first === null || last === null || first > last) return empty;
+
+  const byDay = new Map(found.map((row) => [`${row.day}\0${row.account}`, row]));
+  const wantsKpi = accounts.length === active.length && accounts.every((account) => active.includes(account)) && !query.statuses?.length;
+  const target = wantsKpi ? dailyTargetResolver(model.settings, query.accounts, query.statuses, explicit) : null;
+  const rows: SheetData["rows"] = [];
+  for (let at = Date.parse(`${first}T00:00:00Z`); at <= Date.parse(`${last}T00:00:00Z`); at += 86_400_000) {
+    const when = new Date(at).toISOString().slice(0, 10);
+    const total = byDay.get(`${when}\0ALL`);
+    const kpi = target ? target("ALL", when.slice(0, 7)) : null;
+    const commission = total?.actual_commission ?? 0;
+    rows.push([
+      when,
+      ...accounts.flatMap((account) => DAILY_METRICS.map(([metric]) => byDay.get(`${when}\0${account}`)?.[metric] ?? 0)),
+      total?.actual_gmv ?? 0,
+      commission,
+      kpi,
+      kpi !== null && kpi > 0 ? commission / kpi : null,
+    ]);
+  }
+  return { ...empty, rows };
 }

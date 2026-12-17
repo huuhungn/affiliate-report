@@ -1,0 +1,3 @@
+# Firebase web apiKey: a public project identifier by design; access is enforced by firestore.rules.
+dfcfe708acd17d74e59f30f083a7dbbf60d1b02a:web/src/lib/firebase-config.ts:gcp-api-key:11
+web/src/lib/firebase-config.ts:gcp-api-key:11

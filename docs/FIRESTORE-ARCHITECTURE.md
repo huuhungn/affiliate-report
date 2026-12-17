@@ -78,15 +78,17 @@ Firestore storage formula: doc name bytes + 32 per doc; strings UTF-8 bytes + 1;
 
 ## Import, retry, undo and cleanup
 
-No query ever runs over chunks. Pending and commit are each a `runTransaction` over one shard doc plus the index rev. Chunks are written outside the transaction, so no transaction spans thousands of docs. Transactions need the network; import, undo and compaction already require it (a `getDocFromServer(index)` preflight). Settings and samples edit offline.
+No query ever runs over chunks. Pending is a `runTransaction` over the shard doc (the index rev is untouched: dedupe and the loser rules do not need it); commit and undo are `runTransaction`s over the shard doc plus the index rev. Chunks are written outside the transaction, so no transaction spans thousands of docs. Transactions need the network; import, undo and compaction already require it (a `getDocFromServer(index)` preflight). Settings and samples edit offline.
 
-1. **Pending** (transaction on the shard doc and index rev). If the entry is `committed`, `undone` or `compacted`, stop (dedupe). Otherwise write `Entry{state: pending, attemptId: <8 random chars>, plannedChunkCount}`. A previous pending attempt moves into `staleAttempts` in the same transaction; clients keep at most 2 entries there (the oldest drops out), which the size test assumes.
+1. **Pending** (transaction on the shard doc). The shard is the year of the client clock, but a batch already stored in the previous or next year's shard stays there (all three are read), so a clock that crossed New Year never writes a second copy. If the entry is `committed` or `compacted`, stop (dedupe), unless it is committed with missing chunks, which is repaired (below). An `undone` entry is replaced by a new attempt. Otherwise write `Entry{state: pending, attemptId: <8 random chars>, plannedChunkCount}`. A previous pending (or undone, or repaired) attempt moves into `staleAttempts` in the same transaction; clients keep at most 2 entries there, which the size test assumes, and the chunks of an attempt that falls off the list are deleted by the importer at once.
 2. **Chunks** `{batchId}~{attemptId}~000..` are written outside the transaction. Rules make them create-only; ids are unique per attempt, so retries never update.
 3. **Commit** (transaction on the shard doc and index rev). Abort if the entry's `attemptId` is no longer ours or the state is not `pending`. Otherwise set `committed`, `chunkCount`, `stats`, `spanFirst/Last`.
-4. **Loser cleanup.** An attempt that aborts in step 3, or finds its id in `staleAttempts`, deletes its own chunks by derived ids. After commit the winner deletes ids derived from each `staleAttempts` item (`000 .. plannedChunkCount - 1`; deleting a never-written id is a no-op) and clears the list in a final transaction.
-5. **Undo:** a transaction sets `state: undone, undoneAt` plus the index rev, then deletes the entry's chunks by derived ids.
-6. **Readers** count only `committed` and `compacted` entries. A committed entry with a missing chunk shows "this import needs to be re-imported" for that batch and is excluded from totals (never silent).
-7. **Dedupe.** `batchId` = the existing `import_batch_sync_id(account, file_sha)`. Re-importing a committed or undone file is a no-op; re-import after undo is an explicit "restore" action that creates a new attempt.
+4. **Loser cleanup.** An attempt that aborts in step 3 deletes its own chunks by derived ids. After commit the winner deletes ids derived from each `staleAttempts` item other than its own attempt (`000 .. plannedChunkCount - 1`; deleting a never-written id is a no-op) and clears the list in a final transaction.
+
+   **Every transaction step is idempotent.** The SDK re-runs a transaction after `unavailable` even when the first commit landed, so each step compares `attemptId`s: a re-run of pending sees its own entry and writes nothing (an attempt never lists itself as stale), a re-run of commit counts as won, and a re-run of undo sees the batch already undone by the same identity. The emulator tests call each step function twice.
+5. **Undo:** the preview records the batch's `fileSha` and `attemptId`; the undo transaction refuses (409) any other entry under the same id, otherwise sets `state: undone, undoneAt` plus the index rev, then deletes the entry's chunks (and its stale attempts') by derived ids. The preview folds the remaining batches again, so its removed and restored line counts follow D1 below.
+6. **Readers** count only `committed` and `compacted` entries. A committed entry with a missing chunk shows "this import needs to be re-imported" for that batch and is excluded from totals (never silent). Importing the same file again **repairs** it: a new attempt, same `importedAt` and `order`, so the batch keeps its place in the history. Two copies of one batch id in different shards are counted once (the newest) with a notice.
+7. **Dedupe.** `batchId` = the existing `import_batch_sync_id(account, file_sha)`. Re-importing a committed file is a no-op. Re-importing an **undone** file imports it again as a new attempt of the same batch id with a new `order`, as legacy does (legacy deletes the undone batch row, so the same file becomes a new batch); there is no separate restore action. The number shown on the legacy-style pages (links, the undo phrase) is the import second, stable when an older batch is undone.
 
 ### Undo semantics
 
@@ -117,7 +119,7 @@ For the phases that write batches. The fold (`web/src/lib/engine/fold.ts`) repla
 
 - **Ties and migration.** Equal `order` values break by batch id. Legacy `created_at` has second precision and legacy batch ids are uuid5, so migration must set `order` from `created_at` in milliseconds plus the legacy autoincrement rank within the same second; otherwise two same-second imports with overlapping keys could swap.
 - **Clock.** Cloud imports set `importedAt` (and so `order`) from the server (request time), never the client clock.
-- **Restore after undo** is a new attempt whose `order` is the restore time, so the restored file becomes the newest, as a re-import does in Python.
+- **Re-import after undo** is a new attempt whose `order` is the new import time, so the file becomes the newest, as a re-import does in Python.
 - **Compacted batches.** If an Entry says a compacted batch had rows but the snapshot yields none for it, the caller must show "needs re-import", never a silent zero (Phase 2).
 - **Key collisions.** A file carrying one business key twice with different content is rejected, as `db.py import_rows` does; the importer calls `assertNoCollisions` before writing, and the fold throws on such a batch.
 
@@ -131,7 +133,7 @@ Per user: 5 accounts, 36 target months, 20 open plus 10 recently posted samples.
 | New device at 60k distinct rows (about 125 chunks, 15 shards) | about 170 | 1 | about 42 MB |
 | One daily open (index, settings, 30 samples; chunks are cache-first) | about 32 | heartbeat <= 1/day | about 40 KB plus samples |
 | 10 opens a day | about 320 | <= 2 | about 0.5 MB |
-| Import of 2k rows | importer: 1 preflight + about 4 transaction reads; other device: 1 index + 1 shard + 4 chunks | about 10 | about 1.3 MB per device |
+| Import of 2k rows | importer: 1 preflight + about 6 transaction reads (three neighbour shards at pending); other device: 1 index + 1 shard + 4 chunks | about 9 | about 1.3 MB per device |
 | Edit a sample or target | other device: 1 | 1 | negligible |
 | Undo | other device: 2 | 1 batched write + about 5 deletes | negligible |
 | Compaction of 60k occurrences into 20k distinct | other device: about 40 | about 40 chunk writes + about 120 deletes, once | about 13 MB |
@@ -155,8 +157,10 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 - **Works offline:** all reports (cached index, shards, chunks, settings); sample and settings edits (queued).
 - **Needs the network:** first sign-in, new-device load, import, undo, compaction, migration, restore, delete-my-data.
 - **Outbox.** Every queued write is mirrored in a small localStorage outbox until acknowledged. A server rejection (stale `clientUpdatedAt`, sample deleted elsewhere, rules change) becomes a visible notice, never a silent drop. After a restart, once online, the outbox reads each pending doc from the server and compares it with the entry; a match clears it, a mismatch or `deleted` doc raises the notice.
-- **Sign-out** waits for pending writes (timeout plus warning), then `terminate` and `clearIndexedDbPersistence`.
-- **`resource-exhausted`:** keep rendering from cache, show a banner with the reset time (midnight Pacific = 15:00 Vietnam time), and trip the meter circuit breaker so the session stops server fetches.
+- **Settings journal.** Settings edits are mirrored in a second localStorage journal (`ar.cloud.settingsJournal.<uid>`, newest 50) until the server settles them. After a restart the app reads the settings document from the server and raises a notice for every journal entry the document does not hold (a refused write, or one another device overwrote since, which can be a false alarm), then clears the entry.
+- **Sign-out** waits for pending writes. When the wait times out with writes unflushed (sample or settings), nothing is signed out: the UI offers "sign out and discard changes", which forces it. Sign-out always removes this user's `ar.cloud.outbox.<uid>`, `ar.cloud.shardRev.<uid>` and journal keys by uid, then `terminate` and `clearIndexedDbPersistence`. When another tab keeps the cache from being cleared, the result says so (`cacheCleared: false`), the UI asks to close other tabs and reload, and the next start retries the wipe before opening Firestore.
+- **Samples listener.** Open (`todo`) samples are listened to in full; posted samples only from the last 14 days (`status == posted and postedAt >= now - 14 days`, index `samples(status, postedAt desc)`), so the read cost does not grow with history. The on-time statistics on the samples page cover that window.
+- **`resource-exhausted`:** keep rendering from cache (reads are served cache-only), show a banner with the reset time (midnight Pacific = 15:00 Vietnam time), and trip the meter circuit breaker so the session stops server fetches.
 
 ## Auth
 

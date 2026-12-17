@@ -156,6 +156,8 @@ test("sample create validates enums, caps and server time", async () => {
     { status: "filmed" },
     { productName: "x".repeat(201) },
     { videoUrl: "x".repeat(501) },
+    { videoUrl: "javascript:alert(1)" },
+    { videoUrl: "data:text/html,x" },
     { note: "x".repeat(501) },
     { updatedAt: Timestamp.now() },
     { unknown: true },
@@ -164,6 +166,12 @@ test("sample create validates enums, caps and server time", async () => {
   ];
   for (const [i, overrides] of bad.entries()) {
     await assertFails(setDoc(doc(db(), samplePath(10 + i)), sample(overrides)));
+  }
+});
+
+test("sample video links may be web URLs of either case, empty or absent", async () => {
+  for (const [i, videoUrl] of ["https://example.test/v/1", "HTTP://example.test/v", "", null].entries()) {
+    await assertSucceeds(setDoc(doc(db(), samplePath(40 + i)), sample({ videoUrl })));
   }
 });
 

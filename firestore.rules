@@ -164,6 +164,8 @@ service cloud.firestore {
         && d.status in ['todo', 'posted', 'deleted']
         && optString(d, 'productName', 200)
         && optString(d, 'videoUrl', 500)
+        // Rendered as a link: web URLs only, never javascript: or data: (SAMPLE _clean_url in samples.py).
+        && (!('videoUrl' in d) || d.videoUrl == null || d.videoUrl == '' || d.videoUrl.lower().matches('https?://.*'))
         && optString(d, 'note', 500)
         && optTimestamp(d, 'deadlineAt')
         && optTimestamp(d, 'postedAt')
