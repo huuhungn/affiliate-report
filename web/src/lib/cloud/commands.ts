@@ -80,7 +80,7 @@ async function acknowledged(write: Promise<void>, onLateFailure: (error: CloudEr
 }
 
 /** Builds `{a: {b: v}}` out of field paths and values, for `setMergedFields`. */
-function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unknown> {
+export function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unknown> {
   const root: Record<string, unknown> = {};
   for (const [path, value] of writes) {
     let at = root;

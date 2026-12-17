@@ -139,6 +139,16 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+      # The migration tests migrate payloads exported from the real legacy databases (tests/fixtures/legacy) and replay
+      # every account in the legacy Python code (MIGRATION_ORACLE), so this job needs the API dependencies too.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Export the legacy migration payloads
+        working-directory: .
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
+          python -m scripts.dev.export_migration_fixtures
       - uses: pnpm/action-setup@v6
         with:
           version: 11.18.0
@@ -158,3 +168,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:rules
       - run: pnpm test:cloud
+        env:
+          MIGRATION_ORACLE: "1"
