@@ -1,6 +1,10 @@
 // Shared helpers of the engine tests; not a test file itself (`test:engine` runs *.test.mjs only).
-import { existsSync } from "node:fs";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+import { toOrderRow } from "./fold.ts";
+import { readXlsx } from "./parser.ts";
 
 export const GOLDEN = fileURLToPath(new URL("../../../.engine-golden/", import.meta.url));
 export const ORACLE_REQUIRED = process.env.ENGINE_ORACLE === "1";
@@ -73,4 +77,46 @@ export function plain(result) {
     history: Object.fromEntries([...result.history].sort(([a], [b]) => byKey(a, b))),
     changes: Object.fromEntries([...result.changes].sort(([a], [b]) => byKey(a, b))),
   };
+}
+
+const parsed = new Map();
+
+/** The accepted rows of an oracle workbook as stored order lines, parsed once per (file, account). */
+export async function loadRows(file, account) {
+  const id = `${file}\0${account}`;
+  if (!parsed.has(id)) {
+    const { rows } = await readXlsx(new Uint8Array(readFileSync(`${GOLDEN}${file}`)), account);
+    parsed.set(id, rows.filter((r) => !r._rejected).map(toOrderRow));
+  }
+  return parsed.get(id);
+}
+
+/**
+ * Deep equality of two JSON values under the comparison policy: money, counts, dates and text exactly, a non-integer
+ * (a rate) within 1e-9. A NaN or Infinity in `actual` is a failure, not a null.
+ */
+export function assertSameJson(actual, expected, path = "$") {
+  const fail = (why) => assert.fail(`${path}: ${why}\n  actual:   ${JSON.stringify(actual)?.slice(0, 300)}\n  expected: ${JSON.stringify(expected)?.slice(0, 300)}`);
+  if (typeof actual === "number" && !Number.isFinite(actual)) fail("not a finite number");
+  if (typeof expected === "number") {
+    if (typeof actual !== "number") fail("not a number");
+    if (Number.isInteger(expected) || Number.isInteger(actual)) {
+      if (actual !== expected) fail("numbers differ");
+    } else if (Math.abs(actual - expected) > 1e-9) fail("rates differ by more than 1e-9");
+    return;
+  }
+  if (expected === null || typeof expected !== "object") {
+    if (actual !== expected) fail("values differ");
+    return;
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) fail("not an array");
+    if (actual.length !== expected.length) fail(`length ${actual.length} != ${expected.length}`);
+    expected.forEach((item, index) => assertSameJson(actual[index], item, `${path}[${index}]`));
+    return;
+  }
+  if (actual === null || typeof actual !== "object" || Array.isArray(actual)) fail("not an object");
+  const keys = (object) => Object.keys(object).filter((key) => object[key] !== undefined).sort();
+  assert.deepStrictEqual(keys(actual), keys(expected), `${path}: keys differ`);
+  for (const key of keys(expected)) assertSameJson(actual[key], expected[key], `${path}.${key}`);
 }

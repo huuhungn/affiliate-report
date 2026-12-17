@@ -3,7 +3,8 @@
 // A chunk document holds `payload`, a JSON string of columnar arrays (one array per column in ORDER_COLUMNS;
 // Firestore forbids arrays of arrays, a string sidesteps that). Only the parsed columns the reports read are
 // stored, never `_raw`. A snapshot chunk adds a `seen` column, one list of indexes per row into a per-chunk
-// `batches` table of original source batch ids, so every chunk decodes on its own. Rows are appended until the
+// `batches` table of original source batch ids, so every chunk decodes on its own, and a `pos` column of the same shape
+// (the row's index inside each of those files, which puts a batch's rows back in file order). Rows are appended until the
 // payload (UTF-8 bytes, `batches` table included) would pass CHUNK_PAYLOAD_CAP, so long names cannot approach 1 MiB.
 // The encoder refuses rows that do not fit the column types (a NaN or Infinity would silently become null in JSON;
 // -0 is written as 0) and the decoder checks every value, so a damaged or hand-edited payload never reaches the fold.
@@ -19,7 +20,7 @@ export interface ChunkData {
   payload: string;
 }
 
-export type ChunkRow = OrderRow & { seen?: string[] };
+export type ChunkRow = OrderRow & { seen?: string[]; pos?: number[] };
 
 // What each column may hold: text, text or null, a finite number, a finite number or null.
 const KIND: Record<(typeof ORDER_COLUMNS)[number], "text" | "text?" | "number" | "number?"> = {
@@ -56,11 +57,13 @@ const wrapper = (columns: readonly string[], snapshot: boolean) =>
 function encodeChunk(rows: readonly ChunkRow[], snapshot: boolean): ChunkData {
   const columns: string[][] = ORDER_COLUMNS.map(() => []);
   const seen: string[] = [];
+  const pos: string[] = [];
   const table: string[] = [];
   const index = new Map<string, number>();
   for (const row of rows) {
     ORDER_COLUMNS.forEach((name, i) => columns[i].push(JSON.stringify(row[name])));
     if (snapshot) {
+      pos.push(JSON.stringify(row.pos));
       seen.push(
         JSON.stringify(
           row.seen!.map((id) => {
@@ -77,7 +80,7 @@ function encodeChunk(rows: readonly ChunkRow[], snapshot: boolean): ChunkData {
     }
   }
   const parts = ORDER_COLUMNS.map((name, i) => `${JSON.stringify(name)}:[${columns[i].join(",")}]`);
-  if (snapshot) parts.push(`"seen":[${seen.join(",")}]`, `"batches":[${table.join(",")}]`);
+  if (snapshot) parts.push(`"seen":[${seen.join(",")}]`, `"pos":[${pos.join(",")}]`, `"batches":[${table.join(",")}]`);
   return { schema: CHUNK_SCHEMA, rowCount: rows.length, payload: `{${parts.join(",")}}` };
 }
 
@@ -85,8 +88,8 @@ function encodeChunk(rows: readonly ChunkRow[], snapshot: boolean): ChunkData {
 export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CHUNK_PAYLOAD_CAP): ChunkData[] {
   const snapshot = rows.some((row) => "seen" in row);
   if (snapshot && !rows.every((row) => "seen" in row)) throw new TypeError("a chunk holds either snapshot rows or plain rows");
-  const arrays = ORDER_COLUMNS.length + (snapshot ? 1 : 0);
-  const fixed = utf8Length(wrapper([...ORDER_COLUMNS, ...(snapshot ? ["seen"] : [])], snapshot));
+  const arrays = ORDER_COLUMNS.length + (snapshot ? 2 : 0);
+  const fixed = utf8Length(wrapper([...ORDER_COLUMNS, ...(snapshot ? ["seen", "pos"] : [])], snapshot));
   const chunks: ChunkData[] = [];
   let start = 0;
   // Running size is exact: each value costs its bytes plus a comma per array, each batches entry its bytes plus a
@@ -114,6 +117,10 @@ export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CH
         if (!Array.isArray(row.seen) || row.seen.some((id) => typeof id !== "string") || new Set(row.seen).size !== row.seen.length) {
           throw new TypeError(`row ${at}: column seen must list each batch id once`);
         }
+        if (!Array.isArray(row.pos) || row.pos.length !== row.seen.length || row.pos.some((p) => !Number.isInteger(p) || p < 0)) {
+          throw new TypeError(`row ${at}: column pos must hold one file index per seen batch`);
+        }
+        cost += utf8Length(JSON.stringify(row.pos));
         for (const id of row.seen!) {
           if (!slots.has(id) && !fresh.has(id)) {
             fresh.set(id, slots.size + fresh.size);
@@ -152,7 +159,8 @@ export function decodeChunk(chunk: ChunkData): ChunkRow[] {
   });
   const seen = payload.seen as unknown[] | undefined;
   const table = payload.batches as unknown[] | undefined;
-  if (seen !== undefined || table !== undefined) {
+  const pos = payload.pos as unknown[] | undefined;
+  if (seen !== undefined || table !== undefined || pos !== undefined) {
     if (!Array.isArray(table) || table.some((id) => typeof id !== "string")) throw corrupt("batches", "is not a list of batch ids");
     if (!Array.isArray(seen) || seen.length !== chunk.rowCount) throw corrupt("seen", `does not hold ${chunk.rowCount} rows`);
     seen.forEach((slots, at) => {
@@ -160,10 +168,18 @@ export function decodeChunk(chunk: ChunkData): ChunkRow[] {
         slots.every((slot) => Number.isInteger(slot) && slot >= 0 && slot < table.length);
       if (!ok) throw corrupt("seen", `has an invalid or repeated batch slot at row ${at}`);
     });
+    if (!Array.isArray(pos) || pos.length !== chunk.rowCount) throw corrupt("pos", `does not hold ${chunk.rowCount} rows`);
+    pos.forEach((list, at) => {
+      const ok = Array.isArray(list) && list.length === (seen[at] as unknown[]).length && list.every((p) => Number.isInteger(p) && p >= 0);
+      if (!ok) throw corrupt("pos", `does not hold one file index per batch at row ${at}`);
+    });
   }
   return Array.from({ length: chunk.rowCount }, (_, at) => {
     const row = Object.fromEntries(ORDER_COLUMNS.map((name, i) => [name, columns[i][at]])) as unknown as ChunkRow;
-    if (seen) row.seen = (seen[at] as number[]).map((slot) => table![slot] as string);
+    if (seen) {
+      row.seen = (seen[at] as number[]).map((slot) => table![slot] as string);
+      row.pos = pos![at] as number[];
+    }
     return row;
   });
 }

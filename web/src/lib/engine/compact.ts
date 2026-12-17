@@ -3,9 +3,10 @@
 // the batches it did not cover to `fold` gives the same result as folding everything, because fold spreads each
 // `seen` list back over its batches in `order`.
 //
-// History survives: a version's introducing batch is still named, and per-batch import changes are recomputed from
-// the expanded occurrences. Lost on purpose: a repeated identical row inside one file (it counts once per batch),
-// and the per-file row order, which the fold never reads. A key repeated with different content in one file would
+// History survives: a version's introducing batch is still named, per-batch import changes are recomputed from
+// the expanded occurrences, and each row keeps its index inside every file it came from (`pos`), so the batch's rows
+// come back in file order and report line ids do not change. Lost on purpose: a repeated identical row inside one
+// file (it counts once per batch). A key repeated with different content in one file would
 // make compaction change the current line, which is why such a file is rejected at import and by `fold`.
 import { expandBatches, type FoldInput, type SnapshotRow } from "./fold.ts";
 
@@ -25,11 +26,15 @@ export function compact(input: FoldInput, covered: Iterable<string>): SnapshotRo
   const rows = new Map<string, SnapshotRow>();
   for (const batch of batches) {
     if (!cover.has(batch.id)) continue;
-    for (const row of batch.rows) {
+    for (const [index, row] of batch.rows.entries()) {
+      const at = batch.pos[index];
       const id = `${row.business_key}\0${row.h}`;
       const entry = rows.get(id);
-      if (!entry) rows.set(id, { ...row, seen: [batch.id] });
-      else if (entry.seen[entry.seen.length - 1] !== batch.id) entry.seen.push(batch.id);
+      if (!entry) rows.set(id, { ...row, seen: [batch.id], pos: [at] });
+      else if (entry.seen[entry.seen.length - 1] !== batch.id) {
+        entry.seen.push(batch.id);
+        entry.pos.push(at);
+      }
     }
   }
   return [...rows.values()];

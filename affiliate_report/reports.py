@@ -852,7 +852,7 @@ def _breakdown(df: pd.DataFrame, column: str, key: str) -> list[dict[str, object
             "commission_share": _safe_rate(int(row.actual_commission), total_commission),
             "share": _safe_rate(int(row.actual_commission), total_commission),
         }
-        for row in grouped.sort_values("actual_commission", ascending=False).itertuples(index=False)
+        for row in grouped.sort_values("actual_commission", ascending=False, kind="stable").itertuples(index=False)
     ]
 
 

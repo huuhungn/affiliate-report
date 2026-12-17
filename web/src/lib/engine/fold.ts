@@ -11,8 +11,9 @@
 //   (D1, "newest remaining file wins") means folding the remaining batches again, as if replaying their files.
 //   Hence `lines_with_undone_predecessor` is always 0.
 // - A compacted batch carries no rows (`rows` undefined): its rows live in `snapshot`, one row per distinct
-//   (key, h) with `seen` listing every original batch that carried it. The fold expands those back into
-//   occurrences ordered by each source batch's `order`, which reproduces the uncompacted fold exactly. The one
+//   (key, h) with `seen` listing every original batch that carried it and `pos` the row's index in each file. The fold
+//   expands those back into occurrences ordered by each source batch's `order` and, inside a batch, by `pos`, which
+//   reproduces the uncompacted fold exactly (the order of a batch's introduced versions gives the report line ids). The one
 //   thing a snapshot cannot keep is a duplicate key inside one file, so such a batch reports one occurrence
 //   fewer in `unchanged_lines` after compaction (the manifest Entry keeps the import-time stats).
 // - One file never carries a key twice with different content: Python rejects such a file, `assertNoCollisions` is
@@ -45,8 +46,11 @@ export interface OrderRow {
   final_received: number | null;
 }
 
-/** A compaction snapshot row: `seen` holds the original source batch ids, oldest first. Never a snapshot id. */
-export type SnapshotRow = OrderRow & { seen: string[] };
+/**
+ * A compaction snapshot row: `seen` holds the original source batch ids, oldest first (never a snapshot id), and
+ * `pos[i]` is the row's index inside the file of `seen[i]`, so the fold can put the rows of a batch back in file order.
+ */
+export type SnapshotRow = OrderRow & { seen: string[]; pos: number[] };
 
 /** Column names in payload order; the chunk codec encodes exactly these (and `seen`). */
 export const ORDER_COLUMNS = [
@@ -132,6 +136,8 @@ export interface FoldResult {
   history: Map<string, Version[]>;
   /** Per batch id, including compacted batches, oldest batch first. */
   changes: Map<string, ImportChange>;
+  /** Per batch id, oldest batch first, the versions its file introduced in file order (report line ids follow it). */
+  introduced: Map<string, Version[]>;
 }
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -154,26 +160,44 @@ export function assertNoCollisions(rows: readonly Pick<OrderRow, "business_key" 
   }
 }
 
-/** The rows each batch carries, oldest batch first; snapshot rows are spread back over their source batches. */
-export function expandBatches(input: FoldInput): { id: string; order: number; rows: readonly OrderRow[] }[] {
-  const known = new Map<string, { id: string; order: number; rows: OrderRow[] }>();
+/**
+ * The rows each batch carries in file order, oldest batch first; snapshot rows are spread back over their source
+ * batches and sorted by `pos`. `pos[i]` is the file index of `rows[i]` (a repeated identical row keeps its first index).
+ */
+export function expandBatches(input: FoldInput): { id: string; order: number; rows: readonly OrderRow[]; pos: readonly number[] }[] {
+  const known = new Map<string, { id: string; order: number; rows: OrderRow[]; pos: number[] }>();
   for (const batch of input.batches) {
     if (known.has(batch.id)) throw new Error(`duplicate batch id ${batch.id}`);
     if (!Number.isFinite(batch.order)) throw new TypeError(`batch ${batch.id} has a non-finite order`);
-    known.set(batch.id, { id: batch.id, order: batch.order, rows: batch.rows ? batch.rows.slice() : [] });
+    const rows = batch.rows ? batch.rows.slice() : [];
+    known.set(batch.id, { id: batch.id, order: batch.order, rows, pos: rows.map((_, at) => at) });
   }
   const compacted = new Set(input.batches.filter((batch) => !batch.rows).map((batch) => batch.id));
-  for (const { seen, ...row } of input.snapshot ?? []) {
+  for (const { seen, pos, ...row } of input.snapshot ?? []) {
     if (new Set(seen).size !== seen.length) throw new Error(`snapshot row ${row.business_key} lists a batch twice`);
-    for (const id of seen) {
+    if (!Array.isArray(pos) || pos.length !== seen.length || pos.some((at) => !Number.isInteger(at) || at < 0)) {
+      throw new Error(`snapshot row ${row.business_key} needs one file position per batch`);
+    }
+    seen.forEach((id, at) => {
       const target = known.get(id);
       if (!target) throw new Error(`snapshot row names unknown batch ${id}`);
       if (!compacted.has(id)) throw new Error(`batch ${id} has rows and is also named by a snapshot`);
       target.rows.push(row);
-    }
+      target.pos.push(pos[at]);
+    });
   }
   const batches = [...known.values()].sort(byOrder);
   for (const batch of batches) {
+    if (compacted.has(batch.id)) {
+      const order = batch.pos.map((_, at) => at).sort((a, b) => batch.pos[a] - batch.pos[b]);
+      for (let at = 1; at < order.length; at++) {
+        if (batch.pos[order[at]] === batch.pos[order[at - 1]]) throw new Error(`batch ${batch.id}: two snapshot rows share file position ${batch.pos[order[at]]}`);
+      }
+      const rows = order.map((at) => batch.rows[at]);
+      const pos = order.map((at) => batch.pos[at]);
+      batch.rows = rows;
+      batch.pos = pos;
+    }
     try {
       assertNoCollisions(batch.rows);
     } catch (error) {
@@ -274,5 +298,5 @@ export function fold(input: FoldInput): FoldResult {
   }
   const changes = new Map<string, ImportChange>();
   for (const [id, introduced] of introducedBy) changes.set(id, importChange(introduced, history, unchangedBy.get(id)!));
-  return { current, history, changes };
+  return { current, history, changes, introduced: introducedBy };
 }

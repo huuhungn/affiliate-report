@@ -105,11 +105,11 @@ test("a batch with no rows is fine and a corrupt input is refused", () => {
   assert.deepStrictEqual(fold({ batches: [] }).current, []);
   assert.equal(fold({ batches: [batch("b1", 1, [])] }).changes.get("b1").inserted.lines, 0);
   assert.throws(() => fold({ batches: [batch("b1", 1, []), batch("b1", 2, [])] }), /duplicate batch id b1/);
-  const snapshot = [{ ...row(K, "A"), seen: ["nope"] }];
+  const snapshot = [{ ...row(K, "A"), seen: ["nope"], pos: [0] }];
   assert.throws(() => fold({ batches: [{ id: "b1", order: 1 }], snapshot }), /unknown batch nope/);
-  assert.throws(() => fold({ batches: [batch("b1", 1, [[K, "A"]])], snapshot: [{ ...row(K, "A"), seen: ["b1"] }] }), /has rows and is also named/);
+  assert.throws(() => fold({ batches: [batch("b1", 1, [[K, "A"]])], snapshot: [{ ...row(K, "A"), seen: ["b1"], pos: [0] }] }), /has rows and is also named/);
   assert.throws(() => toOrderRow({ _row_number: 2, _rejected: { row_number: 2, reason: "x" } }), TypeError);
-  assert.deepStrictEqual(expandBatches({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"] }] })[0].rows, [row(K, "A")]);
+  assert.deepStrictEqual(expandBatches({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"], pos: [0] }] })[0].rows, [row(K, "A")]);
 });
 
 test("a key twice in one file with different content is a collision, as in db.py import_rows", () => {
@@ -125,7 +125,7 @@ test("a key twice in one file with different content is a collision, as in db.py
   assert.throws(() => fold({ batches: [batch("b1", 1, [[K, "A"], [K, "B"]])] }), /^ValueError: batch b1: File có 1 business key/);
   // A snapshot can name one batch for two contents of a key: the same collision after expansion.
   assert.throws(
-    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"] }, { ...row(K, "B"), seen: ["b1"] }] }),
+    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"], pos: [0] }, { ...row(K, "B"), seen: ["b1"], pos: [1] }] }),
     /batch b1: File có 1 business key/,
   );
 });
@@ -135,7 +135,7 @@ test("a batch with a non-finite order, or a snapshot row naming a batch twice, i
     assert.throws(() => fold({ batches: [{ id: "b1", order, rows: [] }] }), /non-finite order/);
   }
   assert.throws(
-    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1", "b1"] }] }),
+    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1", "b1"], pos: [0, 1] }] }),
     /lists a batch twice/,
   );
 });

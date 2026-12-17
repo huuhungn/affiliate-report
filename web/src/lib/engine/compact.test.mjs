@@ -21,7 +21,11 @@ function compacted(input, covered) {
 /** compacted fold equals the uncompacted one, down to every version and import change. */
 function assertSame(full, input, label) {
   assert.deepStrictEqual(plain(fold(input)), plain(fold(full)), label);
+  assert.deepStrictEqual(introducedOf(fold(input)), introducedOf(fold(full)), `${label}: introduced order`);
 }
+
+/** Per batch, the versions its file introduced in order: the report line ids follow this. */
+const introducedOf = (result) => [...result.introduced].map(([id, list]) => [id, list.map((v) => `${v.row.business_key}@v${v.version}`)]);
 
 /** A snapshot lists original batches only, oldest first, each at most once per row. */
 function assertSeen(snapshot, originals, orders) {
@@ -190,4 +194,29 @@ test("a snapshot that cannot be compacted again is refused", () => {
   assert.throws(() => compact(full, ["b9"]), /unknown batch b9/);
   assert.deepStrictEqual(compact(full, []), []);
   assert.equal(compact(s1, ["b1", "b2", "b3"]).length, 2);
+});
+
+test("the file order of a batch's new versions survives compaction, so report line ids do not move", () => {
+  const X = key(9);
+  const full = {
+    batches: [
+      batch("b1", 1, [[key(1), 0]]),
+      batch("b2", 2, [[key(1), 3]]),
+      // X is new in b3 and sits before K, whose content goes back to the one of b1 (the snapshot row of b1).
+      batch("b3", 3, [[X, 1], [key(1), 0], [key(2), 2]]),
+    ],
+  };
+  const expected = introducedOf(fold(full));
+  assert.deepStrictEqual(expected[2], ["b3", [`${X}@v1`, `${key(1)}@v3`, `${key(2)}@v1`]]);
+  const input = compacted(full, ["b1", "b2", "b3"]);
+  assert.deepStrictEqual(introducedOf(fold(input)), expected);
+  // Through the chunk codec, and again after a second compaction that adds a later batch.
+  const stored = { ...input, snapshot: encodeChunks(input.snapshot).flatMap(decodeChunk) };
+  assert.deepStrictEqual(introducedOf(fold(stored)), expected);
+  const later = { batches: [...full.batches, batch("b4", 4, [[X, 5], [key(1), 3]])] };
+  const again = compacted({ batches: [...stored.batches, later.batches[3]], snapshot: stored.snapshot }, ["b1", "b2", "b3"]);
+  assert.deepStrictEqual(introducedOf(fold(again)), introducedOf(fold(later)));
+  // A snapshot that gives two rows of one batch the same file position is corrupt.
+  const clash = input.snapshot.map((row) => ({ ...row, pos: row.pos.map(() => 0) }));
+  assert.throws(() => fold({ batches: input.batches, snapshot: clash }), /share file position/);
 });
