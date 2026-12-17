@@ -1,3 +1,4 @@
+import { CLOUD_ONLY_MESSAGE, isCloud } from "./data-source.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -600,6 +601,34 @@ export class ApiError extends Error {
   }
 }
 
+
+type CloudApi = typeof import("./cloud/api");
+
+// CloudError and ReportError carry the status and the Vietnamese text the legacy API sent in `detail`.
+function cloudFailure(error: unknown) {
+  const failure = error as { name?: string; status?: unknown; message?: string };
+  if (error instanceof Error && typeof failure.status === "number" && (failure.name === "CloudError" || failure.name === "ReportError")) {
+    return new ApiError(failure.message || httpFallbackMessage(failure.status), failure.status);
+  }
+  return error;
+}
+
+/** Runs a read or write on the user's Firestore data (data-source.ts), loading the cloud code only when cloud mode is on. */
+async function viaCloud<T>(run: (cloud: CloudApi) => Promise<T>): Promise<T> {
+  try {
+    return await run(await import("./cloud/api"));
+  } catch (error) {
+    throw cloudFailure(error);
+  }
+}
+
+const refuseInCloud = () => Promise.reject(new ApiError(CLOUD_ONLY_MESSAGE, 409));
+
+/** Where a signed-out user goes to sign in. */
+export function loginUrl() {
+  return isCloud() ? "/login/" : `${apiUrl()}/auth/login`;
+}
+
 export type ListResponse<T> = {
   items: T[];
   count: number;
@@ -832,10 +861,16 @@ function reportQuery(filters: ReportFilters & OrderIdFilters & { search?: string
 }
 
 export async function loadCurrentUser() {
+  if (isCloud()) {
+    // The signed-in cloud user decides who you are; the desktop server on this machine only adds the exit button's token.
+    const [user, local] = await Promise.all([viaCloud((cloud) => cloud.loadCurrentUser()), request<CurrentUser>("/auth/me").catch(() => null)]);
+    return { ...user, desktop_app: local?.desktop_app, desktop_control_token: local?.desktop_control_token ?? null } satisfies CurrentUser;
+  }
   return request<CurrentUser>("/auth/me");
 }
 
 export async function logout() {
+  if (isCloud()) return viaCloud((cloud) => cloud.logout());
   return request<Record<string, unknown>>("/auth/logout", { method: "POST" });
 }
 
@@ -846,15 +881,36 @@ export async function exitApplication(controlToken: string) {
   });
 }
 
+const CLOUD_OFF = { available: false, reason: "Chế độ đám mây: dữ liệu nằm trên máy chủ Firebase, không dùng được thao tác này trên máy." };
+
+// What the desktop server would say if it cannot be reached; the cloud only needs it for the update and platform facts.
+const OFFLINE_META: MetaResponse = {
+  accounts: [],
+  statuses: ["settled", "ineligible", "pending", "unknown"],
+  max_upload_mb: 20,
+  capabilities: { database_backend: "firestore", auth_mode: "oidc", data_admin: CLOUD_OFF, update_check: CLOUD_OFF, update_install: CLOUD_OFF },
+  identity_policy: { mode: "oidc", oidc_allowlist_enforced: true, enforcement: "login_and_active_sessions" },
+};
+
 export async function loadMeta() {
+  if (isCloud()) {
+    const [local, cloud] = await Promise.all([request<MetaResponse>("/api/v1/meta").catch(() => OFFLINE_META), viaCloud((c) => c.loadMeta())]);
+    return {
+      ...local,
+      ...cloud,
+      capabilities: { ...local.capabilities, database_backend: "firestore", data_admin: CLOUD_OFF, sync: { available: false, reason: CLOUD_ONLY_MESSAGE } },
+    } satisfies MetaResponse;
+  }
   return request<MetaResponse>("/api/v1/meta");
 }
 
 export async function loadUiPreferences() {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadUiPreferences());
   return request<UiPreferences>("/api/v1/ui/preferences");
 }
 
 export async function saveUiPreferences(changes: Partial<Pick<UiPreferences, "theme" | "sidebar_collapsed" | "dashboard_layout">>) {
+  if (isCloud()) return viaCloud((cloud) => cloud.saveUiPreferences(changes));
   return request<UiPreferences>("/api/v1/ui/preferences", {
     method: "PATCH",
     body: JSON.stringify(changes),
@@ -862,10 +918,12 @@ export async function saveUiPreferences(changes: Partial<Pick<UiPreferences, "th
 }
 
 export async function loadSavedViews(route: SavedViewRoute) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadSavedViews(route));
   return request<ListResponse<SavedReportView>>(`/api/v1/ui/saved-views?route=${encodeURIComponent(route)}`);
 }
 
 export async function createSavedView(changes: { route: SavedViewRoute; name: string; filters: Record<string, unknown>; is_default?: boolean }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.createSavedView(changes));
   return request<SavedReportView>("/api/v1/ui/saved-views", {
     method: "POST",
     body: JSON.stringify(changes),
@@ -873,6 +931,7 @@ export async function createSavedView(changes: { route: SavedViewRoute; name: st
 }
 
 export async function updateSavedView(viewId: number, changes: { name?: string; filters?: Record<string, unknown>; is_default?: boolean }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.updateSavedView(viewId, changes));
   return request<SavedReportView>(`/api/v1/ui/saved-views/${viewId}`, {
     method: "PATCH",
     body: JSON.stringify(changes),
@@ -880,14 +939,17 @@ export async function updateSavedView(viewId: number, changes: { name?: string; 
 }
 
 export async function deleteSavedView(viewId: number) {
+  if (isCloud()) return viaCloud((cloud) => cloud.deleteSavedView(viewId));
   return request<{ deleted: boolean }>(`/api/v1/ui/saved-views/${viewId}`, { method: "DELETE" });
 }
 
 export async function loadAccounts() {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadAccounts());
   return request<AccountsResponse>("/api/v1/accounts");
 }
 
 export async function createAccount(changes: { code: string; display_name: string; display_order?: number | null }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.createAccount(changes));
   return request<AccountItem>("/api/v1/accounts", {
     method: "POST",
     body: JSON.stringify(changes),
@@ -895,6 +957,7 @@ export async function createAccount(changes: { code: string; display_name: strin
 }
 
 export async function updateAccount(code: string, changes: { display_name?: string; display_order?: number | null; active?: boolean }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.updateAccount(code, changes));
   return request<AccountItem>(`/api/v1/accounts/${encodeURIComponent(code)}`, {
     method: "PATCH",
     body: JSON.stringify(changes),
@@ -902,10 +965,12 @@ export async function updateAccount(code: string, changes: { display_name?: stri
 }
 
 export async function previewDeleteAccount(code: string) {
+  if (isCloud()) return viaCloud((cloud) => cloud.previewDeleteAccount(code));
   return request<AccountDeletePreview>(`/api/v1/accounts/${encodeURIComponent(code)}/delete-preview`);
 }
 
 export async function deleteAccount(code: string, confirmation: string) {
+  if (isCloud()) return viaCloud((cloud) => cloud.deleteAccount(code));
   return request<AccountDeleteResponse>(`/api/v1/accounts/${encodeURIComponent(code)}`, {
     method: "DELETE",
     body: JSON.stringify({ confirmation }),
@@ -913,11 +978,13 @@ export async function deleteAccount(code: string, confirmation: string) {
 }
 
 export async function loadDashboard(filters: ReportFilters) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadDashboard(filters));
   const overview = await request<ListResponse<OverviewRow> & { data_range: DataRange | null }>(`/api/v1/overview${reportQuery(filters)}`);
   return { overview: overview.items, dataRange: overview.data_range };
 }
 
 export async function loadAnalytics(filters: ReportFilters) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadAnalytics(filters));
   return request<AnalyticsResponse>(`/api/v1/analytics${reportQuery(filters)}`);
 }
 
@@ -931,6 +998,7 @@ export type OrderHoursResponse = {
 };
 
 export async function loadOrderHours(filters: ReportFilters) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderHours(filters));
   return request<OrderHoursResponse>(`/api/v1/analytics/order-hours${reportQuery(filters)}`);
 }
 
@@ -943,19 +1011,24 @@ export type OrderTotals = {
 };
 
 export async function loadOrders(filters: ReportFilters & OrderIdFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadOrders(filters));
   return request<PageResponse<OrderRow> & { data_range: DataRange | null; totals: OrderTotals }>(`/api/v1/orders${reportQuery(filters)}`);
 }
 
 // Distinct order ids of the filter, newest first; `ids` stops at `limit` while `total` counts them all.
 export async function loadOrderIds(filters: ReportFilters & OrderIdFilters & { search?: string }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderIds(filters));
   return request<{ ids: string[]; total: number; limit: number }>(`/api/v1/orders/ids${reportQuery(filters)}`);
 }
 
+// shortcut: the Excel exports are built by the desktop server from its own database, so cloud mode has none yet ("#" keeps the link inert).
 export function ordersExportUrl(filters: ReportFilters & OrderIdFilters & { search?: string }) {
+  if (isCloud()) return "#";
   return `${apiUrl()}/api/v1/orders/export.xlsx${reportQuery(filters)}`;
 }
 
 export function dailyReportExportUrl(filters: ReportFilters) {
+  if (isCloud()) return "#";
   return `${apiUrl()}/api/v1/reports/daily.xlsx${queryString({
     account: filters.accounts,
     status: filters.statuses,
@@ -969,14 +1042,17 @@ export function visibleRejectedRows(rows: RejectedRow[] = []) {
 }
 
 export async function loadMonthlyKpi(filters: ReportFilters) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadMonthlyKpi(filters));
   return request<ListResponse<MonthlyKpiRow>>(`/api/v1/monthly-kpi${reportQuery(filters)}`);
 }
 
 export async function loadTargets(month: string, accounts?: string[]) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadTargets(month, accounts));
   return request<ListResponse<TargetRow>>(`/api/v1/targets${queryString({ month, account: accounts })}`);
 }
 
 export async function saveTarget(account: string, month: string, targetCommission: number) {
+  if (isCloud()) return viaCloud((cloud) => cloud.saveTarget(account, month, targetCommission));
   return request<TargetRow>(`/api/v1/targets/${encodeURIComponent(account)}/${month}`, {
     method: "PUT",
     body: JSON.stringify({ daily_target_commission: targetCommission }),
@@ -991,27 +1067,33 @@ export type CopyTargetsResponse = {
 };
 
 export async function copyPreviousTargets(month: string) {
+  if (isCloud()) return viaCloud((cloud) => cloud.copyPreviousTargets(month));
   return request<CopyTargetsResponse>(`/api/v1/targets/${month}/copy-previous`, { method: "POST" });
 }
 
 export async function loadSamples() {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadSamples());
   return request<ListResponse<SampleTask>>("/api/v1/samples");
 }
 
 export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.createSamples(input));
   return request<ListResponse<SampleTask>>("/api/v1/samples", { method: "POST", body: JSON.stringify(input) });
 }
 
 /** "" clears video_url or note; leaving a key out keeps it. */
 export async function updateSample(id: number, changes: Partial<Pick<SampleTask, "account" | "product_name" | "deadline_at" | "status" | "extended">> & { posted_at?: string; video_url?: string; note?: string }) {
+  if (isCloud()) return viaCloud((cloud) => cloud.updateSample(id, changes));
   return request<SampleTask>(`/api/v1/samples/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
 }
 
 export async function deleteSample(id: number) {
+  if (isCloud()) return viaCloud((cloud) => cloud.deleteSample(id));
   return request<{ deleted: boolean }>(`/api/v1/samples/${id}`, { method: "DELETE" });
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadImportHistory(limit, accounts));
   return request<ListResponse<ImportHistoryRow> & { limit: number }>(`/api/v1/imports${queryString({ limit, account: accounts })}`);
 }
 
@@ -1042,10 +1124,12 @@ export type PairingStatus = {
 };
 
 export async function loadPairingStatus() {
+  if (isCloud()) return { enabled: false, message: CLOUD_ONLY_MESSAGE } satisfies PairingStatus;
   return request<PairingStatus>("/api/v1/pairing");
 }
 
 export async function startPairing(account: string, mode: PairingMode = "lan") {
+  if (isCloud()) return refuseInCloud();
   const body = new FormData();
   body.append("account", account);
   body.append("mode", mode);
@@ -1053,10 +1137,12 @@ export async function startPairing(account: string, mode: PairingMode = "lan") {
 }
 
 export async function stopPairing() {
+  if (isCloud()) return refuseInCloud();
   return request<PairingStatus>("/api/v1/pairing", { method: "DELETE" });
 }
 
 export async function previewUndoImport(batchId: number) {
+  if (isCloud()) return viaCloud((cloud) => cloud.previewUndoImport(batchId));
   return request<UndoImportPreview>(`/api/v1/imports/${batchId}/undo-preview`);
 }
 
@@ -1084,10 +1170,12 @@ export type ImportChanges = {
 };
 
 export async function loadImportChanges(batchId: number) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadImportChanges(batchId));
   return request<ImportChanges>(`/api/v1/imports/${batchId}/changes`);
 }
 
 export async function undoImport(batchId: number, confirmation: string, identity: string) {
+  if (isCloud()) return viaCloud((cloud) => cloud.undoImport(batchId, confirmation, identity));
   return request<UndoImportResult>(`/api/v1/imports/${batchId}`, {
     method: "DELETE",
     body: JSON.stringify({ confirmation, identity }),
@@ -1095,6 +1183,7 @@ export async function undoImport(batchId: number, confirmation: string, identity
 }
 
 export async function loadOrderVersions(businessKey: string) {
+  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderVersions(businessKey));
   return request<ListResponse<OrderVersionRow>>(`/api/v1/orders/${encodeURIComponent(businessKey)}/versions`);
 }
 
@@ -1164,6 +1253,7 @@ export async function loadSyncStatus() {
 }
 
 export async function exportSyncPackage(passphrase: string) {
+  if (isCloud()) return refuseInCloud();
   return requestBlob("/api/v1/sync/export", {
     method: "POST",
     body: JSON.stringify({ passphrase }),
@@ -1171,6 +1261,7 @@ export async function exportSyncPackage(passphrase: string) {
 }
 
 export async function prepareSyncPackageExport(passphrase: string) {
+  if (isCloud()) return refuseInCloud();
   return request<SyncExportPrepareResponse>("/api/v1/sync/export/prepare", {
     method: "POST",
     body: JSON.stringify({ passphrase }),
@@ -1178,6 +1269,7 @@ export async function prepareSyncPackageExport(passphrase: string) {
 }
 
 export async function previewSyncPackage(file: File, passphrase: string) {
+  if (isCloud()) return refuseInCloud();
   const body = new FormData();
   body.set("package", file);
   body.set("passphrase", passphrase);
@@ -1230,6 +1322,7 @@ export async function importSyncPackage(
   conflictResolutions: Record<string, SyncConflictResolution>,
   confirmation = "DONG BO",
 ) {
+  if (isCloud()) return refuseInCloud();
   const payload = await request<SyncImportResponse & {
     duplicate?: boolean;
     applied?: SyncCounts;
@@ -1279,6 +1372,7 @@ export async function updateUser(userId: number, changes: UserPatch) {
 }
 
 export async function uploadExport(account: string, file: File) {
+  if (isCloud()) return viaCloud((cloud) => cloud.uploadExport(account, file));
   const body = new FormData();
   body.set("account", account);
   body.set("file", file);

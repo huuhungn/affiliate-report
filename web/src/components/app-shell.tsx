@@ -5,12 +5,13 @@ import { Dialog } from "radix-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
-import { apiUrl, CurrentUser, exitApplication, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
+import { CloudNotices } from "@/components/cloud-notices";
 import { useUrlFilters } from "@/components/filters";
 import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
@@ -222,7 +223,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     try {
       await logout();
     } finally {
-      window.location.href = `${apiUrl()}/auth/login`;
+      window.location.href = loginUrl();
     }
   }
 
@@ -300,7 +301,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               </button>
             </>
           ) : null}
-          <div className="workspace-content">{children}</div>
+          <div className="workspace-content"><CloudNotices />{children}</div>
         </div>
       </main>
 
@@ -390,7 +391,7 @@ export function SignInCard({ message }: { message: string }) {
         <div className="brand-badge">AFF</div>
         <h1>Affiliate Report</h1>
         <p>Phiên đăng nhập đã hết hạn hoặc chưa xác thực.</p>
-        <a className="button-link" href={`${apiUrl()}/auth/login`}><LogIn size={17} aria-hidden="true" />Đăng nhập</a>
+        <a className="button-link" href={loginUrl()}><LogIn size={17} aria-hidden="true" />Đăng nhập</a>
         <p className="hint">{message}</p>
       </section>
     </main>

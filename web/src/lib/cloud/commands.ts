@@ -1,0 +1,396 @@
+// Writes of everything except imports: accounts, targets, preferences, saved views and samples. Settings are one
+// document edited field by field (`setMergedFields`), samples one document each with last-writer-wins on `clientUpdatedAt`.
+import { Timestamp, deleteField, getDocFromServer, serverTimestamp, waitForPendingWrites } from "firebase/firestore";
+import type { AccountDeleteResponse, AccountDeletePreview, AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
+import type { SampleTask } from "../samples.ts";
+import { accountPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
+import { addNotice } from "./notices.ts";
+import { countDoc } from "./meter.ts";
+import { judge, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
+import {
+  CloudError,
+  MAX_NAMES_PER_REQUEST,
+  applyFields,
+  cleanName,
+  cleanText,
+  parseWithOffset,
+  sampleUpdate,
+  toSampleTask,
+  type SampleChanges,
+  type SampleDoc,
+} from "./sample-model.ts";
+import {
+  MAX_VIEWS,
+  accountItem,
+  checkMonth,
+  checkTarget,
+  cleanDisplayName,
+  nextOrder,
+  normalizeCode,
+  preferences,
+  previousMonth,
+  routeViews,
+  sanitizeViewFilters,
+  targetRows,
+  validateLayout,
+  viewItem,
+  type SettingsDoc,
+  type StoredView,
+} from "./settings-model.ts";
+import { SCHEMA } from "./entries.ts";
+import { newSampleId } from "./ids.ts";
+import type { CloudStore } from "./store.ts";
+import { createBatch, setMergedFields, updateFields, type Segments } from "./write.ts";
+
+/** How long an online write may take to be acknowledged before the call returns and the SDK keeps retrying it. */
+export const ACK_WAIT_MS = 6000;
+
+const sub = (path: Path, ...more: string[]): Segments => [...path, ...more] as unknown as Segments;
+const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
+
+function mapWriteError(error: unknown): CloudError {
+  const code = (error as { code?: string })?.code;
+  if (code === "permission-denied") return new CloudError("Máy chủ từ chối thay đổi này. Có thể dữ liệu đã được sửa muộn hơn ở thiết bị khác hoặc email chưa được cấp quyền.", 403);
+  if (code === "resource-exhausted") return new CloudError("Đã dùng hết hạn mức ghi miễn phí trong ngày. Hạn mức làm mới lúc 15:00 giờ Việt Nam.", 429);
+  if (code === "unavailable" || code === "deadline-exceeded") return new CloudError("Không kết nối được tới máy chủ. Thay đổi được giữ lại và sẽ gửi khi có mạng.", 503);
+  return error instanceof CloudError ? error : new CloudError((error as Error)?.message || "Không lưu được thay đổi.", 500);
+}
+
+/**
+ * Waits for the server to take a write while online, so a refusal reaches the caller. Offline (or past ACK_WAIT_MS) it
+ * returns at once, the SDK keeps the write queued, and a later refusal is `onLateFailure`'s to report.
+ */
+async function acknowledged(write: Promise<void>, onLateFailure: (error: CloudError) => void): Promise<void> {
+  const mapped = write.catch((error) => {
+    throw mapWriteError(error);
+  });
+  if (!online()) {
+    mapped.catch(onLateFailure);
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), ACK_WAIT_MS);
+  });
+  try {
+    if ((await Promise.race([mapped.then(() => "done" as const), timeout])) === "late") mapped.catch(onLateFailure);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Builds `{a: {b: v}}` out of field paths and values, for `setMergedFields`. */
+function nest(writes: readonly (readonly [Path, unknown])[]): Record<string, unknown> {
+  const root: Record<string, unknown> = {};
+  for (const [path, value] of writes) {
+    let at = root;
+    path.slice(0, -1).forEach((segment) => {
+      at = (at[segment] ??= {}) as Record<string, unknown>;
+    });
+    at[path[path.length - 1]] = value;
+  }
+  return root;
+}
+
+async function editSettings(store: CloudStore, writes: readonly (readonly [Path, unknown])[]) {
+  const all = [...writes, [["schema"], SCHEMA] as const];
+  await acknowledged(setMergedFields(store.refs.settings, nest(all), all.map(([path]) => path as Segments)), (error) => addNotice({ id: "settings", tone: "danger", text: error.message }));
+}
+
+// ---- accounts ------------------------------------------------------------------------------------
+
+export async function createAccount(store: CloudStore, changes: { code: string; display_name: string; display_order?: number | null }): Promise<AccountItem> {
+  const settings = await store.settings();
+  const code = normalizeCode(changes.code);
+  if (settings.accounts?.[code]) throw new CloudError("Account đã tồn tại.", 409);
+  const account = {
+    displayName: cleanDisplayName(changes.display_name, code),
+    displayOrder: changes.display_order == null ? nextOrder(settings.accounts ?? {}) : Math.trunc(changes.display_order),
+    active: true,
+    createdAt: Date.now(),
+  };
+  await editSettings(store, [[accountPath(code), account]]);
+  return accountItem(code, account);
+}
+
+export async function updateAccount(store: CloudStore, rawCode: string, changes: { display_name?: string; display_order?: number | null; active?: boolean }): Promise<AccountItem> {
+  const settings = await store.settings();
+  const code = normalizeCode(rawCode);
+  const current = settings.accounts?.[code];
+  if (!current) throw new CloudError("Không tìm thấy account.", 404);
+  const next = { ...current };
+  const writes: [Path, unknown][] = [];
+  if (changes.display_name != null) writes.push([sub(accountPath(code), "displayName"), (next.displayName = cleanDisplayName(changes.display_name, code))]);
+  if (changes.active != null) writes.push([sub(accountPath(code), "active"), (next.active = Boolean(changes.active))]);
+  if (changes.display_order != null) writes.push([sub(accountPath(code), "displayOrder"), (next.displayOrder = Math.trunc(changes.display_order))]);
+  if (writes.length) await editSettings(store, writes);
+  return accountItem(code, next);
+}
+
+/** The cloud only archives: deleting an account's data is a separate "delete my data" action. */
+export async function previewDeleteAccount(store: CloudStore, rawCode: string): Promise<AccountDeletePreview> {
+  const settings = await store.settings();
+  const code = normalizeCode(rawCode);
+  const loaded = await store.loaded();
+  const dependency_counts = {
+    import_batches: loaded.model.batches.filter((b) => b.account === code).length,
+    monthly_targets: Object.keys(settings.targets?.[code] ?? {}).length,
+    sample_tasks: (await store.samples()).filter((s) => s.account === code).length,
+  };
+  return { code, exists: Boolean(settings.accounts?.[code]), dependency_counts, can_hard_delete: false, postgres_action: "archive", action: "archive" };
+}
+
+export async function deleteAccount(store: CloudStore, rawCode: string): Promise<AccountDeleteResponse> {
+  const code = normalizeCode(rawCode);
+  const { dependency_counts } = await previewDeleteAccount(store, code);
+  const account = await updateAccount(store, code, { active: false });
+  return { code, archived: true, hard_deleted: false, account, dependency_counts };
+}
+
+// ---- targets -------------------------------------------------------------------------------------
+
+export async function saveTarget(store: CloudStore, rawAccount: string, month: string, value: number): Promise<TargetRow> {
+  const settings = await store.settings();
+  const account = rawAccount.trim().toUpperCase();
+  if (!settings.accounts?.[account]) throw new CloudError("Account access denied", 403);
+  checkMonth(month);
+  checkTarget(value);
+  await editSettings(store, [[targetPath(account, month), { value, at: Date.now() }]]);
+  return { account, month, daily_target_commission: value };
+}
+
+export async function copyPreviousTargets(store: CloudStore, month: string) {
+  const settings = await store.settings();
+  checkMonth(month);
+  const from = previousMonth(month);
+  const targets = settings.targets ?? {};
+  const source = Object.keys(targets).filter((account) => account !== "ALL" && settings.accounts?.[account] && targets[account][from]).sort();
+  const kept = source.filter((account) => targets[account][month]);
+  const copied = source.filter((account) => !targets[account][month]);
+  if (copied.length) await editSettings(store, copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const));
+  return { month, from_month: from, copied: copied.map((account) => ({ account, daily_target_commission: Math.trunc(targets[account][from].value) })), kept };
+}
+
+export const listTargets = async (store: CloudStore, month: string, accounts?: string[]) => {
+  const items = targetRows(await store.settings(), month, accounts);
+  return { items, count: items.length };
+};
+
+// ---- preferences and saved views -----------------------------------------------------------------
+
+export async function savePreferences(store: CloudStore, changes: Partial<Pick<UiPreferences, "theme" | "sidebar_collapsed" | "dashboard_layout">>): Promise<UiPreferences> {
+  const settings = await store.settings();
+  const writes: [Path, unknown][] = [];
+  const merged: Record<string, unknown> = { ...settings.prefs };
+  if (changes.theme !== undefined) {
+    if (!["system", "light", "dark"].includes(changes.theme)) throw new CloudError("theme phải là system, light hoặc dark.");
+    merged.theme = changes.theme;
+  }
+  if (changes.sidebar_collapsed !== undefined) merged.sidebar_collapsed = Boolean(changes.sidebar_collapsed);
+  if (changes.dashboard_layout !== undefined) merged.dashboard_layout = validateLayout(changes.dashboard_layout);
+  for (const name of ["theme", "sidebar_collapsed", "dashboard_layout"]) if (name in changes) writes.push([prefPath(name), merged[name]]);
+  if (writes.length) {
+    merged.updated_at = new Date().toISOString().slice(0, 19) + "Z";
+    writes.push([prefPath("updated_at"), merged.updated_at]);
+    await editSettings(store, writes);
+  }
+  return preferences({ ...settings, prefs: merged });
+}
+
+export const loadPreferences = async (store: CloudStore) => preferences(await store.settings());
+
+export async function loadViews(store: CloudStore, route: SavedViewRoute) {
+  const items = routeViews(await store.settings(), route);
+  return { items, count: items.length };
+}
+
+const duplicateName = (settings: SettingsDoc, route: SavedViewRoute, name: string, except?: string) =>
+  Object.entries(settings.views ?? {}).some(([id, view]) => id !== except && view.route === route && view.name === name);
+
+/** Makes `id` the route's only default: every other default of the route is cleared in the same write. */
+const clearDefaults = (settings: SettingsDoc, route: SavedViewRoute, except: string): [Path, unknown][] =>
+  Object.entries(settings.views ?? {})
+    .filter(([id, view]) => id !== except && view.route === route && view.isDefault)
+    .map(([id]) => [sub(viewPath(id), "isDefault"), false]);
+
+export async function createView(store: CloudStore, changes: { route: SavedViewRoute; name: string; filters: Record<string, unknown>; is_default?: boolean }): Promise<SavedReportView> {
+  const settings = await store.settings();
+  const name = (changes.name ?? "").trim();
+  if (!name) throw new CloudError("Tên chế độ xem là bắt buộc.");
+  if (!["dashboard", "analytics", "orders"].includes(changes.route)) throw new CloudError("route không hợp lệ.");
+  const filters = sanitizeViewFilters(changes.route, changes.filters ?? {}, true);
+  if (duplicateName(settings, changes.route, name)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
+  if (Object.keys(settings.views ?? {}).length >= MAX_VIEWS) throw new CloudError(`Chỉ lưu được tối đa ${MAX_VIEWS} chế độ xem.`, 409);
+  let id = String(1 + Math.floor(Math.random() * 2_000_000_000));
+  while (settings.views?.[id]) id = String(1 + Math.floor(Math.random() * 2_000_000_000));
+  const now = Date.now();
+  const view: StoredView = { route: changes.route, name, filters, isDefault: Boolean(changes.is_default), createdAt: now, updatedAt: now };
+  await editSettings(store, [[viewPath(id), view], ...(view.isDefault ? clearDefaults(settings, changes.route, id) : [])]);
+  return viewItem(id, view);
+}
+
+export async function updateView(store: CloudStore, viewId: number, changes: { name?: string; filters?: Record<string, unknown>; is_default?: boolean }): Promise<SavedReportView> {
+  const settings = await store.settings();
+  const id = String(viewId);
+  const current = settings.views?.[id];
+  if (!current) throw new CloudError("Không tìm thấy chế độ xem.", 404);
+  const next: StoredView = { ...current, updatedAt: Date.now() };
+  if (changes.name !== undefined) {
+    next.name = changes.name.trim();
+    if (!next.name) throw new CloudError("Tên chế độ xem là bắt buộc.");
+    if (duplicateName(settings, current.route, next.name, id)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
+  }
+  if (changes.filters !== undefined) next.filters = sanitizeViewFilters(current.route, changes.filters, true);
+  if (changes.is_default !== undefined) next.isDefault = Boolean(changes.is_default);
+  await editSettings(store, [[viewPath(id), next], ...(next.isDefault ? clearDefaults(settings, current.route, id) : [])]);
+  return viewItem(id, next);
+}
+
+export async function deleteView(store: CloudStore, viewId: number) {
+  const settings = await store.settings();
+  const id = String(viewId);
+  if (!settings.views?.[id]) throw new CloudError("Không tìm thấy chế độ xem.", 404);
+  await acknowledged(updateFields(store.refs.settings, [[viewPath(id), deleteField()]]), (error) => addNotice({ id: "settings", tone: "danger", text: error.message }));
+  return { deleted: true };
+}
+
+// ---- samples -------------------------------------------------------------------------------------
+
+const sampleNotice = (store: CloudStore, id: string, reason: string) =>
+  addNotice({ id: `sample:${id}`, tone: "danger", text: `Mẫu không được lưu: ${reason}`, onDismiss: () => store.outbox.dismiss(id) });
+
+/** Turns outbox fields (dates in ms) into document values. */
+const stored = (name: string, value: unknown) => (["deadlineAt", "postedAt", "createdAt"].includes(name) && typeof value === "number" ? Timestamp.fromMillis(value) : value);
+
+/** The numeric ids the legacy pages use for samples, handed out in order of first sight (stable for the session). */
+export class SampleIds {
+  private readonly byUuid = new Map<string, number>();
+  private readonly byNumber = new Map<number, string>();
+
+  numberOf(uuid: string): number {
+    let id = this.byUuid.get(uuid);
+    if (id === undefined) {
+      id = this.byUuid.size + 1;
+      this.byUuid.set(uuid, id);
+      this.byNumber.set(id, uuid);
+    }
+    return id;
+  }
+
+  uuidOf(id: number): string | undefined {
+    return this.byNumber.get(id);
+  }
+}
+
+/** Sends the fields of one sample write and keeps the outbox and the notices in step with what the server answers. */
+async function writeSample(store: CloudStore, id: string, fields: SampleFields, clientUpdatedAt: number, create: boolean): Promise<void> {
+  const rejected = (error: CloudError) => {
+    store.outbox.reject(id, error.message);
+    sampleNotice(store, id, error.message);
+  };
+  store.outbox.put(id, fields, clientUpdatedAt);
+  const values = Object.entries(fields).map(([name, value]) => [name, stored(name, value)] as const);
+  const stamps = [["clientUpdatedAt", Timestamp.fromMillis(clientUpdatedAt)], ["updatedAt", serverTimestamp()]] as const;
+  const ref = store.refs.sample(id);
+  let write: Promise<void>;
+  if (create) {
+    const batch = createBatch(store.db);
+    batch.setWhole(ref, { schema: SCHEMA, ...Object.fromEntries(values), ...Object.fromEntries(stamps) });
+    write = batch.commit();
+  } else write = updateFields(ref, [...values, ...stamps].map(([name, value]) => [[name], value] as const));
+  write.then(() => store.outbox.ack(id, clientUpdatedAt)).catch(() => undefined);
+  try {
+    await acknowledged(write, rejected);
+  } catch (error) {
+    rejected(error as CloudError);
+    throw error;
+  }
+}
+
+export async function createSamples(store: CloudStore, ids: SampleIds, input: { account: string; product_names: string[]; deadline_at: string; note?: string }, now = Date.now()): Promise<SampleTask[]> {
+  const settings = await store.settings();
+  if (!settings.accounts?.[input.account]) throw new CloudError("Account access denied", 403);
+  const names = input.product_names.filter((name) => name.trim()).map(cleanName);
+  if (!names.length) throw new CloudError("Nhập ít nhất một tên sản phẩm.");
+  if (names.length > MAX_NAMES_PER_REQUEST) throw new CloudError(`Mỗi lần thêm tối đa ${MAX_NAMES_PER_REQUEST} sản phẩm.`);
+  const deadlineAt = parseWithOffset(input.deadline_at);
+  const note = cleanText(input.note, "Ghi chú");
+  const made = names.map((name) => {
+    const id = newSampleId();
+    const fields: SampleFields = { account: input.account, productName: name, deadlineAt, status: "todo", extended: false, videoUrl: null, note, postedAt: null, createdAt: now };
+    return { id, fields, task: toSampleTask(ids.numberOf(id), applyFields({ account: input.account, status: "todo", clientUpdatedAt: { toMillis: () => now } }, fields)) };
+  });
+  await Promise.all(made.map(({ id, fields }) => writeSample(store, id, fields, now, true)));
+  return made.map(({ task }) => task);
+}
+
+export async function updateSample(store: CloudStore, ids: SampleIds, numeric: number, changes: SampleChanges, now = Date.now()): Promise<SampleTask> {
+  const id = ids.uuidOf(numeric);
+  const current = id ? store.sample(id) : undefined;
+  if (!id || !current) throw new CloudError("Không tìm thấy mẫu.", 404);
+  const settings = await store.settings();
+  const fields = sampleUpdate(current, changes, now, new Set(Object.keys(settings.accounts ?? {})));
+  if (!Object.keys(fields).length) return toSampleTask(numeric, current);
+  await writeSample(store, id, fields, now, false);
+  return toSampleTask(numeric, applyFields(current, fields));
+}
+
+export async function deleteSample(store: CloudStore, ids: SampleIds, numeric: number, now = Date.now()) {
+  const id = ids.uuidOf(numeric);
+  if (!id || !store.sample(id)) throw new CloudError("Không tìm thấy mẫu.", 404);
+  // A tombstone, never a hard delete: a missing document could be recreated as "todo" by a stale offline write.
+  await writeSample(store, id, { status: "deleted" }, now, false);
+  return { deleted: true };
+}
+
+export function sampleList(ids: SampleIds, records: readonly (SampleDoc & { id: string })[]): SampleTask[] {
+  return records
+    .filter((record) => record.status === "todo" || record.status === "posted")
+    .sort((a, b) => (a.deadlineAt?.toMillis() ?? 0) - (b.deadlineAt?.toMillis() ?? 0) || (a.id < b.id ? -1 : 1))
+    .map((record) => toSampleTask(ids.numberOf(record.id), record));
+}
+
+// ---- outbox after a restart ----------------------------------------------------------------------
+
+const PLAIN = ["schema", "clientUpdatedAt", "updatedAt"];
+
+function serverSample(data: Record<string, unknown> | undefined): ServerSample {
+  if (!data) return null;
+  const fields: SampleFields = {};
+  for (const [name, value] of Object.entries(data)) {
+    if (PLAIN.includes(name)) continue;
+    fields[name] = value && typeof (value as { toMillis?: unknown }).toMillis === "function" ? (value as Timestamp).toMillis() : (value as SampleFields[string]);
+  }
+  return { status: String(data.status), clientUpdatedAt: (data.clientUpdatedAt as Timestamp | undefined)?.toMillis() ?? 0, fields };
+}
+
+/**
+ * Compares every sample write still in the outbox with the server once the app is online again: a match clears it, a
+ * server that is still behind gets the write again (same clock, so the rules' `>=` accepts it), anything else becomes a
+ * notice. Rejected entries from an earlier run are shown again until the user dismisses them.
+ */
+export async function reconcileOutbox(store: CloudStore): Promise<void> {
+  for (const entry of store.outbox.list().filter((e) => e.status === "rejected")) {
+    sampleNotice(store, entry.id, entry.reason ?? "máy chủ từ chối.");
+  }
+  const pending: OutboxEntry[] = store.outbox.pending();
+  if (!pending.length || !online()) return;
+  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  for (const entry of pending) {
+    const snap = await getDocFromServer(store.refs.sample(entry.id)).catch(() => null);
+    if (!snap) return; // offline again: try on the next start
+    countDoc("samples", snap);
+    const verdict = judge(entry, serverSample(snap.data()));
+    if (verdict.kind === "match") store.outbox.ack(entry.id, entry.clientUpdatedAt);
+    else if (verdict.kind === "rejected") {
+      store.outbox.reject(entry.id, verdict.reason);
+      sampleNotice(store, entry.id, verdict.reason);
+    } else {
+      try {
+        await writeSample(store, entry.id, entry.fields, entry.clientUpdatedAt, !snap.exists());
+      } catch {
+        // writeSample already rejected the entry and raised the notice
+      }
+    }
+  }
+}

@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test, { after, before } from "node:test";
+import { adminList, client, device, fixture, mod, resetEmulators, stop } from "./harness.mjs";
+
+const { importFile, undoBatch } = mod.importer;
+const { createAccount, saveTarget, listTargets, updateAccount } = mod.commands;
+const { chunkIds } = mod.entries;
+
+const clients = [];
+const open = async (name) => {
+  const c = await client(name);
+  clients.push(c);
+  return c;
+};
+
+before(async () => {
+  await resetEmulators();
+});
+after(async () => {
+  for (const c of clients) await stop(c);
+});
+
+/** What the engine alone makes of a file: the rows a correct import must read back. */
+async function engineRows(name, account) {
+  const parsed = await mod.parser.readXlsx(fixture(name), account);
+  const rows = parsed.rows.filter((row) => !row._rejected).map(mod.fold.toOrderRow);
+  return mod.fold.fold({ batches: [{ id: "reference", order: 1, rows }] }).current;
+}
+
+const plain = (rows) => JSON.parse(JSON.stringify(rows));
+const batchEntry = async (c, batchId) => {
+  const shards = await c.store.readShards(await c.store.serverIndex());
+  return [...shards.values()].map((doc) => doc.batches?.[batchId]).find(Boolean);
+};
+
+test("an import reads back as the engine computed it, on the importing and on a second client", async () => {
+  const a = await open("data-a");
+  await createAccount(a.store, { code: "SARAH.REIGN", display_name: "Sarah Reign" });
+  const outcome = await importFile(a.store, { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-sample.xlsx", bytes: fixture("affiliate_orders_e2e-sample.xlsx"), device });
+  assert.equal(outcome.duplicate, false);
+  const expected = plain(await engineRows("affiliate_orders_e2e-sample.xlsx", "SARAH.REIGN"));
+  assert.ok(expected.length > 0);
+  assert.deepEqual(plain((await a.store.loaded()).fold.current), expected);
+
+  const b = await open("data-b");
+  await b.store.ready;
+  assert.deepEqual(plain((await b.store.loaded()).fold.current), expected);
+});
+
+test("the same file twice is one batch and one set of chunks", async () => {
+  const a = clients[0];
+  const again = await importFile(a.store, { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-sample.xlsx", bytes: fixture("affiliate_orders_e2e-sample.xlsx"), device });
+  assert.equal(again.duplicate, true);
+  const entry = await batchEntry(a, again.batchId);
+  assert.equal(entry.state, "committed");
+  assert.deepEqual((await adminList(`users/${a.uid}/chunks`)).sort(), chunkIds(again.batchId, entry.attemptId, entry.chunkCount).sort());
+});
+
+test("two clients importing the same file at once leave exactly the committed attempt's chunks", async () => {
+  const a = clients[0];
+  await createAccount(a.store, { code: "RACE", display_name: "Race" });
+  const b = await open("data-race");
+  await b.store.ready;
+  await b.store.settings();
+  const input = (attemptId) => ({ account: "RACE", filename: "affiliate_orders_e2e-hours.xlsx", bytes: fixture("affiliate_orders_e2e-hours.xlsx"), device, attemptId });
+  const settled = await Promise.allSettled([importFile(a.store, input("aaaaaaaa")), importFile(b.store, input("bbbbbbbb"))]);
+  const fulfilled = settled.filter((r) => r.status === "fulfilled").map((r) => r.value);
+  assert.ok(fulfilled.some((r) => !r.duplicate), "one attempt must win");
+  for (const r of settled) if (r.status === "rejected") assert.equal(r.reason.status, 409, "the only acceptable failure is the retry-me conflict");
+
+  const batchId = fulfilled[0].batchId;
+  const entry = await batchEntry(a, batchId);
+  assert.equal(entry.state, "committed");
+  const racing = (await adminList(`users/${a.uid}/chunks`)).filter((id) => id.startsWith(`${batchId}~`));
+  assert.deepEqual(racing.sort(), chunkIds(batchId, entry.attemptId, entry.chunkCount).sort());
+});
+
+test("undo propagates to a second client and removes the chunks", async () => {
+  const a = clients[0];
+  const b = clients.at(-1);
+  const batchId = (await importFile(a.store, { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-sample.xlsx", bytes: fixture("affiliate_orders_e2e-sample.xlsx"), device })).batchId;
+  const before = (await b.store.loaded()).fold.current.length;
+  assert.ok(before > 0);
+  await undoBatch(a.store, batchId);
+  await b.store.serverIndex();
+  b.store.invalidate();
+  const after = (await b.store.loaded()).fold.current.filter((row) => row.account === "SARAH.REIGN").length;
+  assert.equal(after, 0);
+  assert.deepEqual((await adminList(`users/${a.uid}/chunks`)).filter((id) => id.startsWith(`${batchId}~`)), []);
+});
+
+test("the account id SARAH.REIGN survives targets and renames (dots are never a field path)", async () => {
+  const a = clients[0];
+  await saveTarget(a.store, "SARAH.REIGN", "2026-12", 1234);
+  await updateAccount(a.store, "SARAH.REIGN", { display_name: "Sarah R." });
+  const settings = await a.store.settings();
+  assert.equal(settings.accounts["SARAH.REIGN"].displayName, "Sarah R.");
+  const { items } = await listTargets(a.store, "2026-12", ["SARAH.REIGN"]);
+  assert.deepEqual(items, [{ account: "SARAH.REIGN", month: "2026-12", daily_target_commission: 1234 }]);
+});
+
+test("an unchanged re-read costs no chunk reads", async () => {
+  const a = clients[0];
+  await a.store.loaded();
+  const { meter } = await import("../src/lib/cloud/meter.ts");
+  meter.reset();
+  a.store.invalidate();
+  await a.store.loaded();
+  assert.equal(meter.reads.chunk, 0, JSON.stringify(meter.reads));
+  assert.ok(meter.total <= 40, JSON.stringify(meter.reads));
+});
