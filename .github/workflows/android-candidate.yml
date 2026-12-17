@@ -60,6 +60,9 @@ jobs:
           .\scripts\ci\build_android_candidate.ps1 -Variant ciDebug -SkipWebBuild
       - name: Verify generated Android scaffold contract
         run: python scripts/ci/verify_android_scaffold.py
+      - name: Run Android JVM unit tests
+        working-directory: android/native
+        run: .\gradlew.bat --no-daemon testCiDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_CI_NAME }}

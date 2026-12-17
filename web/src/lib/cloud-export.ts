@@ -1,3 +1,5 @@
+import { androidFileSave } from "./android-native.ts";
+
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** Cloud mode has no server to send the Excel files, so their links carry this marker and the click is handled here. */
@@ -10,8 +12,9 @@ const list = (params: URLSearchParams, key: string) => {
 
 /** Builds the file of a `#cloud-export/<orders|daily>?<filters>` link from the user's data and saves it. */
 export async function downloadCloudExport(href: string): Promise<void> {
-  if (typeof window !== "undefined" && window.AffiliateReportAndroid) {
-    throw new Error("Ứng dụng Android chưa xuất được Excel khi dùng dữ liệu đám mây. Hãy xuất từ trình duyệt hoặc máy tính.");
+  const androidSave = androidFileSave();
+  if (typeof window !== "undefined" && window.AffiliateReportAndroid && !androidSave) {
+    throw new Error("Ứng dụng Android này chưa xuất được Excel khi dùng dữ liệu đám mây. Hãy cập nhật ứng dụng.");
   }
   const [kind, query = ""] = href.slice(CLOUD_EXPORT_PREFIX.length).split("?");
   const params = new URLSearchParams(query);
@@ -26,6 +29,7 @@ export async function downloadCloudExport(href: string): Promise<void> {
   };
   const cloud = await import("./cloud/api.ts");
   const [bytes, filename] = kind === "orders" ? [await cloud.ordersExport(filters), "affiliate-orders.xlsx"] : [await cloud.dailyExport(filters), "affiliate-daily-report.xlsx"];
+  if (androidSave) return androidSave(bytes, filename, XLSX_MIME); // a blob link cannot leave the WebView: the app saves the bytes
   const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME }));
   const link = document.createElement("a");
   link.href = url;

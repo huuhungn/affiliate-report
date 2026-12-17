@@ -231,7 +231,7 @@ function rule(ctx: CanvasRenderingContext2D, y: number) {
   ctx.fillRect(LEFT, y, CONTENT, 1);
 }
 
-// Drawn by hand: ctx.roundRect needs Chrome 99, and the Android app allows WebView 60.
+// Drawn by hand: ctx.roundRect needs Chrome 99, and the Android app allows WebView 80.
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
   const r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();

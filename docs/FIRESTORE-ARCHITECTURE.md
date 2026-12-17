@@ -31,7 +31,7 @@ Principles:
 2. Cost scales with documents, not rows: immutable chunk docs, small revisioned index docs, no listener on chunks, cache-first reads by known ids.
 3. One implementation of business math in production; the old one is a test oracle until deleted.
 4. Every release keeps users working. Rules are additive. The app never deletes legacy SQLite.
-5. Zero spend, clean licenses (MIT/Apache code). Android binary deps pulled by the auth plugin include proprietary Google libraries under Google's SDK terms: redistributable in an APK, never copied into the repo.
+5. Zero spend, clean licenses (MIT/Apache code). Android binary deps of the Google sign-in (`androidx.credentials`, `googleid`, Play services) include proprietary Google libraries under Google's SDK terms: redistributable in an APK, never copied into the repo.
 
 ## Document model
 
@@ -166,7 +166,9 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 
 - **Desktop:** email + password (sign up, sign in, reset, email verification) and Google via `signInWithPopup`; persistence `indexedDBLocalPersistence`. Projects created after 2025-04-28 do not list `localhost` as authorized by default, and a bare `127.0.0.1` entry is unverified, so the Phase 0 **authorized-domain spike** decides the origin. Fallback: the launcher opens `http://localhost:<port>` (binding both `127.0.0.1` and `::1`) and the owner authorizes `localhost`. This is a one-time origin change before any cloud data exists.
 - **API key:** left unrestricted by default (Firebase keys are identifiers; protection is rules plus allowlist).
-- **Android:** email + password through the JS SDK. Google through `@capacitor-firebase/authentication@8.7.0` `signInWithGoogle({skipNativeAuth: true})`, then `signInWithCredential`. Needs `google-services.json` and the release key SHA-1; `minWebViewVersion` is raised to the Firebase 12 minimum.
+- **Android:** email + password through the JS SDK, unchanged. Google does not work as a popup in a WebView, so the page asks the app for a Google ID token and signs in with `signInWithCredential(GoogleAuthProvider.credential(idToken))` (`signInWithGoogle` in `web/src/lib/cloud/auth.ts` picks this path when `window.AffiliateReportAndroid.googleSignIn` exists, the popup otherwise). The app side is `AffiliateReportAndroid.googleSignIn()` in `MainActivity.java`: Android Credential Manager with Sign in with Google (`androidx.credentials` and `googleid`), the web OAuth client from `google-services.json` as the server client ID, the answer returned as the `affiliate-report-google-sign-in` event. It replaces the planned `@capacitor-firebase/authentication@8.7.0` plugin: Capacitor injects its JS bridge only into its own `https://localhost` origin, not into the `http://127.0.0.1:8765` page this app is served from, so plugin calls never reach native code here; the direct bridge also avoids the native `firebase-auth` library and any new npm dependency. Needs `google-services.json` (committed: public identifiers) and the release key SHA-1 in the Firebase Android app; a debug build is signed with another key, so Google sign-in only works on the release-signed APK (email + password works everywhere).
+- **Android Excel exports:** cloud-mode `.xlsx` files are built in the page. `AffiliateReportAndroid.saveFile(base64, filename, mime)` writes the bytes to the cache and opens the system "save as" picker (`ACTION_CREATE_DOCUMENT`, like the other downloads); the app validates at the bridge that the page is the loopback origin, the MIME type is xlsx, the filename is a plain `*.xlsx` name, the encoded size is at most 25 MB and the bytes start with the zip signature.
+- **Android WebView floor:** `minWebViewVersion` is 80. Firebase JS SDK 12 is built to ES2020 (release notes 12.0.0), whose optional chaining and nullish coalescing first parse in Chrome 80.
 - Same email on both providers: handle `auth/account-exists-with-different-credential`; Settings links providers.
 - One signed-in user per app instance; switching clears the cache.
 - Legacy `auth.py`, OIDC and session tables serve only the legacy HTTP API and are deleted in Phase 5.
@@ -260,7 +262,7 @@ Pre-mortem scenarios:
 
 ### Decision
 
-Firestore (Spark) is the only source of truth, with Firebase Auth (email + password and Google; a native plugin on Android). Order data is stored as immutable chunk docs per import attempt, with account-year manifest shards, a revisioned index doc and compaction snapshots. Undo means "newest remaining file wins". Business logic lives in a TypeScript engine verified by a live Python oracle until v3.1. Python is reduced to the desktop and Android shell.
+Firestore (Spark) is the only source of truth, with Firebase Auth (email + password and Google; Android's account sheet through the app bridge). Order data is stored as immutable chunk docs per import attempt, with account-year manifest shards, a revisioned index doc and compaction snapshots. Undo means "newest remaining file wins". Business logic lives in a TypeScript engine verified by a live Python oracle until v3.1. Python is reduced to the desktop and Android shell.
 
 ### Drivers
 

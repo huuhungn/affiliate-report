@@ -5,8 +5,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.provider.Settings;
 import android.util.Base64;
+import android.util.Log;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -15,11 +17,23 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
 
 import com.getcapacitor.BridgeActivity;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,6 +56,11 @@ public final class MainActivity extends BridgeActivity {
     private static final int MAX_SHARED_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final long SHARED_IMAGE_RETENTION_MS = 24L * 60 * 60 * 1000;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    // Cloud-mode Excel exports are built in the page, so they arrive as bytes. The page waits on this source name.
+    private static final String SAVED_FILE_SOURCE = "saved-file";
+    private static final String XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final int MAX_SAVED_FILE_BYTES = 25 * 1024 * 1024;
+    private static final byte[] ZIP_SIGNATURE = {'P', 'K', 3, 4};
     private static final String STATE_DOWNLOAD_URL = "affiliate_report_download_url";
     private static final String STATE_INSTALL_FILE = "affiliate_report_install_file";
     private static final String STATE_INSTALL_VERSION = "affiliate_report_install_version";
@@ -51,6 +70,8 @@ public final class MainActivity extends BridgeActivity {
     // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
     private String pendingDownloadUrl;
+    // The page's bytes, written to the cache and waiting for the user to pick where they go. Also the "busy" mark.
+    private File pendingSavedFile;
     private File pendingInstallFile;
     private String pendingInstallVersion;
     private long pendingInstallSize;
@@ -60,6 +81,17 @@ public final class MainActivity extends BridgeActivity {
             new ActivityResultContracts.StartActivityForResult(),
             result -> {
                 Uri destination = result.getData() == null ? null : result.getData().getData();
+                File saved = pendingSavedFile;
+                pendingSavedFile = null;
+                if (saved != null) {
+                    if (result.getResultCode() == RESULT_OK && destination != null) {
+                        shareExecutor.execute(() -> copySavedFile(saved, destination));
+                    } else {
+                        saved.delete();
+                        dispatchDownloadEvent("affiliate-report-download-error", SAVED_FILE_SOURCE, 0, "Đã hủy chọn nơi lưu.");
+                    }
+                    return;
+                }
                 String source = pendingDownloadUrl;
                 pendingDownloadUrl = null;
                 if (result.getResultCode() == RESULT_OK && destination != null && source != null) {
@@ -156,6 +188,164 @@ public final class MainActivity extends BridgeActivity {
         public void shareImage(String pngBase64, String filename) {
             runOnUiThread(() -> handleShareImage(pngBase64, filename));
         }
+
+        // Cloud-mode exports (xlsx) are built in the page: bytes in, the system "save as" picker out.
+        @JavascriptInterface
+        public void saveFile(String base64, String filename, String mimeType) {
+            runOnUiThread(() -> handleSaveFile(base64, filename, mimeType));
+        }
+
+        // Google's web popup does not work in a WebView: the page gets a Google ID token from Android's account sheet.
+        @JavascriptInterface
+        public void googleSignIn() {
+            runOnUiThread(MainActivity.this::handleGoogleSignIn);
+        }
+    }
+
+    private void handleGoogleSignIn() {
+        if (!isTrustedLoopbackUrl(getBridge().getWebView().getUrl())) {
+            dispatchGoogleSignIn(null, "failed");
+            return;
+        }
+        GetCredentialRequest request = new GetCredentialRequest.Builder()
+                .addCredentialOption(new GetSignInWithGoogleOption.Builder(getString(R.string.default_web_client_id)).build())
+                .build();
+        CredentialManager.create(this).getCredentialAsync(
+                this,
+                request,
+                new CancellationSignal(),
+                ContextCompat.getMainExecutor(this),
+                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                    @Override
+                    public void onResult(GetCredentialResponse response) {
+                        try {
+                            if (!(response.getCredential() instanceof CustomCredential)) throw new IllegalStateException("Unexpected credential");
+                            CustomCredential credential = (CustomCredential) response.getCredential();
+                            if (!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
+                                throw new IllegalStateException("Unexpected credential type");
+                            }
+                            dispatchGoogleSignIn(GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken(), null);
+                        } catch (Exception error) {
+                            Log.e("AffiliateReport", "Google sign-in returned no ID token", error);
+                            dispatchGoogleSignIn(null, "failed");
+                        }
+                    }
+
+                    @Override
+                    public void onError(GetCredentialException error) {
+                        Log.e("AffiliateReport", "Google sign-in failed: " + error.getType());
+                        dispatchGoogleSignIn(null, googleSignInError(error));
+                    }
+                }
+        );
+    }
+
+    static String googleSignInError(Exception error) {
+        if (error instanceof GetCredentialCancellationException) return "cancelled";
+        if (error instanceof NoCredentialException) return "no-account";
+        return "failed";
+    }
+
+    private void dispatchGoogleSignIn(String idToken, String error) {
+        org.json.JSONObject detail = new org.json.JSONObject();
+        try {
+            if (idToken != null) detail.put("idToken", idToken);
+            if (error != null) detail.put("error", error);
+        } catch (org.json.JSONException impossible) {
+            return;
+        }
+        getBridge().getWebView().evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('affiliate-report-google-sign-in', {detail:" + detail + "}))",
+                null
+        );
+    }
+
+    private void handleSaveFile(String base64, String filename, String mimeType) {
+        if (!isTrustedLoopbackUrl(getBridge().getWebView().getUrl())) {
+            reportSaveFileError("Chỉ có thể lưu tệp từ ứng dụng cục bộ.");
+            return;
+        }
+        if (pendingSavedFile != null || pendingDownloadUrl != null) {
+            reportSaveFileError("Một tệp khác đang chờ chọn nơi lưu.");
+            return;
+        }
+        // Checked before decoding: an oversized string would otherwise allocate its bytes first.
+        if (!XLSX_MIME_TYPE.equals(mimeType) || !isEncodedWithinSavedFileLimit(base64)) {
+            reportSaveFileError("Tệp Excel không hợp lệ hoặc quá lớn.");
+            return;
+        }
+        String name = safeSavedFilename(filename);
+        File saved = new File(new File(sharedImageDirectory(), UUID.randomUUID().toString()), name);
+        pendingSavedFile = saved;
+        shareExecutor.execute(() -> {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                if (!isSavableXlsx(bytes)) throw new IllegalArgumentException("Not an xlsx within the size limit");
+                pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis());
+                if (!saved.getParentFile().mkdirs()) throw new IllegalStateException("Cannot create the save directory");
+                try (OutputStream output = new FileOutputStream(saved)) {
+                    output.write(bytes);
+                }
+                runOnUiThread(() -> {
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(XLSX_MIME_TYPE)
+                            .putExtra(Intent.EXTRA_TITLE, name);
+                    try {
+                        createDocument.launch(intent);
+                    } catch (RuntimeException error) {
+                        pendingSavedFile = null;
+                        saved.delete();
+                        reportSaveFileError("Không mở được bảng chọn nơi lưu của Android. Hãy thử lại.");
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    pendingSavedFile = null;
+                    saved.delete();
+                    reportSaveFileError("Không thể chuẩn bị tệp để lưu. Hãy thử lại.");
+                });
+            }
+        });
+    }
+
+    private void copySavedFile(File file, Uri destination) {
+        try (InputStream input = new FileInputStream(file);
+             OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+            if (output == null) throw new IllegalStateException("Không thể mở tệp đích");
+            long copied = copyStream(input, output);
+            runOnUiThread(() -> {
+                dispatchDownloadEvent("affiliate-report-download-ready", SAVED_FILE_SOURCE, copied, null);
+                Toast.makeText(this, "Đã lưu tệp.", Toast.LENGTH_SHORT).show();
+            });
+        } catch (Exception error) {
+            runOnUiThread(() -> reportSaveFileError("Không thể lưu tệp. Hãy chọn lại nơi lưu."));
+        } finally {
+            file.delete();
+        }
+    }
+
+    private void reportSaveFileError(String message) {
+        dispatchDownloadEvent("affiliate-report-download-error", SAVED_FILE_SOURCE, 0, message);
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    static boolean isEncodedWithinSavedFileLimit(String base64) {
+        return base64 != null && base64.length() <= ((MAX_SAVED_FILE_BYTES + 2) / 3) * 4;
+    }
+
+    // An xlsx is a zip: anything else, or an empty or oversized body, is not what the page builds.
+    static boolean isSavableXlsx(byte[] value) {
+        if (value == null || value.length < ZIP_SIGNATURE.length || value.length > MAX_SAVED_FILE_BYTES) return false;
+        for (int index = 0; index < ZIP_SIGNATURE.length; index++) {
+            if (value[index] != ZIP_SIGNATURE[index]) return false;
+        }
+        return true;
+    }
+
+    static String safeSavedFilename(String filename) {
+        String candidate = filename == null ? "" : new File(filename).getName().trim();
+        return candidate.matches("[A-Za-z0-9._-]{1,96}\\.xlsx") ? candidate : "affiliate-report.xlsx";
     }
 
     private void handleShareImage(String pngBase64, String filename) {

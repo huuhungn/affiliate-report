@@ -8,6 +8,7 @@ import {
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -15,6 +16,7 @@ import {
   type User,
 } from "firebase/auth";
 import { getDocFromServer, waitForPendingWrites } from "firebase/firestore";
+import { androidGoogleSignIn } from "../android-native.ts";
 import { closeCloud, openCloud, type Cloud } from "./app.ts";
 import type { KeyValue } from "./outbox.ts";
 import { refsFor } from "./refs.ts";
@@ -52,6 +54,8 @@ const MESSAGES: Record<string, string> = {
   "auth/network-request-failed": "Không kết nối được mạng. Hãy kiểm tra Internet rồi thử lại.",
   "auth/popup-closed-by-user": "Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất.",
   "auth/cancelled-popup-request": "Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất.",
+  "auth/android-no-google-account": "Máy này chưa có tài khoản Google nào để đăng nhập. Hãy thêm tài khoản Google trong Cài đặt của Android, hoặc dùng email và mật khẩu.",
+  "auth/android-google-failed": "Không đăng nhập được bằng Google trên máy này. Hãy thử lại, hoặc dùng email và mật khẩu.",
   "auth/popup-blocked": "Trình duyệt đã chặn cửa sổ đăng nhập Google. Hãy cho phép cửa sổ bật lên rồi thử lại.",
   "auth/unauthorized-domain": "Địa chỉ này chưa được phép đăng nhập Google. Hãy nhờ chủ ứng dụng thêm vào danh sách tên miền.",
   "auth/user-disabled": "Tài khoản này đã bị khoá.",
@@ -82,15 +86,25 @@ export async function signIn(cloud: Cloud, email: string, password: string): Pro
 
 export type GoogleResult = { kind: "signed-in"; user: User } | { kind: "needs-password"; email: string };
 
-/** Google popup. The same email already used with a password asks for that password once, then links Google to it. */
-export async function signInWithGoogle(cloud: Cloud): Promise<GoogleResult> {
+/**
+ * Google sign-in: Android's own account sheet inside the app (the web popup does not work in a WebView), the popup
+ * elsewhere. The same email already used with a password asks for that password once, then links Google to it.
+ * `nativeIdToken` is a parameter so tests can stand in for the app.
+ */
+export async function signInWithGoogle(cloud: Cloud, nativeIdToken: (() => Promise<string>) | null = androidGoogleSignIn()): Promise<GoogleResult> {
+  let credential: AuthCredential | null = null;
   try {
+    if (nativeIdToken) {
+      credential = GoogleAuthProvider.credential(await nativeIdToken());
+      const { user } = await signInWithCredential(cloud.auth, credential);
+      return { kind: "signed-in", user };
+    }
     const { user } = await signInWithPopup(cloud.auth, new GoogleAuthProvider());
     return { kind: "signed-in", user };
   } catch (error) {
     if ((error as { code?: string }).code !== "auth/account-exists-with-different-credential") throw error;
     const email = (error as { customData?: { email?: string } }).customData?.email ?? "";
-    const credential = GoogleAuthProvider.credentialFromError(error as never);
+    credential ??= GoogleAuthProvider.credentialFromError(error as never);
     if (credential) pendingGoogle = { email, credential };
     return { kind: "needs-password", email };
   }

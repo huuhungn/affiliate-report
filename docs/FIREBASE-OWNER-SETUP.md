@@ -51,7 +51,8 @@ Projects created after 2025-04-28 do not list `localhost` as an authorized domai
 
 1. Add an Android app with package name `vn.io.huuhungn.affiliatereport`.
 2. Add the SHA-1 fingerprint of the **release signing key**. Without it, Google sign-in in the release APK fails with `DEVELOPER_ERROR`.
-3. Download `google-services.json`. Do not commit it unless the repo policy allows it; follow the Phase 3 PR's instructions for where the file goes.
+3. Download `google-services.json` and put it at `android/native/app/google-services.json`. It is committed: it holds public identifiers only (project and app IDs, OAuth client IDs, the public API key, the release certificate hash), and `.gitleaksignore` carries the API key's fingerprint. The web OAuth client (type 3) in it is the server client ID of the Android Google sign-in.
+4. When the release key changes, add the new SHA-1 here, download the file again and commit it.
 
 ## 7. Log in to the Firebase CLI once
 

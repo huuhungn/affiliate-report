@@ -110,4 +110,35 @@ public final class MainActivityTest {
         assertFalse(first.getParentFile().exists());
         assertTrue(second.isFile());
     }
+
+    @Test
+    public void savedFileStringIsBoundedBeforeDecoding() {
+        int limit = ((25 * 1024 * 1024 + 2) / 3) * 4;
+        assertTrue(MainActivity.isEncodedWithinSavedFileLimit("UEsDBA=="));
+        assertTrue(MainActivity.isEncodedWithinSavedFileLimit("A".repeat(limit)));
+        assertFalse(MainActivity.isEncodedWithinSavedFileLimit("A".repeat(limit + 1)));
+        assertFalse(MainActivity.isEncodedWithinSavedFileLimit(null));
+    }
+
+    @Test
+    public void savedFileMustBeAZipWithinTheLimit() {
+        byte[] xlsx = {'P', 'K', 3, 4, 0, 0};
+        assertTrue(MainActivity.isSavableXlsx(xlsx));
+        assertFalse(MainActivity.isSavableXlsx(new byte[] {'M', 'Z', 0, 0, 0}));
+        assertFalse(MainActivity.isSavableXlsx(new byte[] {'P', 'K', 3}));
+        assertFalse(MainActivity.isSavableXlsx(null));
+        byte[] huge = new byte[25 * 1024 * 1024 + 1];
+        System.arraycopy(xlsx, 0, huge, 0, 4);
+        assertFalse(MainActivity.isSavableXlsx(huge));
+    }
+
+    @Test
+    public void savedFilenameIsAPlainXlsxName() {
+        assertEquals("affiliate-orders.xlsx", MainActivity.safeSavedFilename("affiliate-orders.xlsx"));
+        assertEquals("affiliate-orders.xlsx", MainActivity.safeSavedFilename("../../affiliate-orders.xlsx"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename("report.apk"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename("bad name.xlsx"));
+        assertEquals("affiliate-report.xlsx", MainActivity.safeSavedFilename(null));
+    }
 }
+
