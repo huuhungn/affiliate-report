@@ -132,6 +132,8 @@ export interface FoldResult {
   history: Map<string, Version[]>;
   /** Per batch id, including compacted batches, oldest batch first. */
   changes: Map<string, ImportChange>;
+  /** Per batch id, oldest batch first, the versions its file introduced in file order (report line ids follow it). */
+  introduced: Map<string, Version[]>;
 }
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -274,5 +276,5 @@ export function fold(input: FoldInput): FoldResult {
   }
   const changes = new Map<string, ImportChange>();
   for (const [id, introduced] of introducedBy) changes.set(id, importChange(introduced, history, unchangedBy.get(id)!));
-  return { current, history, changes };
+  return { current, history, changes, introduced: introducedBy };
 }
