@@ -1,4 +1,4 @@
-import { Timestamp } from "firebase/firestore";
+import { getDocFromServer, Timestamp } from "firebase/firestore";
 import { encodeChunks } from "../engine/chunk.ts";
 import { planCompaction, type CompactionPlan } from "./compaction-plan.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
@@ -64,7 +64,7 @@ export async function compactAccount(store: CloudStore, account: string, device:
     const entry: Entry = {
       fileSha: "snapshot", filename: "Compacted history", importedAt: Timestamp.fromMillis(now), order: orderOf(last.entry),
       rowCount: plan.rows.length, plannedChunkCount: chunks.length, chunkCount: 0, attemptId,
-      staleAttempts: previous ? [{ attemptId: previous.attemptId, plannedChunkCount: previous.plannedChunkCount }] : [],
+      staleAttempts: previous ? [...previous.staleAttempts, { attemptId: previous.attemptId, plannedChunkCount: previous.plannedChunkCount }] : [],
       spanFirst: null, spanLast: null, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 },
       state: "pending", undoneAt: null, uploadedBy: device,
     };
@@ -84,5 +84,18 @@ export async function compactAccount(store: CloudStore, account: string, device:
   }
   store.invalidate();
   await removeChunks(store, plan.sources.flatMap((source) => chunkIds(source.id, source.entry.attemptId, source.entry.chunkCount)));
+  const snap = await getDocFromServer(store.refs.shard(plan.shardId));
+  const committed = (snap.data() as ShardDoc | undefined)?.batches?.[plan.id];
+  if (committed?.attemptId === attemptId && committed.state === "committed") {
+    await removeChunks(store, committed.staleAttempts.filter((old) => old.attemptId !== attemptId)
+      .flatMap((old) => chunkIds(plan.id, old.attemptId, old.plannedChunkCount)));
+    await runTx(store.db, async (tx) => {
+      const fresh = await tx.get(store.refs.shard(plan.shardId));
+      const current = (fresh.data() as ShardDoc | undefined)?.batches?.[plan.id];
+      if (current?.attemptId === attemptId && current.state === "committed") {
+        tx.updateFields(store.refs.shard(plan.shardId), [[batchPath(plan.id), { ...current, staleAttempts: [] }]]);
+      }
+    });
+  }
   return true;
 }

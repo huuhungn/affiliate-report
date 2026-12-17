@@ -24,6 +24,25 @@ async function seed(c) {
   return c.store.loaded();
 }
 
+test("an interrupted pending snapshot is replaced and its stale chunks are removed", async () => {
+  await resetEmulators();
+  const c = await client("compact-resume");
+  try {
+    const before = await seed(c);
+    const plan = planCompaction(before.input, before.live, "A", Date.now());
+    const shard = (await getDocFromServer(c.store.refs.shard("A_2026"))).data();
+    shard.batches[plan.id] = { ...shard.batches.b3, state: "pending", attemptId: "old12345", chunkCount: 0 };
+    await setWhole(c.store.refs.shard("A_2026"), shard);
+    await setWhole(c.store.refs.chunk(`${plan.id}~old12345~000`), { ...encodeChunks(plan.rows)[0], batchId: plan.id, attemptId: "old12345", index: 0 });
+    assert.equal(await compactAccount(c.store, "A", device), true);
+    const final = (await getDocFromServer(c.store.refs.shard("A_2026"))).data().batches[plan.id];
+    assert.deepEqual(final.staleAttempts, []);
+    assert.deepEqual(await adminList(`users/${c.uid}/chunks`), [`${plan.id}~${final.attemptId}~000`]);
+  } finally {
+    await stop(c);
+  }
+});
+
 test("compaction refuses a source changed after planning without changing any other source", async () => {
   await resetEmulators();
   const c = await client("compact-abort");
