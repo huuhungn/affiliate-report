@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.1 - 2026-12-17
+
+**Sample reminders follow your data at once.**
+
+- The sample count on the menu updates right after a data reset or restore, a sync import or an account change,
+  instead of on the next page change.
+- The dashboard's sample alert, when the dashboard is scoped to one account, opens the sample board
+  already filtered to that account.
+- Opening the sample board asks the server for the list once instead of twice, and the dashboard
+  redraws only its to-do list, not every chart, when the sample countdown ticks each minute.
+
 ## v2.9.0 - 2026-12-17
 
 **Free samples sync between devices and remind you outside their page.**

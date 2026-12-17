@@ -113,8 +113,6 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   );
   const compactDashboard = useCompactDashboard();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
-  const samples = useSampleList();
-  const now = useNow(60_000);
 
   if (error) return <Notice text={error} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
@@ -153,7 +151,6 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const crossMonth = rangeMonths.length > 1;
   const orderDelta = previous ? summary.orders - previous.orders : null;
   const commissionDelta = previous ? summary.actual_commission - previous.actual_commission : null;
-  const alerts = buildAlerts(analytics, filters, targetAchievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
   // "Không có gì để nói" = mọi con số của khối đều bằng 0, chứ không phải thiếu dữ liệu.
   const qualityIssues = qualityIssueCount(analytics.data_quality);
   // An account whose imports do not cover the viewed range needs an import as much as a stale one.
@@ -161,7 +158,6 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
-  const allClear = alerts.length === 1 && alerts[0].tone === "success";
   const layout = preferences.dashboard_layout;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
@@ -252,21 +248,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={widgetStyle("action_alerts")} data-widget-id="action_alerts" aria-labelledby="action-center-title">
-        <div className={styles.panelHeading}>
-          <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Không có việc cần xử lý" : "Việc cần xử lý tiếp theo"}</h2></div>
-          <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>
-        </div>
-        <ol className={styles.alertList}>
-          {alerts.map((alert) => (
-            <li className={styles.alertRow} data-tone={alert.tone} key={alert.title}>
-              <span className={styles.alertSignal} aria-hidden="true" />
-              <div><strong>{alert.title}</strong><p>{alert.copy}</p></div>
-              <Link className={styles.link} href={alert.href}>{alert.action}</Link>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <ActionCenter analytics={analytics} filters={filters} achievement={targetAchievement} directory={directory} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -652,6 +634,31 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
   );
 }
 
+/** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
+function ActionCenter({ analytics, filters, achievement, directory, style }: { analytics: AnalyticsResponse; filters: UrlFilters; achievement: number | null; directory: AccountDirectory; style: CSSProperties }) {
+  const samples = useSampleList();
+  const now = useNow(60_000);
+  const alerts = buildAlerts(analytics, filters, achievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
+  const allClear = alerts.length === 1 && alerts[0].tone === "success";
+  return (
+    <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
+      <div className={styles.panelHeading}>
+        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Không có việc cần xử lý" : "Việc cần xử lý tiếp theo"}</h2></div>
+        <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>
+      </div>
+      <ol className={styles.alertList}>
+        {alerts.map((alert) => (
+          <li className={styles.alertRow} data-tone={alert.tone} key={alert.title}>
+            <span className={styles.alertSignal} aria-hidden="true" />
+            <div><strong>{alert.title}</strong><p>{alert.copy}</p></div>
+            <Link className={styles.link} href={alert.href}>{alert.action}</Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** Samples overdue or due within 3 days, in the dashboard's account scope: a video deadline outranks every data signal. */
 function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date, directory: AccountDirectory): ActionAlert | null {
   const scoped = scope.length ? samples.filter((task) => scope.includes(task.account)) : samples;
@@ -669,7 +676,8 @@ function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date,
       `Làm trước: ${next.product_name} (${directory.label(next.account)}), ${countdownText(new Date(next.deadline_at), now).toLocaleLowerCase("vi")}.`,
       risky.length ? `${risky.join(", ")} có thể bị khoá quyền xin mẫu.` : "",
     ].filter(Boolean).join(" "),
-    href: "/samples",
+    // The board filters one account at a time, so a single-account scope carries over.
+    href: scope.length === 1 ? `/samples?account=${encodeURIComponent(scope[0])}` : "/samples",
     action: "Mở Hàng mẫu",
   };
 }
