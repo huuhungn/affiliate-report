@@ -111,6 +111,16 @@ Frozen into chunk schema 1 before v2.10.
 - **Limits:** one compaction covers at most 10 shard-years (10 MiB request limit); larger histories compact in successive runs.
 - **Effect:** storage and first-load reads fall to about 1.1x distinct rows (3x without compaction in the worst case). **Undo is disabled for compacted batches**; newer batches undo normally.
 
+### Fold ordering decisions (Phase 1b)
+
+For the phases that write batches. The fold (`web/src/lib/engine/fold.ts`) replays batches by `(order, batchId)`.
+
+- **Ties and migration.** Equal `order` values break by batch id. Legacy `created_at` has second precision and legacy batch ids are uuid5, so migration must set `order` from `created_at` in milliseconds plus the legacy autoincrement rank within the same second; otherwise two same-second imports with overlapping keys could swap.
+- **Clock.** Cloud imports set `importedAt` (and so `order`) from the server (request time), never the client clock.
+- **Restore after undo** is a new attempt whose `order` is the restore time, so the restored file becomes the newest, as a re-import does in Python.
+- **Compacted batches.** If an Entry says a compacted batch had rows but the snapshot yields none for it, the caller must show "needs re-import", never a silent zero (Phase 2).
+- **Key collisions.** A file carrying one business key twice with different content is rejected, as `db.py import_rows` does; the importer calls `assertNoCollisions` before writing, and the fold throws on such a batch.
+
 ## Quota math
 
 Per user: 5 accounts, 36 target months, 20 open plus 10 recently posted samples. Spark limits per **project**: 50k reads, 20k writes, 20k deletes per day; 1 GiB storage; 10 GiB/month egress; 1 MiB per doc.

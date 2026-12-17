@@ -10,10 +10,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { GOLDEN, ORACLE_REQUIRED, batch, goldenReady, prng, row, shuffle } from "./engine-testkit.mjs";
-import { expandBatches, fold, toOrderRow } from "./fold.ts";
-import { readXlsx } from "./parser.ts";
+import { compact } from "./compact.ts";
+import { assertNoCollisions, expandBatches, fold, toOrderRow } from "./fold.ts";
+import { ValueError, readXlsx } from "./parser.ts";
 
 const K = "ACC1|O-1|S-1";
+const key = (n) => `ACC1|O-${String(n).padStart(2, "0")}|S-1`;
 
 const versions = (result, key) => result.history.get(key).map((v) => [v.version, v.batchId, v.row.h, v.isCurrent]);
 
@@ -110,6 +112,53 @@ test("a batch with no rows is fine and a corrupt input is refused", () => {
   assert.deepStrictEqual(expandBatches({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"] }] })[0].rows, [row(K, "A")]);
 });
 
+test("a key twice in one file with different content is a collision, as in db.py import_rows", () => {
+  const keys = [1, 2, 3, 4].map((n) => key(n));
+  const rows = [...keys.map((k) => row(k, "A")), ...keys.map((k) => row(k, "B"))];
+  assert.throws(() => assertNoCollisions(rows), (error) => {
+    assert.ok(error instanceof ValueError);
+    assert.equal(error.message, `File có 4 business key trùng nhưng khác nội dung: ${keys.slice(0, 3).join(", ")}`);
+    return true;
+  });
+  // The same content twice is fine, and so is the same key in two files.
+  assertNoCollisions([row(K, "A"), row(K, "A")]);
+  assert.throws(() => fold({ batches: [batch("b1", 1, [[K, "A"], [K, "B"]])] }), /^ValueError: batch b1: File có 1 business key/);
+  // A snapshot can name one batch for two contents of a key: the same collision after expansion.
+  assert.throws(
+    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"] }, { ...row(K, "B"), seen: ["b1"] }] }),
+    /batch b1: File có 1 business key/,
+  );
+});
+
+test("a batch with a non-finite order, or a snapshot row naming a batch twice, is refused", () => {
+  for (const order of [Number.NaN, Infinity, -Infinity, undefined]) {
+    assert.throws(() => fold({ batches: [{ id: "b1", order, rows: [] }] }), /non-finite order/);
+  }
+  assert.throws(
+    () => fold({ batches: [{ id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1", "b1"] }] }),
+    /lists a batch twice/,
+  );
+});
+
+test("the result is sorted by business key, whatever the batches and their compaction", () => {
+  const keys = ["ACC1|O-9|S-1", "ACC1|O-10|S-1", "ACC1|O-1|S-1", "ACC2|O-1|S-1", "ACC1|O-2|S-1"];
+  const full = { batches: [batch("b1", 1, keys.slice(0, 3).map((k) => [k, 0])), batch("b2", 2, keys.slice(2).map((k) => [k, 1]))] };
+  const sorted = [...keys].sort();
+  const result = fold(full);
+  assert.deepStrictEqual(result.current.map((r) => r.business_key), sorted);
+  assert.deepStrictEqual([...result.history.keys()], sorted);
+  for (const versions of result.history.values()) assert.deepStrictEqual(versions.map((v) => v.version), versions.map((_, i) => i + 1));
+  // Same arrays, in the same order, from a shuffled input and from a compacted one (no sorting in the comparison).
+  const shuffled = fold({ batches: shuffle(full.batches, prng(2)) });
+  assert.deepStrictEqual(shuffled.current, result.current);
+  assert.deepStrictEqual([...shuffled.history], [...result.history]);
+  const snapshot = compact(full, ["b1", "b2"]).reverse();
+  const viaSnapshot = fold({ batches: full.batches.map(({ id, order }) => ({ id, order })), snapshot });
+  assert.deepStrictEqual(viaSnapshot.current, result.current);
+  assert.deepStrictEqual([...viaSnapshot.history], [...result.history]);
+  assert.deepStrictEqual([...viaSnapshot.changes], [...result.changes]);
+});
+
 test("60k rows fold within a budget", (t) => {
   const batches = [];
   for (let b = 0; b < 3; b++) {
@@ -181,7 +230,15 @@ function snapshotOf(result) {
 }
 
 if (goldenReady) {
-  const { cases } = JSON.parse(readFileSync(`${GOLDEN}fold-cases.json`, "utf8"));
+  const { cases, rejected } = JSON.parse(readFileSync(`${GOLDEN}fold-cases.json`, "utf8"));
+  test(`oracle: ${rejected.length} file Python's import_rows rejects`, async () => {
+    assert.ok(rejected.length > 0);
+    for (const { file, account, message } of rejected) {
+      const rows = await load(file, account);
+      assert.throws(() => assertNoCollisions(rows), (error) => error instanceof ValueError && error.message === message, file);
+      assert.throws(() => fold({ batches: [{ id: "b1", order: 1, rows }] }), (error) => error.message.endsWith(message), file);
+    }
+  });
   test(`oracle: ${cases.length} import sequences`, async (t) => {
     for (const testCase of cases) {
       await t.test(testCase.name, async () => {

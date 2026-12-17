@@ -355,6 +355,8 @@ def _seq_fixtures(work: Path) -> None:
         "d": [c(5), c(6), order(7, **{STATUS: "Không đủ điều kiện"}), order(8), *[c(n) for n in range(9, 13)]],
         "e": [order(1, **{GMV: "111.000"}), order(2), order(3, **{STATUS: "Chờ xử lý"}), *[order(n) for n in range(4, 9)]],
         # The D1 fixture: K goes A, B, B; every file also carries an order of its own so the bytes differ.
+        # Four keys carried twice with different content: import_rows rejects the whole file.
+        "collision": [*[order(n) for n in range(1, 5)], *[b(n) for n in range(1, 5)]],
         "k1": [order(20), order(21)],
         "k2": [b(20), order(22)],
         "k3": [b(20), order(23)],
@@ -488,6 +490,27 @@ def _comparable(state: dict[str, Any]) -> dict[str, Any]:
     return {"current": state["current"], "history": history, "changes": changes}
 
 
+def _rejected_files(work: Path) -> list[dict[str, Any]]:
+    """Files import_rows refuses with a ValueError, and its message."""
+    rejected = []
+    for name in ("collision",):
+        file, account = f"{SEQ}{name}.xlsx", "ACC1"
+        data = (work / file).read_bytes()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+            engine = get_engine("sqlite:///" + (Path(scratch) / "reference.db").as_posix())
+            try:
+                init_db(engine)
+                try:
+                    import_rows(engine, filename=file, file_bytes=data, account=account, rows=parser.read_xlsx(BytesIO(data), account))
+                except ValueError as exc:
+                    rejected.append({"file": file, "account": account, "message": str(exc)})
+                else:
+                    raise SystemExit(f"{file} was expected to be rejected by import_rows")
+            finally:
+                engine.dispose()
+    return rejected
+
+
 def _fold_cases(work: Path) -> list[dict[str, Any]]:
     cases = []
     for case in FOLD_CASES:
@@ -559,7 +582,7 @@ def _build(work: Path) -> list[dict[str, Any]]:
         _dump(work / f"{record['fixture']}.json", record, sort_keys=True)
     _dump(work / "filenames.json", [{"name": n, "valid": parser.is_valid_export_filename(n)} for n in FILENAME_CASES])
     _dump(work / "constants.json", _constants(), sort_keys=True)
-    _dump(work / "fold-cases.json", {"cases": _fold_cases(work)}, sort_keys=True)
+    _dump(work / "fold-cases.json", {"cases": _fold_cases(work), "rejected": _rejected_files(work)}, sort_keys=True)
     return records
 
 

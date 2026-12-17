@@ -4,8 +4,9 @@
 // `seen` list back over its batches in `order`.
 //
 // History survives: a version's introducing batch is still named, and per-batch import changes are recomputed from
-// the expanded occurrences. Lost on purpose: a duplicate key inside one file (it counts once per batch), and the
-// per-file row order, which the fold never reads.
+// the expanded occurrences. Lost on purpose: a repeated identical row inside one file (it counts once per batch),
+// and the per-file row order, which the fold never reads. A key repeated with different content in one file would
+// make compaction change the current line, which is why such a file is rejected at import and by `fold`.
 import { expandBatches, type FoldInput, type SnapshotRow } from "./fold.ts";
 
 /**

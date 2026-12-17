@@ -15,7 +15,10 @@
 //   occurrences ordered by each source batch's `order`, which reproduces the uncompacted fold exactly. The one
 //   thing a snapshot cannot keep is a duplicate key inside one file, so such a batch reports one occurrence
 //   fewer in `unchanged_lines` after compaction (the manifest Entry keeps the import-time stats).
-import type { ImportRow } from "./parser.ts";
+// - One file never carries a key twice with different content: Python rejects such a file, `assertNoCollisions` is
+//   the same check for the importer, and `expandBatches` throws on a batch that breaks it (compaction could not keep
+//   the file's own order of the two rows, so the current line would change).
+import { ValueError, type ImportRow } from "./parser.ts";
 
 /** The columns the reports need, as stored in chunks. `h` is Python's normalized_hash; the account is the key's first part. */
 export interface OrderRow {
@@ -123,26 +126,45 @@ export interface ImportChange {
 }
 
 export interface FoldResult {
-  /** One row per key, in order of first appearance in the replay. */
+  /** One row per key, sorted by business_key. */
   current: OrderRow[];
-  /** Per key, versions oldest first. */
+  /** Per key, versions oldest first; the map iterates in business_key order. */
   history: Map<string, Version[]>;
-  /** Per batch id, including compacted batches. */
+  /** Per batch id, including compacted batches, oldest batch first. */
   changes: Map<string, ImportChange>;
 }
 
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export const byOrder = (a: { order: number; id: string }, b: { order: number; id: string }) =>
-  a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  a.order - b.order || compareText(a.id, b.id);
+
+/** db.py `import_rows`: the same business key twice in one file with different content rejects the whole file. */
+export function assertNoCollisions(rows: readonly Pick<OrderRow, "business_key" | "h">[]): void {
+  const first = new Map<string, string>();
+  const collisions = new Set<string>();
+  for (const { business_key, h } of rows) {
+    const seen = first.get(business_key);
+    if (seen === undefined) first.set(business_key, h);
+    else if (seen !== h) collisions.add(business_key);
+  }
+  if (collisions.size) {
+    const preview = [...collisions].slice(0, 3).join(", ");
+    throw new ValueError(`File có ${collisions.size} business key trùng nhưng khác nội dung: ${preview}`);
+  }
+}
 
 /** The rows each batch carries, oldest batch first; snapshot rows are spread back over their source batches. */
 export function expandBatches(input: FoldInput): { id: string; order: number; rows: readonly OrderRow[] }[] {
   const known = new Map<string, { id: string; order: number; rows: OrderRow[] }>();
   for (const batch of input.batches) {
     if (known.has(batch.id)) throw new Error(`duplicate batch id ${batch.id}`);
+    if (!Number.isFinite(batch.order)) throw new TypeError(`batch ${batch.id} has a non-finite order`);
     known.set(batch.id, { id: batch.id, order: batch.order, rows: batch.rows ? batch.rows.slice() : [] });
   }
   const compacted = new Set(input.batches.filter((batch) => !batch.rows).map((batch) => batch.id));
   for (const { seen, ...row } of input.snapshot ?? []) {
+    if (new Set(seen).size !== seen.length) throw new Error(`snapshot row ${row.business_key} lists a batch twice`);
     for (const id of seen) {
       const target = known.get(id);
       if (!target) throw new Error(`snapshot row names unknown batch ${id}`);
@@ -150,7 +172,15 @@ export function expandBatches(input: FoldInput): { id: string; order: number; ro
       target.rows.push(row);
     }
   }
-  return [...known.values()].sort(byOrder);
+  const batches = [...known.values()].sort(byOrder);
+  for (const batch of batches) {
+    try {
+      assertNoCollisions(batch.rows);
+    } catch (error) {
+      throw new ValueError(`batch ${batch.id}: ${(error as Error).message}`);
+    }
+  }
+  return batches;
 }
 
 const ZERO: Money = { actual_commission: 0, actual_gmv: 0, gross_gmv: 0, initial_commission: 0, final_received: 0 };
@@ -213,14 +243,14 @@ function importChange(introduced: readonly Version[], history: Map<string, Versi
 }
 
 export function fold(input: FoldInput): FoldResult {
-  const history = new Map<string, Version[]>();
+  const replayed = new Map<string, Version[]>();
   const introducedBy = new Map<string, Version[]>();
   const unchangedBy = new Map<string, number>();
   for (const batch of expandBatches(input)) {
     const introduced: Version[] = [];
     let unchanged = 0;
     for (const row of batch.rows) {
-      const versions = history.get(row.business_key);
+      const versions = replayed.get(row.business_key);
       const last = versions?.[versions.length - 1];
       if (last && last.row.h === row.h) {
         unchanged++;
@@ -228,12 +258,14 @@ export function fold(input: FoldInput): FoldResult {
       }
       const version: Version = { version: (last?.version ?? 0) + 1, isCurrent: false, batchId: batch.id, row };
       if (versions) versions.push(version);
-      else history.set(row.business_key, [version]);
+      else replayed.set(row.business_key, [version]);
       introduced.push(version);
     }
     introducedBy.set(batch.id, introduced);
     unchangedBy.set(batch.id, unchanged);
   }
+  // Sorted, so the result is the same whichever batches were compacted and on every device.
+  const history = new Map([...replayed].sort(([a], [b]) => compareText(a, b)));
   const current: OrderRow[] = [];
   for (const versions of history.values()) {
     const last = versions[versions.length - 1];

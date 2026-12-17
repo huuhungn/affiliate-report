@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { CHUNK_PAYLOAD_CAP, CHUNK_SCHEMA, decodeChunk, encodeChunks } from "./chunk.ts";
-import { GOLDEN, goldenReady, oracleOptions, prng, row } from "./engine-testkit.mjs";
+import { GOLDEN, goldenReady, oracleOptions, prng, row, shuffle } from "./engine-testkit.mjs";
 import { toOrderRow } from "./fold.ts";
 import { readXlsx } from "./parser.ts";
 
@@ -85,7 +85,7 @@ test("a single row over the cap is refused instead of written", () => {
 function snapshotRows(count, random, pool, perRow) {
   return Array.from({ length: count }, (_, n) => ({
     ...row(`ACC1|O-${n}|S-1`, n % 5),
-    seen: Array.from({ length: perRow }, () => pool[Math.floor(random() * pool.length)]),
+    seen: shuffle(pool, random).slice(0, perRow),
   }));
 }
 
@@ -107,9 +107,9 @@ test("snapshot chunks carry a seen column and their own batches table, both insi
   assert.deepStrictEqual(decodeChunk(chunks[1]), rows.slice(chunks[0].rowCount, chunks[0].rowCount + chunks[1].rowCount));
 });
 
-test("repeated ids inside one seen list and across rows share one table slot", () => {
+test("ids shared across rows share one table slot; a batch twice in one seen list is refused", () => {
   const rows = [
-    { ...row("ACC1|O-1|S-1", 0), seen: ["b2", "b1", "b2"] },
+    { ...row("ACC1|O-1|S-1", 0), seen: ["b2", "b1"] },
     { ...row("ACC1|O-2|S-1", 1), seen: ["b1"] },
     { ...row("ACC1|O-3|S-1", 2), seen: [] },
   ];
@@ -118,6 +118,27 @@ test("repeated ids inside one seen list and across rows share one table slot", (
   assert.deepStrictEqual(decodeChunk(chunk), rows);
   assertPacked(rows, [chunk], CHUNK_PAYLOAD_CAP);
   assert.throws(() => encodeChunks([rows[0], row("ACC1|O-9|S-1", 0)]), /either snapshot rows or plain rows/);
+  assert.throws(() => encodeChunks([{ ...rows[0], seen: ["b2", "b1", "b2"] }]), /column seen must list each batch id once/);
+  assert.throws(() => encodeChunks([{ ...rows[0], seen: [1] }]), /column seen/);
+});
+
+test("the encoder refuses values that do not fit a column instead of writing null", () => {
+  const bad = [
+    ["gmv", Number.NaN], ["gmv", Infinity], ["final_received", -Infinity], ["gmv", "2000"], ["gmv", null], ["gmv", undefined],
+    ["product_name", 5], ["status", null], ["business_key", undefined], ["order_date", new Date(0)],
+  ];
+  for (const [column, value] of bad) {
+    assert.throws(() => encodeChunks([row("ACC1|O-1|S-1", 0), row("ACC1|O-2|S-1", 0, { [column]: value })]), (error) => {
+      assert.ok(error instanceof TypeError);
+      assert.match(error.message, new RegExp(`^row 1: column ${column} `));
+      return true;
+    }, `${column}=${String(value)}`);
+  }
+  const missing = row("ACC1|O-1|S-1", 0);
+  delete missing.units_sold;
+  assert.throws(() => encodeChunks([missing]), /column units_sold/);
+  // -0 is written as 0, the one normalization.
+  assert.equal(decodeChunk(encodeChunks([row("ACC1|O-1|S-1", 0, { gmv: -0 })])[0])[0].gmv, 0);
 });
 
 // ---- Readers ------------------------------------------------------------------------------------
@@ -130,9 +151,44 @@ test("a reader refuses a newer schema, a bad schema and a payload that disagrees
   assert.throws(() => decodeChunk({ ...chunk, rowCount: 2 }), /does not hold 2 rows/);
   const payload = JSON.parse(chunk.payload);
   delete payload.gmv;
-  assert.throws(() => decodeChunk({ ...chunk, payload: JSON.stringify(payload) }), /column gmv/);
+  assert.throws(() => decodeChunk({ ...chunk, payload: JSON.stringify(payload) }), /chunk corrupt: column gmv/);
   assert.throws(() => decodeChunk({ ...chunk, payload: "{" }), SyntaxError);
+  for (const payloadText of ["null", "[]", "5"]) assert.throws(() => decodeChunk({ ...chunk, payload: payloadText }), /chunk corrupt: column payload/);
 });
+
+test("a reader checks every value: types, finite numbers, batch slots", () => {
+  const plainChunk = encodeChunks([row("ACC1|O-1|S-1", 0)])[0];
+  const withSeen = encodeChunks([{ ...row("ACC1|O-1|S-1", 0), seen: ["b1", "b2"] }])[0];
+  const edit = (chunk, change) => {
+    const payload = JSON.parse(chunk.payload);
+    change(payload);
+    return { ...chunk, payload: JSON.stringify(payload) };
+  };
+  const corrupt = [
+    [plainChunk, (p) => (p.gmv = ["2000"]), "gmv"],
+    [plainChunk, (p) => (p.gmv = [null]), "gmv"],
+    [plainChunk, (p) => (p.units_sold = ["Infinity"]), "units_sold"],
+    [plainChunk, (p) => (p.final_received = ["1"]), "final_received"],
+    [plainChunk, (p) => (p.status = [null]), "status"],
+    [plainChunk, (p) => (p.business_key = [7]), "business_key"],
+    [plainChunk, (p) => (p.product_name = [{}]), "product_name"],
+    [withSeen, (p) => (p.seen = [[0, 2]]), "seen"],
+    [withSeen, (p) => (p.seen = [[-1]]), "seen"],
+    [withSeen, (p) => (p.seen = [[0.5]]), "seen"],
+    [withSeen, (p) => (p.seen = [["0"]]), "seen"],
+    [withSeen, (p) => (p.seen = [[0, 0]]), "seen"],
+    [withSeen, (p) => (p.seen = [0]), "seen"],
+    [withSeen, (p) => (p.seen = []), "seen"],
+    [withSeen, (p) => (p.batches = ["b1", 2]), "batches"],
+    [withSeen, (p) => delete p.batches, "batches"],
+  ];
+  for (const [chunk, change, column] of corrupt) {
+    assert.throws(() => decodeChunk(edit(chunk, change)), new RegExp(`^Error: chunk corrupt: column ${column} `), `${column}: ${change}`);
+  }
+  assert.deepStrictEqual(decodeChunk(edit(withSeen, () => {}))[0].seen, ["b1", "b2"]);
+});
+
+
 
 // ---- Oracle: real parsed rows --------------------------------------------------------------------
 
