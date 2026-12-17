@@ -15,6 +15,8 @@ import importlib.util
 import json
 import math
 import re
+import shutil
+import tempfile
 import warnings
 import zipfile
 from datetime import date, datetime, time
@@ -31,6 +33,9 @@ FIXTURES = REPO / "tests" / "fixtures"
 DEFAULT_OUT = REPO / "web" / ".engine-golden"
 # Padded and lower-case on purpose: read_xlsx must strip and upper-case it.
 ACCOUNT = " golden-acc "
+
+# Fixtures whose Python error text comes from pandas or openpyxl and is not mirrored by the TypeScript port.
+LIBRARY_MESSAGE_FIXTURES = {"affiliate_orders_corrupt-number.xlsx"}
 
 # Names the filename verdict is checked on, besides the name of every fixture.
 FILENAME_CASES = [
@@ -153,10 +158,26 @@ def _synthetic_headers(path: Path) -> None:
     _save(rows, path, headers)
 
 
+def _read_parts(source: Path) -> dict[str, str]:
+    with zipfile.ZipFile(source) as archive:
+        return {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
+
+
+def _write_parts(parts: dict[str, str], target: Path) -> None:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in parts.items():
+            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, text)
+
+
+SHEET = "xl/worksheets/sheet1.xml"
+INLINE_CELL = re.compile(r'<c r="([A-Z]+\d+)" t="inlineStr"><is><t(?: [^>]*)?>(.*?)</t></is></c>', re.S)
+
+
 def _share_strings(source: Path, target: Path) -> None:
     """Rewrite inline strings as shared strings, the layout Excel saves (openpyxl writes inline ones)."""
-    with zipfile.ZipFile(source) as archive:
-        parts = {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
+    parts = _read_parts(source)
     strings: list[str] = []
 
     def share(match: re.Match[str]) -> str:
@@ -164,8 +185,7 @@ def _share_strings(source: Path, target: Path) -> None:
             strings.append(match[2])
         return f'<c r="{match[1]}" t="s"><v>{strings.index(match[2])}</v></c>'
 
-    sheet = "xl/worksheets/sheet1.xml"
-    parts[sheet] = re.sub(r'<c r="([A-Z]+\d+)" t="inlineStr"><is><t(?: [^>]*)?>(.*?)</t></is></c>', share, parts[sheet], flags=re.S)
+    parts[SHEET] = INLINE_CELL.sub(share, parts[SHEET])
     items = "".join(f'<si><t xml:space="preserve">{text}</t></si>' for text in strings)
     parts["xl/sharedStrings.xml"] = (
         f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{len(strings)}" '
@@ -179,11 +199,49 @@ def _share_strings(source: Path, target: Path) -> None:
         "</Relationships>",
         '<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml" Id="rId9" /></Relationships>',
     )
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, text in parts.items():
-            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, text)
+    _write_parts(parts, target)
+
+
+def _tiktok_cells(source: Path, target: Path) -> None:
+    """Rewrite inline strings the way real TikTok exports store them: t="str" cells with the text in <v>
+    (an empty text is an empty cell) and a one-cell <dimension ref="A1">."""
+    parts = _read_parts(source)
+    parts[SHEET] = INLINE_CELL.sub(
+        lambda m: f'<c r="{m[1]}" t="str">' + (f"<v>{m[2]}</v>" if m[2] else "") + "</c>", parts[SHEET],
+    )
+    parts[SHEET] = re.sub(r"<dimension ref=\"[^\"]*\" ?/>", '<dimension ref="A1"></dimension>', parts[SHEET])
+    assert 't="str"' in parts[SHEET] and 'ref="A1"' in parts[SHEET]
+    _write_parts(parts, target)
+
+
+def _corrupt_number(source: Path, target: Path) -> None:
+    """Make the first numeric cell hold text no number parser accepts."""
+    parts = _read_parts(source)
+    parts[SHEET], count = re.subn(r'(<c r="[A-Z]+\d+" t="n"><v>)[^<]*', r"\1Infinity", parts[SHEET], count=1)
+    assert count == 1
+    _write_parts(parts, target)
+
+
+def _constants_rows(path: Path) -> None:
+    """Every alias column, every status text, every integer column and both date columns carry a real value."""
+    renamed = {canonical: alias for alias, canonical in parser.HEADER_ALIASES.items()}
+    headers = [renamed.get(h, h) for h in parser.EXPECTED_HEADERS]
+    base = dict(zip(parser.EXPECTED_HEADERS, _row()))
+
+    def row(order: str, overrides: dict[str, Any]) -> list[Any]:
+        values = base | {"ID đơn hàng": order} | overrides
+        return [values[h] for h in parser.EXPECTED_HEADERS]  # canonical order, matching the alias headers
+
+    ordered = sorted(parser.INT_FIELDS, key=parser.EXPECTED_HEADERS.index)
+    rows = [row("O-ALLINTS", {h: f"{1000 + 37 * i:,}".replace(",", ".") for i, h in enumerate(ordered)})]
+    # One row per alias column; the other tax columns stay "/".
+    for i, canonical in enumerate(parser.HEADER_ALIASES.values()):
+        rows.append(row(f"O-ALIAS-{i}", {canonical: f"{7 + i},500"}))
+    for i, key in enumerate(parser.STATUS_MAP):
+        rows.append(row(f"O-STATUS-{i}", {"Trạng thái quyết toán đơn hàng": key}))
+        rows.append(row(f"O-STATUS-{i}-UP", {"Trạng thái quyết toán đơn hàng": f"  {key.upper()} "}))
+    rows.append(row("O-DATES", {"Ngày đặt hàng": "31/12/2026 23:59:59", "Ngày quyết toán hoa hồng": "01/01/2027 00:00:00"}))
+    _save(rows, path, headers)
 
 
 def _missing_headers(path: Path) -> None:
@@ -239,38 +297,93 @@ def _golden(path: Path) -> dict[str, Any]:
         warnings.simplefilter("always")
         try:
             record["rows"] = _plain(parser.read_xlsx(BytesIO(data), ACCOUNT))
-        except ValueError as exc:
-            record["error"] = {"type": type(exc).__name__, "message": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - unreadable files raise library errors the oracle records
+            # api.py shows only a ValueError's text to the user, and only parser.py's own text is ours to match.
+            record["error"] = {
+                "type": type(exc).__name__,
+                "message": str(exc),
+                "compare_message": isinstance(exc, ValueError) and path.name not in LIBRARY_MESSAGE_FIXTURES,
+            }
     record["warnings"] = [str(w.message) for w in caught if str(w.message).startswith(("Thiếu", "Bỏ qua"))]
     return record
 
 
-def export(out: Path) -> list[dict[str, Any]]:
-    out.mkdir(parents=True, exist_ok=True)
-    for stale in [*out.glob("*.json"), *out.glob("*.xlsx")]:
-        stale.unlink()
-    for fixture in sorted(FIXTURES.glob("*.xlsx")):
-        (out / fixture.name).write_bytes(fixture.read_bytes())
-    _script("make_many_orders_export").main(str(out / "affiliate_orders_generated-many.xlsx"), "120")
-    _script("make_shifted_export").main(
-        str(out / "affiliate_orders_generated-shifted.xlsx"), "01/01/2026", "31/12/2025", "29/02/2028",
-    )
-    _synthetic_rows(out / "affiliate_orders_synthetic-rows.xlsx")
-    _share_strings(out / "affiliate_orders_synthetic-rows.xlsx", out / "affiliate_orders_synthetic-shared.xlsx")
-    _synthetic_headers(out / "affiliate_orders_synthetic-headers.xlsx")
-    _missing_headers(out / "affiliate_orders_missing-headers.xlsx")
-    _save([], out / "affiliate_orders_header-only.xlsx")
-    openpyxl.Workbook().save(out / "affiliate_orders_empty-sheet.xlsx")
-    _save([_row()], out / "Bad Name (1).xlsx")  # content is fine, the filename is not
-    _over_limit(out / "affiliate_orders_over-limit.xlsx")
+MANIFEST = ".export_golden_manifest.json"
 
-    records = [_golden(path) for path in sorted(out.glob("*.xlsx"))]
+
+def _constants() -> dict[str, Any]:
+    """parser.py's constant tables in a JSON form the TypeScript tables are compared with."""
+    return {
+        "EXPECTED_HEADERS": parser.EXPECTED_HEADERS,
+        "HEADER_ALIASES": list(parser.HEADER_ALIASES.items()),
+        "OPTIONAL_HEADERS": sorted(parser.OPTIONAL_HEADERS),
+        "MAX_IMPORT_ROWS": parser.MAX_IMPORT_ROWS,
+        "ID_FIELDS": sorted(parser.ID_FIELDS),
+        "INT_FIELDS": sorted(parser.INT_FIELDS),
+        "DATE_FIELDS": sorted(parser.DATE_FIELDS),
+        "COMMISSION_EST_FIELDS": parser.COMMISSION_EST_FIELDS,
+        "STATUS_MAP": list(parser.STATUS_MAP.items()),
+        "FILENAME_REJECT_MESSAGE": parser.FILENAME_REJECT_MESSAGE,
+    }
+
+
+def _dump(path: Path, value: Any, **options: Any) -> None:
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1, **options) + "\n", encoding="utf-8")
+
+
+def _build(work: Path) -> list[dict[str, Any]]:
+    for fixture in sorted(FIXTURES.glob("*.xlsx")):
+        (work / fixture.name).write_bytes(fixture.read_bytes())
+    sample = FIXTURES / "affiliate_orders_e2e-sample.xlsx"
+    _script("make_many_orders_export").main(str(work / "affiliate_orders_generated-many.xlsx"), "120")
+    _script("make_shifted_export").main(
+        str(work / "affiliate_orders_generated-shifted.xlsx"), "01/01/2026", "31/12/2025", "29/02/2028",
+    )
+    _synthetic_rows(work / "affiliate_orders_synthetic-rows.xlsx")
+    _share_strings(work / "affiliate_orders_synthetic-rows.xlsx", work / "affiliate_orders_synthetic-shared.xlsx")
+    _tiktok_cells(work / "affiliate_orders_synthetic-rows.xlsx", work / "affiliate_orders_synthetic-str.xlsx")
+    _tiktok_cells(sample, work / "affiliate_orders_e2e-sample-str.xlsx")
+    _tiktok_cells(work / "affiliate_orders_generated-many.xlsx", work / "affiliate_orders_generated-many-str.xlsx")
+    _constants_rows(work / "affiliate_orders_constants.xlsx")
+    _synthetic_headers(work / "affiliate_orders_synthetic-headers.xlsx")
+    _missing_headers(work / "affiliate_orders_missing-headers.xlsx")
+    _save([], work / "affiliate_orders_header-only.xlsx")
+    openpyxl.Workbook().save(work / "affiliate_orders_empty-sheet.xlsx")
+    _save([_row()], work / "Bad Name (1).xlsx")  # content is fine, the filename is not
+    _over_limit(work / "affiliate_orders_over-limit.xlsx")
+    (work / "affiliate_orders_not-xlsx.xlsx").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(200))
+    (work / "affiliate_orders_truncated.xlsx").write_bytes(sample.read_bytes()[:3000])
+    _corrupt_number(work / "affiliate_orders_synthetic-rows.xlsx", work / "affiliate_orders_corrupt-number.xlsx")
+
+    records = [_golden(path) for path in sorted(work.glob("*.xlsx"))]
     for record in records:
-        (out / f"{record['fixture']}.json").write_text(
-            json.dumps(record, ensure_ascii=False, sort_keys=True, indent=1) + "\n", encoding="utf-8",
-        )
-    cases = [{"name": name, "valid": parser.is_valid_export_filename(name)} for name in FILENAME_CASES]
-    (out / "filenames.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        _dump(work / f"{record['fixture']}.json", record, sort_keys=True)
+    _dump(work / "filenames.json", [{"name": n, "valid": parser.is_valid_export_filename(n)} for n in FILENAME_CASES])
+    _dump(work / "constants.json", _constants(), sort_keys=True)
+    return records
+
+
+def export(out: Path) -> list[dict[str, Any]]:
+    """Build everything in a scratch directory, then replace what the previous run left in `out`.
+
+    Only files named in the manifest of the previous run are ever deleted, and a file that is not ours is never
+    overwritten, so `--out .` in a folder of real exports is safe."""
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / MANIFEST
+    previous = set(json.loads(manifest.read_text(encoding="utf-8"))) if manifest.exists() else set()
+    with tempfile.TemporaryDirectory() as scratch:
+        work = Path(scratch)
+        records = _build(work)
+        names = sorted(path.name for path in work.iterdir())
+        foreign = [name for name in names if (out / name).exists() and name not in previous]
+        if foreign:
+            raise SystemExit(f"Refusing to overwrite files this script did not write in {out}: {foreign[:3]}")
+        for name in previous - set(names):
+            if Path(name).name == name:
+                (out / name).unlink(missing_ok=True)
+        for name in names:
+            shutil.copyfile(work / name, out / name)
+    manifest.write_text(json.dumps(names, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return records
 
 

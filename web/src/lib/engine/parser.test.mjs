@@ -14,7 +14,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  COMMISSION_EST_FIELDS,
+  DATE_FIELDS,
   EXPECTED_HEADERS,
+  FILENAME_REJECT_MESSAGE,
+  HEADER_ALIASES,
+  ID_FIELDS,
+  INT_FIELDS,
+  MAX_IMPORT_ROWS,
+  OPTIONAL_HEADERS,
+  STATUS_MAP,
   ValueError,
   canonicalJson,
   fileSha256,
@@ -153,6 +162,22 @@ test("normalizeRow: hash pair, business key, derived fields and rejections", () 
   assert.throws(() => normalizeRow(baseRow(), " \x85 "), { message: "Affiliate account không được để trống" });
 });
 
+test("an oversized integer or commission sum rejects the row instead of losing digits", () => {
+  const oversized = "Số nguyên vượt quá giới hạn xử lý";
+  const big = { ...baseRow(), "Giá": "9007199254740993" };
+  assert.throws(() => normalizeRow(big, "a"), { message: oversized });
+  const sum = { ...baseRow(), "Hoa hồng tiêu chuẩn ước tính": "9007199254740000", "Thưởng ước tính": "9007199254740000" };
+  assert.throws(() => normalizeRow(sum, "a"), { message: oversized });
+  assert.equal(normalizeRow({ ...baseRow(), "Thưởng ước tính": "9007199254740000", "Hoa hồng tiêu chuẩn ước tính": "-5" }, "a").estimated_commission, 9007199254739995);
+});
+
+test("an unreadable workbook is always a ValueError", async () => {
+  await assert.rejects(readXlsx(new Uint8Array([1, 2, 3]), "a"), { name: "ValueError", message: "Excel file format cannot be determined, you must specify an engine manually." });
+  await assert.rejects(readXlsx(new Uint8Array(), "a"), ValueError);
+  // A zip signature with nothing valid behind it reaches the library, whose own error must not escape.
+  await assert.rejects(readXlsx(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0, 0, 0, 0]), "a"), { name: "ValueError", message: /^Không đọc được tệp Excel/ });
+});
+
 // ---- Oracle -------------------------------------------------------------------------------------
 
 const goldenReady = existsSync(GOLDEN) && readdirSync(GOLDEN).some((name) => name.endsWith(".xlsx.json"));
@@ -162,6 +187,21 @@ const oracleOptions = goldenReady
 
 test("oracle: golden directory exists when ENGINE_ORACLE=1", () => {
   if (ORACLE_REQUIRED) assert.ok(goldenReady, `ENGINE_ORACLE=1 but ${GOLDEN} has no golden files`);
+});
+
+test("oracle: constant tables equal parser.py's", oracleOptions, () => {
+  const golden = JSON.parse(readFileSync(`${GOLDEN}constants.json`, "utf8"));
+  const sorted = (values) => [...values].sort();
+  assert.deepStrictEqual([...EXPECTED_HEADERS], golden.EXPECTED_HEADERS);
+  assert.deepStrictEqual([...HEADER_ALIASES], golden.HEADER_ALIASES);
+  assert.deepStrictEqual(sorted(OPTIONAL_HEADERS), sorted(golden.OPTIONAL_HEADERS));
+  assert.equal(MAX_IMPORT_ROWS, golden.MAX_IMPORT_ROWS);
+  assert.deepStrictEqual(sorted(ID_FIELDS), sorted(golden.ID_FIELDS));
+  assert.deepStrictEqual(sorted(INT_FIELDS), sorted(golden.INT_FIELDS));
+  assert.deepStrictEqual(sorted(DATE_FIELDS), sorted(golden.DATE_FIELDS));
+  assert.deepStrictEqual([...COMMISSION_EST_FIELDS], golden.COMMISSION_EST_FIELDS);
+  assert.deepStrictEqual([...STATUS_MAP], golden.STATUS_MAP);
+  assert.equal(FILENAME_REJECT_MESSAGE, golden.FILENAME_REJECT_MESSAGE);
 });
 
 test("oracle: filename verdicts equal Python's", oracleOptions, () => {
@@ -183,8 +223,9 @@ if (goldenReady) {
         assert.equal(isValidExportFilename(golden.fixture), golden.filename_valid);
         if (golden.error) {
           await assert.rejects(readXlsx(bytes, golden.account), (error) => {
-            assert.ok(error instanceof ValueError);
-            assert.equal(error.message, golden.error.message);
+            // Every unreadable file is a ValueError here; Python's own text is compared only where it is ours.
+            assert.ok(error instanceof ValueError, `Python raised ${golden.error.type}`);
+            if (golden.error.compare_message) assert.equal(error.message, golden.error.message);
             return true;
           });
           return;

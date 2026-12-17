@@ -9,10 +9,15 @@
 // - Integers are JS numbers. A value beyond 2^53 - 1 rejects its row (Python would keep the big int).
 //
 // Known limits against Python, none of them seen in TikTok exports:
-// - Error cells (#DIV/0!) read as "" here and as NaN in Python's _raw; normalized rows are equal.
-// - Strings holding "_xHHHH_" escapes differ: read-excel-file decodes them, openpyxl keeps them literal. A
-//   carriage return written as the character reference &#13; is read as LF here and kept by openpyxl.
+// - Error cells (#DIV/0!) read as "" here and as NaN in Python's _raw. Normalized rows are equal, but an error
+//   cell alone on the last row, or beyond the header width, still counts for Python: it keeps an extra
+//   rejected row, or adds "Unnamed" columns and their warning. Here those cells vanish.
+// - Strings holding "_xHHHH_" escapes differ, in t="s", t="inlineStr" and t="str" cells alike: read-excel-file
+//   decodes them, openpyxl keeps them literal. A carriage return written as the character reference &#13; is
+//   read as LF here and kept by openpyxl.
 // - Duration formats ([h]:mm) and 1904-epoch time-only cells are not mirrored.
+// - Numeric header cells are read as their text; pandas keeps them as numbers (they never match a header).
+// - The oracle runs on the lock's pandas 3, not the Android pin (pandas 2.1.3); they agreed when checked by hand.
 import { readSheet } from "read-excel-file/universal";
 
 import { sha256Hex } from "./sha256.ts";
@@ -47,7 +52,11 @@ export const OPTIONAL_HEADERS: ReadonlySet<string> = new Set([
 ]);
 
 export const MAX_IMPORT_ROWS = 50_000;
-const INT_FIELDS: ReadonlySet<string> = new Set([
+// No Python equivalent: Python keeps big ints, JS numbers cannot, so the row is rejected instead.
+const OVERSIZED_INTEGER = "Số nguyên vượt quá giới hạn xử lý";
+// Exported with the other tables so the oracle pins them against parser.py.
+export const ID_FIELDS: ReadonlySet<string> = new Set(["ID đơn hàng", "ID SKU", "ID sản phẩm", "Mã cửa hàng", "Id nội dung"]);
+export const INT_FIELDS: ReadonlySet<string> = new Set([
   "Giá", "Số món bán ra", "Số món đã hoàn tiền", "Tiêu chuẩn", "Quảng cáo cửa hàng", "TikTok thưởng",
   "Đối tác thưởng", "Phần chia doanh thu", "GMV", "Cơ sở hoa hồng ước tính",
   "Hoa hồng tiêu chuẩn ước tính", "Hoa hồng Quảng cáo cửa hàng ước tính", "Thưởng ước tính",
@@ -66,7 +75,7 @@ export const COMMISSION_EST_FIELDS: readonly string[] = [
   "Ước tính phần chia doanh thu",
 ];
 
-const STATUS_MAP: ReadonlyMap<string, string> = new Map([
+export const STATUS_MAP: ReadonlyMap<string, string> = new Map([
   ["đã quyết toán", "settled"],
   ["da quyet toan", "settled"],
   ["settled", "settled"],
@@ -100,8 +109,8 @@ export type ImportRow = Record<string, unknown>;
 
 /** Python's ValueError: the only error normalizeRow and readXlsx turn into a rejected row or a file error. */
 export class ValueError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "ValueError";
   }
 }
@@ -230,7 +239,7 @@ export function parseInteger(value: RawValue): number | null {
   const magnitude = BigInt(digits);
   const parsed = text.startsWith("-") ? -magnitude : magnitude;
   if (parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
-    throw new ValueError("Số nguyên vượt quá giới hạn xử lý");
+    throw new ValueError(OVERSIZED_INTEGER);
   }
   return Number(parsed);
 }
@@ -279,12 +288,16 @@ export function normalizeRow(row: RawRow, account: string): NormalizedRow {
     const value = row[header];
     if (INT_FIELDS.has(header)) out[header] = parseInteger(value);
     else if (DATE_FIELDS.has(header)) out[header] = parseDate(value, header);
-    // Id and text columns alike: Python's separate ID_FIELDS branch does the same thing.
+    // Id columns (ID_FIELDS) and text columns are both stripped text.
     else out[header] = nullish(value) ? null : pyStrip(pyStr(value as string | number));
   }
   out.status = normalizeStatus(out["Trạng thái quyết toán đơn hàng"]);
   if (!out["ID đơn hàng"] || !out["ID SKU"]) throw new ValueError("Thiếu ID đơn hàng hoặc ID SKU");
-  out.estimated_commission = COMMISSION_EST_FIELDS.reduce((sum, field) => sum + ((out[field] as number | null) || 0), 0);
+  out.estimated_commission = COMMISSION_EST_FIELDS.reduce((sum, field) => {
+    const total = sum + ((out[field] as number | null) || 0);
+    if (!Number.isSafeInteger(total)) throw new ValueError(OVERSIZED_INTEGER);
+    return total;
+  }, 0);
   out.gmv = out.GMV || 0;
   out.units_sold = out["Số món bán ra"] || 0;
   out.units_refunded = out["Số món đã hoàn tiền"] || 0;
@@ -356,19 +369,34 @@ function mangleDupeNames(header: string[]): string[] {
   return names;
 }
 
+// pandas sniffs the zip signature before anything else; api.py shows its ValueError text to the user.
+const NOT_XLSX_MESSAGE = "Excel file format cannot be determined, you must specify an engine manually.";
+// Python lets BadZipFile, KeyError and the like escape (a 500); here every unreadable workbook is a ValueError.
+const UNREADABLE_MESSAGE = "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx hợp lệ.";
+
+async function readTable(data: Uint8Array | ArrayBuffer): Promise<string[][]> {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new ValueError(NOT_XLSX_MESSAGE);
+  try {
+    const sheet = await readSheet(bytes, { trim: false, parseNumber, worker: false });
+    return sheet.map((row) => row.map(cellToString));
+  } catch (error) {
+    throw new ValueError(UNREADABLE_MESSAGE, { cause: error });
+  }
+}
+
 const pyList = (items: string[]) => `[${items.map(pyRepr).join(", ")}]`;
 
 /**
  * Reads a TikTok export. A broken row comes back as `{_row_number, _rejected}` so the rest of the file still
- * imports; only a file with missing columns or too many rows throws a ValueError. `warnings` mirrors the
+ * imports; only a file that cannot be read, lacks columns or has too many rows throws, always as a ValueError. `warnings` mirrors the
  * warnings.warn() calls of parser.read_xlsx (missing optional tax columns, unknown extra columns).
  */
 export async function readXlsx(
   data: Uint8Array | ArrayBuffer,
   account: string,
 ): Promise<{ rows: ImportRow[]; warnings: string[] }> {
-  const sheet = await readSheet(data, { trim: false, parseNumber, worker: false });
-  let table = sheet.map((row) => row.map(cellToString));
+  let table = await readTable(data);
   // pandas drops trailing empty cells and rows, then pads every row to the widest one.
   const lastRow = table.findLastIndex((row) => row.some((cell) => cell !== ""));
   table = table.slice(0, lastRow + 1);
