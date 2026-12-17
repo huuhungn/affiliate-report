@@ -277,7 +277,16 @@ export class CloudStore {
   async settings(): Promise<SettingsDoc> {
     await this.ready.catch(() => undefined);
     this.assertAllowed();
-    return this.settingsDoc ?? {};
+    // An acknowledged local write can precede its listener callback; read-your-writes comes from the SDK cache.
+    try {
+      const snap = await getDocFromCache(this.refs.settings);
+      const data = snap.data() as SettingsDoc | undefined;
+      assertKnownSchema(data);
+      return data ?? {};
+    } catch (error) {
+      if ((error as FirestoreError)?.code !== "unavailable") throw error;
+      return this.settingsDoc ?? {};
+    }
   }
 
   /** Reads the index from the server (an import or undo needs the network) and refreshes what the listener holds. */
