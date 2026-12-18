@@ -121,9 +121,11 @@ class Page:
 
 
 def _assert_origin_and_routes(page: Page) -> None:
-    origin = page.evaluate("location.origin")
-    if origin != ORIGIN:
-        raise RuntimeError(f"The app runs at {origin!r}, not {ORIGIN}")
+    # Right after a launch or restart the WebView can still be on about:blank (origin "null"): wait for the app page.
+    try:
+        page.wait_for(f"location.origin === {json.dumps(ORIGIN)} && document.readyState === 'complete'")
+    except RuntimeError:
+        raise RuntimeError(f"The app runs at {page.evaluate('location.origin')!r}, not {ORIGIN}") from None
     pages = page.wait_for(
         "Promise.all(" + json.dumps(list(ROUTES)) + ".map(async (route) => {"
         " const response = await fetch(route, { cache: 'no-store' });"
