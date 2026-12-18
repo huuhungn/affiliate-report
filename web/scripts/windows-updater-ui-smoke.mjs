@@ -167,9 +167,13 @@ try {
     throw new Error("Updater progress did not reach a clean installed state.");
   }
   if (!new URL(page.url()).pathname.startsWith("/settings/update")) throw new Error(`The installed app left its update page: ${page.url()}`);
-  if (!(await page.getByText(currentVersion, { exact: true }).count())) throw new Error("The installed update page does not show the new version.");
+  // The previous page reloads itself 1.2 s after it sees the install finish, and the new page loads its status after
+  // that, so wait for the version in use instead of counting it once.
+  const inUse = page.locator(".update-version-grid > div").filter({ hasText: "Đang dùng" }).getByText(currentVersion, { exact: true });
+  await inUse.or(page.locator(failureUi)).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => undefined);
   const problems = await page.locator(failureUi).allInnerTexts();
   if (problems.length) throw new Error(`Updater UI exposed a public error after reconnect. ${problems.join(" | ")}`);
+  if (!(await inUse.isVisible())) throw new Error("The installed update page does not show the new version.");
 
   await page.screenshot({ path: join(evidenceDir, "updater-ui-success.png"), fullPage: true });
   await writeFile(join(evidenceDir, "summary.json"), JSON.stringify({

@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.3.1 - 2026-12-18
+
+**Ships the v3.3.0 changes.** v3.3.0 was never published: its release check of the Windows in-app
+update read the new version a moment before the page showed it, so the release rolled itself back.
+The app itself was fine. This release fixes that check and carries every v3.3.0 change below.
+
 ## v3.3.0 - 2026-12-18
 
 **The Android app no longer carries a Python runtime.** It serves its own pages from `https://localhost`
