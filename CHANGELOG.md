@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.2.0 - 2026-12-18
+
+**The app is cloud-only now.** Reports, imports, samples, targets and settings come only from the
+cloud; the local server keeps just the app shell, health, version info and updates.
+
+- Removed local mode, the local data API and the move-to-cloud flow. A Windows device that still
+  holds v2.x data that never moved shows a notice with the steps: install
+  [v3.1.0](https://github.com/huuhungn/affiliate-report/releases/tag/v3.1.0), sign in, move the data,
+  then update again. On a phone the notice says not to uninstall the app, because Android deletes the
+  local database with it. Devices that do not need the old data can hide the notice.
+- The old database file is opened read-only to detect this and is never modified, moved or deleted.
+- The update page works without signing in, so a sign-in or cloud problem never blocks installing a
+  fix.
+- Removed the Python report engine and its pandas, openpyxl and SQLAlchemy dependencies, which makes
+  the installer and the APK smaller.
+
 ## v3.1.0 - 2026-12-18
 
 **The old device-to-device tools are gone now that data lives in the cloud.**

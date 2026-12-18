@@ -19,7 +19,7 @@
 
 ## Cài và chạy trên máy Windows không cần Python
 
-Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v3.1.0.exe`.
+Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v3.2.0.exe`.
 
 Installer cài theo user vào `%LOCALAPPDATA%\AffiliateReport`, tạo shortcut Desktop/Start Menu. Double-click app sẽ:
 
@@ -36,7 +36,7 @@ App chỉ chạy một instance. Nếu mở shortcut lần nữa, instance mới
 2. Mở PowerShell tại thư mục tải xuống và kiểm tra hash nếu cần:
 
    ```powershell
-   Get-FileHash .\AffiliateReportSetup-v3.1.0.exe -Algorithm SHA256
+   Get-FileHash .\AffiliateReportSetup-v3.2.0.exe -Algorithm SHA256
    ```
 
    Giá trị phải trùng dòng tương ứng trong `SHA256SUMS.txt`.
@@ -60,7 +60,7 @@ Máy người dùng không cần Python, Node.js, pnpm, Docker hoặc Railway. A
 
 ## Cài và sử dụng trên Android
 
-Tải `AffiliateReport-v3.1.0-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
+Tải `AffiliateReport-v3.2.0-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
 
 1. Mở APK, cho phép trình duyệt hoặc trình quản lý tệp cài ứng dụng không rõ nguồn khi Android yêu cầu, rồi xác nhận cài đặt.
 2. Open **Affiliate Report** and sign in; no Windows machine, Docker or separate server is needed.
@@ -73,7 +73,7 @@ Android kiểm tra cùng update feed Ed25519 như Windows, xác minh filename/k�
 
 Versions up to v2.9 kept the data in a SQLite file on each device and exchanged it by phone pairing or `.affsync` packages. v3.1 removed pairing, the sync packages, the shared-server mode (OIDC + PostgreSQL), user management and Reset Data / restore, and v3.2 removed the local data API altogether: the app is cloud-only.
 
-**Install v3.1 first.** v3.1.0 is the last version that can move local data to the cloud. The local server opens the legacy database read-only (`mode=ro`) at start-up; when it still holds business data and was not frozen by a finished move, `/api/v1/meta` reports `legacy_unmigrated: true` and the sign-in page and the app show a notice: install [v3.1.0](https://github.com/huuhungn/affiliate-report/releases/tag/v3.1.0), sign in and move the data, then update again. The notice does not block sign-in, and the old file is never modified, moved or deleted.
+**Install v3.1 first.** v3.1.0 is the last version that can move local data to the cloud. The local server opens the legacy database read-only (`mode=ro`) at start-up; when it still holds business data and was not frozen by a finished move, `/api/v1/meta` reports `legacy_unmigrated: true` and the sign-in page and the app show a notice: install [v3.1.0](https://github.com/huuhungn/affiliate-report/releases/tag/v3.1.0), sign in and move the data, then update again. On Android, which cannot install an older version over a newer one, the notice instead says not to uninstall the app, since that deletes the local database. The notice does not block sign-in, a device that does not need the old data can hide it, and the old file is never modified, moved or deleted.
 
 Mục **Cập nhật phiên bản** tự check một lần khi owner mở dashboard và có nút kiểm tra lại. App đọc public feed `stable.json` + `stable.json.sig` từ `huuhungn/affiliate-report`, xác minh chữ ký Ed25519 bằng public key ghim trong app, rồi mới tải installer HTTPS đúng tên/kích thước/SHA-256. Không cần GitHub token trên máy người dùng; biến `TIKTOK_REPORT_UPDATE_FEED_URL` chỉ dùng được khi chạy source/dev, không dùng trong bản cài frozen.
 
@@ -122,8 +122,8 @@ Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. The local s
 
 Artifact phát hành:
 
-- `artifacts\installer\AffiliateReportSetup-v3.1.0.exe`
-- `artifacts\android\AffiliateReport-v3.1.0-arm64.apk`
+- `artifacts\installer\AffiliateReportSetup-v3.2.0.exe`
+- `artifacts\android\AffiliateReport-v3.2.0-arm64.apk`
 - `artifacts\installer\TikTokAffiliateUpdater-v1.0.0.ps1`
 - `artifacts\installer\SHA256SUMS.txt`
 - `artifacts\installer\stable.json`
