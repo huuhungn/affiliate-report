@@ -43,7 +43,7 @@ All paths live under `users/{uid}`.
 | `meta/index` | `{schema, shards: {<shardId>: rev}, settingsRev}`. One listener; the only always-on doc listener besides samples. |
 | `manifest/{account}_{yyyy}` | Shard by account and **import year**: `{schema, batches: {<batchId>: Entry}}` |
 | `chunks/{batchId}~{attemptId}~{nnn}` | `{schema, batchId, attemptId, index, rowCount, payload: string}`. `payload` is JSON of columnar arrays (Firestore forbids arrays of arrays); the field is exempt from indexing. |
-| `meta/settings` | Accounts map, targets `targets.<account>.<yyyy-mm> = {value, at}`, `prefs`, `views.<id>`. All edits are field-path updates. |
+| `meta/settings` | Accounts map, targets `targets.<account>.<yyyy-mm> = {value, at}`, `prefs` (also `prefs.column_aliases`, a list of up to 100 `{header, field}` matches of renamed TikTok columns the user confirmed), `views.<id>`. All edits are field-path updates. |
 | `samples/{syncId}` | `{account, productName<=200, deadlineAt, status: todo/posted/deleted, extended, videoUrl<=500, note<=500, postedAt, createdAt, clientUpdatedAt, updatedAt}` |
 | `devices/{deviceId}` | `{label, platform, appVersion, lastSeenAt, fcmToken: null}`. Heartbeat at most once a day. |
 | `meta/migration_{deviceId}` | Migration report (counts, totals, drift, verifiedAt). |
