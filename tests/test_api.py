@@ -8,7 +8,7 @@ import threading
 from fastapi.testclient import TestClient
 
 import affiliate_report.api as api_module
-from affiliate_report.api import _runtime_capabilities, create_app
+from affiliate_report.api import create_app
 from affiliate_report.version import APP_VERSION
 
 
@@ -35,20 +35,18 @@ def test_health_and_meta_report_the_version_and_capabilities_only(tmp_path, monk
     assert "set-cookie" not in client.get("/api/v1/meta").headers
 
 
-def test_android_capabilities_need_the_private_token(tmp_path, monkeypatch):
+def test_the_server_has_no_android_paths(tmp_path, monkeypatch):
+    # Since v3.3 the Android app has no server: it serves the export itself and checks updates in the page.
     monkeypatch.setenv("APP_PLATFORM", "android")
-    monkeypatch.setenv("ANDROID_LOCAL_TOKEN", "t" * 43)
     client = api(tmp_path, monkeypatch)
 
-    assert client.get("/api/v1/meta").status_code == 401
-    assert client.post("/api/v1/update/android/prepare").status_code == 401
-    assert client.post("/api/v1/admin/update/install", json={"confirmation": "CAP NHAT UNG DUNG"}).status_code == 401
-    meta = client.get("/api/v1/meta", headers={"X-Android-Local-Token": "t" * 43}).json()
-    assert meta["runtime_platform"] == "android"
-    assert meta["capabilities"]["android_update"]["available"] is True
-    assert meta["capabilities"]["update_check"]["available"] is False
-    capabilities = _runtime_capabilities(client.app)
-    assert capabilities["update_install"]["available"] is False
+    meta = client.get("/api/v1/meta").json()
+    assert meta["runtime_platform"] == "windows"
+    assert "android_update" not in meta
+    assert "android_update" not in meta["capabilities"]
+    assert client.get("/api/v1/update/android/status").status_code == 404
+    assert client.post("/api/v1/update/android/prepare").status_code == 404
+    assert client.get("/api/v1/update/android/apk/x").status_code == 404
 
 
 def test_local_mode_rejects_non_loopback_requests_even_if_asgi_is_exposed(tmp_path, monkeypatch):
