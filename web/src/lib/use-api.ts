@@ -31,11 +31,16 @@ export function refreshApi() {
 }
 
 /**
- * `keepPrevious`: while a new key loads with no cached data, keep returning the last loaded data (marked stale)
- * so the page does not unmount. Only for callers whose view stays valid for a neighbouring key (a paged list).
+ * `keepScope`: while a new key loads with no cached data, keep returning the last loaded data (marked stale) when it
+ * was loaded for the same scope, so the page does not unmount. A paged list passes its filters without page and sort:
+ * paging keeps the old rows on screen, while another filter never shows rows of the previous one.
  */
-export function useApi<T>(key: string, load: () => Promise<T>, fallback: string, { keepPrevious = false } = {}) {
-  const [result, setResult] = useState<{ key: string; data: T | null; error: string } | null>(null);
+export function useApi<T>(key: string, load: () => Promise<T>, fallback: string, { keepScope }: { keepScope?: string } = {}) {
+  const [result, setResult] = useState<{ key: string; scope?: string; data: T | null; error: string } | null>(null);
+  const scopeRef = useRef(keepScope);
+  useEffect(() => {
+    scopeRef.current = keepScope;
+  });
   const [round, setRound] = useState(0);
   const loadRef = useRef(load);
   useEffect(() => {
@@ -54,9 +59,9 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string,
       try {
         const data = await loadRef.current();
         remember(key, data);
-        if (active) setResult({ key, data, error: "" });
+        if (active) setResult({ key, scope: scopeRef.current, data, error: "" });
       } catch (reason) {
-        if (active) setResult({ key, data: null, error: errorMessage(reason, fallback) });
+        if (active) setResult({ key, scope: scopeRef.current, data: null, error: errorMessage(reason, fallback) });
       }
     })();
     return () => {
@@ -70,7 +75,7 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string,
   }, []);
 
   const fresh = result?.key === key ? result : null;
-  const previous = keepPrevious && !fresh ? result?.data : null;
+  const previous = keepScope !== undefined && !fresh && result?.scope === keepScope ? result.data : null;
   const data = (fresh?.data ?? (cache.get(key) as T | undefined) ?? previous) ?? null;
   // stale: the data comes from the cache (or the previous key) and its refresh is still loading.
   return { data, error: fresh?.error ?? "", loading: !fresh && data === null, stale: !fresh && data !== null, retry };

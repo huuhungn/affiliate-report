@@ -215,7 +215,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 function statusColor(status: string | null | undefined) {
-  return STATUS_COLORS[status?.toLowerCase() ?? ""] ?? "var(--chart-neutral)";
+  return STATUS_COLORS[status?.trim().toLowerCase() ?? ""] ?? "var(--chart-neutral)";
 }
 
 export function StatusMixChart({ rows }: { rows: AnalyticsBreakdownRow[] }) {

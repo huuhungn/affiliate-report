@@ -116,8 +116,9 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       direction: filters.sort ? filters.direction : undefined,
     }),
     "Không thể tải đơn hàng.",
-    // Paging and sorting keep the toolbar and the previous rows on screen (dimmed) instead of swapping in a skeleton.
-    { keepPrevious: true },
+    // Paging and sorting keep the toolbar and the previous rows on screen (dimmed) instead of swapping in a skeleton;
+    // another filter starts from a skeleton, so the totals and exports never mix two scopes.
+    { keepScope: JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds]) },
   );
 
   function navigate(changes: Record<string, string | null>) {
@@ -234,14 +235,14 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <button
             className={styles.secondaryAction}
             type="button"
-            aria-disabled={orders.length ? undefined : "true"}
-            aria-describedby={orders.length ? undefined : "orders-csv-reason"}
-            onClick={() => { if (orders.length) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
+            aria-disabled={orders.length && !stale ? undefined : "true"}
+            aria-describedby={orders.length && !stale ? undefined : "orders-csv-reason"}
+            onClick={() => { if (orders.length && !stale) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
           >
             <FileDown size={16} aria-hidden="true" />
             CSV trang này
           </button>
-          {orders.length ? null : <small className={styles.exportReason} id="orders-csv-reason">Trang này không có đơn để tải CSV.</small>}
+          {orders.length && !stale ? null : <small className={styles.exportReason} id="orders-csv-reason">{stale ? "Đang tải trang này, chờ một chút rồi tải CSV." : "Trang này không có đơn để tải CSV."}</small>}
         </div>
         <details className={`${styles.columnControls} column-controls`}>
           <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>

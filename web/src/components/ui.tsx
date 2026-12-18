@@ -22,7 +22,7 @@ export function LoadError({ message, onRetry, inline = false }: { message: strin
   const retry = <Button type="button" onClick={onRetry}>Thử lại</Button>;
   return inline
     ? <Alert tone="danger" title={message} actions={retry} />
-    : <ErrorState title="Không tải được dữ liệu" description={message} action={retry} />;
+    : <div role="alert"><ErrorState title="Không tải được dữ liệu" description={message} action={retry} /></div>;
 }
 
 /** Khung xương giữ đúng chỗ nội dung sắp hiện, thay cho một dòng chữ "Đang tải…" làm nhảy layout. */

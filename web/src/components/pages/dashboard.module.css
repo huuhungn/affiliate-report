@@ -194,6 +194,9 @@
   color: var(--text-secondary);
 }
 
+/* The live region stays mounted so it is announced; empty, it takes no grid row. */
+.refreshing:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 .loadError {
   grid-column: 1 / -1;
   order: -2;
