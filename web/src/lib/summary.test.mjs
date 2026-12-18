@@ -45,7 +45,7 @@ test("summary of a current month with a target lists the API pace figures", () =
     `GMV thực tế: ${money(12345678)}`,
     "Đơn hàng: 42",
     `Hoa hồng bị hủy: ${money(25000)}`,
-    `Mục tiêu trong kỳ: ${money(3000000)}, đã đạt 41.2%`,
+    `Mục tiêu trong kỳ: ${money(3000000)}, đã đạt 41,2%`,
     `Cần đạt mỗi ngày: ${money(160494)} (còn 11 ngày)`,
     `Dự báo đến 31/03/2026: ${money(1913579)}`,
     `Đơn mới nhất trong kỳ: ${format.formatDateTime("2026-03-20T08:30:00")}`,
@@ -58,7 +58,7 @@ test("a partial-month range labels the API target and forecast by that range, no
   const filters = { ...analytics().filters, start: "2026-03-14", end: "2026-03-20" };
   const result = text({ analytics: analytics({ target, filters }) });
   assert.match(result, /^Thời gian: 14\/03\/2026 đến 20\/03\/2026$/m);
-  assert.match(result, /^Mục tiêu trong kỳ: .+, đã đạt 50\.0%$/m);
+  assert.match(result, /^Mục tiêu trong kỳ: .+, đã đạt 50,0%$/m);
   assert.match(result, /^Dự báo đến 20\/03\/2026: /m);
   assert.doesNotMatch(result, /tháng/);
 });
@@ -66,7 +66,7 @@ test("a partial-month range labels the API target and forecast by that range, no
 test("a reached target hides the zero required-per-day line the API sends", () => {
   const target = { monthly_target: 1000000, achievement: 1.1, remaining_days: 5, required_per_remaining_day: 0, projected_month_end: 1400000 };
   const result = text({ analytics: analytics({ target }) });
-  assert.match(result, /đã đạt 110\.0%/);
+  assert.match(result, /đã đạt 110,0%/);
   assert.doesNotMatch(result, /Cần đạt/);
 });
 
@@ -80,14 +80,14 @@ test("summary without a target skips target lines and zero cancelled commission"
 test("a past month target shows achievement but no pace the API did not send", () => {
   const target = { monthly_target: 1000000, achievement: 1.25, remaining_days: 0, required_per_remaining_day: null, projected_month_end: null };
   const result = text({ analytics: analytics({ target }) });
-  assert.match(result, /\nMục tiêu trong kỳ: .+, đã đạt 125\.0%\n/);
+  assert.match(result, /\nMục tiêu trong kỳ: .+, đã đạt 125,0%\n/);
   assert.doesNotMatch(result, /Cần đạt|Dự báo/);
 });
 
 test("a single-account target comes from the KPI row like the dashboard target panel", () => {
   const target = { monthly_target: null, achievement: null, remaining_days: 11, required_per_remaining_day: null, projected_month_end: 1913579 };
   const result = text({ analytics: analytics({ target }), kpi: { monthly_target: 62000, target_achievement: 0.645 } });
-  assert.match(result, /\nMục tiêu trong kỳ: .+, đã đạt 64\.5%\n/);
+  assert.match(result, /\nMục tiêu trong kỳ: .+, đã đạt 64,5%\n/);
   assert.match(result, /^Dự báo đến 31\/03\/2026: /m);
   assert.doesNotMatch(result, /Cần đạt/);
 });
@@ -274,7 +274,7 @@ test("a cross-month range prints the scope target the dashboard ring shows, with
   // Python sums each month's target over the range (collapse_kpi_to_scope) and sends no month target.
   const crossMonth = analytics({ filters: { accounts: ["SHOP_A"], start: "2026-02-01", end: "2026-03-31", statuses: [], group_by: "day", top: 10 } });
   const result = text({ analytics: crossMonth, kpi: { monthly_target: 4350000, target_achievement: 0.0092 } });
-  assert.match(result, new RegExp(`\nMục tiêu cả phạm vi: ${money(4350000)}, đã đạt 0\\.9%\n`));
+  assert.match(result, new RegExp(`\nMục tiêu cả phạm vi: ${money(4350000)}, đã đạt 0,9%\n`));
   assert.doesNotMatch(result, /Cần đạt|Dự báo|Mục tiêu trong kỳ/);
 });
 
