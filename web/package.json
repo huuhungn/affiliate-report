@@ -18,7 +18,7 @@
     "@noble/ed25519": "^3.3.0",
     "@tailwindcss/postcss": "^4.3.3",
     "clsx": "^2.1.1",
-    "firebase": "^12.19.0",
+    "firebase": "^13.5.1",
     "lucide-react": "^1.31.0",
     "next": "16.5.3",
     "postcss": "^8.5.26",
@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
-    "@firebase/rules-unit-testing": "^5.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "^1.62.1",
     "@types/node": "^20",
     "@types/react": "^19",
