@@ -88,6 +88,7 @@ export function roleLabel(value: string | null | undefined) {
 const BACKEND_LABELS: Record<string, string> = {
   sqlite: "Lưu trên máy (SQLite)",
   postgresql: "Máy chủ dùng chung (PostgreSQL)",
+  firestore: "Đám mây (Firebase)",
 };
 
 export function backendLabel(value: string | null | undefined) {

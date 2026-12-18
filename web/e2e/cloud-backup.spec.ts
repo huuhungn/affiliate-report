@@ -19,6 +19,32 @@ test("the cloud page offers a backup download and a restore from file when the m
   await expect(page.getByRole("heading", { name: "Sao lưu và khôi phục" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Tải bản sao lưu" })).toBeVisible();
   await expect(page.getByLabel("Chọn tệp sao lưu")).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Xoá dữ liệu đám mây" })).toBeVisible();
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
+
+  // Deleting asks for the typed phrase first; cancelling deletes nothing.
+  await page.getByRole("button", { name: "Xoá dữ liệu và tài khoản" }).click();
+  const dialog = page.getByRole("dialog", { name: "Xoá vĩnh viễn dữ liệu đám mây và tài khoản?" });
+  await expect(dialog).toBeVisible();
+  const confirm = dialog.getByRole("button", { name: "Xoá vĩnh viễn" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("textbox").fill("XOA DU LIEU");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("textbox").fill("XOA DU LIEU DAM MAY");
+  await expect(confirm).toBeEnabled();
+  expect((await new AxeBuilder({ page }).include("dialog[open]").analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test.describe("cloud mode by default", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a fresh install with nobody signed in opens the sign-in page", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login\/$/);
+    await expect(page.getByRole("heading", { name: "Đăng nhập" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Dùng chế độ lưu trên máy" })).toBeVisible();
+  });
 });

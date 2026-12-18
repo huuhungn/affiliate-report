@@ -109,3 +109,17 @@ test("an unchanged re-read costs no chunk reads", async () => {
   assert.equal(meter.reads.chunk, 0, JSON.stringify(meter.reads));
   assert.ok(meter.total <= 40, JSON.stringify(meter.reads));
 });
+
+test("a spent daily quota keeps the cached report and a banner, then lifts at the reset", async () => {
+  const a = clients[0];
+  const expected = plain((await a.store.loaded()).fold.current);
+  a.store["fail"]({ code: "resource-exhausted" }); // what a listener or read reports when Spark's daily quota is gone
+  assert.equal(a.store.quotaSpent(), true);
+  assert.match(mod.notices.getNotices().find((n) => n.id === "quota")?.text ?? "", /hạn mức làm mới lúc (14|15):00 giờ Việt Nam/);
+  a.store.invalidate();
+  assert.deepEqual(plain((await a.store.loaded()).fold.current), expected, "cached shards and chunks still render");
+  const reset = mod.store.quotaResetAt(Date.now());
+  assert.equal(a.store.quotaLifted(reset - 1), false);
+  assert.equal(a.store.quotaLifted(reset), true);
+  mod.notices.removeNotice("quota");
+});

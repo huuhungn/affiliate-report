@@ -20,7 +20,8 @@ export async function recordDevice(store: CloudStore, device: Device, platform: 
     schema: 1,
     label: device.label.slice(0, 40),
     platform: platform.slice(0, 20),
+    appVersion: (process.env.NEXT_PUBLIC_APP_VERSION || "dev").slice(0, 40),
     lastSeenAt: serverTimestamp(),
-  }, [["schema"], ["label"], ["platform"], ["lastSeenAt"]]);
+  }, [["schema"], ["label"], ["platform"], ["appVersion"], ["lastSeenAt"]]);
   if (store.signedIn()) storage.setItem(key, String(now));
 }

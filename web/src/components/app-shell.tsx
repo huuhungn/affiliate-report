@@ -19,6 +19,7 @@ import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeM
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
+import { isCloud } from "@/lib/data-source";
 import styles from "./app-shell.module.css";
 
 type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean; sharedDeploymentOnly?: boolean };
@@ -47,7 +48,7 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
       { href: "/settings/preferences", label: "Giao diện", desc: "Sáng, tối hoặc theo hệ thống", icon: Settings },
       { href: "/settings/data", label: "Dữ liệu", desc: "Xóa, sao lưu, khôi phục", icon: Database, roles: ["owner"] },
       { href: "/settings/sync", label: "Thiết bị & đồng bộ", desc: "Chuyển dữ liệu bằng gói mã hóa", icon: RefreshCw, roles: ["owner"] },
-      { href: "/settings/cloud", label: "Chuyển lên đám mây", desc: "Chuyển dữ liệu cũ trên máy lên tài khoản", icon: UploadCloud, roles: ["owner"] },
+      { href: "/settings/cloud", label: "Chuyển lên đám mây", desc: "Chuyển dữ liệu cũ, sao lưu hoặc xoá dữ liệu đám mây", icon: UploadCloud, roles: ["owner"] },
       { href: "/settings/update", label: "Cập nhật", desc: "Kiểm tra và cài bản mới", icon: FileSpreadsheet, roles: ["owner"] },
       { href: "/settings/users", label: "Người dùng", desc: "Vai trò và phạm vi tài khoản", icon: Users, roles: ["owner"], sharedDeploymentOnly: true },
     ],
@@ -404,6 +405,10 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
 // truy cập ngoài loopback, việc đó trả 403 riêng). 401 chỉ nổi lên ở bản triển khai OIDC
 // dùng chung khi phiên hết hạn — nút Đăng nhập lúc đó thật sự làm được việc.
 export function SignInCard({ message }: { message: string }) {
+  // The cloud mode has its own sign-in page: a first run or an expired session goes straight there.
+  useEffect(() => {
+    if (isCloud()) window.location.replace(loginUrl());
+  }, []);
   return (
     <main className="auth-shell">
       <section className="auth-card panel">

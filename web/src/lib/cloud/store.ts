@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromCache,
   getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   query,
   Timestamp,
@@ -53,7 +54,20 @@ export interface Loaded {
 
 /** Posted samples older than this are not listened to (the page shows the keep-live window and recent history). */
 export const POSTED_WINDOW_DAYS = 14;
-const QUOTA_MESSAGE = "Đã dùng hết hạn mức đọc miễn phí trong ngày. Dữ liệu đã lưu trên máy vẫn xem được; hạn mức làm mới lúc 15:00 giờ Việt Nam.";
+
+/** Spark quotas reset around midnight Pacific time (14:00 or 15:00 in Vietnam, depending on US daylight saving). */
+export function quotaResetAt(now: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  // shortcut: on a daylight-saving change day this is off by an hour, which only delays or advances one retry.
+  return now - ((part("hour") * 60 + part("minute")) * 60 + part("second")) * 1000 - (now % 1000) + 86_400_000;
+}
+
+/** The reset time as the user reads it, in Vietnam time. */
+export const quotaResetText = (now: number) =>
+  new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(quotaResetAt(now));
+
+const quotaMessage = (now: number) => `Đã dùng hết hạn mức đọc miễn phí trong ngày. Dữ liệu đã lưu trên máy vẫn xem được; hạn mức làm mới lúc ${quotaResetText(now)} giờ Việt Nam.`;
 const SIGNED_OUT_MESSAGE = "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.";
 
 export const DENIED_MESSAGE = "Email này chưa được cấp quyền dùng dữ liệu đám mây. Hãy nhờ chủ ứng dụng thêm email của bạn vào danh sách được phép.";
@@ -64,7 +78,7 @@ const journalKey = (uid: string) => `ar.cloud.settingsJournal.${uid}`;
 
 /** Everything this device keeps in localStorage for a user; sign-out calls it even when no store was started. */
 export function clearLocalFor(storage: KeyValue, uid: string) {
-  [seenKey(uid), outboxKey(uid), journalKey(uid)].forEach((key) => storage.removeItem(key));
+  [seenKey(uid), outboxKey(uid), journalKey(uid), `ar.cloud.sampleHistory.${uid}`].forEach((key) => storage.removeItem(key));
 }
 
 export function memoryStorage(): KeyValue {
@@ -83,7 +97,8 @@ export class CloudStore {
   readonly journal: SettingsJournal;
   /** The session sets this so a permission error after the user vanished reads as "sign in", not "not allowlisted". */
   signedIn: () => boolean = () => true;
-  private quota = false;
+  /** Until when the server is not asked (the daily quota ran out); 0 when it may be. */
+  private quotaUntil = 0;
   private readonly signatures = new Map<string, string>();
   private readonly revisionListeners = new Set<() => void>();
   private revisionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -126,9 +141,10 @@ export class CloudStore {
     if (error instanceof SchemaTooNew) this.failure = new CloudError(error.message, 409);
     else if ((error as FirestoreError)?.code === "permission-denied") this.failure = this.signedIn() ? new CloudError(DENIED_MESSAGE, 403) : new CloudError(SIGNED_OUT_MESSAGE, 401);
     else if ((error as FirestoreError)?.code === "resource-exhausted") {
-      // Not a failure: what the cache holds stays readable, only fetching from the server stops.
-      this.quota = true;
-      addNotice({ id: "quota", tone: "warning", text: QUOTA_MESSAGE });
+      // Not a failure: what the cache holds stays readable, only fetching from the server stops until the reset.
+      const now = Date.now();
+      this.quotaUntil = quotaResetAt(now);
+      addNotice({ id: "quota", tone: "warning", text: quotaMessage(now) });
     }
   }
 
@@ -146,13 +162,23 @@ export class CloudStore {
     this.revisionTimer = setTimeout(() => this.revisionListeners.forEach((listener) => listener()), 250);
   }
 
-  /** One document from the server, or only from the cache once the daily quota is gone. */
+  /** True while the daily quota is spent. */
+  quotaSpent(now = Date.now()): boolean {
+    return now < this.quotaUntil;
+  }
+
+  /** The quota ran out earlier and has reset since: listeners stopped on the error, so the session starts a new store. */
+  quotaLifted(now = Date.now()): boolean {
+    return this.quotaUntil > 0 && !this.quotaSpent(now);
+  }
+
+  /** One document from the server, or only from the cache while the daily quota is spent. */
   private async fetch(ref: DocumentReference): Promise<DocumentSnapshot> {
     try {
-      return this.quota ? await getDocFromCache(ref) : await getDoc(ref);
+      return this.quotaSpent() ? await getDocFromCache(ref) : await getDoc(ref);
     } catch (error) {
       this.fail(error);
-      if (this.quota) throw new CloudError(QUOTA_MESSAGE, 429);
+      if (this.quotaSpent()) throw new CloudError(quotaMessage(Date.now()), 429);
       throw error;
     }
   }
@@ -198,15 +224,24 @@ export class CloudStore {
     );
   }
 
-  /** Open samples plus the recently posted ones: two queries, merged (the status+postedAt index serves the second). */
+  /**
+   * Open samples and the recently posted ones are listened to on the server (two queries, the status+postedAt index
+   * serves the second). Older posted samples (the history) are listened to in the local cache only, which also shows
+   * this device's own edits at once, and refreshed from the server at most once a day: their read cost does not grow
+   * with every reopen.
+   */
   private watchSamples() {
     const cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000);
-    const parts = new Map<string, Map<string, SampleRecord>>();
+    // The history first: when a document sits in two parts for a moment, the server-listened one wins the merge.
+    const parts = new Map<string, Map<string, SampleRecord>>([["history", new Map()], ["todo", new Map()], ["posted", new Map()]]);
+    const history = query(this.refs.samples, where("status", "==", "posted"), where("postedAt", "<", cutoff));
     const queries = {
       todo: query(this.refs.samples, where("status", "==", "todo")),
       posted: query(this.refs.samples, where("status", "==", "posted"), where("postedAt", ">=", cutoff)),
+      history,
     };
     for (const [name, listened] of Object.entries(queries)) {
+      const cacheOnly = name === "history";
       let settled = false;
       this.readyPieces.push(
         new Promise<void>((resolve) => {
@@ -214,13 +249,13 @@ export class CloudStore {
           this.unsubscribers.push(
             onSnapshot(
               listened,
-              { includeMetadataChanges: true },
+              { includeMetadataChanges: true, source: cacheOnly ? "cache" : "default" },
               (snap) => {
-                countQuery("samples", snap);
+                if (!cacheOnly) countQuery("samples", snap);
                 parts.set(name, new Map(snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }])));
                 this.sampleRecords = new Map([...parts.values()].flatMap((part) => [...part]));
                 this.sampleListeners.forEach((listener) => listener([...this.sampleRecords.values()]));
-                if (!snap.metadata.fromCache && !settled) {
+                if ((cacheOnly || !snap.metadata.fromCache) && !settled) {
                   settled = true;
                   clearTimeout(timer);
                   resolve();
@@ -235,6 +270,23 @@ export class CloudStore {
         }),
       );
     }
+    this.readyPieces.push(this.refreshHistory(history));
+  }
+
+  private historyKey = () => `ar.cloud.sampleHistory.${this.uid}`;
+
+  /** Reads the posted history from the server into the cache once a day (the cache listener above shows it). */
+  private async refreshHistory(history: ReturnType<typeof query>, now = Date.now()): Promise<void> {
+    const last = Number(this.storage.getItem(this.historyKey()));
+    // shortcut: an edit another device makes to a sample posted over 14 days ago shows here within a day, not at once.
+    if (Number.isFinite(last) && last <= now && now - last < 86_400_000) return;
+    const read = getDocsFromServer(history)
+      .then((snap) => {
+        countRead("samples", Math.max(1, snap.size));
+        this.storage.setItem(this.historyKey(), String(now));
+      })
+      .catch((error) => this.fail(error)); // offline: the cache answers, and the next start tries again
+    await Promise.race([read, new Promise((resolve) => setTimeout(resolve, FRESH_WAIT_MS))]);
   }
 
   /** Every open sample, after the first answer; later changes come through `onSamples`. */

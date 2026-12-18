@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
-import { legacyApi } from "@/lib/api";
+import { legacyApi, loginUrl } from "@/lib/api";
 import { setDataMode } from "@/lib/data-source";
 
 // Firebase loads on demand: the static export and the legacy mode never start the SDK.
@@ -30,6 +30,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  const [localData, setLocalData] = useState(false);
 
   async function route(state: import("@/lib/cloud/auth").AuthState) {
     const [{ openCloud }, auth, api] = await load();
@@ -53,6 +54,14 @@ export default function LoginPage() {
     void load().then(async ([{ openCloud }, auth]) => {
       // A sign-out another tab blocked left the old cache behind; say so until it can be wiped.
       if (!(await auth.retryCacheClear())) setError(CACHE_MESSAGE);
+      // An update from v2 opens here first: say that the data of this machine is safe and moves after the sign-in.
+      const legacy = await legacyApi.meta().catch(() => null);
+      // A shared web deployment signs in with its own OIDC provider, not Firebase (removed in v3.1).
+      if (legacy?.capabilities.auth_mode === "oidc") {
+        setDataMode("legacy");
+        return window.location.replace(loginUrl());
+      }
+      if (active) setLocalData(Boolean(legacy?.capabilities.legacy_export && !legacy.capabilities.legacy_frozen));
       if (!active) return;
       stop = auth.watchAuth(openCloud(), (state) => void route(state));
     });
@@ -127,6 +136,11 @@ export default function LoginPage() {
         {view.kind === "form" ? (
           <form onSubmit={submit} noValidate>
             <h2>{TITLES[tab]}</h2>
+            {localData ? (
+              <Alert tone="info" title="Dữ liệu trên máy này vẫn còn nguyên">
+                Từ bản này, dữ liệu được lưu trên đám mây để máy tính và điện thoại dùng chung. Sau khi đăng nhập, ứng dụng hướng dẫn chuyển dữ liệu cũ lên và đối chiếu số liệu trước khi dùng.
+              </Alert>
+            ) : null}
             <Field label="Email">
               {(field) => <TextInput {...field} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />}
             </Field>
@@ -195,6 +209,7 @@ export default function LoginPage() {
               {view.email} chưa nằm trong danh sách được dùng dữ liệu đám mây. Hãy nhờ chủ ứng dụng thêm email này.
             </Alert>
             {error ? <Alert tone="warning" title={error} /> : null}
+            <Button tone="primary" onClick={backToLocal}>Dùng chế độ lưu trên máy</Button>
             <Button onClick={() => void leave()}>Đăng xuất</Button>
           </div>
         ) : null}

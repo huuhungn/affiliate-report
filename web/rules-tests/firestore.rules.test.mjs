@@ -215,7 +215,14 @@ test("sample last writer wins on clientUpdatedAt", async () => {
   );
 });
 
-test("deleted sample is a frozen tombstone and cannot be hard-deleted", async () => {
+test("a live sample cannot be hard-deleted; a tombstone can (delete my data)", async () => {
+  await seed(SAMPLE_PATH, { ...sample({ clientUpdatedAt: Timestamp.fromMillis(Date.now() - 60_000) }), updatedAt: Timestamp.now() });
+  await assertFails(deleteDoc(doc(db(), SAMPLE_PATH)));
+  await assertSucceeds(setDoc(doc(db(), SAMPLE_PATH), sample({ status: "deleted", clientUpdatedAt: Timestamp.now() })));
+  await assertSucceeds(deleteDoc(doc(db(), SAMPLE_PATH)));
+});
+
+test("deleted sample is a frozen tombstone", async () => {
   const t0 = Date.now() - 60_000;
   const tombstone = sample({ status: "deleted", clientUpdatedAt: Timestamp.fromMillis(t0) });
   await seed(SAMPLE_PATH, { ...tombstone, updatedAt: Timestamp.now() });
@@ -225,7 +232,6 @@ test("deleted sample is a frozen tombstone and cannot be hard-deleted", async ()
   await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ note: "edited" })));
   await assertFails(setDoc(doc(db(), SAMPLE_PATH), later({ productName: "Cup" })));
   await assertSucceeds(setDoc(doc(db(), SAMPLE_PATH), later()));
-  await assertFails(deleteDoc(doc(db(), SAMPLE_PATH)));
 });
 
 test("recently-posted samples query is allowed for the owner", async () => {
@@ -314,6 +320,10 @@ test("settings, devices and migration reports are whitelisted and capped", async
   await assertSucceeds(setDoc(doc(db(), "users/alice/meta/migration_dev-1"), report));
   await assertFails(setDoc(doc(db(), "users/alice/meta/migration_dev-1"), { ...report, extra: 1 }));
   await assertFails(setDoc(doc(db(), "users/alice/meta/other"), report));
+  // Delete my data lists meta to find every report; only the owner may.
+  await assertSucceeds(getDocs(collection(db(), "users/alice/meta")));
+  await assertFails(getDocs(collection(db("bob"), "users/alice/meta")));
+  await assertFails(getDoc(doc(db(), "users/alice/meta/other")));
 
   await assertFails(setDoc(doc(db(), "users/alice"), { schema: 1, role: "admin" }));
   await assertFails(setDoc(doc(db(), "users/alice/meta/index"), { schema: 1, shards: {}, extra: 1 }));

@@ -15,7 +15,11 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
-  use: { baseURL: `http://127.0.0.1:${port}` },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    // These specs drive the local server; the cloud mode (the default since v3.0) is covered by the emulator suites.
+    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: "ar.dataSource", value: "legacy" }] }] },
+  },
   webServer: {
     // Playwright's request client (route.fetch, page.request) reuses idle connections with no timeout of its own, so a
     // reuse right as uvicorn drops one after its 5 s keep-alive fails with "socket hang up" or "read ECONNRESET".
