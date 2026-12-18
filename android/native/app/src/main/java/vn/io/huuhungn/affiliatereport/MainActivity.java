@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.CancellationSignal;
 import android.provider.Settings;
 import android.util.Base64;
@@ -707,12 +708,13 @@ public final class MainActivity extends BridgeActivity {
             if (!updateDir.isDirectory() && !updateDir.mkdirs()) {
                 throw new IllegalStateException("Không thể tạo thư mục cập nhật");
             }
+            long deadline = SystemClock.elapsedRealtime() + ApkUpdate.DOWNLOAD_DEADLINE_MS;
             connection = openApkConnection(source);
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long copied;
             try (InputStream input = connection.getInputStream();
                  OutputStream output = new FileOutputStream(partial, false)) {
-                copied = copyStream(input, output, digest, expectedSize);
+                copied = ApkUpdate.copyApk(input, output, digest, expectedSize, SystemClock::elapsedRealtime, deadline);
             }
             String actualSha256 = hexDigest(digest.digest());
             if (!ApkUpdate.matchesApkMetadata(copied, actualSha256, expectedSize, expectedSha256)) {
@@ -849,20 +851,6 @@ public final class MainActivity extends BridgeActivity {
         while ((count = input.read(buffer)) != -1) {
             output.write(buffer, 0, count);
             total += count;
-        }
-        return total;
-    }
-
-    // Stops past the expected size: a longer body is the wrong file, and it should not fill the cache first.
-    private static long copyStream(InputStream input, OutputStream output, MessageDigest digest, long limit) throws IOException {
-        byte[] buffer = new byte[32 * 1024];
-        long total = 0;
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            total += count;
-            if (total > limit) throw new IOException("APK larger than the feed says");
-            output.write(buffer, 0, count);
-            digest.update(buffer, 0, count);
         }
         return total;
     }
