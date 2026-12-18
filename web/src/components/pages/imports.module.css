@@ -128,6 +128,9 @@
 .importResult[data-outcome="skipped"] { border-left-color: var(--warning); }
 .importResult[data-outcome="failed"] { border-left-color: var(--danger); }
 .importResult > span { color: var(--ink-soft); font-size: 0.82rem; line-height: 1.45; }
+.columnMatches { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.columnMatches li { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; color: var(--ink-soft); font-size: 0.82rem; line-height: 1.45; }
+.columnMatches li > span { min-width: 0; overflow-wrap: anywhere; }
 .resultHeading { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .resultHeading strong { min-width: 0; overflow-wrap: anywhere; }
 .rejectedDetails summary { cursor: pointer; color: var(--warning-text); font-size: 0.8rem; font-weight: 750; }
