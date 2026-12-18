@@ -1,5 +1,8 @@
 import os
 
+# Development entry point: the Next.js dev server on port 3000 calls this API cross-origin. Packaged apps are same-origin.
+os.environ.setdefault("API_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+
 from affiliate_report.auth import is_loopback_host
 from affiliate_report.api import app
 

@@ -19,7 +19,7 @@ ROUTES = (
     "/samples/",
     "/accounts/",
     "/settings/preferences/",
-    "/settings/data/",
+    "/settings/cloud/",
     "/settings/update/",
     "/login/",  # the cloud-mode sign-in page ships in the APK
 )

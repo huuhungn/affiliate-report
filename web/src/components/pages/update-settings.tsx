@@ -433,14 +433,14 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
       <section className={`${styles.surface} section ${styles.section} panel wide ${styles.wide} capability-gate ${styles.capabilityGate}`} role="status">
         <div className={`capability-gate-icon ${styles.capabilityGateIcon}`}><CloudCog size={22} aria-hidden="true" /></div>
         <div className={`capability-gate-copy ${styles.capabilityGateCopy}`}>
-          <p className={`section-label ${styles.sectionLabel}`}>Triển khai dùng chung</p>
-          <h2>Phiên bản được cập nhật tại máy chủ</h2>
+          <p className={`section-label ${styles.sectionLabel}`}>Cập nhật phiên bản</p>
+          <h2>Thiết bị này không tự cập nhật</h2>
           <p>{checkCapability.reason}</p>
           <dl className={`capability-facts ${styles.capabilityFacts}`}>
-            <div><dt><MonitorUp size={16} aria-hidden="true" />Kênh cập nhật</dt><dd>Được máy chủ tự động cập nhật</dd></div>
+            <div><dt><MonitorUp size={16} aria-hidden="true" />Kênh cập nhật</dt><dd>Chỉ bản cài trên Windows và Android</dd></div>
             <div><dt><ShieldCheck size={16} aria-hidden="true" />Ứng dụng</dt><dd>Không tự cài phần mềm trên máy này</dd></div>
           </dl>
-          <p className={`hint ${styles.hint}`}>Khi người quản trị cập nhật phiên bản mới, bạn chỉ cần tải lại trang là dùng được ngay. Dữ liệu của cửa hàng không bị ảnh hưởng.</p>
+          <p className={`hint ${styles.hint}`}>Dữ liệu đám mây không bị ảnh hưởng khi cập nhật phiên bản.</p>
         </div>
       </section>
     );

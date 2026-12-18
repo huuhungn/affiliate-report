@@ -575,10 +575,10 @@ function httpFallbackMessage(status: number) {
 
 function csrfToken() {
   if (typeof document === "undefined") return undefined;
-  const names = new Set(["csrf_token", "csrftoken", "XSRF-TOKEN"]);
+  // Only the server's own cookie: another app on 127.0.0.1 may set csrftoken or XSRF-TOKEN, and cookies ignore ports.
   for (const part of document.cookie.split(";")) {
     const [name, value] = part.trim().split("=", 2);
-    if (names.has(name)) return value;
+    if (name === "csrf_token") return value;
   }
   return undefined;
 }

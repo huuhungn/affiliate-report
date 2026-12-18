@@ -50,7 +50,7 @@ test("an unavailable updater explains itself without calling the update API", as
   });
 
   await page.goto("/settings/update/");
-  await expect(page.getByRole("heading", { name: "Phiên bản được cập nhật tại máy chủ" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Thiết bị này không tự cập nhật" })).toBeVisible();
   await expect(page.getByText("Không tự cài phần mềm trên máy này")).toBeVisible();
   await expect(page.getByRole("button", { name: "Cài bản cập nhật" })).toHaveCount(0);
   expect(updateCalls).toBe(0);

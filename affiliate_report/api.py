@@ -331,7 +331,8 @@ class UndoImportRequest(BaseModel):
 
 
 def _cors_origins() -> list[str]:
-    raw = os.getenv("API_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    # No cross-origin access unless a developer opts in (run_api.py does for the Next.js dev server).
+    raw = os.getenv("API_CORS_ORIGINS", "")
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
@@ -577,13 +578,14 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     origins = _cors_origins()
     if "*" in origins:
         raise ValueError("API_CORS_ORIGINS không được dùng * khi cookie credentials được bật.")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Accept", "Content-Type", "X-CSRF-Token", "X-Desktop-Control-Token", "X-Android-Local-Token"],
-    )
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Accept", "Content-Type", "X-CSRF-Token", "X-Desktop-Control-Token", "X-Android-Local-Token"],
+        )
     # Static export bundles are served by this same local API process. Compressing text assets
     # materially reduces first paint over LAN/Android loopback while Starlette preserves file
     # response/pathsend downloads such as the verified APK.

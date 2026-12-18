@@ -284,7 +284,8 @@ def test_windows_installer_smoke_is_version_parameterized():
     assert "Get-FileHash -LiteralPath $Path -Algorithm SHA256" in smoke
     assert "'/settings/preferences'" in smoke
     assert "Assert-Routes $baseUrl -IncludePreferences" in smoke
-    assert "'/settings/data'" in smoke
+    assert "'/settings/cloud'" in smoke
+    assert "'/settings/data'" not in smoke
     assert "PreviousVersion must be lower than CurrentVersion" in smoke
 
     assert "workflow_dispatch:" in workflow

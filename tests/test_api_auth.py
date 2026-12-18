@@ -47,6 +47,18 @@ def test_credentialed_cors_rejects_wildcard(tmp_path, monkeypatch):
         raise AssertionError("Wildcard credentialed CORS must be rejected")
 
 
+def test_no_cross_origin_access_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("API_CORS_ORIGINS", raising=False)
+    client = TestClient(create_app(get_engine(f"sqlite:///{(tmp_path / 'cors.db').as_posix()}")))
+
+    response = client.options(
+        "/api/v1/meta",
+        headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "X-CSRF-Token"},
+    )
+
+    assert "access-control-allow-origin" not in response.headers
+
+
 def test_owner_can_edit_all_target_and_validation_rejects_bad_values(tmp_path):
     client, _ = api(tmp_path)
 

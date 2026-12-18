@@ -58,9 +58,9 @@ def test_service_worker_cache_is_versioned_and_covers_every_public_route():
         '"/samples/"',
         '"/accounts/"',
         '"/settings/preferences/"',
-        '"/settings/data/"',
+        '"/settings/cloud/"',
+        '"/login/"',
         '"/settings/update/"',
-        '"/settings/users/"',
         '"/offline.html"',
     ):
         assert route in source

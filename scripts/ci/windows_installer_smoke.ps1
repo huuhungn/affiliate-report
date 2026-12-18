@@ -55,7 +55,7 @@ function Get-AppExe() {
 
 $installDir = Get-InstallDir
 $appExe = Get-AppExe
-$routes = @('/', '/accounts', '/analytics', '/imports', '/orders', '/targets', '/settings/data', '/settings/update', '/settings/users')
+$routes = @('/', '/accounts', '/analytics', '/imports', '/orders', '/targets', '/settings/update')
 
 function Assert-Version([string]$Version) {
     if ($Version -notmatch '^\d+\.\d+\.\d+$') {
@@ -163,7 +163,7 @@ function Stop-App {
 
 function Assert-Routes([string]$BaseUrl, [switch]$IncludePreferences) {
     $expectedRoutes = @($routes)
-    if ($IncludePreferences) { $expectedRoutes += '/settings/preferences' }
+    if ($IncludePreferences) { $expectedRoutes += '/settings/preferences', '/settings/cloud', '/login' }
     foreach ($route in $expectedRoutes) {
         $response = Invoke-WebRequest -UseBasicParsing "$BaseUrl$route" -TimeoutSec 10
         if ($response.StatusCode -ne 200 -or $response.Content -notmatch '<html') {
