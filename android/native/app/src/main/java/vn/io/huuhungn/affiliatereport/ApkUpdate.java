@@ -1,6 +1,11 @@
 package vn.io.huuhungn.affiliatereport;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
+import java.security.MessageDigest;
+import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -11,6 +16,8 @@ import java.util.regex.Pattern;
  */
 final class ApkUpdate {
     static final long MAX_APK_BYTES = 250L * 1024 * 1024;
+    /** The whole download, not one read: a server that trickles bytes would otherwise hold the update forever. */
+    static final long DOWNLOAD_DEADLINE_MS = 20L * 60 * 1000;
     /** Release assets; web/src/lib/android-update.ts keeps the same list. */
     static final String RELEASE_HOST = "github.com";
     /** This repository's release downloads; stable.json's APK URL starts here (tests/test_android_update_contract.py). */
@@ -92,5 +99,24 @@ final class ApkUpdate {
                 && actualSha256 != null
                 && expectedSha256 != null
                 && actualSha256.equalsIgnoreCase(expectedSha256);
+    }
+
+    /**
+     * Copies the APK body while hashing it. Stops past the expected size (a longer body is the wrong file, and it should
+     * not fill the cache first) and once {@code clock} passes {@code deadline}, checked after every read.
+     */
+    static long copyApk(InputStream input, OutputStream output, MessageDigest digest, long limit, LongSupplier clock, long deadline)
+            throws IOException {
+        byte[] buffer = new byte[32 * 1024];
+        long total = 0;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            if (clock.getAsLong() > deadline) throw new IOException("APK download took too long");
+            total += count;
+            if (total > limit) throw new IOException("APK larger than the feed says");
+            output.write(buffer, 0, count);
+            digest.update(buffer, 0, count);
+        }
+        return total;
     }
 }

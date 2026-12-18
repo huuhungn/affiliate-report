@@ -3,8 +3,14 @@ package vn.io.huuhungn.affiliatereport;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 
 public final class ApkUpdateTest {
@@ -75,5 +81,26 @@ public final class ApkUpdateTest {
         assertFalse(ApkUpdate.isApkSize(250L * 1024 * 1024 + 1));
         assertFalse(ApkUpdate.isApkSize(0));
         assertEquals(NAME, ApkUpdate.apkName("3.2.1"));
+    }
+
+    @Test
+    public void theCopyHashesTheBodyAndStopsAtTheLimitOrTheDeadline() throws Exception {
+        byte[] body = new byte[100_000];
+        for (int index = 0; index < body.length; index++) body[index] = (byte) index;
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertEquals(body.length, ApkUpdate.copyApk(new ByteArrayInputStream(body), output, digest, body.length, () -> 0L, 10L));
+        assertEquals(body.length, output.size());
+        assertTrue(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(body), digest.digest()));
+
+        assertThrows(IOException.class, () -> ApkUpdate.copyApk(
+                new ByteArrayInputStream(body), new ByteArrayOutputStream(), MessageDigest.getInstance("SHA-256"),
+                body.length - 1, () -> 0L, 10L));
+
+        // Every read moves the clock past the deadline, as a server trickling bytes would.
+        AtomicLong clock = new AtomicLong();
+        assertThrows(IOException.class, () -> ApkUpdate.copyApk(
+                new ByteArrayInputStream(body), new ByteArrayOutputStream(), MessageDigest.getInstance("SHA-256"),
+                body.length, () -> clock.addAndGet(ApkUpdate.DOWNLOAD_DEADLINE_MS), ApkUpdate.DOWNLOAD_DEADLINE_MS));
     }
 }
