@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.0.0-x86_64-release.apk"
-target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.0.1-x86_64-release.apk"
+current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.1.0-x86_64-release.apk"
+target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.1.1-x86_64-release.apk"
 state="$RUNNER_TEMP/android-signed-upgrade-state.json"
 
 dump_diagnostics() {
@@ -36,9 +36,9 @@ adb install "$current"
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
 adb forward tcp:9876 tcp:8765
 read_token
-python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.0.0
+python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.1.0
 adb install -r "$target"
 adb shell am force-stop vn.io.huuhungn.affiliatereport
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
-python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.0.1
-adb shell dumpsys package vn.io.huuhungn.affiliatereport | grep -q 'versionCode=3000001'
+python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.1.1
+adb shell dumpsys package vn.io.huuhungn.affiliatereport | grep -q 'versionCode=3001001'
