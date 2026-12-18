@@ -2,8 +2,9 @@
 // and commit are separate steps so no transaction spans thousands of documents, and every step can be retried.
 import { Timestamp, serverTimestamp } from "firebase/firestore";
 import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
-import { ValueError, FILENAME_REJECT_MESSAGE, fileSha256, isValidExportFilename, readXlsx } from "../engine/parser.ts";
+import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, isValidExportFilename, loadExport, parseExport } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
+import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
@@ -26,6 +27,10 @@ export interface ImportInput {
   filename: string;
   bytes: Uint8Array;
   device: Device;
+  /** Header -> TikTok field pairs remembered for columns TikTok renamed; a file that already matches reads the same without them. */
+  columnAliases?: ColumnAliases;
+  /** Asked once, after the duplicate check, when required columns are missing; the matches the user confirmed, or null to cancel. */
+  chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>;
   /** Tests pin these; the app takes a random attempt id and the machine clock. */
   attemptId?: string;
   now?: () => number;
@@ -37,6 +42,10 @@ export interface ImportOutcome {
   stats: EntryStats;
   rejectedRows: { row_number: number; reason: string }[];
   warnings: string[];
+  /** The extra column matches the file was read with (none for a duplicate), and which of them the user confirmed now. */
+  columnMatches: (ColumnAlias & { confirmed: boolean })[];
+  /** The confirmed matches whose header means the same in any file: the ones worth remembering. */
+  rememberable: ColumnAlias[];
 }
 
 /** Chunk and shard writes of other attempts or other devices may race; this is the one place that decides who won. */
@@ -134,7 +143,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   if (!settings.accounts[account].active) throw new CloudError("Account này đang ẩn, hãy bật lại trước khi nhập.");
 
   const batchId = await batchIdFor(account, fileSha256(bytes));
-  const duplicate = (stats: EntryStats): ImportOutcome => ({ duplicate: true, batchId, stats, rejectedRows: [], warnings: [] });
+  const duplicate = (stats: EntryStats): ImportOutcome => ({ duplicate: true, batchId, stats, rejectedRows: [], warnings: [], columnMatches: [], rememberable: [] });
   const zero: EntryStats = { inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
 
   // The network is needed from here on: a fresh index shows what other devices already imported.
@@ -149,9 +158,27 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     repair = existing.entry;
   }
 
-  const parsed = await readXlsx(bytes, account).catch((error) => {
-    throw error instanceof ValueError ? new CloudError(error.message) : error;
+  const unreadable = (error: unknown) => (error instanceof ValueError ? new CloudError(error.message) : error);
+  // The sheet is read once: the plan comes from it, and so do the rows below.
+  const table = await loadExport(bytes).catch((error) => {
+    throw unreadable(error);
   });
+  const remembered = input.columnAliases;
+  const matched = await matchColumns(table, remembered, input.chooseColumns);
+  if (!matched) throw new CloudError("Đã huỷ ghép cột nên tệp này chưa được nhập.");
+  const { plan, chosen: chosenMap } = matched;
+  // A batch whose chunks are gone is rebuilt from the file, so it must be read the way its first import read it.
+  const matchesSha = matchesFingerprint(plan.applied);
+  if (repair && (repair.columnsSha ?? "") !== matchesSha) {
+    throw new CloudError("Tệp này đã được nhập với cách ghép cột khác nên chưa khôi phục được. Hãy ghép cột giống lần nhập trước, hoặc bỏ cách ghép đã lưu nếu lần trước không dùng.", 409);
+  }
+  const parsed = (() => {
+    try {
+      return parseExport(table, account, remembered, chosenMap);
+    } catch (error) {
+      throw unreadable(error);
+    }
+  })();
   const accepted: OrderRow[] = [];
   const rejectedRows: ImportOutcome["rejectedRows"] = [];
   for (const row of parsed.rows) {
@@ -188,11 +215,20 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     stats,
     undoneAt: null,
     uploadedBy: { deviceId: device.deviceId, label: truncateUtf8(device.label, MAX_LABEL_CHARS) },
+    ...(matchesSha ? { columnsSha: matchesSha } : {}),
   };
 
   const published = await publishBatch(store, { account, batchId, attemptId, clock, base, chunks, repair: repair !== null });
   if (published.duplicate) return duplicate(published.stats ?? zero);
-  return { duplicate: false, batchId, stats, rejectedRows, warnings: parsed.warnings };
+  return {
+    duplicate: false,
+    batchId,
+    stats,
+    rejectedRows,
+    warnings: parsed.warnings,
+    columnMatches: matched.columnMatches,
+    rememberable: matched.rememberable,
+  };
 }
 
 export interface PublishInput {
