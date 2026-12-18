@@ -9,12 +9,12 @@
     "doctor": "cap doctor android"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.2",
-    "@capacitor/app": "8.1.1",
-    "@capacitor/core": "8.5.2"
+    "@capacitor/android": "8.7.1",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.7.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.2",
+    "@capacitor/cli": "8.7.1",
     "typescript": "5.9.3"
   },
   "overrides": {
