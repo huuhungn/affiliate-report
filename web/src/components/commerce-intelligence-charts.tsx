@@ -207,13 +207,16 @@ export function AccountContributionChart({ rows, directory }: { rows: AnalyticsB
   );
 }
 
-const statusColors = [
-  "var(--chart-lime)",
-  "var(--chart-amber)",
-  "var(--chart-coral)",
-  "var(--chart-cyan)",
-  "var(--chart-neutral)",
-];
+// Same tones as StatusBadge (ui.tsx): settled success, pending warning, ineligible danger, anything else neutral.
+const STATUS_COLORS: Record<string, string> = {
+  settled: "var(--chart-lime)",
+  pending: "var(--chart-amber)",
+  ineligible: "var(--chart-coral)",
+};
+
+function statusColor(status: string | null | undefined) {
+  return STATUS_COLORS[status?.toLowerCase() ?? ""] ?? "var(--chart-neutral)";
+}
 
 export function StatusMixChart({ rows }: { rows: AnalyticsBreakdownRow[] }) {
   const titleId = useId();
@@ -230,7 +233,7 @@ export function StatusMixChart({ rows }: { rows: AnalyticsBreakdownRow[] }) {
           <YAxis dataKey="label" type="category" width={116} tickLine={false} axisLine={false} tick={{ fill: "var(--text-secondary)", fontSize: 11 }} />
           <Tooltip contentStyle={tooltipStyle} formatter={(value) => [formatMoney(Number(value)), "GMV"]} />
           <Bar dataKey="gross_gmv" radius={[0, 7, 7, 0]} isAnimationActive={false}>
-            {data.map((row, index) => <Cell key={row.status ?? index} fill={statusColors[index % statusColors.length]} />)}
+            {data.map((row, index) => <Cell key={row.status ?? index} fill={statusColor(row.status)} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>

@@ -7,6 +7,8 @@
   --ink-soft: #5d6966;
   --line: #d4ddda;
   --line-strong: #93a4a0;
+  /* Borders of inputs and buttons: 3:1 against the surface and the page (WCAG 1.4.11); --line stays for dividers. */
+  --control-line: #738481;
   --teal: #007985;
   --teal-soft: #ddf4f5;
   --accent-strong: #005d66;
@@ -31,10 +33,10 @@
   --border-strong: var(--line-strong);
   --chart-cyan: #008b98;
   --chart-cyan-soft: #d8f3f5;
-  --chart-lime: #7da82e;
-  --chart-amber: #d39523;
+  --chart-lime: #6a9a1f;
+  --chart-amber: #b87a0a;
   --chart-coral: #e96f5d;
-  --chart-neutral: #8a9996;
+  --chart-neutral: #788985;
   --chart-grid: #dfe6e3;
   /* Sequential scale of the order-hours grid: one cyan hue, light to dark (OKLCH L .93 to .47).
      Steps 1-4 keep the body ink (>= 5:1), step 5 needs light ink (6.4:1). */
@@ -64,6 +66,7 @@
     --ink-soft: #aab8b4;
     --line: #2d3a38;
     --line-strong: #60726e;
+    --control-line: #6a7c78;
     --teal: #62d8df;
     --teal-soft: #17383b;
     --accent-strong: #91eef3;
@@ -118,6 +121,7 @@
   --ink-soft: #aab8b4;
   --line: #2d3a38;
   --line-strong: #60726e;
+  --control-line: #6a7c78;
   --teal: #62d8df;
   --teal-soft: #17383b;
   --accent-strong: #91eef3;
@@ -168,7 +172,7 @@
   --text-primary: var(--ink); --text-secondary: var(--ink-soft); --text-muted: color-mix(in srgb, var(--ink-soft) 86%, var(--surface)); --text-on-accent: var(--on-accent);
   --border-subtle: var(--line); --border-strong: var(--line-strong);
   --interactive-primary: var(--teal); --interactive-primary-hover: var(--accent-strong); --interactive-primary-soft: var(--teal-soft);
-  --control-bg: var(--surface); --control-hover: var(--surface-hover); --control-active: var(--surface-soft); --control-border: var(--line);
+  --control-bg: var(--surface); --control-hover: var(--surface-hover); --control-active: var(--surface-soft); --control-border: var(--control-line);
   --status-info-bg: var(--teal-soft); --status-info-border: var(--accent-line); --status-info-text: var(--accent-strong);
   --status-success-bg: var(--success-soft); --status-success-border: var(--success-line); --status-success-text: var(--success-text);
   --status-warning-bg: var(--warning-soft); --status-warning-border: var(--warning-line); --status-warning-text: var(--warning-text);
@@ -211,7 +215,7 @@ body {
 
 button, input, select {
   min-height: 44px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
