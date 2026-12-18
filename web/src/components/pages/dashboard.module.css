@@ -914,6 +914,75 @@
   line-height: 1.55;
 }
 
+.streakBody {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 28px;
+  margin-top: 14px;
+}
+
+.streakBody h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
+.streakList {
+  margin: 6px 0 0;
+}
+
+.streakList > div {
+  display: grid;
+  gap: 3px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.streakList dt {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.streakList dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.streakList dd > span {
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.streakList dd > small {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* Plays once when the badge mounts; transform and opacity only. */
+.recordBadge {
+  animation: recordBadgeIn 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes recordBadgeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (max-width: 1180px) {
   .targetPanel,
   .actionCenter {
@@ -1150,9 +1219,19 @@
   }
 }
 
+@media (max-width: 760px) {
+  .streakBody {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ringValue,
   .disclosureChevron {
     transition: none;
+  }
+
+  .recordBadge {
+    animation: none;
   }
 }

@@ -163,6 +163,7 @@ export type DashboardWidget =
   | "target_progress"
   | "action_alerts"
   | "trend"
+  | "streaks"
   | "account_contribution"
   | "settlement"
   | "data_freshness"

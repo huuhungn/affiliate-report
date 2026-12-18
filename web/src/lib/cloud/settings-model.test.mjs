@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CloudError } from "./sample-model.ts";
-import { accountItems, checkMonth, checkTarget, cleanDisplayName, nextOrder, normalizeCode, preferences, previousMonth, routeViews, sanitizeViewFilters, targetRows, validateLayout } from "./settings-model.ts";
+import { accountItems, checkMonth, checkTarget, cleanDisplayName, nextOrder, normalizeCode, preferences, previousMonth, routeViews, sanitizeViewFilters, storedLayout, targetRows, validateLayout } from "./settings-model.ts";
 
 test("account codes are upper-cased, may hold dots, and ALL is reserved", () => {
   assert.equal(normalizeCode(" sarah.reign "), "SARAH.REIGN");
@@ -39,9 +39,17 @@ test("preferences fall back to the defaults when a stored value is bad", () => {
   const empty = preferences({});
   assert.equal(empty.theme, "system");
   assert.equal(empty.sidebar_collapsed, false);
-  assert.equal(empty.dashboard_layout.order.length, 8);
+  assert.equal(empty.dashboard_layout.order.length, 9);
   assert.equal(preferences({ prefs: { theme: "neon", dashboard_layout: { schema: 1, order: [], hidden: [] } } }).theme, "system");
   assert.throws(() => validateLayout({ schema: 1, order: ["trend"], hidden: [] }), CloudError);
+});
+
+test("a layout stored before the streaks widget keeps its order and hidden list and gains it after the trend", () => {
+  const legacy = { schema: 1, order: ["recent_imports", "trend", "today_pulse", "target_progress", "action_alerts", "account_contribution", "settlement", "data_freshness"], hidden: ["settlement"] };
+  assert.deepEqual(validateLayout(legacy), { schema: 1, order: ["recent_imports", "trend", "streaks", "today_pulse", "target_progress", "action_alerts", "account_contribution", "settlement", "data_freshness"], hidden: ["settlement"] });
+  assert.deepEqual(preferences({ prefs: { dashboard_layout: legacy } }).dashboard_layout.order.slice(0, 3), ["recent_imports", "trend", "streaks"]);
+  // An unknown id in the hidden list is still refused.
+  assert.throws(() => validateLayout({ ...legacy, hidden: ["nope"] }), CloudError);
 });
 
 test("saved view filters: strict refuses, lenient drops, the route decides what is allowed", () => {
@@ -57,4 +65,21 @@ test("a route's views list the default first, then by name", () => {
   const settings = { views: { 1: view("b", false), 2: view("a", false), 3: view("z", true), 4: view("x", false, "dashboard") } };
   assert.deepEqual(routeViews(settings, "orders").map((v) => v.name), ["z", "a", "b"]);
   assert.equal(routeViews(settings, "orders")[0].id, 3);
+});
+
+test("new widget preferences round-trip while the stored layout stays readable by old clients", () => {
+  const layout = preferences({}).dashboard_layout;
+  layout.order = ["streaks", ...layout.order.filter((id) => id !== "streaks")];
+  layout.hidden = ["streaks", "settlement"];
+  const prefs = storedLayout(layout);
+  assert.equal(prefs.dashboard_layout.order.length, 8);
+  assert.equal(prefs.dashboard_layout.order.includes("streaks"), false);
+  assert.deepEqual(prefs.dashboard_layout.hidden, ["settlement"]);
+  assert.deepEqual(preferences({ prefs }).dashboard_layout, { ...layout, hidden: ["settlement", "streaks"] });
+  // An old client edits only the legacy field, preserving the separate new-widget setting.
+  prefs.dashboard_layout.order.reverse();
+  const result = preferences({ prefs }).dashboard_layout;
+  assert.equal(result.order[0], "streaks");
+  assert.deepEqual(result.order.slice(1), prefs.dashboard_layout.order);
+  assert.deepEqual(result.hidden, ["settlement", "streaks"]);
 });

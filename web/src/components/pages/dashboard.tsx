@@ -47,7 +47,9 @@ import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCar
 import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
+import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
+import { StreaksCard, streakHint } from "./dashboard-streaks";
 import styles from "./dashboard.module.css";
 
 const CommissionTrendChart = dynamic(
@@ -158,6 +160,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
+  const streaks = streakModel(analytics.trend);
   const layout = preferences.dashboard_layout;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
@@ -269,6 +272,18 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       </DashboardDisclosure>
       <DashboardDisclosure
         compact={compactDashboard}
+        label="Chuỗi ngày và kỷ lục"
+        hint={streakHint(streaks)}
+        quiet={streaks.status === "empty"}
+        style={widgetStyle("streaks")}
+        widgetId="streaks"
+      >
+        <section className={styles.secondaryGrid}>
+          <StreaksCard model={streaks} />
+        </section>
+      </DashboardDisclosure>
+      <DashboardDisclosure
+        compact={compactDashboard}
         label="Đóng góp theo tài khoản"
         hint={analytics.account_breakdown.length <= 1 ? `${directory.label(analytics.account_breakdown[0]?.account ?? "ALL")} chiếm toàn bộ` : `${integer.format(analytics.account_breakdown.length)} tài khoản`}
         quiet={analytics.account_breakdown.length <= 1}
@@ -336,6 +351,7 @@ const WIDGET_LABELS: Record<DashboardWidget, string> = {
   target_progress: "Mục tiêu và dự báo",
   action_alerts: "Trung tâm hành động",
   trend: "Xu hướng hoa hồng",
+  streaks: "Chuỗi ngày và kỷ lục",
   account_contribution: "Đóng góp tài khoản",
   settlement: "Đối soát dòng tiền",
   data_freshness: "Độ tin cậy dữ liệu",

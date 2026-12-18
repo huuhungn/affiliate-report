@@ -7,7 +7,9 @@ export const STATUSES = ["settled", "ineligible", "pending", "unknown"];
 export const ACCOUNT_CODE_RE = /^[A-Z0-9_.-]{1,64}$/;
 export const MAX_VIEWS = 200;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const DASHBOARD_WIDGETS = ["today_pulse", "target_progress", "action_alerts", "trend", "account_contribution", "settlement", "data_freshness", "recent_imports"];
+const DASHBOARD_WIDGETS = ["today_pulse", "target_progress", "action_alerts", "trend", "streaks", "account_contribution", "settlement", "data_freshness", "recent_imports"];
+// Widgets added after schema 1 shipped: a layout stored before them lacks them and gets them back, right after "trend".
+const ADDED_WIDGETS = ["streaks"];
 
 export interface StoredAccount {
   displayName: string;
@@ -102,13 +104,24 @@ export function validateLayout(value: unknown): UiPreferences["dashboard_layout"
   if (!layout || typeof layout !== "object" || Object.keys(layout).sort().join() !== "hidden,order,schema" || layout.schema !== 1) {
     throw new CloudError("dashboard_layout không đúng schema 1.");
   }
-  const { order, hidden } = layout;
-  if (!Array.isArray(order) || !Array.isArray(hidden)) throw new CloudError("dashboard_layout order/hidden phải là danh sách.");
+  const { hidden } = layout;
+  if (!Array.isArray(layout.order) || !Array.isArray(hidden)) throw new CloudError("dashboard_layout order/hidden phải là danh sách.");
+  const order: string[] = [...layout.order];
+  for (const id of ADDED_WIDGETS) if (!order.includes(id)) order.splice(order.indexOf("trend") + 1, 0, id);
   if (new Set(order).size !== order.length || order.length !== DASHBOARD_WIDGETS.length || !order.every((id) => DASHBOARD_WIDGETS.includes(id))) {
     throw new CloudError("dashboard_layout phải chứa đúng danh sách widget hỗ trợ.");
   }
   if (new Set(hidden).size !== hidden.length || !hidden.every((id) => DASHBOARD_WIDGETS.includes(id))) throw new CloudError("dashboard_layout hidden chứa widget không hợp lệ.");
   return { schema: 1, order: [...order], hidden: [...hidden] } as UiPreferences["dashboard_layout"];
+}
+
+/** Keep the eight-widget wire layout readable by older clients; store the new widget separately. */
+export function storedLayout(value: unknown) {
+  const layout = validateLayout(value);
+  return {
+    dashboard_layout: { schema: 1, order: layout.order.filter((id) => id !== "streaks"), hidden: layout.hidden.filter((id) => id !== "streaks") },
+    streak_widget: { index: layout.order.indexOf("streaks"), hidden: layout.hidden.includes("streaks") },
+  };
 }
 
 /** GET /api/v1/ui/preferences: a stored value that fails validation falls back to the default, as the API does. */
@@ -120,6 +133,13 @@ export function preferences(settings: SettingsDoc): UiPreferences {
     layout = validateLayout(prefs.dashboard_layout ?? DEFAULT_LAYOUT);
   } catch {
     layout = validateLayout(DEFAULT_LAYOUT);
+  }
+  const streak = prefs.streak_widget as { index?: unknown; hidden?: unknown } | undefined;
+  if (streak && Number.isInteger(streak.index) && Number(streak.index) >= 0 && Number(streak.index) < DASHBOARD_WIDGETS.length && typeof streak.hidden === "boolean") {
+    layout.order = layout.order.filter((id) => id !== "streaks");
+    layout.order.splice(Number(streak.index), 0, "streaks");
+    layout.hidden = layout.hidden.filter((id) => id !== "streaks");
+    if (streak.hidden) layout.hidden.push("streaks");
   }
   return {
     theme,
