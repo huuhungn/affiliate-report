@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { aliasesFromChoice, needsMapping, nameTokens, similarity, suggestColumns, validateMapping } from "./column-mapping.ts";
+import { aliasesFromChoice, needsMapping, nameTokens, rememberableAliases, similarity, suggestColumns, validateMapping } from "./column-mapping.ts";
 
-const field = (name, { required = true, money = false } = {}) => ({ field: name, required, money });
-const column = (header, samples = []) => ({ header, samples });
+const field = (name, { required = true, money = false, descriptive = false } = {}) => ({ field: name, required, money, descriptive });
+const column = (header, samples = [], stable = true) => ({ header, samples, stable });
 const plan = (missing, unmatched) => ({ missing, unmatched, applied: [] });
 
 test("names compare without case, diacritics, punctuation or spaces", () => {
@@ -18,7 +18,7 @@ test("names compare without case, diacritics, punctuation or spaces", () => {
 });
 
 test("a close column is suggested and preselected for a text field", () => {
-  const suggestions = suggestColumns(plan([field("Tên sản phẩm")], [column("Ghi chú"), column("Tên sản phẩm (mới)")]));
+  const suggestions = suggestColumns(plan([field("Tên sản phẩm", { descriptive: true })], [column("Ghi chú"), column("Tên sản phẩm (mới)")]));
   assert.deepEqual(suggestions, { "Tên sản phẩm": { column: "Tên sản phẩm (mới)", preselect: true } });
 });
 
@@ -30,14 +30,17 @@ test("an amount field is suggested as a hint but never preselected", () => {
   }
 });
 
-test("a count field is not money and may be preselected", () => {
-  const suggestions = suggestColumns(plan([field("Số món bán ra")], [column("Số món bán ra mới")]));
-  assert.equal(suggestions["Số món bán ra"].preselect, true);
+test("an id, date, currency, status or count field is a hint too, never preselected", () => {
+  const names = ["ID đơn hàng", "ID SKU", "Ngày đặt hàng", "Ngày quyết toán hoa hồng", "Đơn vị tiền tệ", "Trạng thái quyết toán đơn hàng", "Số món bán ra", "Agency"];
+  for (const name of names) {
+    const suggestions = suggestColumns(plan([field(name)], [column(name)]));
+    assert.deepEqual(suggestions, { [name]: { column: name, preselect: false } }, name);
+  }
 });
 
 test("a column is suggested for one field only, the better match first", () => {
   const suggestions = suggestColumns(plan(
-    [field("Tên sản phẩm"), field("Tên cửa hàng")],
+    [field("Tên sản phẩm", { descriptive: true }), field("Tên cửa hàng", { descriptive: true })],
     [column("Tên sản phẩm"), column("Tên")],
   ));
   assert.deepEqual(suggestions, { "Tên sản phẩm": { column: "Tên sản phẩm", preselect: true } });
@@ -86,4 +89,10 @@ test("the pairs to import with are the chosen fields only", () => {
   const p = plan([field("GMV"), field("PIT", { required: false })], [column("A"), column("B")]);
   assert.deepEqual(aliasesFromChoice(p, { GMV: "A", PIT: "" }), [{ header: "A", field: "GMV" }]);
   assert.deepEqual(aliasesFromChoice(p, {}), []);
+});
+
+test("only columns with a fixed header text are worth remembering", () => {
+  const p = plan([field("GMV"), field("Giá"), field("Tên sản phẩm")], [column("Doanh số"), column("Unnamed: 5", [], false), column("Tên.1", [], false)]);
+  const chosen = [{ header: "Doanh số", field: "GMV" }, { header: "Unnamed: 5", field: "Giá" }, { header: "Tên.1", field: "Tên sản phẩm" }];
+  assert.deepEqual(rememberableAliases(p, chosen), [{ header: "Doanh số", field: "GMV" }]);
 });

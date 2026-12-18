@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { sheetToXlsx } from "../cloud/export-xlsx.ts";
-import { EXPECTED_HEADERS, ValueError, inspectColumns, readXlsx } from "./parser.ts";
+import { EXPECTED_HEADERS, ValueError, inspectTable, loadExport, parseExport, readXlsx } from "./parser.ts";
 
 const VALUES = {
   "ID đơn hàng": "O-1",
@@ -16,14 +16,15 @@ const VALUES = {
 };
 
 /** A workbook with the 47 TikTok columns; `rename` changes header texts, `extra` appends columns of its own. */
-async function workbook({ rename = {}, extra = {}, drop = [] } = {}) {
+async function workbook({ rename = {}, extra = {}, drop = [], more = [] } = {}) {
   const names = EXPECTED_HEADERS.filter((name) => !drop.includes(name));
-  const columns = [...names.map((name) => rename[name] ?? name), ...Object.keys(extra)];
-  const row = [...names.map((name) => VALUES[name] ?? ""), ...Object.values(extra)];
+  const columns = [...names.map((name) => rename[name] ?? name), ...Object.keys(extra), ...more.map(([name]) => name)];
+  const row = [...names.map((name) => VALUES[name] ?? ""), ...Object.values(extra), ...more.map(([, value]) => value)];
   return new Uint8Array(await sheetToXlsx({ name: "Orders", columns, rows: [row], dateColumns: [] }));
 }
 
 const aliases = (...pairs) => new Map(pairs);
+const inspectColumns = async (bytes, extra) => inspectTable(await loadExport(bytes), extra);
 
 test("a renamed required column rejects the file without an alias", async () => {
   const bytes = await workbook({ rename: { "GMV": "Doanh số" } });
@@ -75,13 +76,13 @@ test("inspectColumns lists missing fields, unmatched columns with samples, and t
   const bytes = await workbook({ rename: { "GMV": "Doanh số", "Thuế - PIT": "PIT mới" }, extra: { "Ghi chú": "x" } });
   const plan = await inspectColumns(bytes);
   assert.deepStrictEqual(plan.missing, [
-    { field: "GMV", required: true, money: true },
-    { field: "Thuế - PIT", required: false, money: true },
+    { field: "GMV", required: true, money: true, descriptive: false },
+    { field: "Thuế - PIT", required: false, money: true, descriptive: false },
   ]);
   assert.deepStrictEqual(plan.unmatched, [
-    { header: "Doanh số", samples: ["398.000"] },
-    { header: "PIT mới", samples: [] },
-    { header: "Ghi chú", samples: ["x"] },
+    { header: "Doanh số", samples: ["398.000"], stable: true },
+    { header: "PIT mới", samples: [], stable: true },
+    { header: "Ghi chú", samples: ["x"], stable: true },
   ]);
   assert.deepStrictEqual(plan.applied, []);
 
@@ -94,9 +95,10 @@ test("inspectColumns lists missing fields, unmatched columns with samples, and t
 test("inspectColumns marks counts as not money, puts required fields first and keeps three samples", async () => {
   const sheet = { name: "Orders", columns: ["Units", "Ngày đặt hàng"], rows: ["1", "", "3", "4", "5"].map((v) => [v, "01/12/2026 10:15:30"]), dateColumns: [] };
   const plan = await inspectColumns(new Uint8Array(await sheetToXlsx(sheet)));
-  assert.deepStrictEqual(plan.unmatched, [{ header: "Units", samples: ["1", "3", "4"] }]);
+  assert.deepStrictEqual(plan.unmatched, [{ header: "Units", samples: ["1", "3", "4"], stable: true }]);
   const units = plan.missing.find((item) => item.field === "Số món bán ra");
-  assert.deepStrictEqual(units, { field: "Số món bán ra", required: true, money: false });
+  assert.deepStrictEqual(units, { field: "Số món bán ra", required: true, money: false, descriptive: false });
+  assert.deepStrictEqual(plan.missing.filter((item) => item.descriptive).map((item) => item.field), ["Tên sản phẩm", "Tên cửa hàng"]);
   const firstOptional = plan.missing.findIndex((item) => !item.required);
   assert.ok(plan.missing.slice(0, firstOptional).every((item) => item.required) && plan.missing.slice(firstOptional).every((item) => !item.required));
 });
@@ -104,4 +106,31 @@ test("inspectColumns marks counts as not money, puts required fields first and k
 test("a file that already matches has nothing to decide", async () => {
   const plan = await inspectColumns(await workbook());
   assert.deepStrictEqual(plan, { missing: [], unmatched: [], applied: [] });
+});
+
+test("a blank or repeated header cell makes a column that is good for this import only", async () => {
+  const bytes = await workbook({ more: [["", "7"], ["Ghi chú", "a"], ["Ghi chú", "b"], ["Riêng", "c"]] });
+  const plan = await inspectColumns(bytes);
+  assert.deepStrictEqual(plan.unmatched.map(({ header, stable }) => [header, stable]), [
+    [`Unnamed: ${EXPECTED_HEADERS.length}`, false],
+    ["Ghi chú", false],
+    ["Ghi chú.1", false],
+    ["Riêng", true],
+  ]);
+});
+
+test("a position-named column still reads for the import that matched it", async () => {
+  const bytes = await workbook({ drop: ["GMV"], more: [["", "398.000"]] });
+  const table = await loadExport(bytes);
+  const name = `Unnamed: ${EXPECTED_HEADERS.length - 1}`;
+  const { rows } = parseExport(table, "A", aliases([name, "GMV"]));
+  assert.equal(rows[0]._raw.GMV, "398.000");
+});
+
+test("reading the sheet once serves both the inspection and the parse", async () => {
+  const bytes = await workbook({ rename: { "GMV": "Doanh số" } });
+  const table = await loadExport(bytes);
+  const extra = aliases(["Doanh số", "GMV"]);
+  assert.deepStrictEqual(inspectTable(table, extra).missing, []);
+  assert.deepStrictEqual(parseExport(table, "A", extra), await readXlsx(bytes, "A", extra));
 });

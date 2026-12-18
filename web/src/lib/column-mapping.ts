@@ -33,12 +33,13 @@ export function similarity(a: string, b: string): number {
 
 /**
  * The most likely column for each missing field, best match first and each column used once. Two equally good
- * candidates for one field (or one column) are no suggestion at all. An amount field is only a hint: `preselect` is
- * false, so its select stays empty until the user picks a column.
+ * candidates for one field (or one column) are no suggestion at all. Only a free-text name is preselected; for an
+ * amount, id, date, currency, status or other classifying field the suggestion is a hint (`preselect` false) and the
+ * select stays empty until the user picks a column.
  */
 export function suggestColumns(plan: ColumnPlan): Record<string, Suggestion> {
-  const pairs = plan.missing.flatMap(({ field, money }, order) =>
-    plan.unmatched.map(({ header }, at) => ({ field, money, column: header, score: similarity(field, header), order: order * plan.unmatched.length + at })),
+  const pairs = plan.missing.flatMap(({ field, descriptive }, order) =>
+    plan.unmatched.map(({ header }, at) => ({ field, descriptive, column: header, score: similarity(field, header), order: order * plan.unmatched.length + at })),
   ).filter((pair) => pair.score >= MIN_SIMILARITY);
   const tied = (pair: (typeof pairs)[number]) => pairs.some((other) => other !== pair && other.score === pair.score && (other.field === pair.field || other.column === pair.column));
   const taken = new Set<string>();
@@ -48,7 +49,7 @@ export function suggestColumns(plan: ColumnPlan): Record<string, Suggestion> {
     if (taken.has(pair.field) || columns.has(pair.column) || tied(pair)) continue;
     taken.add(pair.field);
     columns.add(pair.column);
-    suggestions[pair.field] = { column: pair.column, preselect: !pair.money };
+    suggestions[pair.field] = { column: pair.column, preselect: pair.descriptive };
   }
   return suggestions;
 }
@@ -87,4 +88,10 @@ export function validateMapping(plan: ColumnPlan, choice: MappingChoice): Record
 /** The pairs to read the file with: only fields with a column, in the order of the plan. */
 export function aliasesFromChoice(plan: ColumnPlan, choice: MappingChoice): ColumnAlias[] {
   return plan.missing.flatMap(({ field }) => (choice[field] ? [{ header: choice[field], field }] : []));
+}
+
+/** The pairs worth remembering: only columns whose header text is the same in any file, never `Unnamed: 5` or `Name.1`. */
+export function rememberableAliases(plan: ColumnPlan, aliases: readonly ColumnAlias[]): ColumnAlias[] {
+  const stable = new Set(plan.unmatched.filter((item) => item.stable).map((item) => item.header));
+  return aliases.filter((alias) => stable.has(alias.header));
 }

@@ -396,10 +396,20 @@ export interface ColumnAlias {
 export type ColumnAliases = ReadonlyMap<string, string>;
 
 const EXPECTED_SET: ReadonlySet<string> = new Set(EXPECTED_HEADERS);
-// Counts are numbers but not money: every other numeric field is an amount the user must pick by hand.
+// Counts are numbers but not money: every other numeric field is an amount.
 const COUNT_FIELDS: ReadonlySet<string> = new Set(["Số món bán ra", "Số món đã hoàn tiền"]);
+// The only fields a suggestion may be preselected for: free-text names. Amounts, ids, dates, currency, status and the
+// other classifying fields decide what a row is or is worth, so the user picks their column explicitly.
+const DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["Tên sản phẩm", "Tên cửa hàng"]);
 
-async function loadTable(data: Uint8Array | ArrayBuffer): Promise<{ header: string[]; dataRows: string[][] }> {
+/** A sheet read once: `header` as pandas names the columns, `rawHeader` as written in the file, then the data rows. */
+export interface ExportTable {
+  header: string[];
+  rawHeader: string[];
+  dataRows: string[][];
+}
+
+export async function loadExport(data: Uint8Array | ArrayBuffer): Promise<ExportTable> {
   let table = await readTable(data);
   // pandas drops trailing empty cells and rows, then pads every row to the widest one.
   const lastRow = table.findLastIndex((row) => row.some((cell) => cell !== ""));
@@ -413,7 +423,7 @@ async function loadTable(data: Uint8Array | ArrayBuffer): Promise<{ header: stri
       `File có ${dataRows.length.toLocaleString("en-US")} dòng, vượt giới hạn ${MAX_IMPORT_ROWS.toLocaleString("en-US")} dòng`,
     );
   }
-  return { header: mangleDupeNames(table[0] ?? []), dataRows };
+  return { header: mangleDupeNames(table[0] ?? []), rawHeader: table[0] ?? [], dataRows };
 }
 
 function renameColumns(header: string[], extra?: ColumnAliases): { columns: string[]; applied: ColumnAlias[] } {
@@ -442,26 +452,36 @@ function renameColumns(header: string[], extra?: ColumnAliases): { columns: stri
 
 /** What the user has to decide for a file: which TikTok fields no column fills and which columns fit no field. */
 export interface ColumnPlan {
-  /** Required fields first, each in the order of EXPECTED_HEADERS. `money` fields are amounts, never preselected. */
-  missing: { field: string; required: boolean; money: boolean }[];
-  /** Columns that are no TikTok field after the aliases, with their first three non-empty values. */
-  unmatched: { header: string; samples: string[] }[];
+  /** Required fields first, each in the order of EXPECTED_HEADERS. Only a `descriptive` field may be preselected. */
+  missing: { field: string; required: boolean; money: boolean; descriptive: boolean }[];
+  /**
+   * Columns that are no TikTok field after the aliases, with their first three non-empty values. A column that is not
+   * `stable` has a blank or repeated header cell, so its name (`Unnamed: 5`, `Name.1`) depends on its position and is
+   * good for this import only.
+   */
+  unmatched: { header: string; samples: string[]; stable: boolean }[];
   /** The extra aliases that were used, so a caller can say that a remembered match worked. */
   applied: ColumnAlias[];
 }
 
-/** Reads only the header and a few values of a TikTok export; throws ValueError like readXlsx for a file it cannot read. */
-export async function inspectColumns(data: Uint8Array | ArrayBuffer, extraAliases?: ColumnAliases): Promise<ColumnPlan> {
-  const { header, dataRows } = await loadTable(data);
+/** What is left to match in a sheet that `loadExport` read. */
+export function inspectTable({ header, rawHeader, dataRows }: ExportTable, extraAliases?: ColumnAliases): ColumnPlan {
   const { columns, applied } = renameColumns(header, extraAliases);
   const present = new Set(columns);
   const missing = EXPECTED_HEADERS.filter((field) => !present.has(field)).map((field) => ({
     field,
     required: !OPTIONAL_HEADERS.has(field),
     money: INT_FIELDS.has(field) && !COUNT_FIELDS.has(field),
+    descriptive: DESCRIPTIVE_FIELDS.has(field),
   }));
   const unmatched = columns.flatMap((name, i) =>
-    EXPECTED_SET.has(name) ? [] : [{ header: name, samples: dataRows.map((cells) => cells[i]).filter((cell) => pyStrip(cell) !== "").slice(0, 3) }],
+    EXPECTED_SET.has(name)
+      ? []
+      : [{
+          header: name,
+          samples: dataRows.map((cells) => cells[i]).filter((cell) => pyStrip(cell) !== "").slice(0, 3),
+          stable: rawHeader[i] === name && name !== "" && rawHeader.filter((other) => other === name).length === 1,
+        }],
   );
   return { missing: [...missing.filter((item) => item.required), ...missing.filter((item) => !item.required)], unmatched, applied };
 }
@@ -477,7 +497,11 @@ export async function readXlsx(
   account: string,
   extraAliases?: ColumnAliases,
 ): Promise<{ rows: ImportRow[]; warnings: string[] }> {
-  const { header, dataRows } = await loadTable(data);
+  return parseExport(await loadExport(data), account, extraAliases);
+}
+
+/** `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. */
+export function parseExport({ header, dataRows }: ExportTable, account: string, extraAliases?: ColumnAliases): { rows: ImportRow[]; warnings: string[] } {
   const { columns } = renameColumns(header, extraAliases);
 
   const warnings: string[] = [];
