@@ -63,3 +63,27 @@
 }
 .shell:global(.sidebar-collapsed) :global(.sidebar nav a) { position: relative; }
 .shell:global(.sidebar-collapsed) :global(.sidebar nav a .nav-badge) { display: block; position: absolute; top: 0; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.62rem; line-height: 16px; }
+
+/* Out of the grid flow; shown only while it has keyboard focus (no motion, so reduced-motion needs nothing). */
+.skipLink {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: var(--z-tooltip);
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--interactive-primary);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-300%);
+}
+
+.skipLink:focus-visible {
+  transform: none;
+}
+
+/* The skip link target takes focus only from the link; it is not a control, so no ring. */
+.main:focus {
+  outline: none;
+}

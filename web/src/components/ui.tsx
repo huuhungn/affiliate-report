@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { CurrentUser } from "@/lib/api";
 import { statusLabel } from "@/lib/format";
-import { Button } from "@/components/ui-system";
+import { Alert, Button, ErrorState } from "@/components/ui-system";
 
 export function canWrite(user: CurrentUser | null) {
   return user?.role === "operator" || user?.role === "owner";
@@ -15,6 +15,14 @@ export function isOwner(user: CurrentUser | null) {
 
 export function Notice({ text }: { text: string }) {
   return <section data-slot="alert" data-tone="danger" className="notice" role="alert">{text}</section>;
+}
+
+/** A failed load with a retry. `inline` keeps the page (and any cached data) on screen and shows a compact alert above it. */
+export function LoadError({ message, onRetry, inline = false }: { message: string; onRetry: () => void; inline?: boolean }) {
+  const retry = <Button type="button" onClick={onRetry}>Thử lại</Button>;
+  return inline
+    ? <Alert tone="danger" title={message} actions={retry} />
+    : <div role="alert"><ErrorState title="Không tải được dữ liệu" description={message} action={retry} /></div>;
 }
 
 /** Khung xương giữ đúng chỗ nội dung sắp hiện, thay cho một dòng chữ "Đang tải…" làm nhảy layout. */

@@ -7,6 +7,10 @@
   min-width: 0;
 }
 
+.loadError {
+  margin-bottom: 12px;
+}
+
 .summary,
 .surface {
   min-width: 0;

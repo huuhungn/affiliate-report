@@ -40,7 +40,7 @@ test("a month with a target draws the scope, the four headline figures, the targ
       { label: "Đã nhận cuối cùng", value: money(987654) },
     ],
     empty: null,
-    target: { label: "Mục tiêu trong kỳ", value: money(3000000), achievement: "đã đạt 41.2%", progress: 0.4122 },
+    target: { label: "Mục tiêu trong kỳ", value: money(3000000), achievement: "đã đạt 41,2%", progress: 0.4122 },
     warnings: [],
     asOf: `Dữ liệu cập nhật: ${format.formatDateTime(IMPORTED_AT)}`,
     filename: "tom-tat-affiliate-2026-03-01_2026-03-31.png",
@@ -60,13 +60,13 @@ test("a target without an achievement shows the amount and no bar", () => {
 
 test("an exceeded target says the real percent but fills the bar only to the end", () => {
   const target = { monthly_target: 1000000, achievement: 1.1, remaining_days: 5, required_per_remaining_day: 0, projected_month_end: 1400000 };
-  assert.deepEqual(card({ analytics: analytics({ target }) }).target, { label: "Mục tiêu trong kỳ", value: money(1000000), achievement: "đã đạt 110.0%", progress: 1 });
+  assert.deepEqual(card({ analytics: analytics({ target }) }).target, { label: "Mục tiêu trong kỳ", value: money(1000000), achievement: "đã đạt 110,0%", progress: 1 });
 });
 
 test("a cross-month range draws the scope target the dashboard ring shows", () => {
   const filters = { ...analytics().filters, start: "2026-02-15", end: "2026-03-31" };
   const model = card({ analytics: analytics({ filters }), kpi: { monthly_target: 4500000, target_achievement: 0.25 } });
-  assert.deepEqual(model.target, { label: "Mục tiêu cả phạm vi", value: money(4500000), achievement: "đã đạt 25.0%", progress: 0.25 });
+  assert.deepEqual(model.target, { label: "Mục tiêu cả phạm vi", value: money(4500000), achievement: "đã đạt 25,0%", progress: 0.25 });
 });
 
 test("nothing imported draws the no-data line instead of zeros", () => {

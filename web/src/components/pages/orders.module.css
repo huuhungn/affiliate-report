@@ -168,6 +168,14 @@
 .empty strong { color: var(--ink); }
 .mobileList { display: none; }
 
+/* Rows of the previous page stay readable while the next one loads. */
+.table[aria-busy="true"],
+.mobileList[aria-busy="true"] { opacity: 0.6; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .table, .mobileList { transition: opacity 0.15s ease 0.2s; }
+}
+
 .pagination {
   display: grid;
   grid-template-columns: minmax(120px, 1fr) auto minmax(120px, 1fr);

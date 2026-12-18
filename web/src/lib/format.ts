@@ -1,5 +1,6 @@
 export const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 export const integer = new Intl.NumberFormat("vi-VN");
+const ratioPercent = new Intl.NumberFormat("vi-VN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const dateTime = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
@@ -30,7 +31,7 @@ export function formatMoney(value: number | null | undefined) {
 }
 
 export function percent(value: number | null | undefined) {
-  return value == null || Number.isNaN(Number(value)) ? "—" : `${(Number(value) * 100).toFixed(1)}%`;
+  return value == null || Number.isNaN(Number(value)) ? "—" : ratioPercent.format(Number(value));
 }
 
 export type AchievementTone = "good" | "warning" | "critical" | "neutral";

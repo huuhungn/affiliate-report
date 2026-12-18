@@ -7,9 +7,10 @@ import { OrderRow, OrderTotals, OrderVersionRow, loadOrderIds, loadOrderVersions
 import { UrlFilters } from "@/components/filters";
 import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
 import { DataRangeHint } from "@/components/data-range-hint";
-import { Notice, Skeleton, StatusBadge } from "@/components/ui";
+import { LoadError, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { copyText } from "@/lib/clipboard";
+import { buildCsv } from "@/lib/csv";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -35,15 +36,9 @@ function commissionTypeLabel(value: string | null | undefined) {
   return COMMISSION_TYPE_LABELS[value.trim().toLowerCase()] ?? value;
 }
 
-function csvCell(value: unknown) {
-  const text = value == null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 function downloadCsv(name: string, rows: OrderRow[]) {
   const columns: Array<keyof OrderRow> = ["account", "order_id", "sku_id", "product_name", "shop_name", "status", "order_date", "gmv", "units_sold", "units_refunded", "estimated_commission", "final_received", "version", "created_at"];
-  const csv = [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))].join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([buildCsv(columns, rows)], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -105,7 +100,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading, stale } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
+  const { data, error, loading, stale, retry } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -121,6 +116,9 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       direction: filters.sort ? filters.direction : undefined,
     }),
     "Không thể tải đơn hàng.",
+    // Paging and sorting keep the toolbar and the previous rows on screen (dimmed) instead of swapping in a skeleton;
+    // another filter starts from a skeleton, so the totals and exports never mix two scopes.
+    { keepScope: JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds]) },
   );
 
   function navigate(changes: Record<string, string | null>) {
@@ -166,7 +164,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
     router.replace(`${pathname}?${query.toString()}`);
   }, [pastLastPage, stale, error, lastPage, filters.size, pathname, router, searchParams]);
 
-  if (error) return <Notice text={error} />;
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data || pastLastPage) return <Skeleton rows={1} tall label="Đang tải đơn hàng" />;
   const orders = data.items;
   const total = data.total;
@@ -178,6 +176,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
 
   return (
     <section className={`${styles.page} orders-workflow-page`}>
+      {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       <div className={styles.heading}>
         <div>
           <p className="section-label">Danh sách đơn hàng</p>
@@ -236,14 +235,14 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <button
             className={styles.secondaryAction}
             type="button"
-            aria-disabled={orders.length ? undefined : "true"}
-            aria-describedby={orders.length ? undefined : "orders-csv-reason"}
-            onClick={() => { if (orders.length) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
+            aria-disabled={orders.length && !stale ? undefined : "true"}
+            aria-describedby={orders.length && !stale ? undefined : "orders-csv-reason"}
+            onClick={() => { if (orders.length && !stale) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
           >
             <FileDown size={16} aria-hidden="true" />
             CSV trang này
           </button>
-          {orders.length ? null : <small className={styles.exportReason} id="orders-csv-reason">Trang này không có đơn để tải CSV.</small>}
+          {orders.length && !stale ? null : <small className={styles.exportReason} id="orders-csv-reason">{stale ? "Đang tải trang này, chờ một chút rồi tải CSV." : "Trang này không có đơn để tải CSV."}</small>}
         </div>
         <details className={`${styles.columnControls} column-controls`}>
           <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>
@@ -259,7 +258,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       </div>
 
       <div className={`${styles.tableWrap} orders-table`} role="region" aria-label="Danh sách đơn hàng, có thể cuộn ngang" tabIndex={0}>
-        <table className={styles.table}>
+        <table className={styles.table} aria-busy={stale || undefined}>
           <thead>
             <tr>{activeColumns.map((header) => {
               const active = header.sort && filters.sort === header.sort;
@@ -287,6 +286,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         className={`${styles.mobileList} orders-card-list`}
         role={orders.length ? "list" : undefined}
         aria-label={orders.length ? "Danh sách đơn hàng trên màn hình nhỏ" : undefined}
+        aria-busy={stale || undefined}
       >
         {orders.map((row, index) => (
           <article className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
