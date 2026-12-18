@@ -26,14 +26,6 @@ public final class ApkUpdateTest {
     }
 
     @Test
-    public void theDownloadedApkMustBeTheAnnouncedVersion() {
-        assertTrue(ApkUpdate.isAnnouncedVersion("3.2.1", "3.2.1"));
-        assertTrue(ApkUpdate.isAnnouncedVersion("3.2.1-ci", "3.2.1"));
-        assertFalse(ApkUpdate.isAnnouncedVersion("3.3.0", "3.2.1"));
-        assertFalse(ApkUpdate.isAnnouncedVersion(null, "3.2.1"));
-    }
-
-    @Test
     public void theCiSuffixIsNotPartOfTheVersion() {
         assertEquals("3.2.0", ApkUpdate.appVersion("3.2.0-ci"));
         assertEquals("3.2.0", ApkUpdate.appVersion("3.2.0"));

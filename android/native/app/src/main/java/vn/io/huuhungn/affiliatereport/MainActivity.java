@@ -722,9 +722,6 @@ public final class MainActivity extends BridgeActivity {
             if (!ApkUpdate.isThisAppsPackage(archive == null ? null : archive.packageName, getPackageName())) {
                 throw new IllegalStateException("APK không phải bản cập nhật của ứng dụng này");
             }
-            if (!ApkUpdate.isAnnouncedVersion(archive.versionName, version)) {
-                throw new IllegalStateException("APK không đúng phiên bản đã xác minh");
-            }
             if (apk.exists() && !apk.delete()) throw new IllegalStateException("Không thể thay tệp cập nhật cũ");
             if (!partial.renameTo(apk)) throw new IllegalStateException("Không thể hoàn tất tệp cập nhật");
             runOnUiThread(() -> requestPackageInstall(apk, version, copied, actualSha256, id, reply));

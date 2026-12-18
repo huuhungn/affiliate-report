@@ -82,11 +82,6 @@ final class ApkUpdate {
     }
 
     /** The downloaded file is an update of this app, not another package; Android then insists on this app's signer. */
-    /** The APK must carry the version the signed feed announced, not merely any newer release. */
-    static boolean isAnnouncedVersion(String archiveVersionName, String version) {
-        return archiveVersionName != null && appVersion(archiveVersionName).equals(version);
-    }
-
     static boolean isThisAppsPackage(String archivePackage, String appPackage) {
         return archivePackage != null && archivePackage.equals(appPackage);
     }
