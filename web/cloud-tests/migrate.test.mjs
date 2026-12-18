@@ -343,6 +343,61 @@ test("restore refuses a prototype target account without writing destination set
   }
 });
 
+test("compacted histories still verify and restore with every sample and total", async () => {
+  const { compact } = await import("../src/lib/engine/compact.ts");
+  const { encodeChunks } = await import("../src/lib/engine/chunk.ts");
+  const c = await open();
+  let backup;
+  let original;
+  try {
+    original = await migrate(c, textOf("v2.9.1"));
+    const loaded = await c.store.loaded();
+    const index = (await getDocFromServer(c.store.refs.index)).data();
+    for (const account of new Set(loaded.live.map((item) => item.account))) {
+      const sources = loaded.live.filter((item) => item.account === account);
+      const covered = new Set(sources.map((item) => item.id));
+      const rows = compact({ batches: loaded.input.batches.filter((batch) => covered.has(batch.id)) }, covered);
+      const last = sources.at(-1);
+      const id = `snapshot-${account}-${last.id}`;
+      const chunks = encodeChunks(rows);
+      for (const [i, chunk] of chunks.entries()) {
+        await setWhole(c.store.refs.chunk(`${id}~snap1234~${String(i).padStart(3, "0")}`), { ...chunk, batchId: id, attemptId: "snap1234", index: i });
+      }
+      const writes = createBatch(c.store.db);
+      for (const shardId of new Set(sources.map((item) => item.shardId))) {
+        const shard = (await getDocFromServer(c.store.refs.shard(shardId))).data();
+        for (const source of sources.filter((item) => item.shardId === shardId)) {
+          shard.batches[source.id] = { ...source.entry, state: "compacted" };
+          for (let i = 0; i < source.entry.chunkCount; i++) writes.delete(c.store.refs.chunk(`${source.id}~${source.entry.attemptId}~${String(i).padStart(3, "0")}`));
+        }
+        if (shardId === last.shardId) shard.batches[id] = { ...last.entry, state: "committed", rowCount: rows.length, chunkCount: chunks.length, plannedChunkCount: chunks.length, attemptId: "snap1234" };
+        writes.setWhole(c.store.refs.shard(shardId), shard);
+        index.shards[shardId]++;
+      }
+      writes.setWhole(c.store.refs.index, index);
+      await writes.commit();
+    }
+    await c.store.serverIndex();
+    c.store.invalidate();
+    const checked = await migrate(c, textOf("v2.9.1"));
+    assert.deepEqual(checked.problems, []);
+    assert.deepEqual(checked.report.engine.skipped, []);
+    backup = await cloudBackup(c.store, { appVersion: "test", device });
+    assert.ok(!parsePayload(backup).batches.some((batch) => batch.id.startsWith("snapshot-")));
+  } finally {
+    await stop(c);
+  }
+  const empty = await open();
+  try {
+    const restored = await restoreBackup(empty.store, backup, { device, oracle });
+    assert.deepEqual(restored.problems, []);
+    assert.deepEqual(restored.report.totals, original.report.totals);
+    assert.deepEqual(restored.report.counts.samples.after, original.report.counts.samples.after);
+  } finally {
+    await stop(empty);
+  }
+});
+
 test("a backup written from the cloud restores into an empty user with the same totals and sample counts", async () => {
   const c = await open();
   const original = await migrate(c, textOf("v2.9.1"));
@@ -360,6 +415,25 @@ test("a backup written from the cloud restores into an empty user with the same 
   assert.deepEqual(report.counts.samples.after, original.report.counts.samples.after, "open, posted and deleted samples are the same");
   assert.ok(report.counts.samples.after.todo + report.counts.samples.after.posted > 0);
   await stop(empty);
+});
+
+test("backup refuses a history changed after the local model was loaded", async () => {
+  const c = await open();
+  try {
+    await migrate(c, textOf("v2.9.1"));
+    const loaded = c.store.loaded.bind(c.store);
+    c.store.loaded = async () => {
+      const result = await loaded();
+      const first = result.live[0];
+      const shard = (await getDocFromServer(c.store.refs.shard(first.shardId))).data();
+      shard.batches[first.id] = { ...first.entry, state: "undone" };
+      await setWhole(c.store.refs.shard(first.shardId), shard);
+      return result;
+    };
+    await assert.rejects(cloudBackup(c.store, { appVersion: "test", device }), /thay đổi/);
+  } finally {
+    await stop(c);
+  }
 });
 
 test("a backup refuses to be written when a committed batch lost its data or the server can not be reached", async () => {
