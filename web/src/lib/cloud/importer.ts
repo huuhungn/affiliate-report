@@ -164,15 +164,16 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const table = await loadExport(bytes).catch((error) => {
     throw unreadable(error);
   });
-  let aliases = input.columnAliases ?? new Map<string, string>();
-  let plan = inspectTable(table, aliases);
+  const remembered = input.columnAliases;
+  let chosenMap: ColumnAliases | undefined;
+  let plan = inspectTable(table, remembered);
   let confirmed: ColumnAlias[] = [];
   if (input.chooseColumns && needsMapping(plan)) {
     const chosen = await input.chooseColumns(plan);
     if (!chosen) throw new CloudError("Đã huỷ ghép cột nên tệp này chưa được nhập.");
     confirmed = chosen;
-    aliases = new Map([...aliases, ...chosen.map(({ header, field }) => [header, field] as const)]);
-    plan = inspectTable(table, aliases);
+    chosenMap = new Map(chosen.map(({ header, field }) => [header, field] as const));
+    plan = inspectTable(table, remembered, chosenMap);
   }
   // A batch whose chunks are gone is rebuilt from the file, so it must be read the way its first import read it.
   const matchesSha = matchesFingerprint(plan.applied);
@@ -181,7 +182,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   }
   const parsed = (() => {
     try {
-      return parseExport(table, account, aliases);
+      return parseExport(table, account, remembered, chosenMap);
     } catch (error) {
       throw unreadable(error);
     }

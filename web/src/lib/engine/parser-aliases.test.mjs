@@ -123,7 +123,7 @@ test("a position-named column still reads for the import that matched it", async
   const bytes = await workbook({ drop: ["GMV"], more: [["", "398.000"]] });
   const table = await loadExport(bytes);
   const name = `Unnamed: ${EXPECTED_HEADERS.length - 1}`;
-  const { rows } = parseExport(table, "A", aliases([name, "GMV"]));
+  const { rows } = parseExport(table, "A", undefined, aliases([name, "GMV"]));
   assert.equal(rows[0]._raw.GMV, "398.000");
 });
 
@@ -133,4 +133,19 @@ test("reading the sheet once serves both the inspection and the parse", async ()
   const extra = aliases(["Doanh số", "GMV"]);
   assert.deepStrictEqual(inspectTable(table, extra).missing, []);
   assert.deepStrictEqual(parseExport(table, "A", extra), await readXlsx(bytes, "A", extra));
+});
+
+test("a remembered alias is not applied to a header that occurs twice, but a confirmed one may be", async () => {
+  const bytes = await workbook({ drop: ["GMV"], more: [["Doanh số", "398.000"], ["Doanh số", "1"]] });
+  const table = await loadExport(bytes);
+  const remembered = aliases(["Doanh số", "GMV"]);
+  const plan = inspectTable(table, remembered);
+  assert.deepStrictEqual(plan.applied, []);
+  assert.deepStrictEqual(plan.missing.map((item) => item.field), ["GMV"]);
+  assert.deepStrictEqual(plan.unmatched.map((item) => item.header), ["Doanh số", "Doanh số.1"]);
+  assert.throws(() => parseExport(table, "A", remembered), ValueError);
+  // The user's explicit choice in the dialog maps the duplicate column for this import.
+  const confirmed = inspectTable(table, remembered, aliases(["Doanh số.1", "GMV"]));
+  assert.deepStrictEqual(confirmed.missing, []);
+  assert.equal(parseExport(table, "A", remembered, aliases(["Doanh số.1", "GMV"])).rows[0]._raw.GMV, "1");
 });

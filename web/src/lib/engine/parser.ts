@@ -426,7 +426,9 @@ export async function loadExport(data: Uint8Array | ArrayBuffer): Promise<Export
   return { header: mangleDupeNames(table[0] ?? []), rawHeader: table[0] ?? [], dataRows };
 }
 
-function renameColumns(header: string[], extra?: ColumnAliases): { columns: string[]; applied: ColumnAlias[] } {
+// `remembered` pairs apply to a header that occurs once in the file only; `confirmed` pairs are the user's explicit choice
+// for this import and may also map a repeated header (its first copy keeps the plain name).
+function renameColumns({ header, rawHeader }: ExportTable, remembered?: ColumnAliases, confirmed?: ColumnAliases): { columns: string[]; applied: ColumnAlias[] } {
   // Rename only when the file lacks the canonical column, so two columns never end up with one name.
   const original = new Set(header);
   const columns = header.map((name) => {
@@ -434,13 +436,13 @@ function renameColumns(header: string[], extra?: ColumnAliases): { columns: stri
     return canonical !== undefined && !original.has(canonical) ? canonical : name;
   });
   const applied: ColumnAlias[] = [];
-  if (!extra?.size) return { columns, applied };
+  if (!remembered?.size && !confirmed?.size) return { columns, applied };
   // The user's pairs apply to an exact header only, never to a column that already is a TikTok field, and a field is
   // given to one column at most.
   const taken = new Set(columns);
   return {
     columns: columns.map((name) => {
-      const field = extra.get(name);
+      const field = confirmed?.get(name) ?? (rawHeader.filter((other) => other === name).length > 1 ? undefined : remembered?.get(name));
       if (field === undefined || !EXPECTED_SET.has(field) || EXPECTED_SET.has(name) || taken.has(field)) return name;
       taken.add(field);
       applied.push({ header: name, field });
@@ -465,8 +467,9 @@ export interface ColumnPlan {
 }
 
 /** What is left to match in a sheet that `loadExport` read. */
-export function inspectTable({ header, rawHeader, dataRows }: ExportTable, extraAliases?: ColumnAliases): ColumnPlan {
-  const { columns, applied } = renameColumns(header, extraAliases);
+export function inspectTable(table: ExportTable, remembered?: ColumnAliases, confirmed?: ColumnAliases): ColumnPlan {
+  const { rawHeader, dataRows } = table;
+  const { columns, applied } = renameColumns(table, remembered, confirmed);
   const present = new Set(columns);
   const missing = EXPECTED_HEADERS.filter((field) => !present.has(field)).map((field) => ({
     field,
@@ -490,7 +493,7 @@ export function inspectTable({ header, rawHeader, dataRows }: ExportTable, extra
  * Reads a TikTok export. A broken row comes back as `{_row_number, _rejected}` so the rest of the file still
  * imports; only a file that cannot be read, lacks columns or has too many rows throws, always as a ValueError. `warnings` mirrors the
  * warnings.warn() calls of parser.read_xlsx (missing optional tax columns, unknown extra columns). `extraAliases` maps
- * the exact header of a renamed column to its TikTok field; a file that already matches reads the same without it.
+ * the exact header of a renamed column that occurs once in the file to its TikTok field; a file that already matches reads the same without it.
  */
 export async function readXlsx(
   data: Uint8Array | ArrayBuffer,
@@ -501,8 +504,9 @@ export async function readXlsx(
 }
 
 /** `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. */
-export function parseExport({ header, dataRows }: ExportTable, account: string, extraAliases?: ColumnAliases): { rows: ImportRow[]; warnings: string[] } {
-  const { columns } = renameColumns(header, extraAliases);
+export function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases): { rows: ImportRow[]; warnings: string[] } {
+  const { dataRows } = table;
+  const { columns } = renameColumns(table, remembered, confirmed);
 
   const warnings: string[] = [];
   const present = new Set(columns);
