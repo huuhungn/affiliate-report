@@ -32,7 +32,7 @@ if not exist "web\out\index.html" goto :missing_web
 
 echo [3/4] Dong goi TikTokAffiliateReport.exe...
 if exist "dist\TikTokAffiliateReport.exe" del /q "dist\TikTokAffiliateReport.exe"
-"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --name TikTokAffiliateReport --specpath build --distpath "%APP_STAGE%" --workpath build\pyinstaller-work --icon "%CD%\packaging\app.ico" --add-data "%CD%\packaging\app.ico;packaging" --add-data "%CD%\web\out;web" --add-data "%CD%\affiliate_report\migrations.py;affiliate_report" --collect-all openpyxl --collect-submodules uvicorn --copy-metadata uvicorn --hidden-import h11 --hidden-import python_multipart --hidden-import pystray._win32 --hidden-import sqlalchemy.dialects.sqlite --hidden-import affiliate_report.auth --hidden-import affiliate_report.api --hidden-import affiliate_report.db --hidden-import affiliate_report.migrations --hidden-import affiliate_report.parser --hidden-import affiliate_report.reports --hidden-import affiliate_report.updater --hidden-import affiliate_report.version desktop_launcher.py
+"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --name TikTokAffiliateReport --specpath build --distpath "%APP_STAGE%" --workpath build\pyinstaller-work --icon "%CD%\packaging\app.ico" --add-data "%CD%\packaging\app.ico;packaging" --add-data "%CD%\web\out;web" --collect-submodules uvicorn --copy-metadata uvicorn --hidden-import h11 --hidden-import pystray._win32 --hidden-import affiliate_report.auth --hidden-import affiliate_report.api --hidden-import affiliate_report.legacy_data --hidden-import affiliate_report.updater --hidden-import affiliate_report.version desktop_launcher.py
 if errorlevel 1 goto :error
 
 echo [4/4] Kiem tra khong nhung database nguoi dung...

@@ -13,6 +13,7 @@ import { SavedViews } from "@/components/saved-views";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { LoadingState, PageHeader } from "@/components/ui-system";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
+import { StandaloneUpdate } from "@/components/standalone-update";
 
 function RouteLoading() {
   return <LoadingState label="Đang tải nội dung trang…" />;
@@ -51,6 +52,8 @@ export function OperationsPage({ route }: { route: RouteKind }) {
   );
 
   if (loading) return <main className="auth-shell"><section className="auth-card panel"><div className="brand-badge">AFF</div><h1>Đang tải trung tâm vận hành…</h1><p className="hint">Đang kiểm tra phiên đăng nhập và kết nối dữ liệu.</p></section></main>;
+  // The update page must work without a cloud session (see StandaloneUpdate).
+  if (route === "update" && (authError || connectionError || !user || !preferences || !metaData)) return <StandaloneUpdate />;
   if (authError) return <SignInCard message={authError} />;
   if (connectionError || !user) return <ConnectionErrorCard message={connectionError || "Không thể tải cấu hình ứng dụng."} onRetry={retry} />;
   if (!preferences || !metaData) return <ConnectionErrorCard message="Không thể tải cấu hình ứng dụng." onRetry={retry} />;

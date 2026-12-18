@@ -1,17 +1,15 @@
 // Parser tests: unit checks of the Python-semantics helpers, then the oracle.
 //
-// The oracle parses every fixture workbook in web/.engine-golden with the TypeScript port and deep-equals
-// the result with what the Python parser produced (scripts/dev/export_golden.py). CI generates the golden
-// directory and sets ENGINE_ORACLE=1; locally, without the directory, the oracle tests skip with a message.
+// The oracle parses every fixture workbook of the frozen golden set (engine-testkit.mjs) with the TypeScript port and
+// deep-equals the result with what the Python parser produced before v3.2 removed it.
 //
 // Comparison policy for the engine slices that follow (the parser itself only has strings and integers):
 //   - money, counts, ids, hashes and dates compare exactly (deepStrictEqual, no tolerance);
 //   - rates and ratios compare with Math.abs(ts - python) <= 1e-9.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
 import {
   COMMISSION_EST_FIELDS,
@@ -39,9 +37,8 @@ import {
   readXlsx,
 } from "./parser.ts";
 import { sha256Hex } from "./sha256.ts";
+import { GOLDEN } from "./engine-testkit.mjs";
 
-const GOLDEN = fileURLToPath(new URL("../../../.engine-golden/", import.meta.url));
-const ORACLE_REQUIRED = process.env.ENGINE_ORACLE === "1";
 
 const baseRow = () => ({
   "ID đơn hàng": "O-1",
@@ -180,16 +177,7 @@ test("an unreadable workbook is always a ValueError", async () => {
 
 // ---- Oracle -------------------------------------------------------------------------------------
 
-const goldenReady = existsSync(GOLDEN) && readdirSync(GOLDEN).some((name) => name.endsWith(".xlsx.json"));
-const oracleOptions = goldenReady
-  ? {}
-  : { skip: `engine oracle skipped: ${GOLDEN} is missing; run \`python -m scripts.dev.export_golden --out web/.engine-golden\` first` };
-
-test("oracle: golden directory exists when ENGINE_ORACLE=1", () => {
-  if (ORACLE_REQUIRED) assert.ok(goldenReady, `ENGINE_ORACLE=1 but ${GOLDEN} has no golden files`);
-});
-
-test("oracle: constant tables equal parser.py's", oracleOptions, () => {
+test("oracle: constant tables equal parser.py's", () => {
   const golden = JSON.parse(readFileSync(`${GOLDEN}constants.json`, "utf8"));
   const sorted = (values) => [...values].sort();
   assert.deepStrictEqual([...EXPECTED_HEADERS], golden.EXPECTED_HEADERS);
@@ -204,13 +192,13 @@ test("oracle: constant tables equal parser.py's", oracleOptions, () => {
   assert.equal(FILENAME_REJECT_MESSAGE, golden.FILENAME_REJECT_MESSAGE);
 });
 
-test("oracle: filename verdicts equal Python's", oracleOptions, () => {
+test("oracle: filename verdicts equal Python's", () => {
   for (const { name, valid } of JSON.parse(readFileSync(`${GOLDEN}filenames.json`, "utf8"))) {
     assert.equal(isValidExportFilename(name), valid, JSON.stringify(name));
   }
 });
 
-if (goldenReady) {
+{
   const goldenFiles = readdirSync(GOLDEN).filter((name) => name.endsWith(".xlsx.json")).sort();
   let rowsCompared = 0;
   test(`oracle: ${goldenFiles.length} fixtures`, async (t) => {

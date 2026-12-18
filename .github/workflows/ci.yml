@@ -34,10 +34,10 @@ jobs:
       - name: Run Python tests
         run: python -m pytest tests
 
-  # The phone app ships the Python engine with the exact pins in requirements-android.txt
-  # (Chaquopy, CPython 3.12: pandas 2.1.3, Pydantic 1, SQLAlchemy 2.0), not the desktop ranges
-  # the test job installs, so a pandas-3-only or Pydantic-2-only idiom would pass there and still
-  # give the phone a different result. pytest is the only test-only package installed here.
+  # The phone app ships the Python server with the exact pins in requirements-android.txt
+  # (Chaquopy, CPython 3.12: Pydantic 1, FastAPI 0.116), not the desktop ranges the test job
+  # installs, so a Pydantic-2-only idiom would pass there and still break the phone. pytest is the
+  # only test-only package installed here; httpx is what FastAPI's TestClient needs.
   # Windows-only tests skip on Linux, as in the test job.
   test-android-pins:
     runs-on: ubuntu-latest
@@ -47,7 +47,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the Android pins
-        run: python -m pip install -r requirements-android.txt "pytest>=8.2,<10"
+        run: python -m pip install -r requirements-android.txt "pytest>=8.2,<10" "httpx>=0.27,<1"
       - name: Run Python tests on the Android pins
         run: python -m pytest tests
 
@@ -73,21 +73,15 @@ jobs:
       - run: pnpm build
       - run: pnpm test:bundle # the release bundle holds no emulator host, demo project or read meter
 
-  # The TypeScript engine is checked against the Python code it replaces: the exporter runs the Python
-  # parser over the fixtures and parser.test.mjs deep-equals the TS parser with that output. ENGINE_ORACLE=1
-  # turns a missing golden directory into a failure instead of a skip; the odd TZ proves no value depends on it.
-  engine-oracle:
+  # The TypeScript engine is checked against what the retired Python code wrote for the fixtures, frozen in
+  # web/src/lib/engine/golden.json.gz; the odd TZ proves no value depends on the machine's time zone.
+  engine:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
-      - name: Export the Python golden files
-        run: python -m scripts.dev.export_golden --out web/.engine-golden
       - uses: pnpm/action-setup@v6
         with:
           version: 11.18.0
@@ -97,12 +91,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-        working-directory: web
       - name: Run the engine tests against the golden files
         run: pnpm test:engine
-        working-directory: web
         env:
-          ENGINE_ORACLE: "1"
           TZ: Pacific/Auckland
 
   # Security Rules tests against the Firestore emulator. firebase-tools 16 needs Java 25 or newer.
@@ -113,16 +104,6 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
-      # The migration tests migrate payloads exported from the real legacy databases (tests/fixtures/legacy) and replay
-      # every account in the legacy Python code (MIGRATION_ORACLE), so this job needs the API dependencies too.
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Export the legacy migration payloads
-        working-directory: .
-        run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
-          python -m scripts.dev.export_migration_fixtures
       - uses: pnpm/action-setup@v6
         with:
           version: 11.18.0
@@ -142,5 +123,3 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:rules
       - run: pnpm test:cloud
-        env:
-          MIGRATION_ORACLE: "1"

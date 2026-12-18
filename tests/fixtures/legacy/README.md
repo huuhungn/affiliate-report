@@ -1,8 +1,9 @@
 # Legacy SQLite fixtures
 
-Real databases written by released versions, built by `scripts/dev/build_legacy_fixtures.py` (the tag's own code and
-requirements, the tag's own `tests/fixtures/*.xlsx`; from v2.7.0 also samples and targets). Used by the legacy
-export and the migration tests. Rebuild with `uv run python -m scripts.dev.build_legacy_fixtures`.
+Real databases written by released versions (the tag's own code, requirements and `tests/fixtures/*.xlsx`; from v2.7.0
+also samples and targets). `tests/test_legacy_data.py` checks that the cloud-only server flags each of them as
+unmigrated without changing a byte. The builder script went away with the local data layer; to add a newer tag, check
+out the v3.0.0 tag and run `uv run python -m scripts.dev.build_legacy_fixtures` there.
 
 | Tag | Latest schema migration | Result |
 | --- | --- | --- |

@@ -391,7 +391,7 @@ export function firstRowDifference(expected: readonly OrderRow[], actual: readon
 
 export interface MonthTotals { currentRows: number; gmv: number; commission: number; finalReceived: number }
 
-/** Current rows per order month ("none" when a row has no order date), the figures the oracle reports. */
+/** Current rows per order month ("none" when a row has no order date), the figures a run reports per account. */
 export function monthTotals(rows: readonly OrderRow[]): Record<string, MonthTotals> {
   const months: Record<string, MonthTotals> = {};
   for (const row of rows) {
@@ -416,15 +416,6 @@ export function sameJson(a: unknown, b: unknown): boolean {
 }
 
 // ---- the report ------------------------------------------------------------------------------------
-
-export interface OracleResult {
-  account: string;
-  batches: number;
-  samples: number;
-  currentRows: number;
-  months: Record<string, MonthTotals>;
-  overview: unknown[];
-}
 
 export interface MigrationReport {
   source: string;
@@ -455,8 +446,7 @@ export interface MigrationReport {
   engine: {
     batchesChecked: number;
     batchDifferences: { id: string; filename: string; detail: string }[];
-    oracle: { account: string; ok: boolean; differences: string[] }[];
-    /** Parts that could not be compared at all (compacted history, no oracle). */
+    /** Parts that could not be compared at all (compacted history). */
     skipped: string[];
     /** Batches the user undid in the cloud: not compared, informational. */
     undone: string[];
@@ -479,11 +469,9 @@ export function problems(report: MigrationReport): string[] {
   if (differences.length) found.push(`${differences.length} chỗ trong hàng mẫu trên đám mây khác dữ liệu đã xuất.`);
   if (report.counts.settings.skipped.length) found.push(`${report.counts.settings.skipped.length} mục cài đặt không chuyển được.`);
   if (report.engine.tombstoned.length) found.push(`${report.engine.tombstoned.length} lần nhập đã hoàn tác trên máy cũ vẫn còn trên đám mây. Hãy hoàn tác chúng trên đám mây rồi chuyển lại.`);
-  if (report.source === "legacy" && report.engine.skipped.length) found.push(`${report.engine.skipped.length} phần chưa đối chiếu được với bộ tính cũ.`);
+  if (report.source === "legacy" && report.engine.skipped.length) found.push(`${report.engine.skipped.length} phần chưa đối chiếu được với dữ liệu cũ.`);
   if (!driftIsZero(report.parserDrift) && !report.parserDrift.acknowledged) found.push("Có khác biệt do bộ đọc dữ liệu mới và chưa được xác nhận.");
   if (report.engine.batchDifferences.length) found.push(`${report.engine.batchDifferences.length} lần nhập trên đám mây khác dữ liệu đã xuất.`);
-  const failed = report.engine.oracle.filter((entry) => !entry.ok);
-  if (failed.length) found.push(`Số liệu của ${failed.map((entry) => entry.account).join(", ")} lệch so với bộ tính cũ.`);
   if (report.undoDelta.unexplained > 0) found.push(`${report.undoDelta.unexplained} dòng đơn khác kết quả cũ mà không do hoàn tác.`);
   return found;
 }

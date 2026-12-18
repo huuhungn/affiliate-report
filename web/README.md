@@ -25,5 +25,6 @@ Mở `http://127.0.0.1:3000`.
 
 - Manifest: `src/app/manifest.ts`
 - Service worker: `public/sw.js`
-- App shell có thể mở offline; dữ liệu báo cáo vẫn cần kết nối API.
-- Production signs in with Firebase Auth and reads and writes Firestore directly; the legacy local API is loopback only and keeps no token in `localStorage`.
+- App shell có thể mở offline; dữ liệu báo cáo vẫn cần kết nối mạng tới Firestore.
+- Cloud-only: the app signs in with Firebase Auth and reads and writes Firestore directly. The local server is loopback only, serves the export, meta and the updater, holds no business data and keeps no token in `localStorage`.
+- When meta reports `legacy_unmigrated`, the sign-in page and the app shell show a notice asking to install v3.1.0 to move v2.x local data first (`src/components/legacy-data-notice.tsx`).

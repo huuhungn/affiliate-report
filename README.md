@@ -4,7 +4,7 @@
 
 ## Chức năng
 
-- **Đăng nhập và dữ liệu đám mây (v3.0.0)**: đăng nhập bằng Google hoặc email + mật khẩu (chỉ email trong danh sách cho phép). Mỗi tài khoản chỉ thấy dữ liệu của mình (Firestore Security Rules). Lần đầu đăng nhập trên máy có dữ liệu cũ, app sao lưu vào `data\pre-migration`, chuyển toàn bộ lên đám mây rồi đối chiếu từng tháng, từng hàng mẫu trước khi báo xong. **Cài đặt → Chuyển lên đám mây** có tải bản sao lưu, khôi phục và xoá toàn bộ dữ liệu đám mây. Chi tiết: [Kiến trúc Firestore](docs/FIRESTORE-ARCHITECTURE.md).
+- **Đăng nhập và dữ liệu đám mây (v3.0.0)**: đăng nhập bằng Google hoặc email + mật khẩu (chỉ email trong danh sách cho phép). Mỗi tài khoản chỉ thấy dữ liệu của mình (Firestore Security Rules). **Dữ liệu đám mây** has the cloud backup download, restore from a backup file and delete-my-data. Chi tiết: [Kiến trúc Firestore](docs/FIRESTORE-ARCHITECTURE.md).
 - Parser đúng 47 cột TikTok; giữ ID dạng text và raw JSON để audit.
 - Giới hạn upload 20 MB và 50.000 dòng/file.
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
@@ -12,9 +12,9 @@
 - Sửa KPI/ngày theo từng account; owner sửa thêm target tổng `ALL`.
 - **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Mục Hàng mẫu trên menu hiện số mẫu quá hạn hoặc còn ≤ 3 ngày, Tổng quan đưa chúng lên đầu việc cần làm; mẫu quá hạn hiện thời gian còn lại trong 28 ngày đăng bù; tài khoản từ 5 mẫu mở mà chưa đăng video nào và có mẫu quá hạn được cảnh báo có thể bị khoá xin mẫu.
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
-- Cloud mode (the default since v3.0): sign in with Google (Firebase Auth); data lives in Firestore under the signed-in account, so every device of that account sees the same data without pairing or sync packages.
-- Legacy local data (SQLite from v2.x) is only read to move it to the cloud: **Cài đặt → Chuyển lên đám mây** backs it up, migrates it, verifies it and then freezes the local copy.
-- Android chạy Python 3.12/FastAPI/SQLite ngay trong ứng dụng qua Chaquopy; dữ liệu nằm trong internal app storage.
+- Cloud-only: sign in with Google (Firebase Auth); data lives in Firestore under the signed-in account, so every device of that account sees the same data without pairing or sync packages.
+- A device that still holds unmigrated local data from v2.x must install v3.1.0 first to move it (see [Legacy local data](#legacy-local-data)).
+- Android runs a small Python 3.12/FastAPI loopback server inside the app through Chaquopy; it serves the web app and the APK updater, not business data.
 - PWA responsive dùng chung cho web/desktop/Android, có safe-area, bottom navigation và luồng cài APK riêng cho Android.
 
 ## Cài và chạy trên máy Windows không cần Python
@@ -54,26 +54,26 @@ Lần đầu sử dụng: vào **Accounts** tạo account, vào **Imports** ch�
 - Muốn mở lại dashboard khi app đang chạy: double-click biểu tượng tray hoặc mở shortcut lần nữa.
 - Nếu trình duyệt không tự mở: mở shortcut lần nữa hoặc chọn **Mở Affiliate Report** trong tray. Log chẩn đoán nằm tại `%LOCALAPPDATA%\AffiliateReport\data\launcher.log`.
 - Nếu app bị chặn khi cài/chạy: kiểm tra SmartScreen/antivirus và xác minh SHA-256 trước khi cho phép.
-- Update hoặc cài lại giữ nguyên database. To delete cloud data, use **Cài đặt → Chuyển lên đám mây → Xoá dữ liệu đám mây**; a wrong import is undone from **Imports**.
+- Updates and reinstalls never touch a local database left by an older version. To delete cloud data, use **Dữ liệu đám mây → Xoá dữ liệu đám mây**; a wrong import is undone from **Imports**.
 
-Máy người dùng không cần Python, Node.js, pnpm, Docker hoặc Railway. Legacy local data stays at `%LOCALAPPDATA%\AffiliateReport\data\affiliate_report.db` until it is moved to the cloud; it is never bundled into the installer or overwritten by an upgrade or a reinstall.
+Máy người dùng không cần Python, Node.js, pnpm, Docker hoặc Railway. A legacy local database from v2.x stays at `%LOCALAPPDATA%\AffiliateReport\data\affiliate_report.db`; the app never modifies, moves or deletes it, and it is never bundled into the installer.
 
 ## Cài và sử dụng trên Android
 
 Tải `AffiliateReport-v3.1.0-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
 
 1. Mở APK, cho phép trình duyệt hoặc trình quản lý tệp cài ứng dụng không rõ nguồn khi Android yêu cầu, rồi xác nhận cài đặt.
-2. Mở **Affiliate Report**. FastAPI và SQLite chạy cục bộ trong ứng dụng; không cần máy Windows, Docker hay server riêng.
+2. Open **Affiliate Report** and sign in; no Windows machine, Docker or separate server is needed.
 3. Dùng trình chọn tệp hệ thống để import Excel. Ứng dụng không yêu cầu quyền truy cập toàn bộ bộ nhớ.
-4. Sign in with the same Google account as on Windows: the data is in the cloud, so uninstalling the app loses nothing that was moved there. Move legacy local data to the cloud before uninstalling, because Android deletes the local database with the app.
+4. Sign in with the same Google account as on Windows: the data is in the cloud, so uninstalling the app loses nothing. A phone that still holds v2.x local data must install v3.1.0 and move it before uninstalling, because Android deletes the local database with the app.
 
 Android kiểm tra cùng update feed Ed25519 như Windows, xác minh filename/kích thước/SHA-256 của APK rồi chuyển tệp đã xác minh sang trình cài đặt hệ thống. Android vẫn bắt buộc người dùng xác nhận cài đặt và chỉ cho phép cài đè khi APK mới dùng đúng signing key.
 
 ## Legacy local data
 
-Versions up to v2.9 kept the data in a SQLite file on each device and exchanged it by phone pairing or `.affsync` packages. v3.1 removed pairing, the sync packages, the shared-server mode (OIDC + PostgreSQL), user management and Reset Data / restore: the cloud keeps one copy per Google account instead.
+Versions up to v2.9 kept the data in a SQLite file on each device and exchanged it by phone pairing or `.affsync` packages. v3.1 removed pairing, the sync packages, the shared-server mode (OIDC + PostgreSQL), user management and Reset Data / restore, and v3.2 removed the local data API altogether: the app is cloud-only.
 
-The local API still serves the legacy SQLite data so that **Cài đặt → Chuyển lên đám mây** can read it: it answers only on loopback, accepts one local owner, and its export, backup and verification endpoints need the CSRF cookie the app sets. After a successful move the local copy is frozen and refuses writes.
+**Install v3.1 first.** v3.1.0 is the last version that can move local data to the cloud. The local server opens the legacy database read-only (`mode=ro`) at start-up; when it still holds business data and was not frozen by a finished move, `/api/v1/meta` reports `legacy_unmigrated: true` and the sign-in page and the app show a notice: install [v3.1.0](https://github.com/huuhungn/affiliate-report/releases/tag/v3.1.0), sign in and move the data, then update again. The notice does not block sign-in, and the old file is never modified, moved or deleted.
 
 Mục **Cập nhật phiên bản** tự check một lần khi owner mở dashboard và có nút kiểm tra lại. App đọc public feed `stable.json` + `stable.json.sig` từ `huuhungn/affiliate-report`, xác minh chữ ký Ed25519 bằng public key ghim trong app, rồi mới tải installer HTTPS đúng tên/kích thước/SHA-256. Không cần GitHub token trên máy người dùng; biến `TIKTOK_REPORT_UPDATE_FEED_URL` chỉ dùng được khi chạy source/dev, không dùng trong bản cài frozen.
 
@@ -111,7 +111,7 @@ pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. The local API binds loopback only and serves one local owner.
+Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. The local server binds loopback only and holds no business data.
 
 ## Build full installer
 
@@ -148,7 +148,7 @@ pnpm --dir web build
 git diff --check
 ```
 
-Kịch bản end-to-end chạy thật qua trình duyệt (tạo tài khoản → nhập file mẫu → đọc số liệu → hoàn tác). Cần build `web/out` trước và tải Chromium một lần:
+The end-to-end suite drives the exported web app against the local server in a real browser (static routes, server meta, the install-v3.1-first notice, the service worker). Build `web/out` first and install Chromium once:
 
 ```powershell
 pnpm --dir web build
@@ -162,7 +162,6 @@ Kịch bản này cố ý không nằm trong CI: mỗi lần chạy phải tải
 
 - [PRD](docs/PRD-TikTok-Affiliate-Report.md)
 - [Input/output mapping](docs/DATA_MAPPING.md)
-- [Database schema](docs/schema.sql)
 - [Phase 2 architecture](docs/PHASE-2-ARCHITECTURE.md)
 - [Android local runtime](docs/android-runtime.md)
 
@@ -174,7 +173,7 @@ Kịch bản này cố ý không nằm trong CI: mỗi lần chạy phải tải
 - Một dòng không xuất hiện trong file sau không bị xem là đã xoá.
 - Một dòng hỏng chỉ làm mất đúng dòng đó; phần còn lại của file vẫn được nhập và dòng bị loại được báo kèm số dòng.
 - Nhập nhầm file thì dùng **Hoàn tác lần nhập này** trong Nhập dữ liệu, không cần reset toàn bộ.
-- `REPORT AFF.xlsx` là nguồn thiết kế output legacy; app không cần link Google Sheets để chạy.
+- `REPORT AFF.xlsx` was the design source for the report output; the app does not need a Google Sheets link to run.
 
 ## Đổi tên từ v2.0.29
 

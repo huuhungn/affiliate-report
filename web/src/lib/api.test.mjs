@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.NEXT_PUBLIC_API_URL = "https://example.test/";
 
-const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, legacyApi, loadCurrentUser, loadMeta, loadUiPreferences, periodOrdersHref, rowOrdersHref, saveUiPreferences, visibleRejectedRows } = await import("./api.ts");
+const { ApiError, NETWORK_ERROR_MESSAGE, dailyReportExportUrl, loadServerMeta, periodOrdersHref, rowOrdersHref, visibleRejectedRows } = await import("./api.ts");
 
 test("daily report export URL only keeps account status and date filters", () => {
   assert.equal(
@@ -15,7 +15,7 @@ test("daily report export URL only keeps account status and date filters", () =>
       month: "2026-08",
       search: "SKU123",
     }),
-    "https://example.test/api/v1/reports/daily.xlsx?account=CHIISTORE&account=THAOBRA&status=unknown&start=2026-08-01&end=2026-08-31",
+    "#cloud-export/daily?account=CHIISTORE&account=THAOBRA&status=unknown&start=2026-08-01&end=2026-08-31",
   );
 });
 
@@ -23,7 +23,7 @@ test("app đã đóng thì báo cách mở lại, không phải 'Failed to fetch
   const original = globalThis.fetch;
   globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
   try {
-    await assert.rejects(loadMeta(), (error) => {
+    await assert.rejects(loadServerMeta(), (error) => {
       assert.ok(error instanceof ApiError);
       assert.equal(error.status, 0);
       assert.equal(error.message, NETWORK_ERROR_MESSAGE);
@@ -39,29 +39,6 @@ test("visible rejected rows keeps only the first ten details", () => {
   const rows = Array.from({ length: 12 }, (_, index) => ({ row_number: index + 2, reason: `Lỗi ${index + 1}` }));
 
   assert.deepEqual(visibleRejectedRows(rows), rows.slice(0, 10));
-});
-
-test("the legacy export and backup send the CSRF token from the cookie", async () => {
-  const original = globalThis.fetch;
-  const seen = [];
-  globalThis.document = { cookie: "theme=dark; csrf_token=token-1" };
-  globalThis.fetch = async (url, init) => {
-    seen.push([url, new Headers(init.headers).get("X-CSRF-Token")]);
-    return url.endsWith("/export")
-      ? new Response('{"t":"header"}\n')
-      : new Response(JSON.stringify({ path: "backup.db", bytes: 1 }), { headers: { "content-type": "application/json" } });
-  };
-  try {
-    assert.equal(await legacyApi.exportText(), '{"t":"header"}\n');
-    await legacyApi.backup();
-    assert.deepEqual(seen, [
-      ["https://example.test/api/v1/legacy/export", "token-1"],
-      ["https://example.test/api/v1/legacy/backup", "token-1"],
-    ]);
-  } finally {
-    globalThis.fetch = original;
-    delete globalThis.document;
-  }
 });
 
 test("trend period links open the orders page for exactly that day, week or month", () => {
@@ -131,40 +108,29 @@ async function withEarlyRequests(started, run) {
 
 test("bootstrap calls take a successful early response once, then fetch again", async () => {
   await withEarlyRequests({ "/api/v1/meta": Promise.resolve(Response.json({ source: "early" })) }, async (fetched) => {
-    assert.deepEqual(await loadMeta(), { source: "early" });
+    assert.deepEqual(await loadServerMeta(), { source: "early" });
     assert.deepEqual(fetched, []);
-    assert.deepEqual(await loadMeta(), { source: "fetch" });
+    assert.deepEqual(await loadServerMeta(), { source: "fetch" });
     assert.deepEqual(fetched, ["GET /api/v1/meta"]);
   });
 });
 
-test("a failed, 401 or 5xx early response is dropped and the call fetches as before", async () => {
-  await withEarlyRequests({
-    "/auth/me": Promise.resolve(Response.json({ detail: "Authentication required" }, { status: 401 })),
-    "/api/v1/meta": Promise.resolve(Response.json({ detail: "Server error" }, { status: 500 })),
-    "/api/v1/ui/preferences": Promise.reject(new TypeError("Failed to fetch")),
-  }, async (fetched) => {
-    const results = await Promise.all([loadCurrentUser(), loadMeta(), loadUiPreferences()]);
-    assert.deepEqual(results, [{ source: "fetch" }, { source: "fetch" }, { source: "fetch" }]);
-    assert.deepEqual(fetched.sort(), ["GET /api/v1/meta", "GET /api/v1/ui/preferences", "GET /auth/me"]);
-  });
+test("a failed or 5xx early response is dropped and the call fetches as before", async () => {
+  for (const early of [Promise.resolve(Response.json({ detail: "Server error" }, { status: 500 })), Promise.reject(new TypeError("Failed to fetch"))]) {
+    await withEarlyRequests({ "/api/v1/meta": early }, async (fetched) => {
+      assert.deepEqual(await loadServerMeta(), { source: "fetch" });
+      assert.deepEqual(fetched, ["GET /api/v1/meta"]);
+    });
+  }
 });
 
 test("early responses the first bootstrap did not take are dropped, so a later call never gets old data", async () => {
   await withEarlyRequests({
     "/api/v1/meta": Promise.resolve(Response.json({ source: "early" })),
-    "/api/v1/ui/preferences": Promise.resolve(Response.json({ source: "early" })),
-  }, async (fetched) => {
-    assert.deepEqual(await loadMeta(), { source: "early" });
-    assert.deepEqual(await loadUiPreferences(), { source: "fetch" });
-    assert.deepEqual(fetched, ["GET /api/v1/ui/preferences"]);
+    "/auth/me": Promise.resolve(Response.json({ source: "early" })),
+  }, async () => {
+    assert.deepEqual(await loadServerMeta(), { source: "early" });
     assert.equal(globalThis.window.__bootstrapTaken, true);
-  });
-});
-
-test("a request with options (the preferences PATCH) never takes an early GET response", async () => {
-  await withEarlyRequests({ "/api/v1/ui/preferences": Promise.resolve(Response.json({ source: "early" })) }, async (fetched) => {
-    assert.deepEqual(await saveUiPreferences({ theme: "dark" }), { source: "fetch" });
-    assert.deepEqual(fetched, ["PATCH /api/v1/ui/preferences"]);
+    assert.equal(globalThis.window.__bootstrapRequests, undefined);
   });
 });

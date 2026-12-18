@@ -1,7 +1,7 @@
 // The fold: what Python computes from SQLite after importing the same files in order, computed from committed
 // batches alone (see docs/FIRESTORE-ARCHITECTURE.md, "Undo semantics" and "Compaction").
 //
-// Semantics, pinned against affiliate_report/db.py `import_rows` by the oracle (fold.test.mjs):
+// Semantics, pinned against the retired affiliate_report/db.py `import_rows` by its frozen outputs (fold.test.mjs):
 // - Batches are replayed oldest first, sorted by (order, batch id). `order` is the batch's importedAt; equal
 //   orders break ties by batch id (plain string comparison), so the result never depends on the input order.
 // - A key's versions are the runs of equal `h` (= normalized_hash) over its occurrences in that replay. A row whose

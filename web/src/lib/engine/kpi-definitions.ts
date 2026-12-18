@@ -1,6 +1,5 @@
-// Plain-language "how calculated" text for the KPIs the dashboard and analytics show: affiliate_report/kpi_definitions.py.
-// The Vietnamese text is product behavior and must stay byte-identical to Python; reports.test.mjs compares it with the
-// oracle's `kpi_help` (the `kpi_definitions` of GET /api/v1/meta).
+// Plain-language "how calculated" text for the KPIs the dashboard and analytics show, ported from the retired Python
+// kpi_definitions.py. reports.test.mjs compares it with the frozen golden `kpi_help` that code wrote.
 import { COMMISSION_EST_FIELDS } from "./parser.ts";
 
 const ORDER_DATE = "Ngày đặt hàng";
@@ -82,7 +81,7 @@ export const KPI_DEFINITIONS: Readonly<Record<string, KpiDefinition>> = {
   },
 };
 
-/** What GET /api/v1/meta serves as `kpi_definitions`: label, definition and formula only. */
+/** The `kpi_definitions` of the meta the pages read (cloud/api.ts loadMeta): label, definition and formula only. */
 export const KPI_HELP: Readonly<Record<string, Pick<KpiDefinition, "label" | "definition" | "formula">>> = Object.fromEntries(
   Object.entries(KPI_DEFINITIONS).map(([key, { label, definition, formula }]) => [key, { label, definition, formula }]),
 );

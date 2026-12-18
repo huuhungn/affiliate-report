@@ -88,7 +88,7 @@ EOL = r"\r?\n"
 
 # (đường dẫn, [(pattern, replacement), ...]). Mỗi pattern phải neo đủ chặt để chỉ
 # khớp đúng chỗ ghim phiên bản của ứng dụng — không bao giờ chạm vào phiên bản của
-# dependency (pandas 2.1.3, is-docker ^2.1.1, @ionic/utils-process 2.1.12, ms 2.1.3).
+# dependency (cryptography 42.0.8, is-docker ^2.1.1, @ionic/utils-process 2.1.12, ms 2.1.3).
 RULES: list[tuple[str, list[tuple[str, str]]]] = [
     ("packaging/AffiliateReport.iss", [
         (rf'(#define MyAppVersion "){SEMVER}(")', rf"\g<1>{VERSION}\g<2>"),

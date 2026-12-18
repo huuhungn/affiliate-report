@@ -32,12 +32,9 @@ def start(files_dir: str, cache_dir: str, web_dir: str, local_token: str, port: 
             {
                 "APP_PLATFORM": "android",
                 "ANDROID_LOCAL_TOKEN": local_token,
-                "AUTH_MODE": "local",
-                "AUTH_COOKIE_SECURE": "false",
                 "API_HOST": "127.0.0.1",
                 "API_PORT": str(port),
                 "DATABASE_URL": f"sqlite:///{(data_dir / 'affiliate_report.db').as_posix()}",
-                "WEB_APP_URL": f"http://127.0.0.1:{port}",
                 "WEB_STATIC_DIR": str(web),
                 "TMPDIR": str(cache),
             }

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { CHUNK_PAYLOAD_CAP, CHUNK_SCHEMA, decodeChunk, encodeChunks } from "./chunk.ts";
-import { GOLDEN, goldenReady, oracleOptions, prng, row, shuffle } from "./engine-testkit.mjs";
+import { GOLDEN, prng, row, shuffle } from "./engine-testkit.mjs";
 import { toOrderRow } from "./fold.ts";
 import { readXlsx } from "./parser.ts";
 
@@ -201,8 +201,7 @@ test("a reader checks every value: types, finite numbers, batch slots", () => {
 
 // ---- Oracle: real parsed rows --------------------------------------------------------------------
 
-test("oracle: parsed fixture rows round-trip", oracleOptions, async () => {
-  assert.ok(goldenReady);
+test("oracle: parsed fixture rows round-trip", async () => {
   for (const file of ["affiliate_orders_generated-many.xlsx", "affiliate_orders_synthetic-rows.xlsx", "affiliate_orders_e2e-sample.xlsx"]) {
     const { rows } = await readXlsx(new Uint8Array(readFileSync(`${GOLDEN}${file}`)), "ACC1");
     const stored = rows.filter((r) => !r._rejected).map(toOrderRow);

@@ -8,7 +8,6 @@ import { decodeChunk, encodeChunks, type ChunkRow } from "../engine/chunk.ts";
 import { assertNoCollisions, expandBatches, fold, type OrderRow } from "../engine/fold.ts";
 import { ValueError } from "../engine/parser.ts";
 import { buildReportModel } from "../engine/report-model.ts";
-import { overviewRows } from "../engine/reports.ts";
 import { nest } from "./commands.ts";
 import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, assemble, assertKnownSchema, isSnapshotId, liveEntries, orderOf, truncateUtf8, type LiveEntry, type ShardDoc } from "./entries.ts";
 import { MAX_CHUNKS, publishBatch, type Device } from "./importer.ts";
@@ -30,7 +29,6 @@ import {
   type BatchLine,
   type Header,
   type MigrationReport,
-  type OracleResult,
   type Payload,
   type SampleLine,
 } from "./migrate-model.ts";
@@ -55,8 +53,6 @@ export interface MigrateOptions {
   acceptTruncation?: boolean;
   now?: () => number;
   randomId?: () => string;
-  /** Replays one account's decoded cloud batches in the legacy Python code (POST /api/v1/legacy/oracle); a backup restore has none. */
-  oracle?: (account: string, lines: unknown[]) => Promise<OracleResult>;
   /** Called after every finished step ("settings", "batch:3", "samples:0", "verified"); tests throw from it to stop a run. */
   onStep?: (step: string) => void | Promise<void>;
   /** Progress for the screen. */
@@ -305,7 +301,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
     }
   }
 
-  // 2b: the whole account history the cloud holds, folded here and replayed by the old code.
+  // 2b: the whole account history the cloud holds, folded here; its month totals go in the report.
   for (const account of accounts) {
     const own = live.filter((item) => item.account === account);
     if (!own.length) continue;
@@ -316,23 +312,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
     }
     const folded = fold(input);
     const model = buildReportModel(input, metas, { accounts: { [account]: { displayName: account, displayOrder: 0, active: true } }, targets: {} }, folded);
-    const months = monthTotals(model.lines as unknown as OrderRow[]);
-    report.totals[account] = months;
-    if (!opts.oracle) {
-      report.engine.skipped.push(`${account}: không có bộ tính cũ để đối chiếu`);
-      continue;
-    }
-    const lines = own.filter((item) => !isSnapshotId(item.id)).map((item) => ({ t: "batch", id: item.id, account, filename: item.entry.filename, order: orderOf(item.entry), rows: expanded.get(item.id) }));
-    const oracle = await opts.oracle(account, lines);
-    const differences: string[] = [];
-    if (oracle.batches !== lines.length) differences.push(`số lần nhập: ${lines.length} khác ${oracle.batches}`);
-    if (oracle.currentRows !== model.lines.length) differences.push(`số dòng hiện tại: ${model.lines.length} khác ${oracle.currentRows}`);
-    for (const month of new Set([...Object.keys(months), ...Object.keys(oracle.months)])) {
-      if (!sameJson(months[month], oracle.months[month])) differences.push(`tháng ${month}: ${JSON.stringify(months[month])} khác ${JSON.stringify(oracle.months[month])}`);
-    }
-    const overview = overviewRows(model, { accounts: [account], start: null, end: null, statuses: null });
-    if (!sameJson(overview, oracle.overview)) differences.push("bảng tổng quan khác nhau");
-    report.engine.oracle.push({ account, ok: differences.length === 0, differences: differences.slice(0, MAX_LISTED) });
+    report.totals[account] = monthTotals(model.lines as unknown as OrderRow[]);
   }
 
   // Samples: the counts come from the server, and every exported sample is compared field by field with what is there.
@@ -393,7 +373,7 @@ function emptyReport(payload: Payload): MigrationReport {
       settings: { accounts: 0, targets: 0, prefs: 0, views: 0, updated: { targets: 0, prefs: 0, views: 0 }, skipped: [], conflicts: [] },
     },
     parserDrift: { ...(summary?.drift ?? { versionsChecked: 0, versionsDiffer: 0, keysDiffer: 0, keyChanged: 0, orphanVersions: 0 }), acknowledged: false },
-    engine: { batchesChecked: 0, batchDifferences: [], oracle: [], skipped: [], undone: [], tombstoned: [] },
+    engine: { batchesChecked: 0, batchDifferences: [], skipped: [], undone: [], tombstoned: [] },
     undoDelta: { total: summary?.undoDelta.total ?? 0, d1: summary?.undoDelta.d1 ?? 0, unexplained: summary?.undoDelta.unexplained ?? 0, keys: (summary?.undoDelta.items ?? []).slice(0, MAX_LISTED).map((item) => item.key) },
     totals: {},
   };

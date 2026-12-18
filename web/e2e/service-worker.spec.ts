@@ -13,7 +13,7 @@ test("service worker dùng app version, cache đủ shell và không fallback nh
   expect(workerSource).toContain(`const CACHE = \`\${CACHE_PREFIX}${meta.app_version}\`;`);
   expect(workerSource).not.toContain("__APP_VERSION__");
 
-  await page.goto("/");
+  await page.goto("/login/");
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).updateViaCache)).toBe("none");
   if (!await page.evaluate(() => Boolean(navigator.serviceWorker.controller))) {

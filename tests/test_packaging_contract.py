@@ -283,7 +283,10 @@ def test_windows_installer_smoke_is_version_parameterized():
     assert "Get-Content -LiteralPath $ChecksumFile" in smoke
     assert "Get-FileHash -LiteralPath $Path -Algorithm SHA256" in smoke
     assert "'/settings/preferences'" in smoke
-    assert "Assert-Routes $baseUrl -IncludePreferences" in smoke
+    assert "Assert-Routes $baseUrl -Current" in smoke
+    # An upgrade from a v2 install leaves its database byte for byte and reports it as data to move with v3.1.0.
+    assert "Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $true" in smoke
+    assert "Assert-DatabasesUnchanged $before" in smoke
     assert "'/settings/cloud'" in smoke
     assert "'/settings/data'" not in smoke
     assert "PreviousVersion must be lower than CurrentVersion" in smoke
@@ -317,11 +320,11 @@ def test_windows_installer_smoke_is_version_parameterized():
     assert '"${{ inputs.previous_version }}"' not in workflow
     assert "python -m pip install pytest" in workflow
     assert "python -m pip install -r requirements.txt" not in workflow
-    assert "Smoke account was not preserved during upgrade." in smoke
+    assert "Old database changed:" in smoke
     assert "daily_target_commission" in smoke
     assert "@{ target_commission = $Value }" not in smoke
     assert "v$PreviousVersion legacy account is missing" not in smoke
-    assert smoke.count("-TimeoutSec 15") >= 4
+    assert all("-TimeoutSec" in line for line in smoke.splitlines() if "Invoke-RestMethod" in line)
     assert 'Write-SmokePhase "Beginning upgrade smoke v$PreviousVersion -> v$CurrentVersion"' in smoke
     assert "timeout-minutes: 8" in workflow
 
@@ -457,18 +460,18 @@ def test_v207_release_candidate_and_public_updater_ui_workflows_are_fail_closed(
     assert 'getByRole("button", { name: `Cài bản ${currentVersion}` })' in browser_smoke
     assert 'getByRole("button", { name: "Cài bản cập nhật" })' in browser_smoke
     assert 'phase !== "installed"' in browser_smoke
-    # Up to v2.1.1 the completion text ends with a period; from v2.1.2 it is a title without one. The smoke
-    # reads the page of either version, so it must wait for the part both share.
-    update_settings = Path("web/src/components/pages/update-settings.tsx").read_text(encoding="utf-8")
-    assert "title: `Đã cài xong bản ${targetVersion" in update_settings
-    assert "getByText(`Đã cài xong bản ${currentVersion}`, { exact: false })" in browser_smoke
+    # The installed version needs a cloud sign-in, so the reloaded page ends on the sign-in page with the notice about
+    # the marker data the previous version left in its database.
+    assert "getByText(LEGACY_NOTICE)" in browser_smoke
+    assert 'const LEGACY_NOTICE = "Máy này còn dữ liệu cũ chưa chuyển lên đám mây";' in browser_smoke
+    assert "meta.capabilities?.legacy_unmigrated !== true" in browser_smoke
+    assert "$meta.capabilities.legacy_unmigrated -ne $true" in updater_smoke
     assert "observeUpdaterTransition" in browser_smoke
     assert 'progress.phase === "failed"' in browser_smoke
     assert "Updater never produced an observable application disconnect." in browser_smoke
     assert "disconnect_observed: true" in browser_smoke
     assert "disconnected_at" in browser_smoke
     assert "recovered_at" in browser_smoke
-    assert "UPDATER_SMOKE" in browser_smoke
     assert "screenshot" in browser_smoke
 
 
@@ -518,7 +521,7 @@ def test_updater_ui_smoke_reloads_a_previous_page_that_lost_a_fast_update_once()
     transition = browser_smoke.index("const connectionEvidence = await observeUpdaterTransition();")
     reload = browser_smoke.index("await page.reload(")
     assert browser_smoke.count("page.reload(") == 1
-    assert transition < reload < browser_smoke.index("getByText(`Đã cài xong bản ${currentVersion}`")
+    assert transition < reload < browser_smoke.index("getByText(LEGACY_NOTICE)")
     guard = browser_smoke[transition:reload]
     assert 'page.locator("html[data-updater-smoke]").count()' in guard
     assert "page.locator(\".update-state[data-tone='danger']\").count()" in guard
@@ -642,7 +645,8 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     emulator_smoke = Path("scripts/ci/android_emulator_smoke.sh").read_text(encoding="utf-8")
     runtime_smoke = Path("scripts/ci/android_runtime_smoke.py").read_text(encoding="utf-8")
 
-    # Seed records what it imported; persist compares it after rotation, process recreation and the upgrade.
+    # Seed records what the runtime reports; persist compares it after rotation, process recreation and the upgrade,
+    # with the local token the app stored, which a wiped data folder would have replaced.
     assert emulator_smoke.count('android_runtime_smoke.py --phase persist --state "$state"') == 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
@@ -877,7 +881,7 @@ PYINSTALLER_INSTALL = '-m pip install --disable-pip-version-check "pyinstaller==
 
 
 def test_every_windows_build_installs_python_from_the_hashed_lock():
-    # Ranges resolved at build time let a new pandas, SQLAlchemy or FastAPI major land between
+    # Ranges resolved at build time let a new FastAPI, uvicorn or cryptography major land between
     # the tested commit and the shipped installer. Every path that builds or tests the Windows
     # app installs the same hashed lock, so the shipped build is the tested build.
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")

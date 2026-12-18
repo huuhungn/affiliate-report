@@ -1,15 +1,16 @@
 // Report tests: hand-built unit cases for the helpers, then the oracle.
 //
-// The oracle (scripts/dev/export_golden.py -> report-cases.json) builds SQLite databases through Python's real import
-// path, asks the real FastAPI app for every endpoint and filter combination of tests/test_api.py (and the standard set
-// the web client uses) with a frozen "now", and records each response. This file folds the same files with the
+// The oracle (report-cases.json in the frozen golden set, engine-testkit.mjs) was written by the Python exporter before
+// v3.2 removed it: it built SQLite databases through Python's real import path, asked the real FastAPI app for every
+// endpoint and filter combination of the old API tests (and the standard set the web client uses) with a frozen "now",
+// and recorded each response. This file folds the same files with the
 // TypeScript engine, runs the same request through the TypeScript report and deep-equals the JSON.
 // Comparison policy: money, counts and dates exact; a rate within 1e-9.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { GOLDEN, ORACLE_REQUIRED, assertSameJson, batch, loadRows } from "./engine-testkit.mjs";
+import { GOLDEN, assertSameJson, batch, loadRows } from "./engine-testkit.mjs";
 import { analytics, bangkokToday, orderHours } from "./analytics.ts";
 import { KPI_DEFINITIONS, KPI_HELP } from "./kpi-definitions.ts";
 import { ReportError, addDays, buildReportModel, dayNumber, daysBetween, daysInMonth, instant, parseDateRange, pyRound, resolveAccounts, weekday } from "./report-model.ts";
@@ -17,7 +18,6 @@ import { compact } from "./compact.ts";
 import { daily, dailySheet, importHistory, monthlyKpi, orderIds, orders, ordersSheet, overview } from "./reports.ts";
 
 const REPORT_CASES = `${GOLDEN}report-cases.json`;
-const ready = existsSync(REPORT_CASES);
 
 const settings = {
   accounts: { A: { displayName: "A", displayOrder: 0, active: true }, "S.R": { displayName: "S.R", displayOrder: 1, active: true }, Z: { displayName: "Z", displayOrder: 2, active: false } },
@@ -118,18 +118,13 @@ test("a line's id follows the replay, so equal sort values page in a stable orde
   assert.deepStrictEqual(orders(model, { sort: "status", direction: "desc" }).items.map((item) => item.order_id), ["O-2", "O-3", "O-1"]);
 });
 
-test("the KPI texts are the Python ones, byte for byte", { skip: !ready && !ORACLE_REQUIRED && "no oracle" }, () => {
-  assert.ok(ready, `ENGINE_ORACLE=1 but ${REPORT_CASES} is missing`);
+test("the KPI texts are the Python ones, byte for byte", () => {
   const constants = JSON.parse(readFileSync(`${GOLDEN}constants.json`, "utf8"));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(KPI_DEFINITIONS)), constants.KPI_DEFINITIONS);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(KPI_HELP)), constants.KPI_HELP);
 });
 
 // ---- Oracle -------------------------------------------------------------------------------------
-
-test("oracle: report-cases.json exists when ENGINE_ORACLE=1", () => {
-  if (ORACLE_REQUIRED) assert.ok(ready, `ENGINE_ORACLE=1 but ${REPORT_CASES} is missing`);
-});
 
 /** `input` with the batches in `covered` folded into a snapshot, the way the cloud layer stores them. */
 function compactedInput(input, covered) {
@@ -186,7 +181,7 @@ function answer(model, { path, params, now_ms }) {
 }
 
 /**
- * api.py's `_clean` turns a pandas NaT into the string "NaT" (NaT is a datetime subclass), so the order list of the
+ * The retired api.py's `_clean` turned a pandas NaT into the string "NaT" (NaT is a datetime subclass), so the order list of the
  * Python app says "NaT" for a missing order date, and for a missing settlement date when the page has a dated one.
  * The UI never reads that string; the engine answers null, which is what the type says.
  */
@@ -213,7 +208,7 @@ function tiesInKeyOrder(request, json) {
   return { ...json, items };
 }
 
-if (ready) {
+{
   const cases = JSON.parse(readFileSync(REPORT_CASES, "utf8"));
   test(`oracle: ${cases.length} databases, ${cases.reduce((sum, c) => sum + c.requests.length, 0)} endpoint requests`, async (t) => {
     for (const testCase of cases) {

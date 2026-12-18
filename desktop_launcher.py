@@ -252,10 +252,8 @@ def main() -> None:
         port, reused_port = _preferred_port(state_path)
     url = f"http://{HOST}:{port}"
     os.chdir(run_dir)
-    os.environ["AUTH_MODE"] = "local"
     os.environ["DATABASE_URL"] = f"sqlite:///{(data_dir / DATABASE_NAME).as_posix()}"
     os.environ["DESKTOP_CONTROL_TOKEN"] = secrets.token_urlsafe(32)
-    os.environ["WEB_APP_URL"] = url
     os.environ["WEB_STATIC_DIR"] = str(bundle_dir / "web")
 
     tray = tray_thread = None

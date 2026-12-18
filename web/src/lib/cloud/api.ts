@@ -1,13 +1,13 @@
-// The cloud answers to the read and write functions of api.ts, in the same shapes the legacy HTTP API sent, so no page
-// changes. api.ts loads this module on demand and turns its CloudError/ReportError into ApiError.
+// The cloud answers to the read and write functions of api.ts, in the shapes the pages were written for (once those of
+// the local HTTP API). api.ts loads this module on demand and turns its CloudError/ReportError into ApiError.
 import type {
   AccountsResponse,
-  AccountItem,
   AnalyticsResponse,
   CurrentUser,
   ImportChanges,
   ImportHistoryRow,
   ListResponse,
+  MetaResponse,
   OrderRow,
   OrderTotals,
   OrderVersionRow,
@@ -21,14 +21,15 @@ import type { SampleTask } from "../samples.ts";
 import { analytics, orderHours } from "../engine/analytics.ts";
 import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
+import { KPI_HELP } from "../engine/kpi-definitions.ts";
 import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
 import { currentUser, retryCacheClear, signOutCloud } from "./auth.ts";
 import * as commands from "./commands.ts";
 import { sheetToXlsx } from "./export-xlsx.ts";
-import { importFile, undoBatch, type Device } from "./importer.ts";
+import { importFile, MAX_UPLOAD_BYTES, undoBatch, type Device } from "./importer.ts";
 import { CloudError } from "./sample-model.ts";
-import { accountItems, preferences } from "./settings-model.ts";
+import { accountItems, preferences, STATUSES } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
@@ -126,10 +127,16 @@ export async function loadCurrentUser(): Promise<Pick<CurrentUser, "email" | "ro
 
 const reportSettings = (settings: Awaited<ReturnType<CloudStore["settings"]>>) => ({ accounts: settings.accounts ?? {}, targets: settings.targets ?? {} }) as ReportSettings;
 
-export async function loadMeta(): Promise<{ accounts: string[]; account_items: AccountItem[] }> {
+export async function loadMeta() {
   const settings = await (await store()).settings();
   const items = accountItems(settings.accounts).filter((item) => item.active);
-  return { accounts: items.map((item) => item.code), account_items: items };
+  return {
+    accounts: items.map((item) => item.code),
+    account_items: items,
+    statuses: STATUSES,
+    max_upload_mb: MAX_UPLOAD_BYTES / 1024 / 1024,
+    kpi_definitions: KPI_HELP,
+  } satisfies Pick<MetaResponse, "accounts" | "account_items" | "statuses" | "max_upload_mb" | "kpi_definitions">;
 }
 
 /** 409 while edits are still unsent; the shell then offers `logout(true)`, which discards them. */

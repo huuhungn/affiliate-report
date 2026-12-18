@@ -1,101 +1,119 @@
+"""The local server: version, capabilities, updater, desktop controls and the static web app. No business data."""
+
 from __future__ import annotations
 
 import json
-import sqlite3
 import threading
-from datetime import date, datetime
-from io import BytesIO
-from urllib.parse import quote
 
-import pandas as pd
 from fastapi.testclient import TestClient
 
 import affiliate_report.api as api_module
-from affiliate_report.backups import BACKUP_RETENTION, backup_sqlite_before_change
-from affiliate_report.accounts import create_account, list_accounts, update_account
-from affiliate_report.api import create_app
-from affiliate_report.db import (
-    get_engine,
-    import_batches,
-    import_rows,
-    monthly_targets,
-)
-from affiliate_report.parser import EXPECTED_HEADERS, FILENAME_REJECT_MESSAGE, normalize_row
+from affiliate_report.api import _runtime_capabilities, create_app
 from affiliate_report.version import APP_VERSION
 
 
-def api(tmp_path):
-    engine = get_engine(f"sqlite:///{(tmp_path / 'api.db').as_posix()}")
-    app = create_app(engine)
-    for code in ("CHIISTORE", "EMLINHNOIY", "THAOBRA"):
-        create_account(engine, code, display_name=code)
-    return TestClient(
-        app,
-        base_url="http://127.0.0.1",
-        client=("127.0.0.1", 50000),
-    ), engine
+def api(tmp_path, monkeypatch, *, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{(tmp_path / 'affiliate_report.db').as_posix()}")
+    return TestClient(create_app(), base_url=base_url, client=client)
 
 
-def raw_export_row(**updates):
-    row = {header: "/" for header in EXPECTED_HEADERS}
-    row.update({
-        "ID đơn hàng": "O1",
-        "ID SKU": "S1",
-        "Tên sản phẩm": "Sản phẩm",
-        "Trạng thái quyết toán đơn hàng": "Đã quyết toán",
-        "GMV": "100.000",
-        "Số món bán ra": "2",
-        "Số món đã hoàn tiền": "1",
-        "Tên cửa hàng": "Shop A",
-        "Tổng số tiền nhận được cuối cùng": "7.000",
-        "Hoa hồng tiêu chuẩn ước tính": "10.000",
-        "Hoa hồng Quảng cáo cửa hàng ước tính": "1.000",
-        "Thưởng ước tính": "2.000",
-        "Thưởng ước tính của đối tác liên kết": "3.000",
-        "Ước tính phần chia doanh thu": "4.000",
-        "Ngày đặt hàng": "01/03/2026 08:00:00",
-    })
-    row.update(updates)
-    return row
-
-
-def normalized(account="CHIISTORE", **updates):
-    return normalize_row(raw_export_row(**updates), account)
-
-
-def xlsx_bytes(rows):
-    buf = BytesIO()
-    pd.DataFrame(rows, columns=EXPECTED_HEADERS).to_excel(buf, index=False)
-    return buf.getvalue()
-
-
-def test_health_and_meta(tmp_path):
-    client, _ = api(tmp_path)
+def test_health_and_meta_report_the_version_and_capabilities_only(tmp_path, monkeypatch):
+    client = api(tmp_path, monkeypatch)
 
     assert client.app.version == APP_VERSION
     assert client.get("/health").json() == {"status": "ok", "app_version": APP_VERSION}
     meta = client.get("/api/v1/meta").json()
 
-    assert meta["accounts"] == ["CHIISTORE", "EMLINHNOIY", "THAOBRA"]
-    assert [item["code"] for item in meta["account_items"]] == meta["accounts"]
-    assert meta["statuses"] == ["settled", "ineligible", "pending", "unknown"]
-    assert meta["max_upload_mb"] == 20
-    assert meta["capabilities"]["database_backend"] == "sqlite"
-    assert meta["capabilities"]["data_admin"]["available"] is True
+    assert meta["app_version"] == APP_VERSION
+    assert meta["runtime_platform"] == "windows"
     assert meta["capabilities"]["update_check"]["available"] is True
-    assert "sync" not in meta["capabilities"] and "identity_policy" not in meta
+    assert meta["capabilities"]["legacy_unmigrated"] is False
+    assert not {"accounts", "account_items", "statuses", "kpi_definitions"} & meta.keys()
+    assert not {"database_backend", "data_admin", "legacy_export", "legacy_frozen"} & meta["capabilities"].keys()
+    # Nothing on this device is created for the old data: no database file appears.
+    assert not (tmp_path / "affiliate_report.db").exists()
+    assert "set-cookie" not in client.get("/api/v1/meta").headers
 
 
-def test_fresh_database_has_no_user_specific_accounts_or_targets(tmp_path):
-    engine = get_engine(f"sqlite:///{(tmp_path / 'fresh.db').as_posix()}")
-    client = TestClient(create_app(engine), base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+def test_android_capabilities_need_the_private_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_PLATFORM", "android")
+    monkeypatch.setenv("ANDROID_LOCAL_TOKEN", "t" * 43)
+    client = api(tmp_path, monkeypatch)
 
-    assert client.get("/api/v1/meta").json()["accounts"] == []
-    assert client.get("/api/v1/targets").json()["items"] == []
+    assert client.get("/api/v1/meta").status_code == 401
+    assert client.post("/api/v1/update/android/prepare").status_code == 401
+    assert client.post("/api/v1/admin/update/install", json={"confirmation": "CAP NHAT UNG DUNG"}).status_code == 401
+    meta = client.get("/api/v1/meta", headers={"X-Android-Local-Token": "t" * 43}).json()
+    assert meta["runtime_platform"] == "android"
+    assert meta["capabilities"]["android_update"]["available"] is True
+    assert meta["capabilities"]["update_check"]["available"] is False
+    capabilities = _runtime_capabilities(client.app)
+    assert capabilities["update_install"]["available"] is False
+
+
+def test_local_mode_rejects_non_loopback_requests_even_if_asgi_is_exposed(tmp_path, monkeypatch):
+    client = api(tmp_path, monkeypatch, base_url="http://report.example.test", client=("192.0.2.10", 50000))
+
+    assert client.get("/health").status_code == 200
+    assert client.get("/auth/me").status_code == 403
+    assert client.get("/api/v1/meta").status_code == 403
+    assert client.get("/api/v1/admin/update/progress").status_code == 403
+    assert client.post("/api/v1/admin/update/install", json={"confirmation": "CAP NHAT UNG DUNG"}).status_code == 403
+
+
+def test_the_business_data_routes_are_gone(tmp_path, monkeypatch):
+    client = api(tmp_path, monkeypatch)
+
+    for method, path in (
+        ("get", "/api/v1/accounts"),
+        ("post", "/api/v1/imports"),
+        ("get", "/api/v1/imports"),
+        ("get", "/api/v1/orders"),
+        ("get", "/api/v1/orders/export.xlsx"),
+        ("get", "/api/v1/reports/daily.xlsx"),
+        ("get", "/api/v1/overview"),
+        ("get", "/api/v1/analytics"),
+        ("get", "/api/v1/targets"),
+        ("get", "/api/v1/samples"),
+        ("get", "/api/v1/ui/preferences"),
+        ("get", "/api/v1/ui/saved-views"),
+        ("get", "/api/v1/legacy/export"),
+        ("post", "/api/v1/legacy/backup"),
+        ("post", "/api/v1/legacy/oracle"),
+        ("post", "/api/v1/legacy/freeze"),
+        ("get", "/auth/login"),
+        ("get", "/api/v1/pairing"),
+        ("get", "/api/v1/sync/status"),
+        ("post", "/api/v1/admin/reset-data"),
+    ):
+        assert getattr(client, method)(path).status_code in (404, 405), path
+
+
+def test_credentialed_cors_rejects_wildcard(tmp_path, monkeypatch):
+    monkeypatch.setenv("API_CORS_ORIGINS", "*")
+
+    try:
+        api(tmp_path, monkeypatch)
+    except ValueError as exc:
+        assert "không được dùng *" in str(exc)
+    else:
+        raise AssertionError("Wildcard credentialed CORS must be rejected")
+
+
+def test_no_cross_origin_access_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("API_CORS_ORIGINS", raising=False)
+    client = api(tmp_path, monkeypatch)
+
+    response = client.options(
+        "/api/v1/meta",
+        headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"},
+    )
+
+    assert "access-control-allow-origin" not in response.headers
 
 
 def test_local_owner_can_check_and_schedule_verified_update(tmp_path, monkeypatch):
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
     installer = tmp_path / "AffiliateReportSetup-v1.2.1.exe"
     installer.write_bytes(b"verified")
     bootstrap = tmp_path / "TikTokAffiliateUpdater-v1.0.0.ps1"
@@ -183,10 +201,10 @@ def test_local_owner_can_check_and_schedule_verified_update(tmp_path, monkeypatc
     assert duplicate.status_code == 409
 
 
-def test_update_progress_fails_a_download_left_by_an_earlier_app_run(tmp_path):
+def test_update_progress_fails_a_download_left_by_an_earlier_app_run(tmp_path, monkeypatch):
     # Only the running app downloads and verifies. A phase written before it started (a crash or restart mid
     # download) can never finish, so the update page must offer a retry instead of following it forever.
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
     status_path = tmp_path / "update-status.json"
     for phase in ("downloading", "verifying"):
         raw = {
@@ -212,8 +230,8 @@ def test_update_progress_fails_a_download_left_by_an_earlier_app_run(tmp_path):
     assert (body["phase"], body["error"], body["percent"]) == ("downloading", None, 50.0)
 
 
-def test_update_progress_hides_technical_error_and_returns_next_action(tmp_path):
-    client, _ = api(tmp_path)
+def test_update_progress_hides_technical_error_and_returns_next_action(tmp_path, monkeypatch):
+    client = api(tmp_path, monkeypatch)
     status_path = tmp_path / "update-status.json"
     technical_error = r"Installer exited with code 5 at C:\Users\Administrator\AppData\Local\Temp\installer.exe"
     api_module.write_update_status(
@@ -235,7 +253,7 @@ def test_update_progress_hides_technical_error_and_returns_next_action(tmp_path)
 
 
 def test_installed_local_owner_can_shutdown_app(tmp_path, monkeypatch):
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
     stopped = threading.Event()
     client.app.state.update_shutdown = stopped.set
     monkeypatch.setattr(api_module, "_desktop_shutdown_supported", lambda _app: True)
@@ -261,445 +279,6 @@ def test_installed_local_owner_can_shutdown_app(tmp_path, monkeypatch):
     ).status_code == 409
 
 
-def test_report_endpoints_return_items_count_and_safe_nulls(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-
-    overview = client.get("/api/v1/overview", params={"account": "CHIISTORE"}).json()
-    daily = client.get("/api/v1/daily", params={"start": "2026-03-01", "end": "2026-03-01"}).json()
-    monthly = client.get("/api/v1/monthly-kpi", params={"month": "2026-04"}).json()
-
-    assert overview["count"] == len(overview["items"]) == 2
-    assert {item["account"] for item in overview["items"]} == {"CHIISTORE", "ALL"}
-    assert daily["count"] == len(daily["items"])
-    assert daily["items"][0]["day"] == "2026-03-01"
-    assert monthly["count"] == 0
-
-
-def test_monthly_kpi_uses_account_targets_and_clear_subset_total(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-
-    monthly = client.get("/api/v1/monthly-kpi", params={"account": "CHIISTORE", "month": "2026-03"}).json()
-    by_account = {item["account"]: item for item in monthly["items"]}
-    filtered = client.get(
-        "/api/v1/monthly-kpi",
-        params={"account": "CHIISTORE", "month": "2026-03", "status": "settled"},
-    ).json()
-
-    assert by_account["CHIISTORE"]["daily_target"] == 100
-    assert by_account["ALL"]["daily_target"] == 100
-    assert by_account["ALL"]["monthly_target"] == 3100
-    assert all(item["daily_target"] is None for item in filtered["items"])
-
-
-def test_monthly_kpi_spanning_two_months_sums_targets_instead_of_reporting_one(tmp_path):
-    """Bộ lọc "30 ngày qua" hay bắc qua ranh giới tháng, mà KPI đặt riêng cho từng tháng.
-
-    Trước đây phạm vi này trả về hai dòng cho cùng một tài khoản; giao diện chỉ đọc được một
-    dòng nên tiến độ mục tiêu đo một khoảng khác hẳn hoa hồng hiển thị ngay cạnh nó.
-    """
-    client, engine = api(tmp_path)
-    rows = [
-        normalized(**{"ID đơn hàng": f"O{index}", "Ngày đặt hàng": f"{day} 10:00:00"})
-        for index, day in enumerate(["20/07/2026", "25/07/2026", "05/08/2026"])
-    ]
-    import_rows(engine, filename="two-months.xlsx", file_bytes=b"two", account="CHIISTORE", rows=rows)
-    with engine.begin() as conn:
-        for month in (date(2026, 7, 1), date(2026, 8, 1)):
-            conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=month, daily_target_commission=1000))
-
-    scope = {"account": "CHIISTORE", "start": "2026-07-13", "end": "2026-08-11"}
-    items = client.get("/api/v1/monthly-kpi", params=scope).json()["items"]
-    overview = client.get("/api/v1/overview", params=scope).json()["items"]
-
-    kpi = [item for item in items if item["account"] == "CHIISTORE"]
-    total = next(item for item in overview if item["account"] == "ALL")
-    assert len(kpi) == 1, "mỗi tài khoản chỉ được một dòng cho cả phạm vi"
-    # 19 ngày của tháng 7 (13-31) cộng 11 ngày của tháng 8 (1-11).
-    assert kpi[0]["days_in_scope"] == 30
-    assert kpi[0]["monthly_target"] == 30_000
-    # Tiến độ phải đo đúng khoảng mà hoa hồng trên cùng màn hình đang đo.
-    assert kpi[0]["actual_commission"] == total["actual_commission"]
-
-
-def test_monthly_kpi_with_a_month_that_has_no_row_in_scope_reports_no_target(tmp_path):
-    """A month in scope with neither a target nor an order has no KPI row at all.
-
-    It must still make the range total unknown, or "30 days" on the 1st of a month reports last
-    month's partial target as the whole range's.
-    """
-    client, engine = api(tmp_path)
-    july = [normalized(**{"ID đơn hàng": "O1", "Ngày đặt hàng": "20/07/2026 10:00:00"})]
-    import_rows(engine, filename="july.xlsx", file_bytes=b"july", account="CHIISTORE", rows=july)
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 7, 1), daily_target_commission=1000))
-
-    scope = {"account": "CHIISTORE", "start": "2026-07-13", "end": "2026-08-11"}
-    kpi = [item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"] if item["account"] == "CHIISTORE"]
-    assert len(kpi) == 1
-    assert kpi[0]["days_in_scope"] == 19
-    assert kpi[0]["monthly_target"] is None
-    assert kpi[0]["target_achievement"] is None
-
-    # An explicit month narrows the rows to that month on purpose, so its own target still counts.
-    month = [item for item in client.get("/api/v1/monthly-kpi", params={**scope, "month": "2026-07"}).json()["items"] if item["account"] == "CHIISTORE"]
-    assert month[0]["monthly_target"] == 19_000
-
-
-def test_monthly_kpi_for_some_accounts_counts_a_month_with_targets_but_no_orders(tmp_path):
-    """Selecting some (not all) accounts builds the combined row from their own targets.
-
-    A month where every selected account has a target but none has an order must still count
-    toward the range total, as it does for the full scope's ALL target.
-    """
-    client, engine = api(tmp_path)
-    july = [normalized(**{"ID đơn hàng": "O1", "Ngày đặt hàng": "20/07/2026 10:00:00"})]
-    import_rows(engine, filename="july.xlsx", file_bytes=b"july", account="CHIISTORE", rows=july)
-    with engine.begin() as conn:
-        for account in ("CHIISTORE", "EMLINHNOIY"):
-            for month in (date(2026, 7, 1), date(2026, 8, 1)):
-                conn.execute(monthly_targets.insert().values(account=account, month=month, daily_target_commission=1000))
-
-    scope = {"account": ["CHIISTORE", "EMLINHNOIY"], "start": "2026-07-13", "end": "2026-08-11"}
-    by_account = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"]}
-    # Two accounts x 1.000/day x 30 days (19 in July, 11 in August).
-    assert by_account["ALL"]["days_in_scope"] == 30
-    assert by_account["ALL"]["monthly_target"] == 60_000
-    assert by_account["EMLINHNOIY"]["monthly_target"] == 30_000
-
-
-def test_monthly_kpi_without_target_for_every_month_in_scope_reports_no_target(tmp_path):
-    """Thiếu KPI một tháng thì tổng mục tiêu là chưa xác định, không phải tổng mấy tháng có đặt."""
-    client, engine = api(tmp_path)
-    rows = [
-        normalized(**{"ID đơn hàng": f"O{index}", "Ngày đặt hàng": f"{day} 10:00:00"})
-        for index, day in enumerate(["20/07/2026", "05/08/2026"])
-    ]
-    import_rows(engine, filename="gap.xlsx", file_bytes=b"gap", account="CHIISTORE", rows=rows)
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 8, 1), daily_target_commission=1000))
-
-    items = client.get(
-        "/api/v1/monthly-kpi",
-        params={"account": "CHIISTORE", "start": "2026-07-13", "end": "2026-08-11"},
-    ).json()["items"]
-
-    kpi = next(item for item in items if item["account"] == "CHIISTORE")
-    assert kpi["monthly_target"] is None
-    assert kpi["target_achievement"] is None
-
-
-def test_one_account_named_reads_its_own_target_even_as_the_only_active_one(tmp_path):
-    """Naming the only active account reads that account's target wherever the scope's target is used.
-
-    The month pace (analytics target), the scope row the progress ring reads, the trend's daily
-    target, the daily report and the daily export all follow one rule: the account's own target when
-    it has one, else the ALL target as before. No account filter, ALL, or several accounts named keep
-    the ALL target or the sum of the named accounts' targets, as before.
-    """
-    client, engine = api(tmp_path)
-    update_account(engine, "THAOBRA", active=False)
-    update_account(engine, "EMLINHNOIY", active=False)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="ALL", month=date(2026, 3, 1), daily_target_commission=300))
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-    march = {"start": "2026-03-01", "end": "2026-03-31"}
-
-    def daily_targets(params: dict) -> dict[str, object]:
-        """The scope's daily target as each endpoint reports it for March."""
-        analytics = client.get("/api/v1/analytics", params=params).json()
-        monthly = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=params).json()["items"]}
-        daily = {(item["day"], item["account"]): item for item in client.get("/api/v1/daily", params=params).json()["items"]}
-        sheet = pd.read_excel(BytesIO(client.get("/api/v1/reports/daily.xlsx", params=params).content))
-        return {
-            "pace": analytics["target"]["monthly_target"] / 31,
-            "scope row": monthly["ALL"]["daily_target"],
-            "trend": {row["daily_target"] for row in analytics["trend"]},
-            "daily": daily[("2026-03-01", "ALL")]["daily_target"],
-            "export": set(sheet["KPI/ngày"]),
-        }
-
-    def everywhere(target: int) -> dict[str, object]:
-        return {"pace": target, "scope row": target, "trend": {target}, "daily": target, "export": {target}}
-
-    assert daily_targets({**march, "account": "CHIISTORE"}) == everywhere(100)
-    assert {item["account"]: item["daily_target"] for item in client.get("/api/v1/monthly-kpi", params={**march, "account": "CHIISTORE"}).json()["items"]} == {"ALL": 100, "CHIISTORE": 100}
-    # The whole scope keeps the ALL target.
-    assert daily_targets(march) == everywhere(300)
-    assert daily_targets({**march, "account": "ALL"}) == everywhere(300)
-
-    # Without a target of its own, the named account keeps the ALL target it read before.
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.delete().where(monthly_targets.c.account == "CHIISTORE"))
-    assert daily_targets({**march, "account": "CHIISTORE"}) == everywhere(300)
-
-    # Every active account named is the whole scope, and some of them sum their own targets.
-    update_account(engine, "EMLINHNOIY", active=True)
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-        conn.execute(monthly_targets.insert().values(account="EMLINHNOIY", month=date(2026, 3, 1), daily_target_commission=50))
-    assert daily_targets({**march, "account": ["CHIISTORE", "EMLINHNOIY"]}) == everywhere(300)
-    assert daily_targets(march) == everywhere(300)
-    one_of_two = daily_targets({**march, "account": "CHIISTORE"})
-    assert {key: one_of_two[key] for key in ("pace", "scope row", "trend", "daily")} == {"pace": 100, "scope row": 100, "trend": {100}, "daily": 100}
-
-def test_one_named_account_falls_back_to_the_all_target_month_by_month(tmp_path):
-    """Across months, each month reads the named account's own target if it has one, else the ALL target."""
-    client, engine = api(tmp_path)
-    update_account(engine, "THAOBRA", active=False)
-    update_account(engine, "EMLINHNOIY", active=False)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-        conn.execute(monthly_targets.insert().values(account="ALL", month=date(2026, 4, 1), daily_target_commission=300))
-    scope = {"account": "CHIISTORE", "start": "2026-03-01", "end": "2026-04-30"}
-
-    items = {item["account"]: item for item in client.get("/api/v1/monthly-kpi", params=scope).json()["items"]}
-    trend = client.get("/api/v1/analytics", params=scope).json()["trend"]
-
-    # 100 x 31 days of March (its own target) + 300 x 30 days of April (none of its own, so the ALL target).
-    assert items["ALL"]["monthly_target"] == 3_100 + 9_000
-    assert {row["period"][:7]: row["daily_target"] for row in trend} == {"2026-03": 100, "2026-04": 300}
-    # The account's own row still has no April target.
-    assert items["CHIISTORE"]["monthly_target"] is None
-
-def test_copy_previous_targets_fills_only_missing_accounts(tmp_path):
-    """Chép KPI sang tháng mới, nhưng không đè lên tài khoản đã đặt cho tháng đó."""
-    client, engine = api(tmp_path)
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-        conn.execute(monthly_targets.insert().values(account="EMLINHNOIY", month=date(2026, 3, 1), daily_target_commission=200))
-        # THAOBRA đã có KPI riêng cho tháng 4 — chép không được phép ghi đè con số này.
-        conn.execute(monthly_targets.insert().values(account="THAOBRA", month=date(2026, 3, 1), daily_target_commission=300))
-        conn.execute(monthly_targets.insert().values(account="THAOBRA", month=date(2026, 4, 1), daily_target_commission=999))
-
-    payload = client.post("/api/v1/targets/2026-04/copy-previous").json()
-    after = {item["account"]: item["daily_target_commission"] for item in client.get("/api/v1/targets", params={"month": "2026-04"}).json()["items"]}
-
-    assert payload["from_month"] == "2026-03"
-    assert [item["account"] for item in payload["copied"]] == ["CHIISTORE", "EMLINHNOIY"]
-    assert payload["kept"] == ["THAOBRA"]
-    assert after == {"CHIISTORE": 100, "EMLINHNOIY": 200, "THAOBRA": 999}
-
-    # Bấm lần nữa không được nhân đôi hay đổi gì.
-    repeat = client.post("/api/v1/targets/2026-04/copy-previous").json()
-    assert repeat["copied"] == []
-    assert {item["account"]: item["daily_target_commission"] for item in client.get("/api/v1/targets", params={"month": "2026-04"}).json()["items"]} == after
-
-
-def test_copy_previous_targets_crosses_the_year_boundary(tmp_path):
-    """Tháng 1 phải lùi về tháng 12 năm trước, không phải tháng 0 cùng năm."""
-    client, engine = api(tmp_path)
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2025, 12, 1), daily_target_commission=750))
-
-    payload = client.post("/api/v1/targets/2026-01/copy-previous").json()
-
-    assert payload["from_month"] == "2025-12"
-    assert payload["copied"] == [{"account": "CHIISTORE", "daily_target_commission": 750}]
-
-
-def test_orders_paginates_with_total(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(
-        engine,
-        filename="many.xlsx",
-        file_bytes=b"many",
-        account="CHIISTORE",
-        rows=[normalized(**{"ID đơn hàng": f"O{index}", "ID SKU": f"S{index}"}) for index in range(3)],
-    )
-
-    payload = client.get("/api/v1/orders", params={"limit": 2, "offset": 1, "search": "O"}).json()
-
-    assert payload["count"] == 2
-    assert payload["total"] == 3
-    assert payload["limit"] == 2
-    assert payload["offset"] == 1
-    assert len(payload["items"]) == 2
-
-
-def test_orders_sort_is_applied_in_sql_and_rejects_unknown_columns(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(
-        engine,
-        filename="sortable.xlsx",
-        file_bytes=b"sortable",
-        account="CHIISTORE",
-        rows=[
-            normalized(**{"ID đơn hàng": "O1", "ID SKU": "S1", "GMV": "300.000"}),
-            normalized(**{"ID đơn hàng": "O2", "ID SKU": "S2", "GMV": "100.000"}),
-            normalized(**{"ID đơn hàng": "O3", "ID SKU": "S3", "GMV": "200.000"}),
-        ],
-    )
-
-    ascending = client.get("/api/v1/orders", params={"sort": "gmv", "direction": "asc"}).json()
-    descending = client.get("/api/v1/orders", params={"sort": "gmv", "direction": "desc"}).json()
-    first_page = client.get("/api/v1/orders", params={"sort": "gmv", "direction": "asc", "limit": 2}).json()
-
-    assert [row["gmv"] for row in ascending["items"]] == [100000, 200000, 300000]
-    assert [row["gmv"] for row in descending["items"]] == [300000, 200000, 100000]
-    assert [row["gmv"] for row in first_page["items"]] == [100000, 200000]
-    assert client.get("/api/v1/orders", params={"sort": "raw_json"}).status_code == 422
-
-
-def test_undo_import_endpoint_previews_then_removes_the_batch(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    second = import_rows(
-        engine,
-        filename="b.xlsx",
-        file_bytes=b"b",
-        account="CHIISTORE",
-        rows=[normalized(**{"GMV": "900.000"}), normalized(**{"ID đơn hàng": "O9", "ID SKU": "S9"})],
-    )
-    batch_id = second["batch_id"]
-
-    preview = client.get(f"/api/v1/imports/{batch_id}/undo-preview").json()
-    assert preview["confirmation"] == f"HOAN TAC {batch_id}"
-    assert (preview["removed_lines"], preview["restored_lines"]) == (1, 1)
-
-    assert client.request("DELETE", f"/api/v1/imports/{batch_id}", json={"confirmation": "sai"}).status_code == 422
-
-    removed = client.request("DELETE", f"/api/v1/imports/{batch_id}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
-    assert removed.status_code == 200
-    assert removed.json()["removed_versions"] == 2
-
-    assert client.get(f"/api/v1/imports/{batch_id}/undo-preview").status_code == 404
-    assert client.get("/api/v1/orders").json()["total"] == 1
-    assert client.get("/api/v1/imports").json()["count"] == 1
-
-
-def test_order_versions_endpoint_lists_history_newest_first(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    import_rows(engine, filename="b.xlsx", file_bytes=b"b", account="CHIISTORE", rows=[normalized(**{"GMV": "900.000"})])
-
-    business_key = client.get("/api/v1/orders").json()["items"][0]["business_key"]
-    payload = client.get(f"/api/v1/orders/{quote(business_key, safe='')}/versions").json()
-
-    assert payload["count"] == 2
-    assert [item["version"] for item in payload["items"]] == [2, 1]
-    assert [item["filename"] for item in payload["items"]] == ["b.xlsx", "a.xlsx"]
-    assert client.get("/api/v1/orders/KHONG|CO|GI/versions").status_code == 404
-
-
-def test_import_requires_account_and_imports_xlsx(tmp_path):
-    client, _ = api(tmp_path)
-    data = xlsx_bytes([raw_export_row()])
-
-    missing = client.post("/api/v1/imports", files={"file": ("affiliate_orders.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
-    virtual = client.post(
-        "/api/v1/imports",
-        data={"account": "ALL"},
-        files={"file": ("affiliate_orders.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    unknown = client.post(
-        "/api/v1/imports",
-        data={"account": "NOT_ALLOWED"},
-        files={"file": ("affiliate_orders.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    wrong_type = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("orders.csv", data, "text/csv")},
-    )
-    wrong_name = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("orders.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    created = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("affiliate_orders_7674048855708600085.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    duplicate = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("affiliate_orders-copy.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-
-    assert missing.status_code == 422
-    assert virtual.status_code == 422
-    assert unknown.status_code == 403
-    assert wrong_type.status_code == 415
-    assert wrong_name.status_code == 415
-    assert wrong_name.json()["detail"] == FILENAME_REJECT_MESSAGE
-    assert created.status_code == 200
-    assert created.json()["created_at"].endswith("+00:00")
-    assert created.json() | {"batch_id": created.json()["batch_id"]} == {
-        "batch_id": created.json()["batch_id"],
-        "duplicate": False,
-        "created_at": created.json()["created_at"],
-        "inserted": 1,
-        "updated": 0,
-        "unchanged": 0,
-        "rejected": 0,
-        "rejected_rows": [],
-        "warnings": [],
-    }
-    assert duplicate.json()["duplicate"] is True
-    assert duplicate.json()["inserted"] == 0
-
-
-def test_import_api_returns_cross_account_overlap_warning(tmp_path):
-    client, _ = api(tmp_path)
-    rows = [raw_export_row(**{"ID đơn hàng": f"O{index}", "ID SKU": f"S{index}"}) for index in range(25)]
-    data = xlsx_bytes(rows)
-
-    first = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("affiliate_orders_source.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    second = client.post(
-        "/api/v1/imports",
-        data={"account": "EMLINHNOIY"},
-        files={"file": ("affiliate_orders_target.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-
-    assert first.status_code == 200
-    assert first.json()["warnings"] == []
-    assert second.status_code == 200
-    assert second.json()["warnings"][0] | {"message": "ignored"} == {
-        "code": "cross_account_overlap",
-        "severity": "warning",
-        "other_account": "CHIISTORE",
-        "overlap_count": 25,
-        "incoming_count": 25,
-        "overlap_ratio": 1.0,
-        "message": "ignored",
-    }
-
-
-def test_import_rejects_file_when_stream_crosses_size_limit(tmp_path, monkeypatch):
-    client, _ = api(tmp_path)
-    monkeypatch.setattr(api_module, "MAX_UPLOAD_MB", 0)
-
-    response = client.post(
-        "/api/v1/imports",
-        data={"account": "CHIISTORE"},
-        files={"file": ("affiliate_orders.xlsx", b"x", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-
-    assert response.status_code == 413
-    assert response.json() == {"detail": "File exceeds 0 MB"}
-
-
-def test_backups_keep_only_the_most_recent_few_instead_of_piling_up(tmp_path):
-    _, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-
-    for _ in range(6):
-        assert backup_sqlite_before_change(engine, "test")
-
-    assert len(sorted((tmp_path / "backups").glob("*.db"))) == BACKUP_RETENTION
-
-
 def test_optional_static_web_mount_keeps_api_routes(tmp_path, monkeypatch):
     static_dir = tmp_path / "web"
     static_dir.mkdir()
@@ -712,7 +291,7 @@ def test_optional_static_web_mount_keeps_api_routes(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setenv("WEB_STATIC_DIR", str(static_dir))
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
 
     assert client.get("/health").json() == {"status": "ok", "app_version": APP_VERSION}
     index = client.get("/")
@@ -744,7 +323,7 @@ def test_static_export_mount_resolves_flattened_rsc_payloads_without_open_rewrit
     (settings / "__next.settings" / "update.txt").write_text("settings-update", encoding="utf-8")
     (settings / "__next.settings" / "update" / "__PAGE__.txt").write_text("settings-update-page", encoding="utf-8")
     monkeypatch.setenv("WEB_STATIC_DIR", str(static_dir))
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
 
     assert client.get("/analytics/__next.analytics.__PAGE__.txt").text == "analytics-page"
     assert client.get("/settings/update/__next.settings.update.txt").text == "settings-update"
@@ -762,7 +341,7 @@ def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monke
     (static_dir / "404.html").write_text("<h1>Not found</h1>", encoding="utf-8")
     (chunks / "0abc123.js").write_text("export {};", encoding="utf-8")
     monkeypatch.setenv("WEB_STATIC_DIR", str(static_dir))
-    client, _ = api(tmp_path)
+    client = api(tmp_path, monkeypatch)
     year = "public, max-age=31536000, immutable"
 
     # Next.js names every file under /_next/static/ by its content hash or the per-build id,
@@ -778,132 +357,3 @@ def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monke
     assert missing.status_code == 404
     assert missing.headers["cache-control"] == "no-cache"
     assert client.get("/").headers["cache-control"] == "no-cache"
-
-
-def test_owner_account_crud_hard_delete_with_a_checked_backup(tmp_path):
-    client, engine = api(tmp_path)
-    created = client.post(
-        "/api/v1/accounts",
-        json={"code": "new_acc", "display_name": "New Account"},
-    )
-    assert created.status_code == 201
-    assert created.json()["code"] == "NEW_ACC"
-
-    updated = client.patch(
-        "/api/v1/accounts/NEW_ACC",
-        json={"display_name": "New Account 2", "display_order": 5},
-    )
-    assert updated.status_code == 200
-    assert updated.json()["display_name"] == "New Account 2"
-
-    import_rows(engine, filename="new.xlsx", file_bytes=b"new", account="NEW_ACC", rows=[normalized(account="NEW_ACC")])
-    preview = client.get("/api/v1/accounts/NEW_ACC/delete-preview")
-    assert preview.status_code == 200
-    assert preview.json()["dependency_counts"]["order_line_versions"] == 1
-    assert preview.json()["action"] == "hard_delete"
-
-    wrong = client.request("DELETE", "/api/v1/accounts/NEW_ACC", json={"confirmation": "XOA"})
-    deleted = client.request("DELETE", "/api/v1/accounts/NEW_ACC", json={"confirmation": "XOA NEW_ACC"})
-    assert wrong.status_code == 422
-    assert deleted.status_code == 200
-    assert deleted.json()["hard_deleted"] is True
-    assert deleted.json()["backup_path"].endswith(".db")
-    assert all(item["code"] != "NEW_ACC" for item in client.get("/api/v1/accounts").json()["items"])
-    assert client.get("/api/v1/overview", params={"account": "NEW_ACC"}).status_code == 403
-    with sqlite3.connect(deleted.json()["backup_path"]) as conn:
-        assert conn.execute("select count(*) from accounts where code = 'NEW_ACC'").fetchone() == (1,)
-
-
-def test_create_account_with_space_in_code_returns_pydantic_array_detail(tmp_path):
-    # Pydantic tự chặn request TRƯỚC KHI create_account_endpoint chạy, nên response mang hình
-    # dạng detail khác hẳn — MẢNG {msg, loc, ...} thay vì chuỗi. web/src/lib/api.ts phải giải mã
-    # được hình dạng này; test ở tầng Python thuần (test_accounts.py) không đi qua Pydantic nên
-    # không tự phát hiện được lớp lỗi này.
-    client, _ = api(tmp_path)
-    response = client.post("/api/v1/accounts", json={"code": "bad code", "display_name": "X"})
-    assert response.status_code == 422
-    assert isinstance(response.json()["detail"], list)
-
-
-def test_create_account_rejects_letters_that_only_uppercase_to_ascii(tmp_path):
-    # "ß".upper() is "SS" and "ı".upper() is "I", so only the raw-input pattern on AccountCreate
-    # rejects these codes. Pydantic 1 (the Android pins) ignores Field(pattern=...), and the
-    # phone used to create STRASSE and ID where the PC answered 422.
-    client, engine = api(tmp_path)
-    for code in ("straße", "ıd"):
-        response = client.post("/api/v1/accounts", json={"code": code, "display_name": "X"})
-        assert response.status_code == 422
-        assert isinstance(response.json()["detail"], list)
-    assert {account["code"] for account in list_accounts(engine)} == {"CHIISTORE", "EMLINHNOIY", "THAOBRA"}
-
-
-def test_create_account_accepts_period_in_code(tmp_path):
-    client, _ = api(tmp_path)
-    response = client.post("/api/v1/accounts", json={"code": "sarah.reign", "display_name": "Sarah"})
-    assert response.status_code == 201
-    assert response.json()["code"] == "SARAH.REIGN"
-
-
-def test_analytics_and_excel_exports_follow_account_scope(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-
-    payload = client.get(
-        "/api/v1/analytics",
-        params={"account": "CHIISTORE", "start": "2026-03-01", "end": "2026-03-31"},
-    )
-    all_scope = client.get(
-        "/api/v1/analytics",
-        params={"account": "ALL", "start": "2026-03-01", "end": "2026-03-31"},
-    )
-    mixed_all_scope = client.get(
-        "/api/v1/analytics",
-        params=[("account", "ALL"), ("account", "NOT_ALLOWED")],
-    )
-    orders_export = client.get("/api/v1/orders/export.xlsx", params={"account": "CHIISTORE"})
-    daily_export = client.get(
-        "/api/v1/reports/daily.xlsx",
-        params={"account": "CHIISTORE", "start": "2026-03-01", "end": "2026-03-31"},
-    )
-
-    assert payload.status_code == 200
-    assert all_scope.status_code == 200
-    assert mixed_all_scope.status_code == 422
-    assert all_scope.json()["summary"] == payload.json()["summary"]
-    assert payload.json()["summary"]["orders"] == 1
-    assert payload.json()["products"][0]["label"] == "Sản phẩm"
-    assert orders_export.status_code == 200 and orders_export.content.startswith(b"PK")
-    assert daily_export.status_code == 200 and daily_export.content.startswith(b"PK")
-
-
-def test_bang_noi_dung_nhan_dien_tung_dong_thay_vi_lap_lai_loai_noi_dung(tmp_path):
-    """Nội dung không có tên riêng, chỉ có content_type — và mọi dòng đều là "Video".
-
-    Đo trên dữ liệu thật: 343 content_id khác nhau nhưng đúng một content_type, nên nhãn lấy
-    theo content_type làm cả bảng xếp hạng thành 20 dòng giống hệt nhau. Trả label về
-    content_type thì test này ĐỎ.
-    """
-    client, engine = api(tmp_path)
-    rows = [
-        normalized(**{"ID đơn hàng": "O1", "ID SKU": "S1", "Id nội dung": "C-AAA", "Loại nội dung": "Video"}),
-        normalized(**{"ID đơn hàng": "O2", "ID SKU": "S2", "Id nội dung": "C-BBB", "Loại nội dung": "Video"}),
-    ]
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=rows)
-
-    content = client.get("/api/v1/analytics").json()["content"]
-
-    nhan = [row["label"] for row in content]
-    assert len(set(nhan)) == len(nhan), f"nhãn trùng nhau, không phân biệt được dòng nào: {nhan}"
-    assert set(nhan) == {"C-AAA", "C-BBB"}
-
-
-def test_import_history_times_carry_a_utc_offset(tmp_path):
-    """created_at is stored naive in UTC; without the offset a UTC+7 browser showed it 7 hours early."""
-    client, engine = api(tmp_path)
-    batch_id = import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])["batch_id"]
-    with engine.begin() as conn:
-        conn.execute(import_batches.update().where(import_batches.c.id == batch_id).values(created_at=datetime(2026, 3, 12, 9, 30)))
-
-    items = client.get("/api/v1/imports").json()["items"]
-
-    assert items[0]["created_at"] == "2026-03-12T09:30:00+00:00"

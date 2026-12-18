@@ -1,5 +1,5 @@
-// TypeScript port of affiliate_report/parser.py. Python stays the live oracle: scripts/dev/export_golden.py
-// writes the Python result for every fixture and parser.test.mjs deep-equals this module against it.
+// TypeScript port of the retired affiliate_report/parser.py. Its result for every fixture is frozen in golden.json.gz,
+// and parser.test.mjs deep-equals this module against it.
 //
 // Representation choices (all pinned by the oracle):
 // - Dates are naive local strings "YYYY-MM-DD HH:MM:SS", exactly Python's str(datetime). No Date object is

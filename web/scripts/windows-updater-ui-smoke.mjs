@@ -96,7 +96,8 @@ async function observeUpdaterTransition(timeoutMs = 300_000) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// The updater page of the local server; from v3.0 the app opens in the cloud mode unless legacy was chosen.
+// The previous version's updater page runs in its local mode (v3.0 and v3.1 open in the cloud mode unless legacy was
+// chosen). From v3.2 the update page needs no sign-in and ignores this.
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   storageState: { cookies: [], origins: [{ origin: new URL(baseUrl).origin, localStorage: [{ name: "ar.dataSource", value: "legacy" }] }] },
@@ -107,6 +108,9 @@ let step = "open-update-page";
 // Every page since v2.0.29 marks the failed state on .update-state and announces each updater problem as an alert;
 // the message tone is not enough, because an installed update with an error is only a warning.
 const failureUi = ".update-state[data-tone='danger'], .update-message[role='alert']";
+const LEGACY_NOTICE = "Máy này còn dữ liệu cũ chưa chuyển lên đám mây";
+// Set by windows_updater_ui_smoke.ps1 when the previous version still had a local data API to write the marker into.
+const marked = process.env.UPDATER_MARKED === "1";
 
 try {
   await page.goto(`${baseUrl}/settings/update/`, { waitUntil: "domcontentloaded" });
@@ -147,26 +151,23 @@ try {
       await page.reload({ waitUntil: "domcontentloaded" });
     }
   }
-  await page.getByText(`Đã cài xong bản ${currentVersion}`, { exact: false }).or(page.locator(failureUi)).first().waitFor({
-    state: "visible",
-    timeout: 90_000,
-  });
+  // From v3.2 the update page needs no cloud sign-in, so the reloaded page is the installed version's update page. When
+  // the previous version still had local data, the marker it wrote stays on this machine and the page says it moves
+  // with v3.1.0.
+  await page.locator(`.update-settings-page, ${failureUi}`).first().waitFor({ state: "visible", timeout: 90_000 });
+  if (marked) await page.getByText(LEGACY_NOTICE).or(page.locator(failureUi)).first().waitFor({ state: "visible", timeout: 90_000 });
   await getJson("/health", 120_000);
 
   step = "verify-installed-state";
-  const [meta, progress, targets] = await Promise.all([
-    getJson("/api/v1/meta"),
-    getJson("/api/v1/admin/update/progress"),
-    getJson("/api/v1/targets?account=UPDATER_SMOKE&month=2099-11"),
-  ]);
+  const [meta, progress] = await Promise.all([getJson("/api/v1/meta"), getJson("/api/v1/admin/update/progress")]);
   if (meta.app_version !== currentVersion) throw new Error("Runtime metadata still reports the previous version.");
-  if (!meta.accounts.includes("UPDATER_SMOKE")) throw new Error("Marker account is missing after updater reconnect.");
+  // The UPDATER_SMOKE marker the previous version wrote stays in its database, which the installed app only reads.
+  if (marked && meta.capabilities?.legacy_unmigrated !== true) throw new Error("The installed app does not report the marker data as old local data to move.");
   if (progress.phase !== "installed" || progress.current_version !== currentVersion || progress.error) {
     throw new Error("Updater progress did not reach a clean installed state.");
   }
-  if (!targets.items.some((item) => item.account === "UPDATER_SMOKE" && Number(item.daily_target_commission) === 246813579)) {
-    throw new Error("Marker target is missing after updater reconnect.");
-  }
+  if (!new URL(page.url()).pathname.startsWith("/settings/update")) throw new Error(`The installed app left its update page: ${page.url()}`);
+  if (!(await page.getByText(currentVersion, { exact: true }).count())) throw new Error("The installed update page does not show the new version.");
   const problems = await page.locator(failureUi).allInnerTexts();
   if (problems.length) throw new Error(`Updater UI exposed a public error after reconnect. ${problems.join(" | ")}`);
 
@@ -181,7 +182,7 @@ try {
     reconnect: true,
     ...connectionEvidence,
     previous_page_reloaded_by_harness: reloadedByHarness,
-    marker_preserved: true,
+    old_data_flagged: true,
   }, null, 2));
 } catch (reason) {
   await page.screenshot({ path: join(evidenceDir, "updater-ui-failure.png"), fullPage: true }).catch(() => undefined);

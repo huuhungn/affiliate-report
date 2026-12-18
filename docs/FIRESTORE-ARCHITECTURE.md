@@ -16,20 +16,20 @@
 | Sign-in | Email + password and Google, through Firebase Auth. |
 | Encryption | No client-side encryption. |
 | Plan | Spark only: no Blaze, no Storage, no Functions. Zero spend. |
-| KPI math | A TypeScript engine in the web client. The Python engine stays as a live CI oracle until v3.1. |
+| KPI math | A TypeScript engine in the web client. The Python engine was a live CI oracle until v3.1 and was deleted in v3.2; its frozen outputs (`web/src/lib/engine/golden.json.gz`) still check the engine. |
 | Undo | "Newest remaining file wins" (explicit, tested behavior change; see [Undo semantics](#undo-semantics)). |
 | Raw Excel rows (`raw_json`) | Not uploaded. Parsed fields only (about 3x less storage and egress). |
 | Who may use the cloud | Email allowlist (hashes in the rules) plus a verified email. |
 | Rules deploy | The owner deploys rules locally. |
-| Legacy cutoff | 2027-06-30. After that date the legacy export and oracle endpoints are deleted. |
-| Going back from cloud | One-way. The legacy SQLite file is frozen (kept, read-only); the JSON backup restores into the cloud only. |
+| Legacy cutoff | v3.2 (brought forward from 2027-06-30): the local data API, the legacy export and the oracle are deleted. A device that still holds unmigrated local data is asked to install v3.1.0 first. |
+| Going back from cloud | One-way. The legacy SQLite file is kept and never modified, moved or deleted; the JSON backup restores into the cloud only. |
 | Users | Up to about 10 people, 1-3 devices each. No cross-account sharing for now. |
 
 Principles:
 
 1. Firestore is the only authority.
 2. Cost scales with documents, not rows: immutable chunk docs, small revisioned index docs, no listener on chunks, cache-first reads by known ids.
-3. One implementation of business math in production; the old one is a test oracle until deleted.
+3. One implementation of business math: the TS engine (the Python one was a test oracle until v3.2).
 4. Every release keeps users working. Rules are additive. The app never deletes legacy SQLite.
 5. Zero spend, clean licenses (MIT/Apache code). Android binary deps of the Google sign-in (`androidx.credentials`, `googleid`, Play services) include proprietary Google libraries under Google's SDK terms: redistributable in an APK, never copied into the repo.
 
@@ -106,7 +106,7 @@ D1 is an explicit behavior change with its own fixture. Measured real databases 
 Frozen into chunk schema 1 before v2.10.
 
 - Chunk rows may carry an optional `seen` column: for each distinct `(key, content)` run, the source batches that carried it, as indexes into a per-chunk `batches` table (self-contained; included in the byte cap), and a parallel `pos` column with the row's index inside each of those files. The fold expands these into occurrences ordered by each source batch's `order` and, inside a batch, by `pos` (so the order of a batch's new versions, which gives report line ids and tie order, equals the uncompacted fold), so a batch migrated later with an `order` inside the compacted range interleaves exactly as in the uncompacted fold. Readers refuse `schema > known` with "update the app".
-- **Content identity.** Each chunk row stores `h` = Python's `normalized_hash` (a hash over all 47 headers plus derived fields, `parser.py:178-180`). Versioning and dedupe compare `(business_key, h)`, so a change in a non-uploaded header still creates a version exactly as today. The TS engine reproduces the canonical JSON byte for byte.
+- **Content identity.** Each chunk row stores `h` = `normalized_hash` (a hash over all 47 headers plus derived fields, `web/src/lib/engine/parser.ts`, ported from the retired Python parser). Versioning and dedupe compare `(business_key, h)`, so a change in a non-uploaded header still creates a version exactly as today. The TS engine reproduces the canonical JSON byte for byte.
 - **Trigger** (per account, client-side, online, after an import): stored row-occurrences > 2x distinct versions **and** at least 3 committed batches older than 90 days. The planner requires complete source rows and leaves histories with repeated identical rows inside a file uncompacted, preserving exact row-by-row migration verification and backup replay.
 - **Snapshot** = one entry with deterministic id `snapshot-{account}-{last newly covered batchId}`, stored in the final covered batch S's shard. Using the newly covered batch avoids ID collisions when migration inserts older history before S. Its commit transaction spans every `{account}_{yyyy}` shard holding a batch <= S plus the index, aborts if any of those batches changed since pending, and marks them `compacted`. Two devices compacting at once contend on the same entry; the loser deletes its own chunks. Compacted chunks are then deleted by derived ids.
 - **Successive compactions:** S2 expands S1's `seen` lists back to original source batches, merges later batches, and names only original batches. A snapshot id never appears in a `seen` list. S2's commit marks S1 `compacted`.
@@ -143,10 +143,10 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 
 ## Where code runs
 
-- **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter, migrate, backup, delete-my-data). `api.ts` keeps its signatures; `data-source.ts` routes each call to legacy HTTP or the engine, so pages do not change.
-- **Desktop Python:** launcher, tray, static server, `/health`, updater endpoints, shutdown, and (until the legacy cutoff) `GET /api/v1/legacy/export`, `POST /api/v1/legacy/backup` and the oracle endpoint. In cloud mode a busy saved port fails loudly (no silent origin change), because the origin includes the port and Auth and IndexedDB are per origin.
+- **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter, migrate, backup, delete-my-data). `api.ts` keeps its signatures and routes every data call to the cloud; only `/auth/me` and `/api/v1/meta` go to the local server.
+- **Desktop Python:** launcher, tray, static server, `/health`, `/api/v1/meta` (version, platform, capabilities including `legacy_unmigrated`), updater endpoints and shutdown. No business data since v3.2. A busy saved port fails loudly (no silent origin change), because the origin includes the port and Auth and IndexedDB are per origin.
 - **Android:** Chaquopy keeps serving the same shell on `127.0.0.1:8765` until the optional Phase 6.
-- **Pairing and `.affsync`:** phone imports go straight to Firestore. Legacy sync and pairing were removed in v3.1. `infra/cloudflare` stays (free) until the cutoff.
+- **Pairing and `.affsync`:** phone imports go straight to Firestore. Legacy sync and pairing were removed in v3.1, and `infra/cloudflare` in v3.2.
 - **xlsx:** `read-excel-file` parses with the same 47-header validation and 20 MiB / 50,000-row limits; `write-excel-file` produces the exports. Not npm SheetJS.
 - **Backup:** JSON export from the local cache (0 reads); restore uses the same idempotent uploader. Spark has no managed backups.
 - **Delete my data** (`web/src/lib/cloud/erase.ts`, on the cloud settings page): after a typed confirmation, deletes chunks by the ids the manifest derives plus a sweep of the chunk collection, then samples (a live sample is first turned into a tombstone, the only state the rules let be deleted), shards, devices, settings and migration reports, the user document and the index last, then the Auth user. Each step re-reads the server, so a run that stopped half way is finished by running it again. Listing costs one read per doc. `auth/requires-recent-login` after the data is gone asks for the password or Google again and then deletes the account.
@@ -171,7 +171,7 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 - **Android WebView floor:** `minWebViewVersion` is 80. Firebase JS SDK 12 is built to ES2020 (release notes 12.0.0), whose optional chaining and nullish coalescing first parse in Chrome 80.
 - Same email on both providers: handle `auth/account-exists-with-different-credential`; Settings links providers.
 - One signed-in user per app instance; switching clears the cache.
-- Legacy `auth.py` keeps only the loopback check, the CSRF check and the one local owner (OIDC was removed in v3.1); the old user and session tables stay in the SQLite schema until Phase 5.
+- `auth.py` keeps only the loopback check (OIDC was removed in v3.1, the CSRF check and the local owner in v3.2).
 
 ## Security Rules
 
@@ -194,6 +194,8 @@ Summary only; the rules file and its tests are the reference.
 - Clients refuse a `schema` higher than they know with "update the app".
 
 ## Migration of existing SQLite data
+
+> Historical (v2.10 to v3.1). v3.2 deleted the export, oracle and freeze endpoints, `legacy_migration.py` and the migration screen: v3.1.0 is the last version that moves local data. What remains: restore from a cloud backup reuses `runMigration` and `parsePayload`, and the server's read-only check (`affiliate_report/legacy_data.py`, SQLite `mode=ro`) reports `legacy_unmigrated` in `/api/v1/meta` when a database at the `DATABASE_URL` path holds accounts, import batches, samples or targets and has no `legacy-frozen.json` marker. A database it cannot read counts as unmigrated and is logged. The web then shows the install-v3.1-first notice on the sign-in page and in the app shell; it does not block sign-in.
 
 One-way. Pre-migration SQLite copy first.
 
@@ -234,7 +236,7 @@ Each phase is shippable. Release procedure: `affiliate_report/version.py`, `pyth
 | 2 | Cloud mode on desktop and Android in one release, opt-in; migration with the three reports; owner smoke on the signed `arm64Release` APK and the release installer before tagging | **v2.10.0** | 3-4 weeks |
 | 3 | Cloud default, JSON backup/restore, delete-my-data, compaction on, heartbeat, quota banner and circuit breaker, docs | **v3.0.0** | 1-1.5 weeks |
 | 4 | Retire sync, pairing, OIDC/session auth and reset; oracle modules and pandas stay; oracle CI job moves to frozen golden JSON for engine PRs | **v3.1.0** | 1 week |
-| 5 | Legacy cutoff (2027-06-30): delete legacy export/oracle endpoints, `reports.py`, `imports.py`, `parser.py`, `migrations.py`, pandas, `infra/cloudflare` | next release | 3-4 days |
+| 5 | Legacy cutoff, brought forward from 2027-06-30: delete the local data API, legacy export/oracle/freeze endpoints, the Python business modules, pandas, openpyxl, SQLAlchemy, `infra/cloudflare` and the local-mode UI; the server reports `legacy_unmigrated` and the web asks such devices to install v3.1.0 first | **v3.2.0** | 3-4 days |
 | 6 (optional) | Android without Chaquopy: `https://localhost` origin, JS update check with `@noble/ed25519`; users sign in once more | later | 1.5-2 weeks |
 
 Total: about 10-13 weeks to v3.1, 12-15 with Phase 6. Long poles: Phase 1 parity and the Phase 2 two-platform cutover.
@@ -244,12 +246,12 @@ Total: about 10-13 weeks to v3.1, 12-15 with Phase 6. Long poles: Phase 1 parity
 | Risk | Mitigation |
 |---|---|
 | Shared quota (users, strangers) | Allowlist and verified email; meter and circuit breaker; cache-first reads; user-count check (about 10 expected) |
-| TS vs Python drift | Live oracle until v3.1, frozen golden JSON after |
+| TS vs Python drift | Live oracle until v3.1, frozen golden outputs after (the Python engine is gone since v3.2) |
 | Overlap growth | Compaction from v3.0; schema frozen in v2.10 |
 | Origin instability | Phase 0 spike; fixed port with loud failure; Phase 6 isolated |
 | Rules vs released clients | Additive policy, N-1 write fixtures, schema refusal |
 | Lost offline edits | Outbox with visible rejections |
-| No managed backups | JSON backup; legacy SQLite kept |
+| No managed backups | JSON backup; legacy SQLite never touched |
 
 Pre-mortem scenarios:
 

@@ -5,7 +5,7 @@ The lock pins every package, transitive ones included, with hashes, so the insta
 contains exactly the versions CI tested.
 
     python -m scripts.lock_requirements                          # after editing requirements*.txt
-    python -m scripts.lock_requirements --upgrade-package pandas  # extra arguments go to uv
+    python -m scripts.lock_requirements --upgrade-package fastapi # extra arguments go to uv
     python -m scripts.lock_requirements --check                  # CI: exit 1 when the lock is stale
 
 Regenerating needs uv and keeps every pin the ranges still allow (uv prefers the versions already
