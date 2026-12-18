@@ -1,4 +1,4 @@
-// Lazy Firebase init. Nothing here runs at import time, so the static export and the legacy mode never start the SDK.
+// Lazy Firebase init. Nothing here runs at import time, so the static export never starts the SDK on its own.
 import { deleteApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   browserPopupRedirectResolver,

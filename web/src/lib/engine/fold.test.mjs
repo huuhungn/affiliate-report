@@ -1,7 +1,7 @@
 // Fold tests: hand-built unit cases for the semantics, then the oracle.
 //
-// The oracle imports sequences of fixture workbooks into a fresh SQLite database through Python's real import path
-// (scripts/dev/export_golden.py -> fold-cases.json) and deep-equals current lines, the history of every key and the
+// The oracle is what the retired Python import path wrote when it imported sequences of fixture workbooks into a fresh
+// SQLite database (fold-cases.json in golden.json.gz); the test deep-equals current lines, the history of every key and the
 // per-batch import changes with the TypeScript fold of the same files. Undo cases compare against the D1 reference
 // (replay of the remaining files); Python's own undo is compared where D1 and Python agree.
 // Comparison policy: money, counts and dates exact (deepStrictEqual); no rate is involved here.
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { GOLDEN, ORACLE_REQUIRED, batch, goldenReady, prng, row, shuffle } from "./engine-testkit.mjs";
+import { GOLDEN, batch, prng, row, shuffle } from "./engine-testkit.mjs";
 import { compact } from "./compact.ts";
 import { assertNoCollisions, expandBatches, fold, toOrderRow } from "./fold.ts";
 import { ValueError, readXlsx } from "./parser.ts";
@@ -177,10 +177,6 @@ test("60k rows fold within a budget", (t) => {
 
 // ---- Oracle -------------------------------------------------------------------------------------
 
-test("oracle: fold-cases.json exists when ENGINE_ORACLE=1", () => {
-  if (ORACLE_REQUIRED) assert.ok(goldenReady, `ENGINE_ORACLE=1 but ${GOLDEN}fold-cases.json is missing`);
-});
-
 const byKey = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const view = (versionList) =>
   [...versionList].reverse().map((v) => ({
@@ -229,7 +225,7 @@ function snapshotOf(result) {
   };
 }
 
-if (goldenReady) {
+{
   const { cases, rejected } = JSON.parse(readFileSync(`${GOLDEN}fold-cases.json`, "utf8"));
   test(`oracle: ${rejected.length} file Python's import_rows rejects`, async () => {
     assert.ok(rejected.length > 0);

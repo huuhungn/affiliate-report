@@ -17,7 +17,7 @@ if not exist "%PYTHON%" (
     if errorlevel 1 goto :failed
 )
 
-"%PYTHON%" -c "import fastapi, httpx, openpyxl, pandas, python_multipart, sqlalchemy, uvicorn" >nul 2>&1
+"%PYTHON%" -c "import fastapi, httpx, uvicorn" >nul 2>&1
 if errorlevel 1 (
     echo [2/3] Dang cai thu vien backend...
     "%PYTHON%" -m pip install -r requirements-api.txt
@@ -35,7 +35,7 @@ if not exist "web\out\index.html" (
 )
 
 if /i "%~1"=="--check" (
-    "%PYTHON%" -c "from pathlib import Path; from affiliate_report.db import get_engine, init_db; init_db(get_engine('sqlite:///:memory:')); assert Path('web/out/index.html').is_file(); print('Local web app check OK')"
+    "%PYTHON%" -c "from pathlib import Path; import affiliate_report.api; assert Path('web/out/index.html').is_file(); print('Local web app check OK')"
     exit /b %errorlevel%
 )
 

@@ -1,4 +1,4 @@
-// Identifiers of the cloud store. A batch id is the legacy `import_batch_sync_id` (db.py), so a file migrated from
+// Identifiers of the cloud store. A batch id is the legacy `import_batch_sync_id` (the retired db.py), so a file migrated from
 // SQLite and the same file imported in the cloud dedupe against each other.
 const SYNC_ID_NAMESPACE = "35788392-f297-47bb-8f2f-0a6a8e5af910";
 

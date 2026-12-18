@@ -1,9 +1,9 @@
 """Chặn bộ test chạm vào database thật.
 
-db.py đặt DEFAULT_DATABASE_URL = "sqlite:///data/affiliate_report.db", đường dẫn
-tương đối so với thư mục làm việc. Chạy pytest từ gốc repo thì get_engine() không có
-DATABASE_URL sẽ mở đúng database thật, và init_db() chạy migration lên nó. Đã xảy ra thật:
-một migration DROP COLUMN chạy vào dữ liệu 5.508 dòng của người dùng.
+legacy_data.py đặt DEFAULT_DATABASE_URL = "sqlite:///data/affiliate_report.db", đường dẫn
+tương đối so với thư mục làm việc. Chạy pytest từ gốc repo mà không có DATABASE_URL thì server
+đọc đúng database cũ của người dùng và ghi tệp cập nhật cạnh nó. Hồi còn chế độ lưu trên máy,
+đã xảy ra thật: một migration DROP COLUMN chạy vào dữ liệu 5.508 dòng của người dùng.
 
 Point the default at a temporary folder. A DATABASE_URL that CI sets elsewhere is kept.
 """

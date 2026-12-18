@@ -10,7 +10,7 @@ function signedMoney(value: number) {
   return value > 0 ? `+${formatMoney(value)}` : formatMoney(value);
 }
 
-/** Presentation only: every number and the comparison basis come from `/api/v1/imports/{id}/changes`. */
+/** Presentation only: every number and the comparison basis come from `loadImportChanges` in lib/api.ts. */
 export function ImportChangeSummary({ changes }: { changes: ImportChanges }) {
   const { inserted, updated } = changes;
   return (

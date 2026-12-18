@@ -7,7 +7,7 @@ const repoRoot = resolve(__dirname, "..");
 const port = Number(process.env.E2E_PORT ?? 8123);
 const venvPython = join(repoRoot, ".venv", "Scripts", "python.exe");
 const python = process.env.E2E_PYTHON ?? (existsSync(venvPython) ? venvPython : "python");
-// Database tạm mỗi lần chạy: kịch bản kiểm cả trạng thái rỗng sau khi hoàn tác.
+// An empty data folder per run: the server finds no old local data there.
 const dataDir = mkdtempSync(join(tmpdir(), "tiktok-affiliate-e2e-"));
 
 export default defineConfig({
@@ -16,9 +16,8 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   use: {
+    // These specs cover what the local server still serves; the cloud data is covered by the emulator suites.
     baseURL: `http://127.0.0.1:${port}`,
-    // These specs drive the local server; the cloud mode (the default since v3.0) is covered by the emulator suites.
-    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: "ar.dataSource", value: "legacy" }] }] },
   },
   webServer: {
     // Playwright's request client (route.fetch, page.request) reuses idle connections with no timeout of its own, so a
@@ -33,7 +32,6 @@ export default defineConfig({
     stdout: "pipe",
     stderr: "pipe",
     env: {
-      AUTH_MODE: "local",
       DATABASE_URL: `sqlite:///${join(dataDir, "e2e.db").replace(/\\/g, "/")}`,
       WEB_STATIC_DIR: join(repoRoot, "web", "out"),
     },

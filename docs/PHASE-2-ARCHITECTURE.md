@@ -1,6 +1,6 @@
 # Phase 2 Architecture — Python API + Next.js PWA
 
-> Historical. The shared OIDC + PostgreSQL mode, roles and phone pairing described here were removed in v3.1; see [FIRESTORE-ARCHITECTURE.md](FIRESTORE-ARCHITECTURE.md) for the current design.
+> Historical. The shared OIDC + PostgreSQL mode, roles and phone pairing described here were removed in v3.1, and the Python data API in v3.2; see [FIRESTORE-ARCHITECTURE.md](FIRESTORE-ARCHITECTURE.md) for the current design.
 
 ## 1. Quyết định
 

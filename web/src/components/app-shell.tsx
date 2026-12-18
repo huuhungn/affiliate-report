@@ -13,13 +13,13 @@ import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
 import { CloudExports } from "@/components/cloud-exports";
 import { CloudNotices } from "@/components/cloud-notices";
+import { LegacyDataNotice } from "@/components/legacy-data-notice";
 import { addNotice, removeNotice } from "@/lib/cloud/notices";
 import { useUrlFilters } from "@/components/filters";
 import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
-import { isCloud } from "@/lib/data-source";
 import styles from "./app-shell.module.css";
 
 type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean };
@@ -46,16 +46,11 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
     title: "Hệ thống",
     items: [
       { href: "/settings/preferences", label: "Giao diện", desc: "Sáng, tối hoặc theo hệ thống", icon: Settings },
-      { href: "/settings/cloud", label: "Chuyển lên đám mây", desc: "Chuyển dữ liệu cũ, sao lưu hoặc xoá dữ liệu đám mây", icon: UploadCloud, roles: ["owner"] },
+      { href: "/settings/cloud", label: "Dữ liệu đám mây", desc: "Sao lưu, khôi phục hoặc xoá dữ liệu đám mây", icon: UploadCloud, roles: ["owner"] },
       { href: "/settings/update", label: "Cập nhật", desc: "Kiểm tra và cài bản mới", icon: FileSpreadsheet, roles: ["owner"] },
     ],
   },
 ];
-
-// Only a cloud sign-in can sign out: the legacy local mode has one fixed owner, so the button would do nothing there.
-function canSignOut(user: CurrentUser) {
-  return user.auth_method !== "local";
-}
 
 function allowedItems(user: CurrentUser) {
   return navGroups
@@ -132,7 +127,6 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const [savingSidebar, setSavingSidebar] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const signOut = canSignOut(user);
   const searchParams = useSearchParams();
   const filters = useUrlFilters();
   const commandGroupId = useId();
@@ -277,7 +271,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         <div className="sidebar-footer">
           {exitError ? <span className="exit-error" role="alert">{exitError}</span> : null}
           <div className="sidebar-actions">
-            {signOut ? <button type="button" onClick={() => void handleLogout()} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
+            <button type="button" onClick={() => void handleLogout()} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button>
             {runtimePlatform !== "android" && user.desktop_app && user.desktop_control_token ? <button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
           </div>
         </div>
@@ -291,13 +285,11 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
-              {signOut ? (
-                <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">
-                  <Shield size={16} aria-hidden="true" />
-                  <span className="user-email" title={user.email}>{user.email}</span>
-                  <strong>{roleLabel(user.role)}</strong>
-                </div>
-              ) : null}
+              <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">
+                <Shield size={16} aria-hidden="true" />
+                <span className="user-email" title={user.email}>{user.email}</span>
+                <strong>{roleLabel(user.role)}</strong>
+              </div>
             </div>
           </header>
           {settingsActive && settingsItems.length ? (
@@ -314,7 +306,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               </button>
             </>
           ) : null}
-          <div className="workspace-content"><CloudExports /><CloudNotices />{children}</div>
+          <div className="workspace-content"><CloudExports /><LegacyDataNotice /><CloudNotices />{children}</div>
         </div>
       </main>
 
@@ -330,7 +322,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
           {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
-          {signOut ? <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button> : null}
+          <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button>
         </div>
       </BottomSheet>
 
@@ -393,12 +385,11 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   );
 }
 
-// Shown on a 401, which only the cloud mode answers (no or an expired sign-in): the legacy local
-// mode always has its one owner, and a request from outside loopback gets a 403 instead.
+// Shown on a 401 (no or an expired sign-in); a request from outside loopback gets a 403 instead.
 export function SignInCard({ message }: { message: string }) {
-  // The cloud mode has its own sign-in page: a first run or an expired session goes straight there.
+  // A first run or an expired session goes straight to the sign-in page.
   useEffect(() => {
-    if (isCloud()) window.location.replace(loginUrl());
+    window.location.replace(loginUrl());
   }, []);
   return (
     <main className="auth-shell">

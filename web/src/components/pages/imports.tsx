@@ -49,10 +49,9 @@ const OUTCOME_LABELS: Record<FileOutcome, string> = {
   failed: "Lỗi",
 };
 
-// TikTok luôn xuất tệp dạng affiliate_orders<phần đuôi đổi mỗi lần xuất>.xlsx (vd.
-// affiliate_orders_7674048855708600085.xlsx). Khớp affiliate_report/parser.py:FILENAME_PATTERN —
-// đổi một bên mà quên bên kia thì phía không đổi vẫn nhận/chặn nhầm tệp.
-// Mirrors parser.FILENAME_PATTERN; TikTok exports since 2026-12 carry a "<uuid>_" prefix.
+// TikTok names exports affiliate_orders<suffix>.xlsx (e.g. affiliate_orders_7674048855708600085.xlsx);
+// since 2026-12 they may carry a "<uuid>_" prefix. Mirrors FILENAME_PATTERN in lib/engine/parser.ts:
+// change both, or one side keeps accepting or refusing the wrong files.
 const EXPORT_FILENAME_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_)?affiliate_orders.*\.xlsx$/i;
 const EXPORT_FILENAME_HINT = 'Chỉ nhận tệp .xlsx có tên bắt đầu bằng "affiliate_orders" (đúng tên TikTok xuất ra, vd. affiliate_orders_1234567890.xlsx).';
 

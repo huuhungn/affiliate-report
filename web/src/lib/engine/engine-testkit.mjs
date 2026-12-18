@@ -1,17 +1,27 @@
 // Shared helpers of the engine tests; not a test file itself (`test:engine` runs *.test.mjs only).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 import { toOrderRow } from "./fold.ts";
 import { readXlsx } from "./parser.ts";
 
-export const GOLDEN = fileURLToPath(new URL("../../../.engine-golden/", import.meta.url));
-export const ORACLE_REQUIRED = process.env.ENGINE_ORACLE === "1";
-export const goldenReady = existsSync(`${GOLDEN}fold-cases.json`);
-export const oracleOptions = goldenReady
-  ? {}
-  : { skip: `engine oracle skipped: ${GOLDEN} is missing; run \`python -m scripts.dev.export_golden --out web/.engine-golden\` first` };
+/**
+ * What the Python parser and reports produced for the fixture workbooks before v3.2 removed that code, frozen in
+ * golden.json.gz (file name -> text or base64 bytes) as the oracle the engine is checked against. Each test process
+ * unpacks it into its own temporary folder, so parallel test files never read a half-written file.
+ */
+export const GOLDEN = unpackGolden();
+
+function unpackGolden() {
+  const dir = mkdtempSync(join(tmpdir(), "engine-golden-"));
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  const { files } = JSON.parse(gunzipSync(readFileSync(new URL("./golden.json.gz", import.meta.url))).toString("utf8"));
+  for (const [name, file] of Object.entries(files)) writeFileSync(join(dir, name), "text" in file ? file.text : Buffer.from(file.base64, "base64"));
+  return dir + sep;
+}
 
 const STATUSES = ["settled", "pending", "ineligible"];
 

@@ -114,16 +114,15 @@ if native_bootstrap != (ROOT / "android/web-bootstrap/index.html").read_text(enc
 require(
     "android/native/app/src/main/python/android_runtime.py",
     '"APP_PLATFORM": "android"',
-    '"AUTH_MODE": "local"',
     '"127.0.0.1"',
     '"DATABASE_URL"',
     '"WEB_STATIC_DIR"',
 )
 requirements = (ROOT / "requirements-android.txt").read_text(encoding="utf-8")
-for forbidden in ("pystray", "psycopg", "authlib", "uvicorn[standard]"):
+for forbidden in ("pystray", "psycopg", "authlib", "uvicorn[standard]", "pandas", "openpyxl", "sqlalchemy"):
     if re.search(rf"(?im)^\s*{re.escape(forbidden)}", requirements):
         raise SystemExit(f"requirements-android.txt must not include desktop-only dependency {forbidden}")
-for required in ("pandas==2.1.3", "cryptography==42.0.8", "pydantic==1.10.24"):
+for required in ("cryptography==42.0.8", "pydantic==1.10.24"):
     if required not in requirements:
         raise SystemExit(f"requirements-android.txt missing Android-compatible pin {required}")
 

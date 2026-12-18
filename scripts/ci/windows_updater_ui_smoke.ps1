@@ -203,10 +203,10 @@ try {
     Assert-InstalledVersion $CurrentVersion
     $meta = Invoke-RestMethod "$baseUrl/api/v1/meta" -TimeoutSec 10
     if ($meta.app_version -ne $CurrentVersion) { throw 'Runtime version did not change after updater reconnect.' }
-    if ($markerCode -notin @($meta.accounts)) { throw 'Marker account was not preserved by updater.' }
-    $targets = Invoke-RestMethod "$baseUrl/api/v1/targets?account=$markerCode&month=$markerMonth" -TimeoutSec 10
-    $marker = @($targets.items | Where-Object { $_.account -eq $markerCode -and [int64]$_.daily_target_commission -eq $markerValue })
-    if ($marker.Count -ne 1) { throw 'Marker target was not preserved by updater.' }
+    # The installed app keeps no business data: the marker stays in the old database, which it only reads and reports
+    # as data to move with v3.1.0.
+    if ($meta.capabilities.legacy_unmigrated -ne $true) { throw 'The updated app did not report the marker data as unmigrated.' }
+    if (@(Get-ChildItem -LiteralPath $dataDir -File -Filter '*.db').Count -eq 0) { throw 'The old database is gone after the update.' }
     $progress = Invoke-RestMethod "$baseUrl/api/v1/admin/update/progress" -TimeoutSec 10
     if ($progress.phase -ne 'installed' -or $progress.current_version -ne $CurrentVersion -or $progress.error) {
         throw 'Updater did not reach a clean installed state.'
@@ -238,7 +238,7 @@ try {
 - Upgrade: $PreviousVersion -> $CurrentVersion
 - UI flow: PASS
 - Reconnect: PASS
-- Marker persistence: PASS
+- Old data kept and flagged: PASS
 - Final phase: installed
 "@ >> $env:GITHUB_STEP_SUMMARY
 } finally {

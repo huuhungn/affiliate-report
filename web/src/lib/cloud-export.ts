@@ -2,7 +2,7 @@ import { androidFileSave } from "./android-native.ts";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/** Cloud mode has no server to send the Excel files, so their links carry this marker and the click is handled here. */
+/** No server sends the Excel files, so their links carry this marker and the click is handled here. */
 export const CLOUD_EXPORT_PREFIX = "#cloud-export/";
 
 const list = (params: URLSearchParams, key: string) => {

@@ -1,5 +1,4 @@
 import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
-import { isCloud } from "./data-source.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -227,17 +226,22 @@ export type UpdateProgress = {
   updated_at: string | null;
 };
 
-export type MetaResponse = {
-  accounts: string[];
-  account_items?: AccountItem[];
-  statuses: string[];
-  max_upload_mb: number;
+/** GET /api/v1/meta of the server on this machine. */
+export type ServerMeta = {
   app_version?: string;
   /** Nền tảng đang phục vụ UI. Bỏ trống ở backend cũ và được xem như web/desktop. */
   runtime_platform?: "windows" | "android" | "web";
   capabilities: RuntimeCapabilities;
   android_update?: AndroidUpdateSummary | null;
-  /** "How calculated" text per analytics field (affiliate_report/kpi_definitions.py). Absent on older backends. */
+};
+
+/** The server facts plus the signed-in user's accounts and the fixed import and KPI facts (cloud/api.ts). */
+export type MetaResponse = ServerMeta & {
+  accounts: string[];
+  account_items?: AccountItem[];
+  statuses: string[];
+  max_upload_mb: number;
+  /** "How calculated" text per analytics field (engine/kpi-definitions.ts). */
   kpi_definitions?: Record<string, KpiDefinition>;
 };
 
@@ -253,15 +257,11 @@ export type CapabilityState = {
 };
 
 export type RuntimeCapabilities = {
-  database_backend: string;
-  data_admin: CapabilityState;
   update_check: CapabilityState;
   update_install: CapabilityState;
   android_update?: CapabilityState;
-  /** SQLite data on this machine that the cloud migration can read; absent on older backends. */
-  legacy_export?: boolean;
-  /** The migration finished and this machine's SQLite refuses writes. */
-  legacy_frozen?: boolean;
+  /** Business data from v2.x is still on this machine and was never moved to the cloud: install v3.1.0 first. */
+  legacy_unmigrated?: boolean;
 };
 
 export type AndroidUpdateSummary = {
@@ -496,7 +496,7 @@ export class ApiError extends Error {
 
 type CloudApi = typeof import("./cloud/api");
 
-// CloudError and ReportError carry the status and the Vietnamese text the legacy API sent in `detail`.
+// CloudError and ReportError carry an HTTP-like status and the Vietnamese text to show.
 function cloudFailure(error: unknown) {
   const failure = error as { name?: string; status?: unknown; message?: string };
   if (error instanceof Error && typeof failure.status === "number" && (failure.name === "CloudError" || failure.name === "ReportError")) {
@@ -505,7 +505,7 @@ function cloudFailure(error: unknown) {
   return error;
 }
 
-/** Runs a read or write on the user's Firestore data (data-source.ts), loading the cloud code only when cloud mode is on. */
+/** Runs a read or write on the user's Firestore data, loading the cloud code on first use. */
 async function viaCloud<T>(run: (cloud: CloudApi) => Promise<T>): Promise<T> {
   try {
     return await run(await import("./cloud/api"));
@@ -514,7 +514,7 @@ async function viaCloud<T>(run: (cloud: CloudApi) => Promise<T>): Promise<T> {
   }
 }
 
-/** Where a signed-out user goes to sign in: the cloud sign-in page (the legacy local mode has one fixed owner). */
+/** Where a signed-out user goes to sign in. */
 export function loginUrl() {
   return "/login/";
 }
@@ -573,19 +573,9 @@ function httpFallbackMessage(status: number) {
   return `Hệ thống đang gặp sự cố (mã lỗi ${status}). Vui lòng thử lại sau ít phút.`;
 }
 
-function csrfToken() {
-  if (typeof document === "undefined") return undefined;
-  // Only the server's own cookie: another app on 127.0.0.1 may set csrftoken or XSRF-TOKEN, and cookies ignore ports.
-  for (const part of document.cookie.split(";")) {
-    const [name, value] = part.trim().split("=", 2);
-    if (name === "csrf_token") return value;
-  }
-  return undefined;
-}
-
 // The GETs the root layout starts from the HTML after the first paint, while the app scripts download (see
 // app/layout.tsx).
-export const EARLY_BOOTSTRAP_PATHS = ["/auth/me", "/api/v1/meta", "/api/v1/ui/preferences"];
+export const EARLY_BOOTSTRAP_PATHS = ["/auth/me", "/api/v1/meta"];
 
 type EarlyBootstrapWindow = { __bootstrapRequests?: Record<string, Promise<Response> | undefined>; __bootstrapTaken?: boolean };
 
@@ -614,11 +604,7 @@ async function earlyResponse(path: string, init?: RequestInit) {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
-  if (init?.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  if (!["GET", "HEAD", "OPTIONS"].includes(init?.method?.toUpperCase() ?? "GET")) {
-    const token = csrfToken();
-    if (token) headers.set("X-CSRF-Token", decodeURIComponent(token));
-  }
+  if (init?.body) headers.set("Content-Type", "application/json");
 
   let response: Response;
   try {
@@ -641,35 +627,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
-
-// ---- migration of the SQLite data on this machine (affiliate_report/legacy_migration.py) ---------------------
-
-async function requestText(path: string) {
-  let response: Response;
-  try {
-    // The legacy export serves business data, so the server wants the CSRF token on this GET too.
-    const token = csrfToken();
-    const headers: Record<string, string> = { Accept: "application/x-ndjson" };
-    if (token) headers["X-CSRF-Token"] = decodeURIComponent(token);
-    response = await fetch(`${apiUrl()}${path}`, { credentials: "include", headers });
-  } catch {
-    throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
-  }
-  if (!response.ok) {
-    const detail = await response.json().then((payload: { detail?: unknown }) => detailMessage(payload.detail), () => undefined);
-    throw new ApiError(detail ?? httpFallbackMessage(response.status), response.status);
-  }
-  return response.text();
-}
-
-export const legacyApi = {
-  meta: () => request<MetaResponse>("/api/v1/meta"),
-  backup: () => request<{ path: string; bytes: number }>("/api/v1/legacy/backup", { method: "POST" }),
-  exportText: () => requestText("/api/v1/legacy/export"),
-  /** The old report code replays batch lines (NDJSON) of one account; the answer is what the cloud history is compared with. */
-  oracle: <T>(account: string, ndjson: string) => request<T>(`/api/v1/legacy/oracle${queryString({ account })}`, { method: "POST", body: ndjson }),
-  freeze: (fingerprint: string) => request<{ frozen: boolean }>("/api/v1/legacy/freeze", { method: "POST", body: JSON.stringify({ fingerprint }) }),
-};
 
 export function queryString(params: Record<string, string | string[] | number | undefined | null>) {
   const query = new URLSearchParams();
@@ -749,15 +706,11 @@ function reportQuery(filters: ReportFilters & OrderIdFilters & { search?: string
 }
 
 export async function loadCurrentUser() {
-  if (isCloud()) {
-    // The signed-in cloud user decides who you are; the desktop server on this machine only adds the exit button's token.
-    const [user, local] = await Promise.all([viaCloud((cloud) => cloud.loadCurrentUser()), request<CurrentUser>("/auth/me").catch(() => null)]);
-    return { ...user, desktop_app: local?.desktop_app, desktop_control_token: local?.desktop_control_token ?? null } satisfies CurrentUser;
-  }
-  return request<CurrentUser>("/auth/me");
+  // The signed-in cloud user decides who you are; the desktop server on this machine only adds the exit button's token.
+  const [user, local] = await Promise.all([viaCloud((cloud) => cloud.loadCurrentUser()), request<CurrentUser>("/auth/me").catch(() => null)]);
+  return { ...user, desktop_app: local?.desktop_app, desktop_control_token: local?.desktop_control_token ?? null } satisfies CurrentUser;
 }
 
-/** Only a cloud sign-in signs out: the legacy local mode has one fixed owner and no sign-out. */
 export async function logout(force = false): Promise<Record<string, unknown>> {
   return viaCloud((cloud) => cloud.logout(force));
 }
@@ -769,110 +722,73 @@ export async function exitApplication(controlToken: string) {
   });
 }
 
-const CLOUD_OFF = { available: false, reason: "Chế độ đám mây: dữ liệu nằm trên máy chủ Firebase, không dùng được thao tác này trên máy." };
+const NO_SERVER = { available: false, reason: "Không kết nối được tới ứng dụng trên máy này." };
 
-// What the desktop server would say if it cannot be reached; the cloud only needs it for the update and platform facts.
-const OFFLINE_META: MetaResponse = {
-  accounts: [],
-  statuses: ["settled", "ineligible", "pending", "unknown"],
-  max_upload_mb: 20,
-  capabilities: { database_backend: "firestore", data_admin: CLOUD_OFF, update_check: CLOUD_OFF, update_install: CLOUD_OFF },
+// What the server on this machine would say if it cannot be reached: the cloud only needs it for the platform facts.
+const OFFLINE_META: ServerMeta = {
+  capabilities: { update_check: NO_SERVER, update_install: NO_SERVER },
 };
 
+/** The server on this machine: version, platform and update facts, and whether old local data still waits to move. */
+export async function loadServerMeta() {
+  return request<ServerMeta>("/api/v1/meta");
+}
+
 export async function loadMeta() {
-  if (isCloud()) {
-    const [local, cloud] = await Promise.all([request<MetaResponse>("/api/v1/meta").catch(() => OFFLINE_META), viaCloud((c) => c.loadMeta())]);
-    return {
-      ...local,
-      ...cloud,
-      capabilities: { ...local.capabilities, database_backend: "firestore", data_admin: CLOUD_OFF },
-    } satisfies MetaResponse;
-  }
-  return request<MetaResponse>("/api/v1/meta");
+  const [local, cloud] = await Promise.all([loadServerMeta().catch(() => OFFLINE_META), viaCloud((c) => c.loadMeta())]);
+  return { ...local, ...cloud } satisfies MetaResponse;
 }
 
 export async function loadUiPreferences() {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadUiPreferences());
-  return request<UiPreferences>("/api/v1/ui/preferences");
+  return viaCloud((cloud) => cloud.loadUiPreferences());
 }
 
 export async function saveUiPreferences(changes: Partial<Pick<UiPreferences, "theme" | "sidebar_collapsed" | "dashboard_layout">>) {
-  if (isCloud()) return viaCloud((cloud) => cloud.saveUiPreferences(changes));
-  return request<UiPreferences>("/api/v1/ui/preferences", {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
+  return viaCloud((cloud) => cloud.saveUiPreferences(changes));
 }
 
 export async function loadSavedViews(route: SavedViewRoute) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadSavedViews(route));
-  return request<ListResponse<SavedReportView>>(`/api/v1/ui/saved-views?route=${encodeURIComponent(route)}`);
+  return viaCloud((cloud) => cloud.loadSavedViews(route));
 }
 
 export async function createSavedView(changes: { route: SavedViewRoute; name: string; filters: Record<string, unknown>; is_default?: boolean }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.createSavedView(changes));
-  return request<SavedReportView>("/api/v1/ui/saved-views", {
-    method: "POST",
-    body: JSON.stringify(changes),
-  });
+  return viaCloud((cloud) => cloud.createSavedView(changes));
 }
 
 export async function updateSavedView(viewId: number, changes: { name?: string; filters?: Record<string, unknown>; is_default?: boolean }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.updateSavedView(viewId, changes));
-  return request<SavedReportView>(`/api/v1/ui/saved-views/${viewId}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
+  return viaCloud((cloud) => cloud.updateSavedView(viewId, changes));
 }
 
 export async function deleteSavedView(viewId: number) {
-  if (isCloud()) return viaCloud((cloud) => cloud.deleteSavedView(viewId));
-  return request<{ deleted: boolean }>(`/api/v1/ui/saved-views/${viewId}`, { method: "DELETE" });
+  return viaCloud((cloud) => cloud.deleteSavedView(viewId));
 }
 
 export async function loadAccounts() {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadAccounts());
-  return request<AccountsResponse>("/api/v1/accounts");
+  return viaCloud((cloud) => cloud.loadAccounts());
 }
 
 export async function createAccount(changes: { code: string; display_name: string; display_order?: number | null }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.createAccount(changes));
-  return request<AccountItem>("/api/v1/accounts", {
-    method: "POST",
-    body: JSON.stringify(changes),
-  });
+  return viaCloud((cloud) => cloud.createAccount(changes));
 }
 
 export async function updateAccount(code: string, changes: { display_name?: string; display_order?: number | null; active?: boolean }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.updateAccount(code, changes));
-  return request<AccountItem>(`/api/v1/accounts/${encodeURIComponent(code)}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
+  return viaCloud((cloud) => cloud.updateAccount(code, changes));
 }
 
 export async function previewDeleteAccount(code: string) {
-  if (isCloud()) return viaCloud((cloud) => cloud.previewDeleteAccount(code));
-  return request<AccountDeletePreview>(`/api/v1/accounts/${encodeURIComponent(code)}/delete-preview`);
+  return viaCloud((cloud) => cloud.previewDeleteAccount(code));
 }
 
-export async function deleteAccount(code: string, confirmation: string) {
-  if (isCloud()) return viaCloud((cloud) => cloud.deleteAccount(code));
-  return request<AccountDeleteResponse>(`/api/v1/accounts/${encodeURIComponent(code)}`, {
-    method: "DELETE",
-    body: JSON.stringify({ confirmation }),
-  });
+export async function deleteAccount(code: string) {
+  return viaCloud((cloud) => cloud.deleteAccount(code));
 }
 
 export async function loadDashboard(filters: ReportFilters) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadDashboard(filters));
-  const overview = await request<ListResponse<OverviewRow> & { data_range: DataRange | null }>(`/api/v1/overview${reportQuery(filters)}`);
-  return { overview: overview.items, dataRange: overview.data_range };
+  return viaCloud((cloud) => cloud.loadDashboard(filters));
 }
 
 export async function loadAnalytics(filters: ReportFilters) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadAnalytics(filters));
-  return request<AnalyticsResponse>(`/api/v1/analytics${reportQuery(filters)}`);
+  return viaCloud((cloud) => cloud.loadAnalytics(filters));
 }
 
 /** reports.order_hours: 168 cells, Monday (weekday 0) first, hours 0-23 by the export's own clock. */
@@ -885,8 +801,7 @@ export type OrderHoursResponse = {
 };
 
 export async function loadOrderHours(filters: ReportFilters) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderHours(filters));
-  return request<OrderHoursResponse>(`/api/v1/analytics/order-hours${reportQuery(filters)}`);
+  return viaCloud((cloud) => cloud.loadOrderHours(filters));
 }
 
 // Sums over every line of the filter, not one page. The API applies the KPI rule; the page only formats them.
@@ -898,20 +813,17 @@ export type OrderTotals = {
 };
 
 export async function loadOrders(filters: ReportFilters & OrderIdFilters & { search?: string; limit?: number; offset?: number; sort?: string; direction?: "asc" | "desc" }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadOrders(filters));
-  return request<PageResponse<OrderRow> & { data_range: DataRange | null; totals: OrderTotals }>(`/api/v1/orders${reportQuery(filters)}`);
+  return viaCloud((cloud) => cloud.loadOrders(filters));
 }
 
 // Distinct order ids of the filter, newest first; `ids` stops at `limit` while `total` counts them all.
 export async function loadOrderIds(filters: ReportFilters & OrderIdFilters & { search?: string }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderIds(filters));
-  return request<{ ids: string[]; total: number; limit: number }>(`/api/v1/orders/ids${reportQuery(filters)}`);
+  return viaCloud((cloud) => cloud.loadOrderIds(filters));
 }
 
-// In cloud mode the Excel files are built in the browser: the link carries a marker that components/cloud-exports.tsx answers.
+// The Excel files are built in the browser: the link carries a marker that components/cloud-exports.tsx answers.
 export function ordersExportUrl(filters: ReportFilters & OrderIdFilters & { search?: string }) {
-  if (isCloud()) return `${CLOUD_EXPORT_PREFIX}orders${reportQuery(filters)}`;
-  return `${apiUrl()}/api/v1/orders/export.xlsx${reportQuery(filters)}`;
+  return `${CLOUD_EXPORT_PREFIX}orders${reportQuery(filters)}`;
 }
 
 export function dailyReportExportUrl(filters: ReportFilters) {
@@ -921,8 +833,7 @@ export function dailyReportExportUrl(filters: ReportFilters) {
     start: filters.start,
     end: filters.end,
   });
-  if (isCloud()) return `${CLOUD_EXPORT_PREFIX}daily${query}`;
-  return `${apiUrl()}/api/v1/reports/daily.xlsx${query}`;
+  return `${CLOUD_EXPORT_PREFIX}daily${query}`;
 }
 
 export function visibleRejectedRows(rows: RejectedRow[] = []) {
@@ -930,21 +841,15 @@ export function visibleRejectedRows(rows: RejectedRow[] = []) {
 }
 
 export async function loadMonthlyKpi(filters: ReportFilters) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadMonthlyKpi(filters));
-  return request<ListResponse<MonthlyKpiRow>>(`/api/v1/monthly-kpi${reportQuery(filters)}`);
+  return viaCloud((cloud) => cloud.loadMonthlyKpi(filters));
 }
 
 export async function loadTargets(month: string, accounts?: string[]) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadTargets(month, accounts));
-  return request<ListResponse<TargetRow>>(`/api/v1/targets${queryString({ month, account: accounts })}`);
+  return viaCloud((cloud) => cloud.loadTargets(month, accounts));
 }
 
 export async function saveTarget(account: string, month: string, targetCommission: number) {
-  if (isCloud()) return viaCloud((cloud) => cloud.saveTarget(account, month, targetCommission));
-  return request<TargetRow>(`/api/v1/targets/${encodeURIComponent(account)}/${month}`, {
-    method: "PUT",
-    body: JSON.stringify({ daily_target_commission: targetCommission }),
-  });
+  return viaCloud((cloud) => cloud.saveTarget(account, month, targetCommission));
 }
 
 export type CopyTargetsResponse = {
@@ -955,39 +860,32 @@ export type CopyTargetsResponse = {
 };
 
 export async function copyPreviousTargets(month: string) {
-  if (isCloud()) return viaCloud((cloud) => cloud.copyPreviousTargets(month));
-  return request<CopyTargetsResponse>(`/api/v1/targets/${month}/copy-previous`, { method: "POST" });
+  return viaCloud((cloud) => cloud.copyPreviousTargets(month));
 }
 
 export async function loadSamples() {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadSamples());
-  return request<ListResponse<SampleTask>>("/api/v1/samples");
+  return viaCloud((cloud) => cloud.loadSamples());
 }
 
 export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.createSamples(input));
-  return request<ListResponse<SampleTask>>("/api/v1/samples", { method: "POST", body: JSON.stringify(input) });
+  return viaCloud((cloud) => cloud.createSamples(input));
 }
 
 /** "" clears video_url or note; leaving a key out keeps it. */
 export async function updateSample(id: number, changes: Partial<Pick<SampleTask, "account" | "product_name" | "deadline_at" | "status" | "extended">> & { posted_at?: string; video_url?: string; note?: string }) {
-  if (isCloud()) return viaCloud((cloud) => cloud.updateSample(id, changes));
-  return request<SampleTask>(`/api/v1/samples/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
+  return viaCloud((cloud) => cloud.updateSample(id, changes));
 }
 
 export async function deleteSample(id: number) {
-  if (isCloud()) return viaCloud((cloud) => cloud.deleteSample(id));
-  return request<{ deleted: boolean }>(`/api/v1/samples/${id}`, { method: "DELETE" });
+  return viaCloud((cloud) => cloud.deleteSample(id));
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadImportHistory(limit, accounts));
-  return request<ListResponse<ImportHistoryRow> & { limit: number }>(`/api/v1/imports${queryString({ limit, account: accounts })}`);
+  return viaCloud((cloud) => cloud.loadImportHistory(limit, accounts));
 }
 
 export async function previewUndoImport(batchId: number) {
-  if (isCloud()) return viaCloud((cloud) => cloud.previewUndoImport(batchId));
-  return request<UndoImportPreview>(`/api/v1/imports/${batchId}/undo-preview`);
+  return viaCloud((cloud) => cloud.previewUndoImport(batchId));
 }
 
 export type ImportChangeMoney = {
@@ -1014,21 +912,15 @@ export type ImportChanges = {
 };
 
 export async function loadImportChanges(batchId: number) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadImportChanges(batchId));
-  return request<ImportChanges>(`/api/v1/imports/${batchId}/changes`);
+  return viaCloud((cloud) => cloud.loadImportChanges(batchId));
 }
 
 export async function undoImport(batchId: number, confirmation: string, identity: string) {
-  if (isCloud()) return viaCloud((cloud) => cloud.undoImport(batchId, confirmation, identity));
-  return request<UndoImportResult>(`/api/v1/imports/${batchId}`, {
-    method: "DELETE",
-    body: JSON.stringify({ confirmation, identity }),
-  });
+  return viaCloud((cloud) => cloud.undoImport(batchId, confirmation, identity));
 }
 
 export async function loadOrderVersions(businessKey: string) {
-  if (isCloud()) return viaCloud((cloud) => cloud.loadOrderVersions(businessKey));
-  return request<ListResponse<OrderVersionRow>>(`/api/v1/orders/${encodeURIComponent(businessKey)}/versions`);
+  return viaCloud((cloud) => cloud.loadOrderVersions(businessKey));
 }
 
 export async function checkUpdate() {
@@ -1057,9 +949,5 @@ export async function loadUpdateProgress(signal?: AbortSignal) {
 }
 
 export async function uploadExport(account: string, file: File) {
-  if (isCloud()) return viaCloud((cloud) => cloud.uploadExport(account, file));
-  const body = new FormData();
-  body.set("account", account);
-  body.set("file", file);
-  return request<UploadResponse>("/api/v1/imports", { method: "POST", body });
+  return viaCloud((cloud) => cloud.uploadExport(account, file));
 }

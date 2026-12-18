@@ -76,11 +76,8 @@ export function AccountsPage({ onAccountsChanged }: { onAccountsChanged: () => P
   async function create() {
     const code = draft.code.trim().toUpperCase();
     if (!code) return report("danger", "Hãy nhập mã tài khoản.");
-    // Khớp đúng ACCOUNT_CODE_RE ở backend (accounts.py) — chỉ chữ HOA vì `code` ở trên đã qua
-    // .toUpperCase(), đúng dạng ACCOUNT_CODE_RE thật sự kiểm (giá trị sau chuẩn hoá). Bắt lỗi
-    // tại chỗ thay vì đi một vòng API rồi mới biết: trước đây thiếu bước này, gõ dấu cách vào
-    // mã tài khoản khiến Pydantic từ chối với lỗi 422 dạng mảng mà request() chưa giải mã được,
-    // nên bấm Tạo không thấy phản hồi gì.
+    // Same rule as ACCOUNT_CODE_RE in lib/cloud/settings-model.ts (upper case only, because `code`
+    // is already upper-cased); checked here so a bad code gets a clear message before any write.
     if (!/^[A-Z0-9_.-]{1,64}$/.test(code)) return report("danger", "Mã tài khoản chỉ gồm A-Z, 0-9, _, - hoặc dấu chấm, tối đa 64 ký tự.");
     const displayName = draft.display_name.trim() || code;
     try {
@@ -129,7 +126,7 @@ export function AccountsPage({ onAccountsChanged }: { onAccountsChanged: () => P
   async function confirmDelete() {
     if (!deletePreview) return;
     try {
-      const result = await deleteAccount(deletePreview.code, `XOA ${deletePreview.code}`);
+      const result = await deleteAccount(deletePreview.code);
       if (result.hard_deleted) {
         setRecords((current) => current.filter((record) => record.code !== result.code));
         setAccountDrafts((current) => {

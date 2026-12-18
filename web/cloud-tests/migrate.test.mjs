@@ -1,8 +1,7 @@
-// The legacy-to-cloud migration against the emulator, on payloads exported from real databases of released versions
-// (tests/fixtures/legacy, `python -m scripts.dev.export_migration_fixtures` writes web/.migration-fixtures).
-// MIGRATION_ORACLE=1 also replays every account in the legacy Python code (report 2b); CI sets it.
+// The migration uploader against the emulator, on payloads the retired Python export wrote from real databases of
+// released versions (tests/fixtures/legacy), frozen in fixtures/legacy-payloads. The v3.1 release moves real data; this
+// keeps the uploader that a backup restore shares with it honest on real shapes.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Timestamp, getDocFromServer, serverTimestamp } from "firebase/firestore";
@@ -14,28 +13,18 @@ const { parsePayload } = mod.model;
 const { createBatch, setWhole } = await import("../src/lib/cloud/write.ts");
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
-const FIXTURES = here("../.migration-fixtures");
-const REPO = here("../../");
-assert.ok(existsSync(FIXTURES), "run `python -m scripts.dev.export_migration_fixtures` first");
+const FIXTURES = here("./fixtures/legacy-payloads");
+assert.ok(existsSync(FIXTURES), FIXTURES);
 const tags = readdirSync(FIXTURES).filter((name) => name.endsWith(".ndjson")).map((name) => name.replace(/\.ndjson$/, ""));
 assert.ok(tags.length >= 5, `expected one payload per legacy fixture, found ${tags}`);
 const textOf = (tag) => readFileSync(`${FIXTURES}/${tag}.ndjson`, "utf-8");
-
-const python = process.env.MIGRATION_PYTHON ?? (existsSync(`${REPO}.venv/Scripts/python.exe`) ? `${REPO}.venv/Scripts/python.exe` : existsSync(`${REPO}.venv/bin/python`) ? `${REPO}.venv/bin/python` : "python");
-const oracle = process.env.MIGRATION_ORACLE
-  ? async (account, lines) => {
-      const run = spawnSync(python, ["-m", "scripts.dev.export_migration_fixtures", "--oracle", account], { cwd: REPO, input: lines.map((line) => JSON.stringify(line)).join("\n"), encoding: "utf-8", maxBuffer: 1 << 28 });
-      assert.equal(run.status, 0, run.stderr);
-      return JSON.parse(run.stdout);
-    }
-  : undefined;
 
 let counter = 0;
 const open = async () => {
   await resetEmulators();
   return client(`migrate-${++counter}`);
 };
-const migrate = (c, text, extra = {}) => runMigration(c.store, parsePayload(text), { device, oracle, ...extra });
+const migrate = (c, text, extra = {}) => runMigration(c.store, parsePayload(text), { device, ...extra });
 
 /** What the server holds, reduced to what must not change when a run is repeated or resumed. */
 async function state(c) {
@@ -77,10 +66,7 @@ for (const tag of tags) {
     assert.equal(report.counts.batches.uploaded, payload.batches.length);
     assert.equal(report.engine.batchesChecked, payload.batches.length);
     assert.deepEqual(report.engine.batchDifferences, []);
-    if (oracle) {
-      assert.equal(report.engine.oracle.length, new Set(payload.batches.map((b) => b.account)).size);
-      for (const entry of report.engine.oracle) assert.deepEqual(entry, { account: entry.account, ok: true, differences: [] });
-    }
+    assert.deepEqual(Object.keys(report.totals).sort(), [...new Set(payload.batches.map((b) => b.account))].sort());
     assert.equal(report.counts.samples.after.todo, payload.header.counts.samples.todo, "open samples");
     assert.equal(report.counts.samples.after.posted, payload.header.counts.samples.posted, "posted samples");
     assert.equal(report.counts.samples.after.deleted, 0);
@@ -306,7 +292,7 @@ test("the stored report stays small however long its lists are", () => {
     source: "legacy",
     counts: { batches: { exported: 0, uploaded: 0, alreadyThere: 0, repaired: 0, blocked: Array(4000).fill("b".repeat(900)) }, rows: 0, samples: { before: { todo: 0, posted: 0 }, after: { todo: 0, posted: 0, deleted: 0 }, created: 0, updated: 0, kept: 0, deleted: 0, missing: Array(4000).fill("m"), adjusted: 0, differences: Array(4000).fill("d"), keptCloud: [], cuts: [] }, settings: { accounts: 0, targets: 0, prefs: 0, views: 0, updated: { targets: 0, prefs: 0, views: 0 }, skipped: Array(4000).fill("s"), conflicts: Array(4000).fill("c") } },
     parserDrift: { versionsChecked: 0, versionsDiffer: 0, keysDiffer: 0, keyChanged: 0, orphanVersions: 0, acknowledged: false },
-    engine: { batchesChecked: 0, batchDifferences: [], oracle: [], skipped: Array(4000).fill("k"), undone: Array(4000).fill("u"), tombstoned: [] },
+    engine: { batchesChecked: 0, batchDifferences: [], skipped: Array(4000).fill("k"), undone: Array(4000).fill("u"), tombstoned: [] },
     undoDelta: { total: 0, d1: 0, unexplained: 0, keys: Array(4000).fill("k") },
     totals: {},
   };
@@ -335,7 +321,7 @@ test("restore refuses a prototype target account without writing destination set
     const lines = backup.split("\n").filter(Boolean).map((raw) => JSON.parse(raw));
     lines[0].counts.targets = 1;
     lines.push({ t: "target", account: "__proto__", month: "2026-12", value: 1, at: 1 });
-    await assert.rejects(restoreBackup(c.store, asText(lines), { device, oracle }), /không hợp lệ/);
+    await assert.rejects(restoreBackup(c.store, asText(lines), { device }), /không hợp lệ/);
     assert.equal(Object.hasOwn(Object.prototype, "2026-12"), false);
     assert.equal((await getDocFromServer(c.store.refs.settings)).exists(), false);
   } finally {
@@ -389,7 +375,7 @@ test("compacted histories still verify and restore with every sample and total",
   }
   const empty = await open();
   try {
-    const restored = await restoreBackup(empty.store, backup, { device, oracle });
+    const restored = await restoreBackup(empty.store, backup, { device });
     assert.deepEqual(restored.problems, []);
     assert.deepEqual(restored.report.totals, original.report.totals);
     assert.deepEqual(restored.report.counts.samples.after, original.report.counts.samples.after);
@@ -405,7 +391,7 @@ test("a backup written from the cloud restores into an empty user with the same 
   const before = await state(c);
   await stop(c);
   const empty = await open();
-  const { problems, report } = await restoreBackup(empty.store, backup, { device, oracle });
+  const { problems, report } = await restoreBackup(empty.store, backup, { device });
   assert.deepEqual(problems, []);
   const restored = await state(empty);
   assert.deepEqual(Object.keys(restored.batches).sort(), Object.keys(before.batches).sort());

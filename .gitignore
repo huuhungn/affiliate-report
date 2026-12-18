@@ -25,7 +25,6 @@ dist/
 node_modules/
 .next/
 coverage/
-infra/cloudflare/pairing-relay/worker-configuration.d.ts
 .DS_Store
 Thumbs.db
 
@@ -37,9 +36,5 @@ firestore.allowlist.local.txt
 firestore.rules.deploy*
 firebase.deploy.json
 
-# Python parser output the TS engine is checked against (scripts/dev/export_golden.py).
-web/.engine-golden/
-
 # Real legacy databases for the migration tests (tests/fixtures/legacy/README.md).
 !tests/fixtures/legacy/*.db
-web/.migration-fixtures/

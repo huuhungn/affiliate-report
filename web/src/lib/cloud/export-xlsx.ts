@@ -1,5 +1,5 @@
 // The Excel file of an export sheet, built in the browser: same sheet name, header row, frozen first row, filter and
-// date-time cells as the pandas/openpyxl file the desktop server sends (api.py `_xlsx_response`).
+// date-time cells as the pandas/openpyxl file the retired desktop data API sent (api.py `_xlsx_response`).
 import writeXlsxFile from "write-excel-file/universal-single-thread";
 import type { SheetData } from "../engine/reports.ts";
 

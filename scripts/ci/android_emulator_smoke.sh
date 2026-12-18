@@ -47,6 +47,6 @@ python scripts/ci/android_runtime_smoke.py --phase persist --state "$state"
 adb shell pm clear vn.io.huuhungn.affiliatereport
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
 read_token
-# A wiped app starts on an empty database and takes a fresh import again.
+# A wiped app starts again with a new local token and the same fresh state.
 python scripts/ci/android_runtime_smoke.py --phase seed --state "$state"
 adb shell pidof vn.io.huuhungn.affiliatereport

@@ -1,5 +1,7 @@
 # PRD — Affiliate Report MVP
 
+> Historical: the v2 local SQLite design. Since v3.2 the app is cloud-only (Firestore); see [FIRESTORE-ARCHITECTURE.md](FIRESTORE-ARCHITECTURE.md). The schema below lived in `docs/schema.sql` until v3.2.
+
 ## 1. Tóm tắt
 
 Affiliate Report là web app nội bộ chạy local trên Windows, giúp người vận hành upload các file Excel xuất từ TikTok, tự động loại trùng giữa các lần export bị chồng dữ liệu, và xem báo cáo ngày/tháng theo cùng logic đang dùng trong `REPORT AFF.xlsx`.

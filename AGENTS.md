@@ -1,8 +1,14 @@
 # AGENTS.md
 
-Ứng dụng desktop Windows local-first: FastAPI + Next.js static export đóng gói bằng
-PyInstaller, phát hành qua installer Inno Setup và tự cập nhật bằng feed ký Ed25519.
-Có thêm bản Android (Capacitor + Chaquopy) dùng chung phiên bản.
+Cloud-only app: a Next.js static export signs in with Firebase Auth and keeps all business data in
+Firestore. A small FastAPI loopback server, packaged with PyInstaller and shipped by an Inno Setup
+installer, serves the export, `/health`, `/api/v1/meta` and the Ed25519-signed self-updater; it never
+reads or writes business data. The Android build (Capacitor + Chaquopy) shares the version.
+
+Install v3.1 first: v3.1.0 is the last version that moves v2.x local SQLite data to the cloud. The
+server opens a legacy database read-only (`affiliate_report/legacy_data.py`) and reports
+`legacy_unmigrated` in the meta capabilities; the web shows a notice asking to install v3.1.0. Never
+modify, move or delete a legacy database found on disk.
 
 ## Quy tắc không được phá
 
@@ -141,7 +147,7 @@ installed after the lock.
 
 ```bash
 python -m scripts.lock_requirements                          # after editing requirements*.txt (needs uv)
-python -m scripts.lock_requirements --upgrade-package pandas  # move one pin inside its range
+python -m scripts.lock_requirements --upgrade-package fastapi # move one pin inside its range
 python -m scripts.lock_requirements --check                  # offline; CI and the contract tests run it
 ```
 
@@ -173,55 +179,22 @@ and that bug shipped), and a component can reference a global class that no long
 found 16 class names with no rule; several had lost their rules in the module migration). Grep for a class before you rename or
 delete it, and check that a literal `className` you add actually has a rule.
 
-`web/e2e/clipping.ts` dò phần tử bị chính `overflow: hidden` cắt mất nội dung. Đang dùng ở:
-
-- `layout-audit.spec.ts` — quét mọi route × 4 viewport (trạng thái mặc định)
-- `update-ui.spec.ts` — quét từng trạng thái updater (nơi lỗi v2.1.2 thật sự sống)
-- `import-guidance.spec.ts` — export guide and post-import notice states (1440/1024/390/320 px)
-- `compare-imported.spec.ts` — partly imported comparison link, truncated missing list, touch wrap (1440/1024/768/390/320 px)
-- `import-changes.spec.ts` — import change summary in the result, history and dashboard: long, empty, failed and after-undo states (1440/1024/768/390/320 px)
-- `kpi-help.spec.ts` — KPI "how calculated" triggers and one open popover each on the pulse rail, pace list and analytics rail (1440/1024/768/390/320 px)
-- `trend-coverage.spec.ts` — per-day import coverage of the trend: gaps with the estimate and long never-imported notes, partial and not-imported tooltips, analytics table, window-empty and all-not-imported messages; daily target line with its legend, the missed-day tooltip and the analytics target columns; the markers of an isolated missed day and of an isolated day on the target line (1440/1024/768/390/320 px, isolated days 1440/390)
-- `kpi-tile-series.spec.ts` — KPI tiles over the trend chart, one scan per series (actual commission, GMV, orders, received) on the dashboard and analytics, with the tile touch height, plus axe light and dark (1440/1024/768/390/320 px)
-- `id-filter-links.spec.ts` — removable product and shop id chips on the orders toolbar, including a 19-digit id, plus axe (1440/1024/768/390/320 px)
-- `palette-actions.spec.ts` — the open command palette with its actions and with the order id option, plus axe light and dark (1440/1024/768/390/320 px)
-- `coverage-freshness.spec.ts` — accounts not fully imported for the viewed range in the data trust widget, with the never-imported badge and the estimate note, and a stale account with a cut gap list (1440/1024/768/390/320 px)
-- `orders-totals-copy.spec.ts` — orders filter totals, the copied (capped at 500) and copy-failed messages with the manual-copy list, and the empty-scope copy button, plus axe (1440/1024/768/390/320 px)
-- `order-hours.spec.ts` — hour by weekday grid on Analytics: orders and commission views, the scroll hint when the grid is wider than its wrapper, the empty state and the six-tab bar fit, with axe in light and dark (1440/1024/768/390/320 px)
-- `summary-image.spec.ts` — dashboard summary image controls (save, share, hide account names) with the saved message and the refused-share message, plus axe (1440/1024/768/390/320 px)
-- `undo-identity.spec.ts` — the Imports page after an undo refused because the id now holds another import: the message, the cleared notice and result summary, the refreshed history (1440/1024/768/390/320 px)
-
-Vòng quét route **không** chạm tới trạng thái có điều kiện. Thêm UI chỉ hiện ở một trạng thái
-thì phải tự quét trạng thái đó.
-
-**`web/src/lib/format.ts` phải giữ zero-dependency.** File này và các `*.test.mjs` cạnh nó chạy
-thẳng qua `node --test src/lib/*.test.mjs` — không qua bundler, không hiểu alias `@/*`, không tự
-suy ra `.ts` từ specifier thiếu đuôi. Từng thử sửa `errorMessage()` bằng
-`import { ApiError } from "@/lib/api"` — vỡ ở `node --test` (`ERR_MODULE_NOT_FOUND`, alias không
-phải package thật); đổi sang relative extension-less (`from "./api"`) vỡ y hệt; đổi sang `.ts`
-extension thì Node chạy được nhưng `tsc --noEmit` từ chối (`TS5097`, thiếu
-`allowImportingTsExtensions`). Không tổ hợp specifier nào chạy được ở cả hai runtime cùng lúc.
-Khi cần phân biệt loại lỗi ngay trong `format.ts`, duck-type thay vì import nominal type (vd.
-`"status" in reason` thay vì `instanceof ApiError`).
+The UI e2e specs (and `web/e2e/clipping.ts`, which scanned them for content cut by `overflow: hidden`)
+drove the pages in local mode against the FastAPI data API, so they were removed with that API in v3.2.
+`web/e2e` now covers what runs without a Firebase sign-in: static routes, server meta, the
+install-v3.1-first notice and the service worker. Rebuilding page-level e2e needs a signed-in session
+on the Firebase emulator.
 
 ## Validate dữ liệu: vài quy tắc có nhiều bản sao cố ý
 
-Đừng gộp thành "một nguồn chung" tưởng sạch hơn — mỗi bản một vai trò khác nhau, gộp sai từng
-gây lỗ hổng thật:
+Account codes: `ACCOUNT_CODE_RE` in `web/src/lib/cloud/settings-model.ts` takes the **upper-cased**
+value only (`A-Z0-9_.-`); `accounts.tsx` upper-cases the form input before the same check. Saved-view
+filters rely on the upper-case-only pattern to refuse a lower-case `"all"` (the comparison with `"ALL"`
+is case-sensitive): do not add `a-z` to it.
 
-**Cạm bẫy đã trả giá:** mã account tồn tại ở BA bản `ACCOUNT_CODE_RE` cùng tên khác module —
-`accounts.ACCOUNT_CODE_RE` và `db.ACCOUNT_CODE_RE` (giá trị **đã** `.upper()`, chỉ
-`A-Z0-9_.-`) khác `api.AccountCreate.code` (`Field(pattern=...)`, input **thô** từ form, chấp
-nhận cả chữ thường vd. `sarah.reign`). `api._sanitize_view_filters`'s `valid_account()` dựa vào
-`ACCOUNT_CODE_RE` chỉ nhận chữ hoa để tự chặn `"all"` viết thường lọt qua so sánh case-sensitive
-`!= "ALL"`. Từng thử gộp hai pattern (thêm `a-z` vào `ACCOUNT_CODE_RE`) — làm `"all"` lọt qua,
-bắt được nhờ `test_saved_views_are_sanitized` khi chạy full suite chứ
-không phải lúc code review.
-
-Tên tệp export TikTok (`affiliate_orders*.xlsx`) cũng có hai bản tay, không chia sẻ được code vì
-khác ngôn ngữ: `parser.FILENAME_PATTERN` (Python, thẩm quyền cuối — server luôn kiểm lại) và
-`imports.tsx`'s `EXPORT_FILENAME_RE` (JS, pre-check phía trình duyệt). Lệch giữa hai bản chỉ gây
-bỏ sót/thử thừa, không phải lỗ hổng — nhưng vẫn nên sửa cả hai khi đổi quy tắc.
+The TikTok export file name (`affiliate_orders*.xlsx`) has two hand-written copies:
+`FILENAME_PATTERN` in `web/src/lib/engine/parser.ts` (the final check) and `EXPORT_FILENAME_RE` in
+`imports.tsx` (the pre-check before upload). A mismatch only skips or retries files, but change both.
 
 ## Android: đã thử và bỏ — thư mục đồng bộ liên tục qua SAF
 
@@ -254,5 +227,5 @@ pnpm --dir web test:e2e
 pnpm --dir web audit --prod
 ```
 
-`test:e2e` bỏ qua tag `@shots`. Sửa CSS mà quên `pnpm --dir web build` thì e2e vẫn chạy trên
+Sửa CSS mà quên `pnpm --dir web build` thì e2e vẫn chạy trên
 bản build cũ và cho kết quả sai lệch.

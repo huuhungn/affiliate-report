@@ -20,7 +20,6 @@ $adb = Join-Path $sdkRoot "platform-tools\adb.exe"
 $setupScript = Join-Path $PSScriptRoot "setup_android_emulators.ps1"
 $buildScript = Join-Path $repo "scripts\ci\build_android_candidate.ps1"
 $runtimeSmoke = Join-Path $repo "scripts\ci\android_runtime_smoke.py"
-$fixture = Join-Path $repo "tests\fixtures\affiliate_orders_e2e-sample.xlsx"
 $python = Join-Path $repo ".venv\Scripts\python.exe"
 $avdName = "AffiliateReport_API$ApiLevel"
 $emulatorPort = if ($ApiLevel -eq 24) { 5560 } else { 5562 }
@@ -117,7 +116,6 @@ function Invoke-RuntimeSmoke {
             & $python $runtimeSmoke `
                 --phase $Phase `
                 --base-url "http://127.0.0.1:$forwardPort" `
-                --fixture $fixture `
                 --state $smokeState `
                 --expected-version $appVersion 2>&1
         )

@@ -14,11 +14,10 @@
 # (@capacitor/cli required tar ^7.5.3, rimraf required glob ^13, miniflare pinned undici 7.29.1,
 # vitest 4.1.11 pinned @vitest/mocker 4.1.11). Dependabot does not write
 # package manager overrides, so the fix is an override next to the lockfile
-# (android/package.json and android/pnpm-workspace.yaml, web/pnpm-workspace.yaml,
-# infra/cloudflare/pairing-relay/pnpm-workspace.yaml) or a bump of the parent. When that lands,
-# the alert closes and the job stops running. An ignore rule would also stop the job, but it
-# applies to security updates too and would hide the next fix for that package, so add one only
-# with a written reason next to it.
+# (android/package.json and android/pnpm-workspace.yaml, web/pnpm-workspace.yaml) or a bump of
+# the parent. When that lands, the alert closes and the job stops running. An ignore rule would
+# also stop the job, but it applies to security updates too and would hide the next fix for that
+# package, so add one only with a written reason next to it.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -41,17 +40,6 @@ updates:
     open-pull-requests-limit: 0
     groups:
       android-security:
-        applies-to: security-updates
-        patterns: ["*"]
-
-  - package-ecosystem: npm
-    # Cloudflare Worker for phone pairing (pnpm).
-    directory: /infra/cloudflare/pairing-relay
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
-    groups:
-      pairing-relay-security:
         applies-to: security-updates
         patterns: ["*"]
 

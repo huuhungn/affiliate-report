@@ -161,20 +161,24 @@ function Stop-App {
     throw 'Installed app processes did not stop within 10 seconds.'
 }
 
-function Assert-Routes([string]$BaseUrl, [switch]$IncludePreferences) {
+function Assert-Routes([string]$BaseUrl, [switch]$Current) {
     $expectedRoutes = @($routes)
-    if ($IncludePreferences) { $expectedRoutes += '/settings/preferences', '/settings/cloud', '/login' }
+    if ($Current) { $expectedRoutes += '/settings/preferences', '/settings/cloud', '/login' }
     foreach ($route in $expectedRoutes) {
         $response = Invoke-WebRequest -UseBasicParsing "$BaseUrl$route" -TimeoutSec 10
         if ($response.StatusCode -ne 200 -or $response.Content -notmatch '<html') {
             throw "Static route failed: $route"
         }
     }
-    $meta = Invoke-RestMethod "$BaseUrl/api/v1/meta" -TimeoutSec 10
-    if ($null -eq $meta.accounts) {
-        throw 'Meta response did not include accounts.'
-    }
-    return $meta
+    return Invoke-RestMethod "$BaseUrl/api/v1/meta" -TimeoutSec 10
+}
+
+# The cloud-only app serves no business data: its meta carries the version and whether old local data still waits for
+# v3.1.0 to move it.
+function Assert-CurrentMeta($Meta, [bool]$Unmigrated) {
+    if ($Meta.app_version -ne $CurrentVersion) { throw "Meta app_version is $($Meta.app_version), expected $CurrentVersion." }
+    if ($Meta.capabilities.legacy_unmigrated -ne $Unmigrated) { throw "Meta legacy_unmigrated is $($Meta.capabilities.legacy_unmigrated), expected $Unmigrated." }
+    if ($Meta.PSObject.Properties.Name -contains 'accounts') { throw 'Meta still serves business data (accounts).' }
 }
 
 function Set-Target([string]$BaseUrl, [string]$Account, [string]$Month, [int64]$Value) {
@@ -188,6 +192,27 @@ function Assert-Target([string]$BaseUrl, [string]$Account, [string]$Month, [int6
     $match = @($targets.items | Where-Object { $_.account -eq $Account -and [int64]$_.daily_target_commission -eq $Value })
     if ($match.Count -ne 1) {
         throw "Target marker was not preserved for $Account/$Month."
+    }
+}
+
+# SHA-256 of every SQLite file in the app's data folder (the database and any journal it left behind).
+function Get-DatabaseHashes {
+    $hashes = @{}
+    $dataDir = Join-Path $installDir 'data'
+    if (Test-Path -LiteralPath $dataDir) {
+        Get-ChildItem -LiteralPath $dataDir -File | Where-Object { $_.Name -match '\.db(-wal|-journal)?$' } | ForEach-Object {
+            $hashes[$_.FullName] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    }
+    return $hashes
+}
+
+# The cloud-only app never modifies, moves or deletes the old database.
+function Assert-DatabasesUnchanged([hashtable]$Before) {
+    foreach ($path in $Before.Keys) {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Old database is gone: $path" }
+        $after = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        if ($after -ne $Before[$path]) { throw "Old database changed: $path ($($Before[$path]) -> $after)" }
     }
 }
 
@@ -223,20 +248,14 @@ try {
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
         $baseUrl = Start-App 43120
-        $meta = Assert-Routes $baseUrl -IncludePreferences
-        if (@($meta.accounts).Count -ne 0) { throw "Fresh v$CurrentVersion unexpectedly seeded accounts." }
-
-        Write-SmokePhase 'Creating fresh-install marker account'
-        $body = @{ code = 'SMOKE'; display_name = 'Smoke Account'; display_order = 1 } | ConvertTo-Json -Compress
-        Invoke-RestMethod "$baseUrl/api/v1/accounts" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
-        Set-Target $baseUrl 'SMOKE' '2099-12' 123456789
-        Assert-Target $baseUrl 'SMOKE' '2099-12' 123456789
+        Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
         Stop-App
+        $created = Get-DatabaseHashes
+        if ($created.Count -ne 0) { throw "Fresh v$CurrentVersion created a database: $($created.Keys -join ', ')" }
 
+        Write-SmokePhase 'Restarting the fresh install'
         $baseUrl = Start-App 43121
-        $meta = Assert-Routes $baseUrl -IncludePreferences
-        if ('SMOKE' -notin @($meta.accounts)) { throw 'Fresh-install data did not persist after restart.' }
-        Assert-Target $baseUrl 'SMOKE' '2099-12' 123456789
+        Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
     } elseif ($Mode -eq 'Upgrade') {
         Write-SmokePhase "Beginning upgrade smoke v$PreviousVersion -> v$CurrentVersion"
         Install-App $PreviousInstaller
@@ -252,22 +271,23 @@ try {
         Set-Target $baseUrl 'SMOKE' '2099-12' 987654321
         Assert-Target $baseUrl 'SMOKE' '2099-12' 987654321
         Stop-App
+        $before = Get-DatabaseHashes
+        if ($before.Count -eq 0) { throw "v$PreviousVersion left no database in $(Join-Path $installDir 'data')." }
+        Write-SmokePhase "Old database: $(($before.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
 
         Write-SmokePhase "Installing candidate v$CurrentVersion over v$PreviousVersion"
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
         $baseUrl = Start-App 43123
-        $meta = Assert-Routes $baseUrl -IncludePreferences
-        if ('SMOKE' -notin @($meta.accounts)) { throw 'Smoke account was not preserved during upgrade.' }
-        Assert-Target $baseUrl 'SMOKE' '2099-12' 987654321
+        Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $true
+        Stop-App
+        Assert-DatabasesUnchanged $before
     } else {
         Write-SmokePhase "Beginning bootstrap runtime smoke for v$CurrentVersion"
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
         $baseUrl = Start-App 43124
-        $body = @{ code = 'SMOKE'; display_name = 'Bootstrap Smoke'; display_order = 1 } | ConvertTo-Json -Compress
-        Invoke-RestMethod "$baseUrl/api/v1/accounts" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
-        Set-Target $baseUrl 'SMOKE' '2099-12' 246813579
+        Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
         Stop-App
 
         $dataDir = Join-Path $installDir 'data'
@@ -304,7 +324,7 @@ try {
         $instance = Get-Content -LiteralPath (Join-Path $dataDir 'instance.json') -Raw | ConvertFrom-Json
         $health = Invoke-RestMethod "$($instance.url)/health" -TimeoutSec 10
         if ($health.status -ne 'ok' -or $health.app_version -ne $CurrentVersion) { throw 'Relaunched target health/version proof failed.' }
-        Assert-Target $instance.url 'SMOKE' '2099-12' 246813579
+        Assert-CurrentMeta (Invoke-RestMethod "$($instance.url)/api/v1/meta" -TimeoutSec 10) $false
         # Cùng cuộc đua như trong windows_updater_ui_smoke.ps1: chưa cắn ở lane này nhưng cùng
         # một lý do, nên đợi có giới hạn thay vì kiểm một phát.
         $orphanWait = [System.Diagnostics.Stopwatch]::StartNew()

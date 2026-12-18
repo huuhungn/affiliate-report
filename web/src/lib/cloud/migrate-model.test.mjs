@@ -147,7 +147,7 @@ test("a report counts as passed only when nothing is left open", () => {
     source: "legacy",
     counts: { batches: { exported: 1, uploaded: 1, alreadyThere: 0, repaired: 0, blocked: [] }, rows: 1, samples: { before: { todo: 0, posted: 0 }, after: { todo: 0, posted: 0, deleted: 0 }, created: 0, updated: 0, kept: 0, missing: [], adjusted: 0, deleted: 0, differences: [], keptCloud: [], cuts: [] }, settings: { accounts: 0, targets: 0, prefs: 0, views: 0, updated: { targets: 0, prefs: 0, views: 0 }, skipped: [], conflicts: [] } },
     parserDrift: { ...summary.drift, acknowledged: false },
-    engine: { batchesChecked: 1, batchDifferences: [], oracle: [{ account: "A", ok: true, differences: [] }], skipped: [], undone: [], tombstoned: [] },
+    engine: { batchesChecked: 1, batchDifferences: [], skipped: [], undone: [], tombstoned: [] },
     undoDelta: { total: 0, d1: 0, unexplained: 0, keys: [] },
     totals: {},
   };
@@ -156,7 +156,6 @@ test("a report counts as passed only when nothing is left open", () => {
   assert.equal(problems({ ...report, parserDrift: { ...report.parserDrift, versionsDiffer: 1 } }).length, 1);
   assert.equal(problems({ ...report, parserDrift: { ...report.parserDrift, versionsDiffer: 1, acknowledged: true } }).length, 0);
   assert.equal(problems({ ...report, counts: { ...report.counts, samples: { ...report.counts.samples, missing: ["x"] } } }).length, 1);
-  assert.equal(problems({ ...report, engine: { ...report.engine, oracle: [{ account: "A", ok: false, differences: ["m"] }] } }).length, 1);
   assert.equal(problems({ ...report, undoDelta: { ...report.undoDelta, unexplained: 2 } }).length, 1);
   const withSamples = (changes) => ({ ...report, counts: { ...report.counts, samples: { ...report.counts.samples, ...changes } } });
   assert.equal(problems(withSamples({ differences: ["x: note"] })).length, 1, "a sample field that differs blocks");
@@ -168,7 +167,7 @@ test("a report counts as passed only when nothing is left open", () => {
   assert.equal(problems({ ...report, counts: { ...report.counts, settings: { ...report.counts.settings, skipped: ["pref theme"] } } }).length, 1);
   assert.equal(problems({ ...report, counts: { ...report.counts, settings: { ...report.counts.settings, conflicts: ["target A 2026-04"] } } }).length, 0, "kept cloud values are listed, not blocking");
   assert.equal(problems({ ...report, engine: { ...report.engine, skipped: ["A: nén"] } }).length, 1);
-  assert.equal(problems({ ...report, source: "cloud", engine: { ...report.engine, skipped: ["A: không có bộ tính cũ"] } }).length, 0, "a backup restore has no oracle");
+  assert.equal(problems({ ...report, source: "cloud", engine: { ...report.engine, skipped: ["A: nén"] } }).length, 0, "a backup restore lists what it could not compare without blocking");
   assert.equal(problems({ ...report, engine: { ...report.engine, undone: ["f.xlsx"] } }).length, 0, "an import the user undid in the cloud is information");
   assert.equal(problems({ ...report, engine: { ...report.engine, tombstoned: ["f.xlsx"] } }).length, 1, "an import the old app undid but the cloud still holds blocks");
 });

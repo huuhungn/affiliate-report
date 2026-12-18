@@ -9,7 +9,6 @@ from pathlib import Path
 import httpx
 
 
-ACCOUNT = "ANDROIDSMOKE"
 ROUTES = (
     "/",
     "/analytics/",
@@ -47,69 +46,49 @@ def _assert_routes(client: httpx.Client) -> None:
 
 
 def _snapshot(client: httpx.Client) -> dict:
-    """Counts the seed leaves behind, compared after a restart or an upgrade."""
-    meta = client.get("/api/v1/meta").json()
-    history = client.get("/api/v1/imports", params={"account": ACCOUNT, "limit": 10}).json()
-    orders = client.get("/api/v1/orders", params={"account": ACCOUNT}).json()
-    samples = client.get("/api/v1/samples", params={"account": ACCOUNT}).json()
+    """What the runtime reports about itself, compared after a restart or an upgrade.
+
+    The request carries the local token the app stored under files/ when it first started. A wiped or replaced
+    app data folder means a new token and a 401 here, so a pass also proves the folder survived.
+    """
+    response = client.get("/api/v1/meta")
+    response.raise_for_status()
+    meta = response.json()
+    if "accounts" in meta:
+        raise RuntimeError(f"Android runtime still serves business data: {sorted(meta)!r}")
     return {
-        "account": ACCOUNT in meta.get("accounts", []),
-        "imports": sorted(item["id"] for item in history.get("items", [])),
-        "orders": orders.get("total", 0),
-        "samples": samples.get("count", 0),
+        "runtime_platform": meta.get("runtime_platform"),
+        "app_version": meta.get("app_version"),
+        "legacy_unmigrated": meta.get("capabilities", {}).get("legacy_unmigrated"),
     }
 
-
-def _seed(client: httpx.Client, fixture: Path, state: Path) -> dict:
+def _seed(client: httpx.Client, state: Path) -> dict:
     health = _wait(client)
     if health.get("app_version") != "3.1.0":
         raise RuntimeError(f"Unexpected Android runtime version: {health!r}")
     _assert_routes(client)
-    account = client.post(
-        "/api/v1/accounts",
-        json={"code": ACCOUNT, "display_name": "Android Smoke", "display_order": 10},
-    )
-    if account.status_code not in {201, 409}:
-        raise RuntimeError(f"Could not seed Android account: {account.status_code} {account.text}")
-    with fixture.open("rb") as stream:
-        imported = client.post(
-            "/api/v1/imports",
-            data={"account": ACCOUNT},
-            files={"file": (fixture.name, stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-            timeout=120,
-        )
-    imported.raise_for_status()
-    result = imported.json()
-    if result.get("inserted", 0) + result.get("updated", 0) + result.get("unchanged", 0) < 1:
-        raise RuntimeError(f"Real Excel fixture produced no accepted rows: {result!r}")
-    sample = client.post(
-        "/api/v1/samples",
-        json={"account": ACCOUNT, "product_names": ["Android smoke sample"], "deadline_at": "2030-01-01T00:00:00+07:00"},
-    )
-    sample.raise_for_status()
     snapshot = _snapshot(client)
-    if not snapshot["account"] or not snapshot["imports"] or snapshot["orders"] < 1 or snapshot["samples"] < 1:
-        raise RuntimeError(f"Seed left no data to compare: {snapshot!r}")
+    # A fresh install has no data from before the cloud, so it has nothing to move with v3.1.0.
+    if snapshot != {"runtime_platform": "android", "app_version": health["app_version"], "legacy_unmigrated": False}:
+        raise RuntimeError(f"Unexpected Android runtime meta: {snapshot!r}")
     state.write_text(json.dumps(snapshot), encoding="utf-8")
-    return {"health": health, "import": result, "snapshot": snapshot}
-
+    return {"health": health, "snapshot": snapshot}
 
 def _verify_persistence(client: httpx.Client, state: Path, expected_version: str) -> dict:
     health = _wait(client)
     if health.get("app_version") != expected_version:
         raise RuntimeError(f"Android runtime did not upgrade to {expected_version}: {health!r}")
-    seeded = json.loads(state.read_text(encoding="utf-8"))
+    _assert_routes(client)
+    seeded = {**json.loads(state.read_text(encoding="utf-8")), "app_version": expected_version}
     snapshot = _snapshot(client)
     if snapshot != seeded:
-        raise RuntimeError(f"Android restart or upgrade changed the seeded data: {seeded!r} -> {snapshot!r}")
+        raise RuntimeError(f"Android restart or upgrade changed the runtime state: {seeded!r} -> {snapshot!r}")
     return {"health": health, "snapshot": snapshot}
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("seed", "persist"), required=True)
     parser.add_argument("--base-url", default="http://127.0.0.1:9876")
-    parser.add_argument("--fixture", type=Path, default=Path("tests/fixtures/affiliate_orders_e2e-sample.xlsx"))
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.1.0")
     parser.add_argument("--android-token", default=os.getenv("ANDROID_LOCAL_TOKEN", ""))
@@ -123,7 +102,7 @@ def main() -> None:
         timeout=30,
     ) as client:
         if args.phase == "seed":
-            result = _seed(client, args.fixture, args.state)
+            result = _seed(client, args.state)
         else:
             result = _verify_persistence(client, args.state, args.expected_version)
     print(json.dumps({"phase": args.phase, **result}, sort_keys=True))
