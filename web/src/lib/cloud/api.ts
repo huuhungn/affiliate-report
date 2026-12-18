@@ -18,7 +18,7 @@ import type {
   UploadResponse,
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import { inspectColumns, type ColumnAlias } from "../engine/parser.ts";
+import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
 import { analytics, orderHours } from "../engine/analytics.ts";
 import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
@@ -332,23 +332,20 @@ export async function loadOrderVersions(businessKey: string): Promise<ListRespon
   return { items, count: items.length };
 }
 
-/** What a file needs before it can import: the matches remembered for this user are already applied to the plan. */
-export async function inspectExportColumns(file: File) {
-  const s = await session();
-  return inspectColumns(new Uint8Array(await file.arrayBuffer()), aliasMap(await commands.loadColumnAliases(s.store)));
-}
-
-export const saveColumnAliases = async (aliases: readonly ColumnAlias[]) => commands.saveColumnAliases((await session()).store, aliases);
 export const forgetColumnAlias = async (header: string) => commands.forgetColumnAlias((await session()).store, header);
 
-/** `confirmed` are the matches the user just made; they go on top of the remembered ones. */
-export async function uploadExport(account: string, file: File, confirmed: readonly ColumnAlias[] = []): Promise<UploadResponse> {
+/** `chooseColumns` is asked when a renamed file lacks required columns (after the duplicate check); null cancels the import. */
+export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>): Promise<UploadResponse> {
   const s = await session();
-  const columnAliases = aliasMap([...(await commands.loadColumnAliases(s.store)), ...confirmed]);
-  const outcome = await importFile(s.store, { account, filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), device: s.device, columnAliases });
+  const columnAliases = aliasMap(await commands.loadColumnAliases(s.store));
+  const outcome = await importFile(s.store, { account, filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), device: s.device, columnAliases, chooseColumns });
   const rank = (await s.store.loaded()).rankOf.get(outcome.batchId);
   void maintainAfterImport(s.store, account, s.device);
+  // Only after the import landed, and never for a duplicate: its matches were not read here.
+  const saved = outcome.rememberable.length ? await commands.saveColumnAliases(s.store, outcome.rememberable).then(() => true, () => false) : false;
+  const remembered = new Set(outcome.rememberable.map((item) => item.header));
   return {
+    column_matches: outcome.columnMatches.map(({ header, field, confirmed }) => ({ header, field, status: !confirmed ? "remembered" : saved && remembered.has(header) ? "saved" : "unsaved" })),
     batch_id: rank ?? null,
     duplicate: outcome.duplicate,
     inserted: outcome.stats.inserted,

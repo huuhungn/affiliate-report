@@ -14,6 +14,9 @@ export const targetPath = (account: string, month: string): Path => ["targets", 
 /** `meta/settings`: `prefs.<name>` */
 export const prefPath = (name: string): Path => ["prefs", name];
 
+/** `meta/settings`: `prefs.column_aliases.<key>` (a key is a hash of the exact header text) */
+export const columnAliasPath = (key: string): Path => ["prefs", "column_aliases", key];
+
 /** `meta/settings`: `views.<id>` */
 export const viewPath = (id: string): Path => ["views", id];
 

@@ -33,6 +33,8 @@ export interface Entry {
   state: EntryState;
   undoneAt: { toMillis(): number } | null;
   uploadedBy: { deviceId: string; label: string };
+  /** Fingerprint of the extra column matches the batch was read with; absent when none were needed. */
+  columnsSha?: string;
 }
 
 export interface ShardDoc {

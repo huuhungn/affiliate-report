@@ -4,8 +4,8 @@ import { Timestamp, deleteField, getDocFromServer, serverTimestamp, waitForPendi
 import type { ColumnAlias } from "../engine/parser.ts";
 import type { AccountDeleteResponse, AccountDeletePreview, AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import { mergeAliases, storedAliases, withoutAlias } from "./column-aliases.ts";
-import { accountPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
+import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
+import { accountPath, columnAliasPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
 import { DELETED, judge, settingsMatch, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
@@ -221,17 +221,18 @@ export const loadPreferences = async (store: CloudStore) => preferences(await st
 
 export const loadColumnAliases = async (store: CloudStore) => storedAliases(await store.settings());
 
-/** Remembers the matches the user confirmed; a header matched again replaces its earlier entry. */
-export async function saveColumnAliases(store: CloudStore, added: readonly ColumnAlias[]): Promise<ColumnAlias[]> {
-  const merged = mergeAliases(await loadColumnAliases(store), added);
-  await editSettings(store, [[prefPath("column_aliases"), merged]]);
-  return merged;
+/** Remembers the matches the user confirmed, one field path each; a header matched again replaces its entry. */
+export async function saveColumnAliases(store: CloudStore, added: readonly ColumnAlias[]): Promise<void> {
+  if (!added.length) return;
+  const overflow = overflowHeaders(await loadColumnAliases(store), added);
+  await editSettings(store, aliasWrites(added, Date.now()));
+  for (const header of overflow) await forgetColumnAlias(store, header);
 }
 
-export async function forgetColumnAlias(store: CloudStore, header: string): Promise<ColumnAlias[]> {
-  const kept = withoutAlias(await loadColumnAliases(store), header);
-  await editSettings(store, [[prefPath("column_aliases"), kept]]);
-  return kept;
+/** Removes one match with its own `deleteField`, so a replayed save of another match cannot bring it back. */
+export async function forgetColumnAlias(store: CloudStore, header: string): Promise<void> {
+  const path = columnAliasPath(aliasKey(header));
+  await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
 }
 
 export async function loadViews(store: CloudStore, route: SavedViewRoute) {

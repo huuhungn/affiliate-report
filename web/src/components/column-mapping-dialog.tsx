@@ -24,7 +24,7 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
   const suggestions = useMemo(() => suggestColumns(plan), [plan]);
   const [choice, setChoice] = useState<MappingChoice>(() => Object.fromEntries(Object.entries(suggestions).filter(([, item]) => item.preselect).map(([name, item]) => [name, item.column])));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const samples = useMemo(() => new Map(plan.unmatched.map((item) => [item.header, item.samples])), [plan]);
+  const columns = useMemo(() => new Map(plan.unmatched.map((item) => [item.header, item])), [plan]);
   const required = plan.missing.filter((item) => item.required);
   const optional = plan.missing.filter((item) => !item.required);
 
@@ -45,10 +45,11 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
     onConfirm(aliasesFromChoice(plan, choice));
   }
 
-  function fieldRow({ field, required: isRequired, money }: ColumnPlan["missing"][number]) {
+  function fieldRow({ field, required: isRequired, money, descriptive }: ColumnPlan["missing"][number]) {
     const chosen = choice[field] ?? "";
     const hint = suggestions[field];
-    const values = chosen ? samples.get(chosen) ?? [] : [];
+    const picked = columns.get(chosen);
+    const values = picked?.samples ?? [];
     return (
       <Field key={field} label={field} optional={!isRequired} error={errors[field]}>
         {({ id, describedBy, invalid }) => {
@@ -68,10 +69,13 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
               </NativeSelect>
               <small id={previewId} className={styles.preview} aria-live="polite">
                 {chosen
-                  ? values.length ? <>3 giá trị đầu: <span className={styles.values}>{values.map(clip).join(" · ")}</span></> : "Cột này chưa có giá trị nào."
-                  : money
-                    ? `Cột tiền: bạn phải tự chọn.${hint ? ` Gợi ý, chưa chọn: «${hint.column}».` : ""}`
-                    : "Chưa chọn cột."}
+                  ? <>
+                    {values.length ? <>3 giá trị đầu: <span className={styles.values}>{values.map(clip).join(" · ")}</span></> : "Cột này chưa có giá trị nào."}
+                    {picked && !picked.stable ? " Cột này không có tên cố định, chỉ dùng cho tệp này và không được nhớ." : ""}
+                  </>
+                  : descriptive
+                    ? "Chưa chọn cột."
+                    : `${money ? "Cột tiền" : "Trường định danh hoặc phân loại"}: bạn phải tự chọn.${hint ? ` Gợi ý, chưa chọn: «${hint.column}».` : ""}`}
               </small>
             </>
           );
@@ -85,7 +89,7 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
       open
       onOpenChange={(open) => { if (!open) onCancel(); }}
       title="Ghép cột của tệp"
-      description={`TikTok có thể đã đổi tên cột trong ${fileName}. Chọn cột tương ứng cho từng trường còn thiếu rồi kiểm tra giá trị mẫu. Cột tiền luôn do bạn tự chọn.`}
+      description={`TikTok có thể đã đổi tên cột trong ${fileName}. Chọn cột tương ứng cho từng trường còn thiếu rồi kiểm tra giá trị mẫu. Chỉ tên sản phẩm và tên cửa hàng được chọn sẵn; mọi trường khác, nhất là cột tiền, do bạn tự chọn.`}
       footer={<>
         <Button onClick={onCancel}>Huỷ, chưa nhập tệp này</Button>
         <Button tone="primary" type="submit" form={formId}>Dùng cách ghép này và nhập</Button>

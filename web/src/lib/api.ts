@@ -1,6 +1,6 @@
 import { androidRuntime, type AndroidRuntime } from "./android-native.ts";
 import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
-import type { ColumnAlias } from "./engine/parser.ts";
+import type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -139,6 +139,8 @@ export type UploadResponse = {
   rejected: number;
   rejected_rows?: RejectedRow[];
   warnings?: ImportWarning[];
+  /** Extra column matches the file was read with: a remembered one, one the user just saved, or one used but not saved. */
+  column_matches?: { header: string; field: string; status: "remembered" | "saved" | "unsaved" }[];
 };
 
 export type ImportWarning = {
@@ -937,18 +939,10 @@ export async function loadUpdateProgress(signal?: AbortSignal) {
 
 export type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 
-export async function inspectExportColumns(file: File) {
-  return viaCloud((cloud) => cloud.inspectExportColumns(file));
-}
-
-export async function saveColumnAliases(aliases: readonly ColumnAlias[]) {
-  return viaCloud((cloud) => cloud.saveColumnAliases(aliases));
-}
-
 export async function forgetColumnAlias(header: string) {
   return viaCloud((cloud) => cloud.forgetColumnAlias(header));
 }
 
-export async function uploadExport(account: string, file: File, confirmed: readonly ColumnAlias[] = []) {
-  return viaCloud((cloud) => cloud.uploadExport(account, file, confirmed));
+export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>) {
+  return viaCloud((cloud) => cloud.uploadExport(account, file, chooseColumns));
 }

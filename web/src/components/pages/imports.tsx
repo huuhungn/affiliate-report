@@ -4,14 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
-import { ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, forgetColumnAlias, inspectExportColumns, loadAnalytics, loadImportHistory, previewUndoImport, saveColumnAliases, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
+import { ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { LoadedImportChanges } from "@/components/import-change-summary";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { ColumnMappingDialog } from "@/components/column-mapping-dialog";
 import { Button } from "@/components/ui-system";
-import { needsMapping } from "@/lib/column-mapping";
 import { invalidateApiCache, useApi } from "@/lib/use-api";
 import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays } from "@/lib/format";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -26,8 +25,8 @@ type FileResult = {
   rejectedTotal: number;
   rejectedRows: RejectedRow[];
   warnings: ImportWarning[];
-  // Column matches this file was read with; `saved` is true for one the user confirmed just now.
-  columnMatches?: (ColumnAlias & { saved: boolean })[];
+  // Extra column matches this file was read with, and whether each is remembered, was saved now, or could not be saved.
+  columnMatches?: NonNullable<UploadResponse["column_matches"]>;
   // Set only for a new batch: a duplicate maps to an older import whose changes are not this upload's.
   batchId?: number;
 };
@@ -46,6 +45,12 @@ function readGuidePref(): "closed" | null {
     return null;
   }
 }
+
+const MATCH_LABELS = {
+  remembered: "Đã dùng cách ghép cột đã lưu",
+  saved: "Đã lưu cách ghép cột cho các tệp sau",
+  unsaved: "Đã dùng cách ghép cột cho tệp này, chưa lưu cho lần sau",
+};
 
 const OUTCOME_LABELS: Record<FileOutcome, string> = {
   imported: "Đã nhập",
@@ -181,10 +186,22 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     }
   }
 
-  // Resolves with the matches the user confirmed, or null when they cancel.
+  // Resolves with the matches the user confirmed, or null when they cancel. Leaving the page cancels too, so the queue never waits for a dialog nobody can see.
+  const pendingMatches = useRef<((aliases: ColumnAlias[] | null) => void) | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pendingMatches.current?.(null);
+    };
+  }, []);
   const askColumnMatches = (fileName: string, plan: ColumnPlan) =>
     new Promise<ColumnAlias[] | null>((resolve) => {
-      setMapping({ fileName, plan, settle: (aliases) => { setMapping(null); resolve(aliases); } });
+      if (!mounted.current) return resolve(null);
+      const settle = (aliases: ColumnAlias[] | null) => { pendingMatches.current = null; setMapping(null); resolve(aliases); };
+      pendingMatches.current = settle;
+      setMapping({ fileName, plan, settle });
     });
 
   async function forgetMatch(header: string) {
@@ -221,22 +238,22 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
         continue;
       }
       try {
-        // A renamed column is matched by the user before anything is read for import; a failed look is left to the import, which reports the cause.
-        const plan = await inspectExportColumns(file).catch(() => null);
-        let confirmed: ColumnAlias[] = [];
-        if (plan && needsMapping(plan)) {
+        // The import asks for the matches itself, after its duplicate check; a cancel there is a skip, not a failure.
+        let cancelled = false;
+        const result = await uploadExport(selectedAccount, file, async (plan) => {
           const chosen = await askColumnMatches(file.name, plan);
-          if (!chosen) {
-            collected.push({ file: file.name, outcome: "skipped", detail: "Đã huỷ ghép cột nên tệp này chưa được nhập.", rejectedTotal: 0, rejectedRows: [], warnings: [] });
-            setProcessedFiles(index + 1);
-            setResults([...collected]);
-            continue;
-          }
-          confirmed = chosen;
+          cancelled = chosen === null;
+          return chosen;
+        }).catch((reason) => {
+          if (!cancelled) throw reason;
+          return null;
+        });
+        if (!result) {
+          collected.push({ file: file.name, outcome: "skipped", detail: "Đã huỷ ghép cột nên tệp này chưa được nhập.", rejectedTotal: 0, rejectedRows: [], warnings: [] });
+          setProcessedFiles(index + 1);
+          setResults([...collected]);
+          continue;
         }
-        const result = await uploadExport(selectedAccount, file, confirmed);
-        // A duplicate was read before, maybe on another device: its matches are not verified here, so they are not remembered.
-        const saved = confirmed.length && !result.duplicate ? await saveColumnAliases(confirmed).then(() => true, () => false) : false;
         const imported = result.inserted + result.updated + result.unchanged;
         if (!result.duplicate) {
           newFiles += 1;
@@ -248,11 +265,11 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           outcome: result.duplicate ? "duplicate" : "imported",
           detail: result.duplicate
             ? "File này đã được nhập trước đó, dữ liệu không bị nhân đôi"
-            : `${integer.format(result.inserted)} dòng mới · ${integer.format(result.updated)} cập nhật · ${integer.format(result.unchanged)} trùng · tổng ${integer.format(imported)} dòng${confirmed.length && !saved && !result.duplicate ? ". Không lưu được cách ghép cột cho lần sau" : ""}`,
+            : `${integer.format(result.inserted)} dòng mới · ${integer.format(result.updated)} cập nhật · ${integer.format(result.unchanged)} trùng · tổng ${integer.format(imported)} dòng`,
           rejectedTotal: result.rejected,
           rejectedRows: visibleRejectedRows(result.rejected_rows ?? []),
           warnings: result.warnings ?? [],
-          columnMatches: [...(plan?.applied ?? []).map((match) => ({ ...match, saved: false })), ...(saved ? confirmed.map((match) => ({ ...match, saved: true })) : [])],
+          columnMatches: result.column_matches ?? [],
           batchId: !result.duplicate && typeof result.batch_id === "number" ? result.batch_id : undefined,
         });
       } catch (reason) {
@@ -446,8 +463,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                         <ul className={styles.columnMatches} aria-label="Cách ghép cột đã lưu">
                           {result.columnMatches.map((match) => (
                             <li key={match.header}>
-                              <span>{match.saved ? "Đã lưu cách ghép cho các tệp sau" : "Đã dùng cách ghép đã lưu"}: «{match.header}» → «{match.field}».</span>
-                              <Button size="sm" tone="quiet" onClick={() => void forgetMatch(match.header)} disabled={busy}>Quên cách ghép này</Button>
+                              <span>{MATCH_LABELS[match.status]}: «{match.header}» → «{match.field}».</span>
+                              {match.status !== "unsaved" ? <Button size="sm" tone="quiet" onClick={() => void forgetMatch(match.header)} disabled={busy}>Quên cách ghép này</Button> : null}
                             </li>
                           ))}
                         </ul>
