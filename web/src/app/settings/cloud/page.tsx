@@ -4,16 +4,18 @@
 // every check passed; only then this machine switches to the cloud and the old database stops accepting writes.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Progress } from "@/components/ui-system";
+import { ConfirmDialog } from "@/components/ui";
+import { Alert, Button, Field, Progress, TextInput } from "@/components/ui-system";
 import { ApiError, legacyApi } from "@/lib/api";
 import { driftIsZero, findCuts, parsePayload, peerReasons, type MigrationReport, type Payload } from "@/lib/cloud/migrate-model";
 import { setDataMode } from "@/lib/data-source";
+
 import styles from "./page.module.css";
 
 // Firebase loads on demand: this screen is the only place of the legacy mode that starts the SDK.
-const sdk = () => Promise.all([import("@/lib/cloud/app"), import("@/lib/cloud/auth"), import("@/lib/cloud/api"), import("@/lib/cloud/store"), import("@/lib/cloud/migrate")]);
+const sdk = () => Promise.all([import("@/lib/cloud/app"), import("@/lib/cloud/auth"), import("@/lib/cloud/api"), import("@/lib/cloud/store"), import("@/lib/cloud/migrate"), import("@/lib/cloud/erase")]);
 
-type Started = { store: import("@/lib/cloud/store").CloudStore; device: import("@/lib/cloud/importer").Device };
+type Started = { cloud: import("@/lib/cloud/app").Cloud; store: import("@/lib/cloud/store").CloudStore; device: import("@/lib/cloud/importer").Device };
 type View =
   | { kind: "loading"; text: string }
   | { kind: "none" }
@@ -54,7 +56,7 @@ export default function CloudMigrationPage() {
     if ((await auth.checkAccess(cloud, state.user.uid)) !== "ok") throw new Error(DENIED_MESSAGE);
     const store = new CloudStore(cloud.db, state.user.uid);
     store.signedIn = () => cloud.auth.currentUser?.uid === state.user.uid;
-    started.current = { store, device: api.deviceIdentity() };
+    started.current = { cloud, store, device: api.deviceIdentity() };
     return started.current;
   };
 
@@ -120,6 +122,7 @@ export default function CloudMigrationPage() {
             <Alert tone="info" title="Máy này không có dữ liệu cũ cần chuyển." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Dùng đám mây</Button></div>
             <BackupPanel connect={connect} />
+            <ErasePanel connect={connect} />
           </>
         ) : null}
 
@@ -128,6 +131,7 @@ export default function CloudMigrationPage() {
             <Alert tone="success" title="Dữ liệu trên máy này đã được chuyển lên đám mây." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Mở ứng dụng</Button></div>
             <BackupPanel connect={connect} />
+            <ErasePanel connect={connect} />
           </>
         ) : null}
 
@@ -367,6 +371,102 @@ function BackupPanel({ connect }: { connect: () => Promise<Started | null> }) {
         </Alert>
       ) : null}
       {state.done ? <Alert tone={state.done.tone} title={state.done.title}>{state.done.text?.map((item) => <p key={item}>{item}</p>)}</Alert> : null}
+    </section>
+  );
+}
+
+/** Typed by the user before anything is deleted. */
+const ERASE_PHRASE = "XOA DU LIEU DAM MAY";
+
+const ERASE_STEPS: Record<import("@/lib/cloud/erase").EraseStep, string> = {
+  chunks: "Đang xoá dữ liệu đơn hàng…",
+  samples: "Đang xoá hàng mẫu…",
+  manifest: "Đang xoá lịch sử nhập…",
+  devices: "Đang xoá danh sách thiết bị…",
+  settings: "Đang xoá tài khoản bán hàng, mục tiêu và cài đặt…",
+  account: "Đang xoá tài khoản đăng nhập…",
+};
+
+/** Deletes every cloud document of this user and the sign-in account; the run can be repeated if it stops half way. */
+function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState("");
+  const [problem, setProblem] = useState("");
+  const [reauth, setReauth] = useState<("password" | "google")[] | null>(null);
+  const [password, setPassword] = useState("");
+
+  async function erase(answer?: { password: string | null }) {
+    setBusy(true);
+    setProblem("");
+    try {
+      const session = await connect();
+      if (!session) return;
+      const [, auth, , , , erase] = await sdk();
+      const user = session.cloud.auth.currentUser;
+      if (answer && user) await erase.reauthenticate(user, answer.password);
+      const result = await erase.eraseAccount(session.cloud, session.store, (current) => setStep(ERASE_STEPS[current]));
+      if (result.status === "needs-recent-login") {
+        setAsking(false);
+        setReauth(result.methods.length ? result.methods : ["password"]);
+        setStep("");
+        return;
+      }
+      await auth.signOutCloud(session.cloud, session.store, { force: true }).catch(() => undefined);
+      setDataMode("legacy");
+      window.location.replace("/login/");
+    } catch (reason) {
+      const [, auth] = await sdk();
+      const code = (reason as { code?: string })?.code;
+      setProblem(code?.startsWith("auth/") ? auth.authMessage(reason) : message(reason));
+      setStep("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby="erase-title">
+      <h2 id="erase-title">Xoá dữ liệu đám mây</h2>
+      <p>Xoá vĩnh viễn mọi lần nhập, hàng mẫu, mục tiêu, cài đặt của tài khoản này trên đám mây, rồi xoá luôn tài khoản đăng nhập. Không hoàn tác được; hãy tải bản sao lưu ở trên trước.</p>
+      <div className={styles.actions}>
+        <Button tone="danger" disabled={busy} onClick={() => setAsking(true)}>Xoá dữ liệu và tài khoản</Button>
+      </div>
+      {step ? <p role="status">{step}</p> : null}
+      {problem ? (
+        <Alert tone="danger" title="Chưa xoá xong">
+          <p>{problem}</p>
+          <p>Phần đã xoá không quay lại được. Bấm xoá lần nữa để xoá nốt phần còn lại.</p>
+        </Alert>
+      ) : null}
+      {reauth ? (
+        <Alert tone="warning" title="Cần đăng nhập lại để xoá tài khoản">
+          <p>Dữ liệu đã được xoá. Để xoá tài khoản đăng nhập, Firebase cần bạn xác nhận lại danh tính.</p>
+          {reauth.includes("password") ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void erase({ password });
+              }}
+            >
+              <Field label="Mật khẩu">{(field) => <TextInput {...field} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}</Field>
+              <Button type="submit" tone="danger" loading={busy}>Xác nhận và xoá tài khoản</Button>
+            </form>
+          ) : null}
+          {reauth.includes("google") ? <Button tone="danger" loading={busy} onClick={() => void erase({ password: null })}>Xác nhận bằng Google và xoá tài khoản</Button> : null}
+        </Alert>
+      ) : null}
+      <ConfirmDialog
+        open={asking}
+        title="Xoá vĩnh viễn dữ liệu đám mây và tài khoản?"
+        confirmLabel="Xoá vĩnh viễn"
+        confirmation={ERASE_PHRASE}
+        busy={busy}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => void erase()}
+      >
+        <p>Mọi thiết bị đang đăng nhập tài khoản này sẽ mất dữ liệu đám mây. Dữ liệu cũ còn trên máy (nếu có) không bị đụng tới.</p>
+      </ConfirmDialog>
     </section>
   );
 }

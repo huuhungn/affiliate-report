@@ -96,7 +96,11 @@ async function observeUpdaterTransition(timeoutMs = 300_000) {
 }
 
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+// The updater page of the local server; from v3.0 the app opens in the cloud mode unless legacy was chosen.
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  storageState: { cookies: [], origins: [{ origin: new URL(baseUrl).origin, localStorage: [{ name: "ar.dataSource", value: "legacy" }] }] },
+});
 const page = await context.newPage();
 let step = "open-update-page";
 

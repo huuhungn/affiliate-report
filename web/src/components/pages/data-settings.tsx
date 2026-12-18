@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BackupItem, CapabilityState, loadBackups, resetData, restoreBackup } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui";
@@ -40,14 +41,18 @@ export function DataSettingsPage({ capability, backend }: { capability: Capabili
       <section className={`${styles.surface} section ${styles.section} panel wide ${styles.wide} capability-gate ${styles.capabilityGate}`} role="status">
         <div className={`capability-gate-icon ${styles.capabilityGateIcon}`}><ServerCog size={22} aria-hidden="true" /></div>
         <div className={`capability-gate-copy ${styles.capabilityGateCopy}`}>
-          <p className={`section-label ${styles.sectionLabel}`}>Cơ sở dữ liệu dùng chung</p>
-          <h2>Sao lưu và xóa dữ liệu được quản lý ngoài ứng dụng</h2>
+          <p className={`section-label ${styles.sectionLabel}`}>{backend === "firestore" ? "Dữ liệu đám mây" : "Cơ sở dữ liệu dùng chung"}</p>
+          <h2>{backend === "firestore" ? "Sao lưu và xoá dữ liệu đám mây ở trang riêng" : "Sao lưu và xóa dữ liệu được quản lý ngoài ứng dụng"}</h2>
           <p>{capability.reason}</p>
           <dl className={`capability-facts ${styles.capabilityFacts}`}>
             <div><dt><Database size={16} aria-hidden="true" />Nơi lưu dữ liệu</dt><dd>{backendLabel(backend)}</dd></div>
             <div><dt><ShieldCheck size={16} aria-hidden="true" />Bảo vệ dữ liệu</dt><dd>Không gửi lệnh xóa hoặc khôi phục cục bộ</dd></div>
           </dl>
-          <p className={`hint ${styles.hint}`}>Việc sao lưu, khôi phục hoặc xóa dữ liệu lúc này do người quản trị hệ thống của cửa hàng phụ trách. Vui lòng liên hệ người đó nếu bạn cần thao tác này.</p>
+          {backend === "firestore" ? (
+            <p className={`hint ${styles.hint}`}>Sao lưu, khôi phục và xoá dữ liệu đám mây nằm ở trang <Link href="/settings/cloud/">Chuyển lên đám mây</Link>.</p>
+          ) : (
+            <p className={`hint ${styles.hint}`}>Việc sao lưu, khôi phục hoặc xóa dữ liệu lúc này do người quản trị hệ thống của cửa hàng phụ trách. Vui lòng liên hệ người đó nếu bạn cần thao tác này.</p>
+          )}
         </div>
       </section>
     );

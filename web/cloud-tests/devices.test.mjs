@@ -15,6 +15,7 @@ test("device heartbeat persists through rules and skips a same-day reopen", asyn
     const first = (await getDocFromServer(c.store.refs.device(device.deviceId))).data();
     assert.equal(first.label, device.label);
     assert.equal(first.platform, "web");
+    assert.equal(first.appVersion, "dev");
     assert.ok(first.lastSeenAt.toMillis() > 0);
     await recordDevice(c.store, { ...device, label: "Skipped" }, "android", now + 1);
     assert.equal((await getDocFromServer(c.store.refs.device(device.deviceId))).data().label, device.label);

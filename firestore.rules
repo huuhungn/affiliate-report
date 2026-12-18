@@ -74,9 +74,11 @@ service cloud.firestore {
           && optMap(data(), 'views', 200);
       }
 
-      // Migration report of one device: meta/migration_{deviceId}.
+      // Migration report of one device: meta/migration_{deviceId}. Listing meta (the owner's index,
+      // settings and reports) is what lets "delete my data" find every report.
       match /meta/{reportId} {
-        allow read, delete: if owner(uid) && reportId.matches('migration_[A-Za-z0-9_-]{1,64}');
+        allow list: if owner(uid);
+        allow get, delete: if owner(uid) && reportId.matches('migration_[A-Za-z0-9_-]{1,64}');
         allow create, update: if owner(uid)
           && reportId.matches('migration_[A-Za-z0-9_-]{1,64}')
           && data().keys().hasOnly(['schema', 'counts', 'totals', 'drift', 'verifiedAt'])
@@ -120,11 +122,13 @@ service cloud.firestore {
         allow update: if owner(uid) && data() == resource.data;
       }
 
-      // Last writer wins on clientUpdatedAt; status 'deleted' is a terminal tombstone, so no hard
-      // delete either (a missing doc could be recreated as 'todo'). sampleId is the legacy sync_id,
+      // Last writer wins on clientUpdatedAt; status 'deleted' is a terminal tombstone. Only a tombstone
+      // may be removed, and only "delete my data" does it (web/src/lib/cloud/erase.ts): a live sample
+      // must become a tombstone first, so no edit path ever loses one. sampleId is the legacy sync_id,
       // str(uuid4()) in affiliate_report/samples.py.
       match /samples/{sampleId} {
         allow read: if owner(uid);
+        allow delete: if owner(uid) && resource.data.status == 'deleted';
         allow create: if owner(uid) && validSampleId(sampleId) && validSample();
         allow update: if owner(uid)
           && validSampleId(sampleId)

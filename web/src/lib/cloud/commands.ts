@@ -39,7 +39,7 @@ import {
 } from "./settings-model.ts";
 import { SCHEMA } from "./entries.ts";
 import { newAttemptId, newSampleId } from "./ids.ts";
-import type { CloudStore } from "./store.ts";
+import { quotaResetText, type CloudStore } from "./store.ts";
 import { createBatch, setMergedFields, updateFields, type Segments } from "./write.ts";
 
 /** How long an online write may take to be acknowledged before the call returns and the SDK keeps retrying it. */
@@ -51,7 +51,7 @@ const online = () => typeof navigator === "undefined" || navigator.onLine !== fa
 function mapWriteError(error: unknown): CloudError {
   const code = (error as { code?: string })?.code;
   if (code === "permission-denied") return new CloudError("Máy chủ từ chối thay đổi này. Có thể dữ liệu đã được sửa muộn hơn ở thiết bị khác hoặc email chưa được cấp quyền.", 403);
-  if (code === "resource-exhausted") return new CloudError("Đã dùng hết hạn mức ghi miễn phí trong ngày. Hạn mức làm mới lúc 15:00 giờ Việt Nam.", 429);
+  if (code === "resource-exhausted") return new CloudError(`Đã dùng hết hạn mức ghi miễn phí trong ngày. Hạn mức làm mới lúc ${quotaResetText(Date.now())} giờ Việt Nam.`, 429);
   if (code === "unavailable" || code === "deadline-exceeded") return new CloudError("Không kết nối được tới máy chủ. Thay đổi được giữ lại và sẽ gửi khi có mạng.", 503);
   return error instanceof CloudError ? error : new CloudError((error as Error)?.message || "Không lưu được thay đổi.", 500);
 }

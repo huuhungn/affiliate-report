@@ -33,6 +33,7 @@ import { CloudStore } from "./store.ts";
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
+import { removeNotice } from "./notices.ts";
 
 export { CloudError };
 
@@ -57,7 +58,19 @@ export function deviceIdentity(): Device {
 
 /** The signed-in user's store, started once per page load; 401 when nobody is signed in or the email is not verified. */
 export function session(): Promise<Session> {
-  current ??= (async () => {
+  // After the daily quota reset, a store that hit it starts over: its listeners stopped on the quota error.
+  if (current) {
+    const started = current;
+    return started.then((s) => {
+      if (!s.store.quotaLifted()) return s;
+      if (current === started) {
+        removeNotice("quota");
+        resetSession();
+      }
+      return session();
+    });
+  }
+  current = (async () => {
     await retryCacheClear();
     const cloud = openCloud();
     const state = await currentUser(cloud);

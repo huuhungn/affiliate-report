@@ -89,6 +89,6 @@ Before tagging, sign in with Google on the signed `arm64Release` APK and the rel
 
 Spark limits are per project and shared by every user (50k reads, 20k writes, 20k deletes per day). When they run out, the app keeps showing cached data and displays a banner; new loads, imports and undo wait.
 
-- Quotas reset at **midnight Pacific time, which is 15:00 Vietnam time**.
+- Quotas reset at **midnight Pacific time: 15:00 Vietnam time in winter, 14:00 while the US is on daylight saving time**. The banner shows the computed time.
 - Check the Usage tab in the console to see which limit was hit.
 - Do not enable billing to get past it; the project is designed for zero spend.

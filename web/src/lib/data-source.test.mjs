@@ -13,18 +13,20 @@ function withStorage(initial, run) {
   }
 }
 
-test("legacy is the default, also where there is no storage", () => {
+test("cloud is the default of a browser; legacy only without storage or when chosen", () => {
   assert.equal(dataMode(), "legacy");
-  withStorage({}, () => assert.equal(isCloud(), false));
-  withStorage({ [DATA_MODE_KEY]: "garbage" }, () => assert.equal(dataMode(), "legacy"));
+  withStorage({}, () => assert.equal(isCloud(), true));
+  withStorage({ [DATA_MODE_KEY]: "garbage" }, () => assert.equal(dataMode(), "cloud"));
+  withStorage({ [DATA_MODE_KEY]: "legacy" }, () => assert.equal(dataMode(), "legacy"));
 });
 
-test("cloud persists in localStorage and legacy removes the key", () => {
+test("both choices persist in localStorage", () => {
   withStorage({}, (map) => {
+    setDataMode("legacy");
+    assert.equal(map.get(DATA_MODE_KEY), "legacy");
+    assert.equal(isCloud(), false);
     setDataMode("cloud");
     assert.equal(map.get(DATA_MODE_KEY), "cloud");
     assert.equal(isCloud(), true);
-    setDataMode("legacy");
-    assert.equal(map.has(DATA_MODE_KEY), false);
   });
 });
