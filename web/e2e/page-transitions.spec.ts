@@ -35,9 +35,12 @@ async function navigate(page: Page, name: string, path: string) {
 }
 
 test.beforeAll(async ({ request }) => {
-  const response = await request.post(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
-    data: { email: EMAIL, password: PASSWORD, returnSecureToken: true },
-  });
+  const account = { data: { email: EMAIL, password: PASSWORD, returnSecureToken: true } };
+  let response = await request.post(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, account);
+  // A restarted worker finds the account it already made.
+  if (!response.ok() && (await response.text()).includes("EMAIL_EXISTS")) {
+    response = await request.post(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`, account);
+  }
   expect(response.ok()).toBe(true);
   const { localId } = await response.json();
   const verified = await request.post(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-key`, {
@@ -47,7 +50,7 @@ test.beforeAll(async ({ request }) => {
   expect(verified.ok()).toBe(true);
 });
 
-test("page entry fades once; query changes, refresh and focus keep the shell intact", async ({ page }) => {
+test("page entry fades once; query and theme changes and focus keep the shell intact", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

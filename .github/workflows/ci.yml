@@ -110,6 +110,7 @@ jobs:
   # Signed-in route transitions need the emulator build; this job's web/out never reaches a release.
   cloud-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
