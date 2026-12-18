@@ -1,5 +1,29 @@
 # Changelog
 
+## v3.0.0 - 2026-12-18
+
+**Sign in once and see the same data on the computer and the phone.** Data now lives in the cloud
+(Firebase Auth and Cloud Firestore on the free plan) instead of a separate SQLite file on each device.
+
+- The app opens on a sign-in page: Google, or email and password with a verified email. Only emails
+  on the allowlist can sign in, and each account sees only its own data, enforced by Firestore
+  Security Rules.
+- A device that already holds data moves it to the cloud on first sign-in: it writes a safety copy to
+  `data\pre-migration` first, uploads every import, sample, account, target and preference, then
+  replays the reports with the old code and compares them month by month and sample by sample before
+  it calls the move finished. Running it again is safe; it never uploads a file twice.
+- Imports, undo, samples, targets and settings sync between devices within seconds and keep working
+  offline; edits made offline go up when the connection returns.
+- Settings has a cloud page to download a full backup file, restore it, and delete all of your cloud
+  data after typing a confirmation phrase.
+- When the free daily quota runs out, the app keeps showing what it already has, says when the quota
+  resets (15:00 Vietnam time, 14:00 while the US is on daylight saving time) and resumes by itself.
+- Android signs in with Google through the system account picker and downloads Excel reports through
+  the system save dialog.
+- After a finished move the old local database is frozen and stays on disk untouched. Local mode is
+  still reachable from the sign-in page in this release; v3.1.0 removes `.affsync` sync, phone pairing
+  and data reset.
+
 ## v2.9.1 - 2026-12-17
 
 **Sample reminders follow your data at once.**

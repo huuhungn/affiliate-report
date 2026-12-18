@@ -14,7 +14,7 @@ Người làm TikTok Affiliate và người vận hành báo cáo không chuyên
 
 ## Product Purpose
 
-Biến các file TikTok Affiliate export thành một nguồn báo cáo có chống trùng, giữ lịch sử thay đổi và giải thích được. Thành công nghĩa là người dùng tự cài, tự import và đọc đúng KPI mà không cần Python, Docker hoặc sửa Google Sheets thủ công.
+Biến các file TikTok Affiliate export thành một nguồn báo cáo có chống trùng, giữ lịch sử thay đổi và giải thích được. Thành công nghĩa là người dùng tự cài, tự import và đọc đúng KPI mà không cần Python, Docker hoặc sửa Google Sheets thủ công. Từ v3.0.0 người dùng đăng nhập một lần và thấy cùng dữ liệu trên máy tính lẫn điện thoại, không phải tự chép tệp giữa các máy.
 
 ## Positioning
 
