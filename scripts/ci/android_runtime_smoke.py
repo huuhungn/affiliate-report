@@ -206,7 +206,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render"), required=True)
     parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--expected-version", default="3.3.2")
+    parser.add_argument("--expected-version", default="3.4.0")
     parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
     args = parser.parse_args()
     page = Page()

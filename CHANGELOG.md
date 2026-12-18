@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.4.0 - 2026-12-18
+
+**Streaks and personal records, renamed TikTok columns you can match yourself, and smoother page changes.**
+
+- Dashboard: a new "streaks and records" card shows the current and longest run of days with orders and
+  your best commission day, best month and best order day, with a "new record" badge when the latest day or
+  month beats them. A month record is only claimed against earlier months that are complete. Hide it or move
+  it in the dashboard settings like any other card; older app versions keep your existing layout.
+- Imports: when TikTok renames a column of the export, the app asks which column holds that field instead of
+  refusing the file. Money columns are always chosen by you, and a match you confirm is remembered for the
+  next export with the same header.
+- Pages fade in briefly after you move to another page (off when the system asks for reduced motion).
+- CI: the Android runtime smoke waits for the app page instead of reading its address once.
+
 ## v3.3.2 - 2026-12-18
 
 **Security fixes and a polish pass.**
