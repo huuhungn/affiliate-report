@@ -53,13 +53,7 @@ class Page:
         error = "not started"
         while time.monotonic() < deadline:
             try:
-                pid = _adb("shell", "pidof", PACKAGE).split()[0]
-                _adb("forward", f"tcp:{DEVTOOLS_PORT}", f"localabstract:webview_devtools_remote_{pid}")
-                with urllib.request.urlopen(f"http://127.0.0.1:{DEVTOOLS_PORT}/json", timeout=5) as response:
-                    targets = json.load(response)
-                page = next(t for t in targets if t.get("type") == "page" and str(t.get("url", "")).startswith(ORIGIN))
-                self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=60, suppress_origin=True)
-                self.calls = 0
+                self._attach()
                 self.wait_for("document.readyState === 'complete'", timeout=60)
                 agent = self.evaluate("navigator.userAgent")
                 match = re.search(r"Chrome/(\d+)", agent)
@@ -70,6 +64,15 @@ class Page:
                 error = f"{type(exc).__name__}: {exc}"
                 time.sleep(2)
         raise RuntimeError(f"The app's WebView did not open {ORIGIN}: {error}")
+
+    def _attach(self) -> None:
+        pid = _adb("shell", "pidof", PACKAGE).split()[0]
+        _adb("forward", f"tcp:{DEVTOOLS_PORT}", f"localabstract:webview_devtools_remote_{pid}")
+        with urllib.request.urlopen(f"http://127.0.0.1:{DEVTOOLS_PORT}/json", timeout=5) as response:
+            targets = json.load(response)
+        page = next(t for t in targets if t.get("type") == "page" and str(t.get("url", "")).startswith(ORIGIN))
+        self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=60, suppress_origin=True)
+        self.calls = 0
 
     def evaluate(self, expression: str):
         self.calls += 1
@@ -100,6 +103,12 @@ class Page:
                     return last
             except RuntimeError as exc:  # a navigation destroys the context the call ran in
                 last = str(exc)
+            except (websocket.WebSocketException, OSError) as exc:  # a rotation can drop the DevTools socket: attach again
+                last = f"{type(exc).__name__}: {exc}"
+                try:
+                    self._attach()
+                except Exception as again:  # noqa: BLE001 - the WebView is still coming back; retry until the deadline
+                    last = f"{type(again).__name__}: {again}"
             time.sleep(1)
         raise RuntimeError(f"Timed out waiting for {expression!r} (last: {last!r})")
 
