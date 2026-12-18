@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { OperationsPage } from "@/components/operations-page";
+
+export const metadata: Metadata = { title: "Hàng mẫu" };
 
 export default function Page() {
   return (

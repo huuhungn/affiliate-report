@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DashboardOperationsPage } from "@/components/dashboard-operations-page";
+
+export const metadata: Metadata = { title: "Tổng quan" };
 
 export default function Page() {
   return (

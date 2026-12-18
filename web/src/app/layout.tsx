@@ -20,7 +20,7 @@ const appFontFirstPaint = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Affiliate Report",
+  title: { default: "Affiliate Report", template: "%s · Affiliate Report" },
   description: "Báo cáo vận hành affiliate từ dữ liệu Excel đã xuất",
   applicationName: "Affiliate Report",
   appleWebApp: {
