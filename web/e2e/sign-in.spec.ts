@@ -64,3 +64,36 @@ for (const viewport of VIEWPORTS) {
     expect(results.violations).toEqual([]);
   });
 }
+
+test("a machine that skipped the move can hide the notice for good", async ({ page }) => {
+  await withOldLocalData(page);
+  await page.goto("/login/");
+  await page.getByRole("button", { name: "Không cần dữ liệu cũ, ẩn thông báo" }).click();
+  await expect(page.getByText(NOTICE)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Đăng nhập" })).toBeVisible();
+  await expect(page.getByText(NOTICE)).toHaveCount(0);
+});
+
+test("a phone with old data is told not to uninstall instead of installing v3.1.0", async ({ page }) => {
+  await page.route("**/api/v1/meta", async (route) => {
+    const response = await route.fetch();
+    const meta = await response.json();
+    await route.fulfill({ response, json: { ...meta, runtime_platform: "android", capabilities: { ...meta.capabilities, legacy_unmigrated: true } } });
+  });
+  await page.goto("/login/");
+  await expect(page.getByText("Điện thoại này còn dữ liệu cũ chưa chuyển lên đám mây")).toBeVisible();
+  await expect(page.getByText("Đừng gỡ ứng dụng")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Affiliate Report v3.1.0" })).toHaveCount(0);
+});
+
+test("the update page works without a cloud sign-in", async ({ page }) => {
+  await withOldLocalData(page);
+  await page.goto("/settings/update/");
+  await expect(page.getByRole("heading", { name: "Cập nhật ứng dụng" })).toBeVisible();
+  await expect(page.getByText(NOTICE)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Đăng nhập để dùng dữ liệu đám mây" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/settings/update/");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations).toEqual([]);
+});

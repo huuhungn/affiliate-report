@@ -97,7 +97,7 @@ async function observeUpdaterTransition(timeoutMs = 300_000) {
 
 const browser = await chromium.launch({ headless: true });
 // The previous version's updater page runs in its local mode (v3.0 and v3.1 open in the cloud mode unless legacy was
-// chosen). The installed version has no local mode and ignores this.
+// chosen). From v3.2 the update page needs no sign-in and ignores this.
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   storageState: { cookies: [], origins: [{ origin: new URL(baseUrl).origin, localStorage: [{ name: "ar.dataSource", value: "legacy" }] }] },
@@ -109,6 +109,8 @@ let step = "open-update-page";
 // the message tone is not enough, because an installed update with an error is only a warning.
 const failureUi = ".update-state[data-tone='danger'], .update-message[role='alert']";
 const LEGACY_NOTICE = "Máy này còn dữ liệu cũ chưa chuyển lên đám mây";
+// Set by windows_updater_ui_smoke.ps1 when the previous version still had a local data API to write the marker into.
+const marked = process.env.UPDATER_MARKED === "1";
 
 try {
   await page.goto(`${baseUrl}/settings/update/`, { waitUntil: "domcontentloaded" });
@@ -149,20 +151,23 @@ try {
       await page.reload({ waitUntil: "domcontentloaded" });
     }
   }
-  // From v3.2 the update page needs a cloud sign-in, so the reloaded page lands on the sign-in page, which must say that
-  // the marker data the previous version wrote is still on this machine and moves with v3.1.0.
-  await page.getByText(LEGACY_NOTICE).or(page.locator(failureUi)).first().waitFor({ state: "visible", timeout: 90_000 });
+  // From v3.2 the update page needs no cloud sign-in, so the reloaded page is the installed version's update page. When
+  // the previous version still had local data, the marker it wrote stays on this machine and the page says it moves
+  // with v3.1.0.
+  await page.locator(`.update-settings-page, ${failureUi}`).first().waitFor({ state: "visible", timeout: 90_000 });
+  if (marked) await page.getByText(LEGACY_NOTICE).or(page.locator(failureUi)).first().waitFor({ state: "visible", timeout: 90_000 });
   await getJson("/health", 120_000);
 
   step = "verify-installed-state";
   const [meta, progress] = await Promise.all([getJson("/api/v1/meta"), getJson("/api/v1/admin/update/progress")]);
   if (meta.app_version !== currentVersion) throw new Error("Runtime metadata still reports the previous version.");
   // The UPDATER_SMOKE marker the previous version wrote stays in its database, which the installed app only reads.
-  if (meta.capabilities?.legacy_unmigrated !== true) throw new Error("The installed app does not report the marker data as old local data to move.");
+  if (marked && meta.capabilities?.legacy_unmigrated !== true) throw new Error("The installed app does not report the marker data as old local data to move.");
   if (progress.phase !== "installed" || progress.current_version !== currentVersion || progress.error) {
     throw new Error("Updater progress did not reach a clean installed state.");
   }
-  if (!new URL(page.url()).pathname.startsWith("/login")) throw new Error(`The installed app did not open its sign-in page: ${page.url()}`);
+  if (!new URL(page.url()).pathname.startsWith("/settings/update")) throw new Error(`The installed app left its update page: ${page.url()}`);
+  if (!(await page.getByText(currentVersion, { exact: true }).count())) throw new Error("The installed update page does not show the new version.");
   const problems = await page.locator(failureUi).allInnerTexts();
   if (problems.length) throw new Error(`Updater UI exposed a public error after reconnect. ${problems.join(" | ")}`);
 

@@ -167,12 +167,15 @@ function Export-ScrubbedUpdaterDiagnostics {
 
 function Set-Marker {
     $meta = Invoke-RestMethod "$baseUrl/api/v1/meta" -TimeoutSec 10
+    # From v3.2 the app keeps no local data and has no API to write a marker into.
+    if ($null -eq $meta.PSObject.Properties['accounts']) { return $false }
     if ($markerCode -notin @($meta.accounts)) {
         $body = @{ code = $markerCode; display_name = 'Updater Smoke'; display_order = 1 } | ConvertTo-Json -Compress
         Invoke-RestMethod "$baseUrl/api/v1/accounts" -Method Post -ContentType 'application/json' -Body $body | Out-Null
     }
     $target = @{ daily_target_commission = $markerValue } | ConvertTo-Json -Compress
     Invoke-RestMethod "$baseUrl/api/v1/targets/$markerCode/$markerMonth" -Method Put -ContentType 'application/json' -Body $target | Out-Null
+    return $true
 }
 
 Assert-Installer $PreviousInstaller $PreviousVersion $PreviousChecksumFile
@@ -190,11 +193,12 @@ try {
     Install-App $PreviousInstaller
     Assert-InstalledVersion $PreviousVersion
     Start-App
-    Set-Marker
+    $marked = Set-Marker
 
     $env:UPDATER_BASE_URL = $baseUrl
     $env:PREVIOUS_VERSION = $PreviousVersion
     $env:CURRENT_VERSION = $CurrentVersion
+    $env:UPDATER_MARKED = if ($marked) { '1' } else { '0' }
     $env:UPDATER_EVIDENCE_DIR = (Resolve-Path -LiteralPath $EvidenceDir).Path
     & pnpm --dir web exec node scripts/windows-updater-ui-smoke.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Playwright updater UI smoke failed.' }
@@ -205,8 +209,10 @@ try {
     if ($meta.app_version -ne $CurrentVersion) { throw 'Runtime version did not change after updater reconnect.' }
     # The installed app keeps no business data: the marker stays in the old database, which it only reads and reports
     # as data to move with v3.1.0.
-    if ($meta.capabilities.legacy_unmigrated -ne $true) { throw 'The updated app did not report the marker data as unmigrated.' }
-    if (@(Get-ChildItem -LiteralPath $dataDir -File -Filter '*.db').Count -eq 0) { throw 'The old database is gone after the update.' }
+    if ($marked) {
+        if ($meta.capabilities.legacy_unmigrated -ne $true) { throw 'The updated app did not report the marker data as unmigrated.' }
+        if (@(Get-ChildItem -LiteralPath $dataDir -File -Filter '*.db').Count -eq 0) { throw 'The old database is gone after the update.' }
+    }
     $progress = Invoke-RestMethod "$baseUrl/api/v1/admin/update/progress" -TimeoutSec 10
     if ($progress.phase -ne 'installed' -or $progress.current_version -ne $CurrentVersion -or $progress.error) {
         throw 'Updater did not reach a clean installed state.'
