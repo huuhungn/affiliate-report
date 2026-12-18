@@ -1,5 +1,25 @@
 # Changelog
 
+## v3.3.2 - 2026-12-18
+
+**Security fixes and a polish pass.**
+
+- Security: Capacitor 8.7.1 on Android for
+  [GHSA-7h4g-wwcm-g79w](https://github.com/ionic-team/capacitor/security/advisories/GHSA-7h4g-wwcm-g79w)
+  (critical; the app embeds no frames, so it was not reachable in practice), and Next.js 16.5.3 for
+  [GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g).
+- Sign-in stays signed in more reliably: Firebase 13.5.1 keeps refreshing the session after a temporary
+  server error instead of dropping it.
+- Android: an update download now gives up after 20 minutes instead of hanging on a stalled connection.
+- Orders keep the toolbar and the current rows on screen while the next page or sort loads; pages that
+  fail to load offer a retry and keep showing the data they already had.
+- The orders CSV opens correctly in Excel with Vietnamese text, and cells that look like formulas are
+  neutralized.
+- Easier to see and read: stronger input borders and chart colors (WCAG 3:1), status bars colored by
+  status, a title per page, a skip link, percentages written the Vietnamese way (41,2%), a tidier
+  sign-in form and a "refreshing" hint on the dashboard.
+- The Windows local server drops the Android paths it no longer serves since v3.3.
+
 ## v3.3.1 - 2026-12-18
 
 **Ships the v3.3.0 changes.** v3.3.0 was never published: its release check of the Windows in-app
