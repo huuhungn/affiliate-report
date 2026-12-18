@@ -83,6 +83,16 @@
   transform: none;
 }
 
+/* Entry only: never retain an outgoing page or delay navigation to finish an exit. */
+@media (prefers-reduced-motion: no-preference) {
+  .pageEnter { animation: page-enter var(--motion-normal) var(--ease-standard); }
+}
+
+@keyframes page-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* The skip link target takes focus only from the link; it is not a control, so no ring. */
 .main:focus {
   outline: none;

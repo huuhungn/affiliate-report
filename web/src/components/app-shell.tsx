@@ -279,7 +279,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       </aside>
 
       <main id="main-content" tabIndex={-1} className={cn("cockpit-main", styles.main)}>
-        <div className="workspace-frame">
+        <div className={cn("workspace-frame", styles.pageEnter)}>
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
