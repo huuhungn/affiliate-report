@@ -30,20 +30,33 @@ public final class ApkUpdateTest {
     }
 
     @Test
-    public void theApkComesFromTheReleaseHostOverHttpsUnderItsOwnName() {
-        assertTrue(ApkUpdate.isAllowedApkUrl(URL, NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("https:", "http:"), NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "evil.test"), NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "github.com.evil.test"), NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("https://", "https://user@"), NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "github.com:8443"), NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(URL, "AffiliateReport-v3.2.2-arm64.apk", ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl("not a url", NAME, ""));
-        assertFalse(ApkUpdate.isAllowedApkUrl(null, NAME, ""));
+    public void theApkIsThisRepositorysReleaseAssetOfThatVersionOverHttps() {
+        assertTrue(ApkUpdate.isAllowedApkUrl(URL, "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("https:", "http:"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "evil.test"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "github.com.evil.test"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("https://", "https://user@"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("github.com", "github.com:8443"), "3.2.1", ""));
+        // Another repository on the same host, another tag, or a query is not this release.
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("huuhungn/affiliate-report", "someone/affiliate-report"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL.replace("/v3.2.1/", "/v3.2.0/"), "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL + "?x=1", "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL, "3.2.2", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(URL, "v3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl("not a url", "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl(null, "3.2.1", ""));
         // The CI build's synthetic host, only when the build has one.
         String ci = "https://update-feed.ci.invalid/" + NAME;
-        assertTrue(ApkUpdate.isAllowedApkUrl(ci, NAME, "update-feed.ci.invalid"));
-        assertFalse(ApkUpdate.isAllowedApkUrl(ci, NAME, ""));
+        assertTrue(ApkUpdate.isAllowedApkUrl(ci, "3.2.1", "update-feed.ci.invalid"));
+        assertFalse(ApkUpdate.isAllowedApkUrl(ci, "3.2.1", ""));
+        assertFalse(ApkUpdate.isAllowedApkUrl("https://update-feed.ci.invalid/x/" + NAME, "3.2.1", "update-feed.ci.invalid"));
+    }
+
+    @Test
+    public void onlyAnApkOfThisPackageGoesToTheInstaller() {
+        assertTrue(ApkUpdate.isThisAppsPackage("vn.io.huuhungn.affiliatereport", "vn.io.huuhungn.affiliatereport"));
+        assertFalse(ApkUpdate.isThisAppsPackage("com.example.other", "vn.io.huuhungn.affiliatereport"));
+        assertFalse(ApkUpdate.isThisAppsPackage(null, "vn.io.huuhungn.affiliatereport"));
     }
 
     @Test

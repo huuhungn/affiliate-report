@@ -34,3 +34,7 @@ def test_the_published_apk_host_is_the_one_the_page_and_the_app_allow():
     stable = json.loads((ROOT / "stable.json").read_text(encoding="utf-8"))
     assert java_host and hosts == [java_host.group(1)]
     assert urlparse(stable["android"]["url"]).hostname in hosts
+    # The app installs only this repository's release asset of the offered version.
+    release_path = re.search(r'RELEASE_PATH = "([^"]+)"', JAVA)
+    android = stable["android"]
+    assert release_path and urlparse(android["url"]).path == f"{release_path.group(1)}v{android['version']}/{android['name']}"

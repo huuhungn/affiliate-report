@@ -1,6 +1,7 @@
 package vn.io.huuhungn.affiliatereport;
 
 import android.database.Cursor;
+import android.database.DatabaseErrorHandler;
 import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
@@ -18,6 +19,9 @@ import java.util.Set;
 final class LegacyData {
     // Written next to the database by v3.0 and v3.1 once a verified cloud migration froze it read-only.
     static final String FROZEN_MARKER = "legacy-frozen.json";
+    // Android's default handler deletes a database it finds corrupt, even one opened read-only. This one keeps the
+    // file: the open then fails, and the catch below counts it as unmigrated.
+    static final DatabaseErrorHandler KEEP_CORRUPT_FILE = corrupt -> { };
     // The tables v3.0 and v3.1 offered to move to the cloud when any of them had a row.
     static final String[] DATA_TABLES = {"accounts", "import_batches", "sample_tasks", "monthly_targets"};
 
@@ -39,7 +43,8 @@ final class LegacyData {
             try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
                     database.getPath(),
                     null,
-                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+                    KEEP_CORRUPT_FILE
             )) {
                 Set<String> tables = new HashSet<>();
                 try (Cursor names = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null)) {

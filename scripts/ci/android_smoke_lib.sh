@@ -23,14 +23,19 @@ restart_app() {
 }
 
 # The v2.x app kept its SQLite database in files/data. Since 3.2 it is only read, never changed or removed.
+# With "corrupt", the file is a database header followed by garbage: Android's default handler would delete it.
 plant_legacy_db() {
   local db="$RUNNER_TEMP/legacy-affiliate-report.db"
   rm -f "$db"
-  python - "$db" <<'PY'
-import sqlite3, sys
-with sqlite3.connect(sys.argv[1]) as db:
-    db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
-    db.execute("INSERT INTO accounts (name) VALUES ('legacy-shop')")
+  python - "$db" "${1:-}" <<'PY'
+import os, sqlite3, sys
+if sys.argv[2] == "corrupt":
+    with open(sys.argv[1], "wb") as file:
+        file.write(b"SQLite format 3\x00" + os.urandom(8192))
+else:
+    with sqlite3.connect(sys.argv[1]) as db:
+        db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        db.execute("INSERT INTO accounts (name) VALUES ('legacy-shop')")
 PY
   adb push "$db" /data/local/tmp/legacy-affiliate-report.db >/dev/null
   adb shell "cat /data/local/tmp/legacy-affiliate-report.db | run-as $PACKAGE sh -c 'mkdir -p files/data && cat > $LEGACY_DB'"
@@ -40,6 +45,10 @@ PY
 
 freeze_legacy_db() {
   adb shell "run-as $PACKAGE sh -c 'echo {} > files/data/legacy-frozen.json'"
+}
+
+unfreeze_legacy_db() {
+  adb shell "run-as $PACKAGE rm -f files/data/legacy-frozen.json"
 }
 
 legacy_db_sha() {

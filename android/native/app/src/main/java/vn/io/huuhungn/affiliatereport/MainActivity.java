@@ -2,6 +2,7 @@ package vn.io.huuhungn.affiliatereport;
 
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -682,7 +683,7 @@ public final class MainActivity extends BridgeActivity {
                 || !ApkUpdate.apkName(version).equals(name)
                 || !ApkUpdate.isApkSize(size)
                 || !ApkUpdate.isSha256(expectedSha256)
-                || !ApkUpdate.isAllowedApkUrl(url, name, BuildConfig.CI_UPDATE_HOST)) {
+                || !ApkUpdate.isAllowedApkUrl(url, version, BuildConfig.CI_UPDATE_HOST)) {
             reportApkInstallError(id, reply, "Bản cập nhật không hợp lệ cho ứng dụng này.");
             return;
         }
@@ -716,6 +717,10 @@ public final class MainActivity extends BridgeActivity {
             String actualSha256 = hexDigest(digest.digest());
             if (!ApkUpdate.matchesApkMetadata(copied, actualSha256, expectedSize, expectedSha256)) {
                 throw new IllegalStateException("APK không khớp thông tin xác minh");
+            }
+            PackageInfo archive = getPackageManager().getPackageArchiveInfo(partial.getPath(), 0);
+            if (!ApkUpdate.isThisAppsPackage(archive == null ? null : archive.packageName, getPackageName())) {
+                throw new IllegalStateException("APK không phải bản cập nhật của ứng dụng này");
             }
             if (apk.exists() && !apk.delete()) throw new IllegalStateException("Không thể thay tệp cập nhật cũ");
             if (!partial.renameTo(apk)) throw new IllegalStateException("Không thể hoàn tất tệp cập nhật");

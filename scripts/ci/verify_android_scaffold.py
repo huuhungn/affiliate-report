@@ -112,6 +112,13 @@ if not min_webview or int(min_webview.group(1)) < 80:
 if re.search(r"@JavascriptInterface\s+public void (saveFile|googleSignIn)\(", main_activity):
     raise SystemExit("saveFile and googleSignIn must stay off the JavaScript interface (it reaches every frame)")
 require_valid_android_resources()
+# The v2.x database is opened read-only with a handler that never deletes it (the default one deletes corrupt files).
+legacy = (ROOT / "android/native/app/src/main/java/vn/io/huuhungn/affiliatereport/LegacyData.java").read_text(encoding="utf-8")
+calls = [call.split(")) {", 1)[0] for call in legacy.split("SQLiteDatabase.openDatabase(")[1:]]
+if not calls or not all("OPEN_READONLY" in call and "KEEP_CORRUPT_FILE" in call for call in calls):
+    raise SystemExit("LegacyData must open the old database read-only with KEEP_CORRUPT_FILE")
+if "openDatabase(" not in legacy or "deleteDatabase" in legacy or ".delete()" in legacy:
+    raise SystemExit("LegacyData must only read the old database")
 bundled_index = ROOT / "android/native/app/src/main/assets/public/index.html"
 if bundled_index.read_bytes() != (ROOT / "web/out/index.html").read_bytes():
     raise SystemExit("The APK's web bundle is stale; build web and run npx cap sync android")

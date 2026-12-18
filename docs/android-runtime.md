@@ -34,9 +34,10 @@ The update page checks the signed feed itself (`web/src/lib/android-update.ts`):
 Ed25519 signature with `@noble/ed25519` against the same trusted keys
 (`tests/test_android_update_contract.py` fails when they differ), and applies the desktop
 verifier's rules: newer version only, the expected APK name, size and SHA-256, an HTTPS URL on
-`github.com`. When the user installs, the app checks name, version and URL again, downloads the
-APK over HTTPS to `cache/updates`, and hands it to the system package installer only if its size
-and SHA-256 match the signed feed. Android itself still requires the same signing key and a
+`github.com`. When the user installs, the app checks name and version again, accepts only this repository's
+release asset of that version (`/huuhungn/affiliate-report/releases/download/v<version>/`),
+downloads it over HTTPS to `cache/updates`, and hands it to the system package installer only if
+its size and SHA-256 match the signed feed and the file is a package of this app. Android itself still requires the same signing key and a
 higher `versionCode`, and the user confirms the installation.
 
 ## Supported build variants

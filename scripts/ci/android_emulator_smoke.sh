@@ -32,6 +32,17 @@ freeze_legacy_db
 start_app
 smoke --phase persist --legacy no
 test "$(legacy_db_sha)" = "$legacy_sha"
+# A corrupt old database counts as data to move, and stays exactly as it was.
+adb shell am force-stop "$PACKAGE"
+unfreeze_legacy_db
+legacy_sha="$(plant_legacy_db corrupt)"
+start_app
+smoke --phase persist --legacy yes
+test "$(legacy_db_sha)" = "$legacy_sha"
+adb shell am force-stop "$PACKAGE"
+freeze_legacy_db
+start_app
+smoke --phase persist --legacy no
 
 # The page checks the signed synthetic feed; the app downloads the APK, checks it again and opens the installer.
 allow_package_installs

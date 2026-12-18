@@ -13,6 +13,8 @@ final class ApkUpdate {
     static final long MAX_APK_BYTES = 250L * 1024 * 1024;
     /** Release assets; web/src/lib/android-update.ts keeps the same list. */
     static final String RELEASE_HOST = "github.com";
+    /** This repository's release downloads; stable.json's APK URL starts here (tests/test_android_update_contract.py). */
+    static final String RELEASE_PATH = "/huuhungn/affiliate-report/releases/download/";
     private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     private static final Pattern SHA256 = Pattern.compile("[0-9A-F]{64}");
 
@@ -55,25 +57,33 @@ final class ApkUpdate {
     }
 
     /**
-     * https on the release host (or the CI build's synthetic feed host), no credentials, default port, and the file the
-     * feed names. A redirect from there is followed only to another https address.
+     * https, no credentials, default port, no query, and exactly the release asset of that version in this repository
+     * (or, in the CI build, that file at the root of its synthetic feed host). A redirect from there is followed only to
+     * another https address.
      */
-    static boolean isAllowedApkUrl(String url, String name, String extraHost) {
-        if (url == null || name == null) return false;
+    static boolean isAllowedApkUrl(String url, String version, String extraHost) {
+        if (url == null || compareVersions(version, version) == null) return false;
         try {
             URI uri = new URI(url);
             String host = uri.getHost();
             String path = uri.getRawPath();
-            boolean allowedHost = RELEASE_HOST.equals(host) || (extraHost != null && !extraHost.isEmpty() && extraHost.equals(host));
+            String name = apkName(version);
+            boolean release = RELEASE_HOST.equals(host) && (RELEASE_PATH + "v" + version + "/" + name).equals(path);
+            boolean ci = extraHost != null && !extraHost.isEmpty() && extraHost.equals(host) && ("/" + name).equals(path);
             return "https".equals(uri.getScheme())
-                    && allowedHost
+                    && (release || ci)
                     && uri.getRawUserInfo() == null
                     && uri.getPort() == -1
-                    && path != null
-                    && path.endsWith("/" + name);
+                    && uri.getRawQuery() == null
+                    && uri.getRawFragment() == null;
         } catch (Exception error) {
             return false;
         }
+    }
+
+    /** The downloaded file is an update of this app, not another package; Android then insists on this app's signer. */
+    static boolean isThisAppsPackage(String archivePackage, String appPackage) {
+        return archivePackage != null && archivePackage.equals(appPackage);
     }
 
     static boolean matchesApkMetadata(long actualSize, String actualSha256, long expectedSize, String expectedSha256) {

@@ -173,6 +173,8 @@ RULES: list[tuple[str, list[tuple[str, str]]]] = [
          rf"\g<1>{CODE}\g<2>{escaped(VERSION)}\g<3>"),
         (rf"(APK package/version metadata is not the v){SEMVER}( release contract)",
          rf"\g<1>{VERSION}\g<2>"),
+        # The synthetic feed of the signed gate is signed over the N+1 build.
+        (rf'(sign --apk "artifacts/android/AffiliateReport-v){SEMVER}(-x86_64-release\.apk")', rf"\g<1>{NEXT}\g<2>"),
         (rf"(Same-key synthetic ){SEMVER}( to ){SEMVER}( upgrade)",
          rf"\g<1>{VERSION}\g<2>{NEXT}\g<3>"),
     ]),
