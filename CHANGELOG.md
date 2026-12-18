@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.1.0 - 2026-12-18
+
+**The old device-to-device tools are gone now that data lives in the cloud.**
+
+- Removed `.affsync` sync packages, sending Excel files from the phone through pairing (same Wi-Fi or
+  the Cloudflare relay), the shared-server mode (OIDC sign-in with PostgreSQL), and Reset Data with
+  backup restore, together with the Data, Devices and sync, and Users settings pages. Cloud backup,
+  restore and delete-my-data on the cloud settings page replace them.
+- A device that still holds old local data can move it to the cloud exactly as in v3.0.0. The data it
+  exports is now protected by a CSRF token as well as the loopback check.
+- The local server no longer accepts cross-origin requests unless a developer turns them on.
+- The offline cache and the Windows and Android release checks now cover the sign-in and cloud pages.
+
 ## v3.0.0 - 2026-12-18
 
 **Sign in once and see the same data on the computer and the phone.** Data now lives in the cloud
