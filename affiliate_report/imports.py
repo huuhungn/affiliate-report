@@ -15,7 +15,7 @@ from sqlalchemy.engine import Engine
 
 from .db import import_batches, order_line_versions, raw_import_rows, record_sync_tombstone
 from .reports import REPORT_COLUMNS, _summary, utc_isoformat
-from .reset_data import backup_sqlite_before_change
+from .backups import backup_sqlite_before_change
 
 UNDO_CONFIRMATION_PREFIX = "HOAN TAC"
 _KEY_CHUNK = 500
@@ -134,11 +134,8 @@ def import_changes(engine: Engine, batch_id: int) -> dict[str, Any]:
     with engine.connect() as conn:
         # One snapshot for the batch row and both version reads: otherwise an undo plus a new import
         # in between (SQLite reuses a freed id) mixes two batches. pysqlite starts no transaction for
-        # SELECT on its own, and PostgreSQL's default READ COMMITTED takes a snapshot per statement.
-        if conn.dialect.name == "sqlite":
-            conn.exec_driver_sql("BEGIN")
-        else:
-            conn.execution_options(isolation_level="REPEATABLE READ")
+        # SELECT on its own.
+        conn.exec_driver_sql("BEGIN")
         batch = _batch(conn, batch_id)
         new_rows = pd.read_sql(
             select(*(new.c[name] for name in names), new.c.business_key, new.c.is_current).where(new.c.batch_id == batch_id),
@@ -202,8 +199,7 @@ def undo_import(
     backup_path = backup_sqlite_before_change(engine, f"undo-import-{batch_id}")
 
     with engine.connect() as conn:
-        if conn.dialect.name == "sqlite":
-            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
         try:
             batch = _batch(conn, batch_id)
             # SQLite can give an undone batch's id to another account's import after the caller's check.

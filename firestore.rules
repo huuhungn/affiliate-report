@@ -177,7 +177,7 @@ service cloud.firestore {
         && (!('extended' in d) || d.extended is bool)
         && d.updatedAt == request.time
         && d.clientUpdatedAt is timestamp
-        // One day of client clock skew, the same as SAMPLE_CLOCK_SLACK in sync_service.py.
+        // One day of client clock skew, the same as SAMPLE_CLOCK_SLACK in legacy_migration.py.
         && d.clientUpdatedAt <= request.time + duration.value(1, 'd');
     }
   }

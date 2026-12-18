@@ -1,5 +1,5 @@
 import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
-import { CLOUD_ONLY_MESSAGE, isCloud } from "./data-source.ts";
+import { isCloud } from "./data-source.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -155,31 +155,6 @@ export type RejectedRow = {
   reason: string;
 };
 
-export type ResetDataResponse = {
-  backup_path: string;
-  deleted_counts: Record<string, number>;
-  targets_preserved: boolean;
-};
-
-export type BackupItem = {
-  id: string;
-  filename: string;
-  created_at: string;
-  size_bytes: number;
-  valid: boolean;
-  counts: {
-    business: Record<string, number>;
-    ui?: Record<string, number>;
-    auth: Record<string, number>;
-  };
-  error?: string | null;
-};
-
-export type RestoreBackupResponse = {
-  restored_counts: Record<string, number>;
-  safety_backup_path: string;
-};
-
 export type DashboardWidget =
   | "today_pulse"
   | "target_progress"
@@ -262,7 +237,6 @@ export type MetaResponse = {
   runtime_platform?: "windows" | "android" | "web";
   capabilities: RuntimeCapabilities;
   android_update?: AndroidUpdateSummary | null;
-  identity_policy: IdentityPolicy;
   /** "How calculated" text per analytics field (affiliate_report/kpi_definitions.py). Absent on older backends. */
   kpi_definitions?: Record<string, KpiDefinition>;
 };
@@ -280,11 +254,9 @@ export type CapabilityState = {
 
 export type RuntimeCapabilities = {
   database_backend: string;
-  auth_mode: "local" | "oidc";
   data_admin: CapabilityState;
   update_check: CapabilityState;
   update_install: CapabilityState;
-  sync?: CapabilityState;
   android_update?: CapabilityState;
   /** SQLite data on this machine that the cloud migration can read; absent on older backends. */
   legacy_export?: boolean;
@@ -315,79 +287,6 @@ export type AndroidUpdatePrepareResponse = {
   sha256: string;
 };
 
-export type SyncExportPrepareResponse = {
-  download_url: string;
-  filename: string;
-  size: number;
-  expires_at: string;
-};
-
-export type SyncDevice = {
-  id: string;
-  name: string;
-  platform: string;
-};
-
-export type SyncStatus = {
-  schema?: number;
-  device: SyncDevice;
-  max_package_bytes: number;
-  history_count: number;
-  last_exported_at?: string | null;
-  last_imported_at?: string | null;
-};
-
-export type SyncCounts = Record<string, number>;
-
-export type SyncConflictResolution = "local" | "incoming";
-
-export type SyncConflict = {
-  id: string;
-  entity: "account" | "target" | string;
-  label: string;
-  local_value: unknown;
-  incoming_value: unknown;
-  default_resolution?: SyncConflictResolution;
-};
-
-export type SyncPreview = {
-  preview_id: string;
-  expires_at: string;
-  package_id: string;
-  source_device: SyncDevice;
-  exported_at: string;
-  counts: SyncCounts;
-  conflicts: SyncConflict[];
-  already_imported?: boolean;
-  warnings?: string[];
-};
-
-export type SyncImportResponse = {
-  history_id?: number | string;
-  package_id: string;
-  backup_path: string;
-  counts: SyncCounts;
-  imported_at?: string | null;
-  already_imported?: boolean;
-};
-
-export type SyncHistoryItem = {
-  id: number | string;
-  package_id: string;
-  direction: "export" | "import";
-  source_device?: SyncDevice | null;
-  source_device_id?: string | null;
-  created_at: string;
-  counts: SyncCounts;
-  status?: string | null;
-};
-
-export type IdentityPolicy = {
-  mode: "local" | "oidc";
-  oidc_allowlist_enforced: boolean;
-  enforcement: "local_owner" | "login_and_active_sessions";
-};
-
 export type UserRole = "viewer" | "operator" | "owner";
 
 export type CurrentUser = {
@@ -398,17 +297,6 @@ export type CurrentUser = {
   desktop_app?: boolean;
   desktop_control_token?: string | null;
 };
-
-export type AdminUser = {
-  id: number;
-  email: string;
-  display_name?: string | null;
-  role: UserRole;
-  active: boolean;
-  accounts: string[];
-};
-
-export type UserPatch = Partial<Pick<AdminUser, "role" | "active" | "accounts">>;
 
 export type AccountItem = {
   code: string;
@@ -428,7 +316,6 @@ export type AccountDeletePreview = {
   exists: boolean;
   dependency_counts: Record<string, number>;
   can_hard_delete: boolean;
-  postgres_action: string;
   action: "hard_delete" | "archive";
 };
 
@@ -627,11 +514,9 @@ async function viaCloud<T>(run: (cloud: CloudApi) => Promise<T>): Promise<T> {
   }
 }
 
-const refuseInCloud = () => Promise.reject(new ApiError(CLOUD_ONLY_MESSAGE, 409));
-
-/** Where a signed-out user goes to sign in. */
+/** Where a signed-out user goes to sign in: the cloud sign-in page (the legacy local mode has one fixed owner). */
 export function loginUrl() {
-  return isCloud() ? "/login/" : `${apiUrl()}/auth/login`;
+  return "/login/";
 }
 
 export type ListResponse<T> = {
@@ -757,43 +642,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function requestBlob(path: string, init?: RequestInit) {
-  const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/octet-stream");
-  if (init?.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  if (!["GET", "HEAD", "OPTIONS"].includes(init?.method?.toUpperCase() ?? "GET")) {
-    const token = csrfToken();
-    if (token) headers.set("X-CSRF-Token", decodeURIComponent(token));
-  }
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl()}${path}`, { ...init, credentials: "include", headers });
-  } catch {
-    throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
-  }
-  if (!response.ok) {
-    let message = httpFallbackMessage(response.status);
-    try {
-      const payload = (await response.json()) as { detail?: unknown };
-      message = detailMessage(payload.detail) ?? message;
-    } catch {
-      // Keep HTTP fallback.
-    }
-    throw new ApiError(message, response.status);
-  }
-  const disposition = response.headers.get("content-disposition") ?? "";
-  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  const plain = disposition.match(/filename="?([^";]+)"?/i)?.[1];
-  const filename = encoded ? decodeURIComponent(encoded) : plain || `AffiliateReport-${new Date().toISOString().slice(0, 10)}.affsync`;
-  return { blob: await response.blob(), filename };
-}
-
 // ---- migration of the SQLite data on this machine (affiliate_report/legacy_migration.py) ---------------------
 
 async function requestText(path: string) {
   let response: Response;
   try {
-    response = await fetch(`${apiUrl()}${path}`, { credentials: "include", headers: { Accept: "application/x-ndjson" } });
+    // The legacy export serves business data, so the server wants the CSRF token on this GET too.
+    const token = csrfToken();
+    const headers: Record<string, string> = { Accept: "application/x-ndjson" };
+    if (token) headers["X-CSRF-Token"] = decodeURIComponent(token);
+    response = await fetch(`${apiUrl()}${path}`, { credentials: "include", headers });
   } catch {
     throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
   }
@@ -899,9 +757,9 @@ export async function loadCurrentUser() {
   return request<CurrentUser>("/auth/me");
 }
 
+/** Only a cloud sign-in signs out: the legacy local mode has one fixed owner and no sign-out. */
 export async function logout(force = false): Promise<Record<string, unknown>> {
-  if (isCloud()) return viaCloud((cloud) => cloud.logout(force));
-  return request<Record<string, unknown>>("/auth/logout", { method: "POST" });
+  return viaCloud((cloud) => cloud.logout(force));
 }
 
 export async function exitApplication(controlToken: string) {
@@ -918,8 +776,7 @@ const OFFLINE_META: MetaResponse = {
   accounts: [],
   statuses: ["settled", "ineligible", "pending", "unknown"],
   max_upload_mb: 20,
-  capabilities: { database_backend: "firestore", auth_mode: "oidc", data_admin: CLOUD_OFF, update_check: CLOUD_OFF, update_install: CLOUD_OFF },
-  identity_policy: { mode: "oidc", oidc_allowlist_enforced: true, enforcement: "login_and_active_sessions" },
+  capabilities: { database_backend: "firestore", data_admin: CLOUD_OFF, update_check: CLOUD_OFF, update_install: CLOUD_OFF },
 };
 
 export async function loadMeta() {
@@ -928,7 +785,7 @@ export async function loadMeta() {
     return {
       ...local,
       ...cloud,
-      capabilities: { ...local.capabilities, database_backend: "firestore", data_admin: CLOUD_OFF, sync: { available: false, reason: CLOUD_ONLY_MESSAGE } },
+      capabilities: { ...local.capabilities, database_backend: "firestore", data_admin: CLOUD_OFF },
     } satisfies MetaResponse;
   }
   return request<MetaResponse>("/api/v1/meta");
@@ -1128,50 +985,6 @@ export async function loadImportHistory(limit = 10, accounts?: string[]) {
   return request<ListResponse<ImportHistoryRow> & { limit: number }>(`/api/v1/imports${queryString({ limit, account: accounts })}`);
 }
 
-export type PairingMode = "lan" | "cloud";
-
-export type PairingImportResult = {
-  duplicate?: boolean;
-  inserted?: number;
-  updated?: number;
-  unchanged?: number;
-  rejected?: number;
-  warnings?: ImportWarning[];
-};
-
-export type PairingStatus = {
-  enabled: boolean;
-  mode?: PairingMode;
-  account?: string;
-  url?: string;
-  qr_svg?: string;
-  expires_in?: number;
-  so_lan_nhan?: number;
-  phase?: "idle" | "created" | "uploading" | "ready" | "importing";
-  message?: string;
-  error?: string;
-  relay_host?: string;
-  result?: PairingImportResult | null;
-};
-
-export async function loadPairingStatus() {
-  if (isCloud()) return { enabled: false, message: CLOUD_ONLY_MESSAGE } satisfies PairingStatus;
-  return request<PairingStatus>("/api/v1/pairing");
-}
-
-export async function startPairing(account: string, mode: PairingMode = "lan") {
-  if (isCloud()) return refuseInCloud();
-  const body = new FormData();
-  body.append("account", account);
-  body.append("mode", mode);
-  return request<PairingStatus>("/api/v1/pairing", { method: "POST", body });
-}
-
-export async function stopPairing() {
-  if (isCloud()) return refuseInCloud();
-  return request<PairingStatus>("/api/v1/pairing", { method: "DELETE" });
-}
-
 export async function previewUndoImport(batchId: number) {
   if (isCloud()) return viaCloud((cloud) => cloud.previewUndoImport(batchId));
   return request<UndoImportPreview>(`/api/v1/imports/${batchId}/undo-preview`);
@@ -1218,28 +1031,6 @@ export async function loadOrderVersions(businessKey: string) {
   return request<ListResponse<OrderVersionRow>>(`/api/v1/orders/${encodeURIComponent(businessKey)}/versions`);
 }
 
-export async function resetData(confirmation: string) {
-  return request<ResetDataResponse>("/api/v1/admin/reset-data", {
-    method: "POST",
-    body: JSON.stringify({ confirmation }),
-  });
-}
-
-export async function loadBackups() {
-  return request<ListResponse<BackupItem>>("/api/v1/admin/backups");
-}
-
-export async function previewBackup(backupId: string) {
-  return request<BackupItem>(`/api/v1/admin/backups/${encodeURIComponent(backupId)}/preview`);
-}
-
-export async function restoreBackup(backupId: string, confirmation: string) {
-  return request<RestoreBackupResponse>("/api/v1/admin/backups/restore", {
-    method: "POST",
-    body: JSON.stringify({ backup_id: backupId, confirmation }),
-  });
-}
-
 export async function checkUpdate() {
   return request<UpdateStatus>("/api/v1/admin/update");
 }
@@ -1263,143 +1054,6 @@ export async function loadAndroidUpdateStatus() {
 
 export async function loadUpdateProgress(signal?: AbortSignal) {
   return request<UpdateProgress>("/api/v1/admin/update/progress", { signal });
-}
-
-type RawSyncDevice = Partial<SyncDevice> & {
-  device_id?: string;
-  device_name?: string;
-};
-
-function normalizeSyncDevice(device?: RawSyncDevice | null): SyncDevice {
-  return {
-    id: device?.id ?? device?.device_id ?? "unknown-device",
-    name: device?.name ?? device?.device_name ?? "Thiết bị không rõ tên",
-    platform: device?.platform ?? "unknown",
-  };
-}
-
-export async function loadSyncStatus() {
-  const payload = await request<Omit<SyncStatus, "device"> & { device: RawSyncDevice }>("/api/v1/sync/status");
-  return { ...payload, device: normalizeSyncDevice(payload.device) } satisfies SyncStatus;
-}
-
-export async function exportSyncPackage(passphrase: string) {
-  if (isCloud()) return refuseInCloud();
-  return requestBlob("/api/v1/sync/export", {
-    method: "POST",
-    body: JSON.stringify({ passphrase }),
-  });
-}
-
-export async function prepareSyncPackageExport(passphrase: string) {
-  if (isCloud()) return refuseInCloud();
-  return request<SyncExportPrepareResponse>("/api/v1/sync/export/prepare", {
-    method: "POST",
-    body: JSON.stringify({ passphrase }),
-  });
-}
-
-export async function previewSyncPackage(file: File, passphrase: string) {
-  if (isCloud()) return refuseInCloud();
-  const body = new FormData();
-  body.set("package", file);
-  body.set("passphrase", passphrase);
-  const payload = await request<{
-    preview_id: string;
-    expires_at: string;
-    package_id?: string;
-    source_device?: RawSyncDevice;
-    exported_at?: string;
-    counts?: SyncCounts;
-    already_imported?: boolean;
-    warnings?: string[];
-    duplicate?: boolean;
-    manifest?: {
-      package_id?: string;
-      source_device?: RawSyncDevice;
-      exported_at?: string;
-      counts?: SyncCounts;
-    };
-    conflicts?: Array<Partial<SyncConflict> & {
-      key?: string;
-      local?: unknown;
-      incoming?: unknown;
-      default?: SyncConflictResolution;
-    }>;
-  }>("/api/v1/sync/preview", { method: "POST", body });
-  const manifest = payload.manifest ?? {};
-  return {
-    preview_id: payload.preview_id,
-    expires_at: payload.expires_at,
-    package_id: payload.package_id ?? manifest.package_id ?? "unknown-package",
-    source_device: normalizeSyncDevice(payload.source_device ?? manifest.source_device),
-    exported_at: payload.exported_at ?? manifest.exported_at ?? "",
-    counts: payload.counts ?? manifest.counts ?? {},
-    already_imported: payload.already_imported ?? payload.duplicate ?? false,
-    warnings: payload.warnings ?? [],
-    conflicts: (payload.conflicts ?? []).map((conflict) => ({
-      id: conflict.id ?? conflict.key ?? "unknown-conflict",
-      entity: conflict.entity ?? "unknown",
-      label: conflict.label ?? conflict.key ?? "Xung đột dữ liệu",
-      local_value: conflict.local_value ?? conflict.local,
-      incoming_value: conflict.incoming_value ?? conflict.incoming,
-      default_resolution: conflict.default_resolution ?? conflict.default,
-    })),
-  } satisfies SyncPreview;
-}
-
-export async function importSyncPackage(
-  previewId: string,
-  conflictResolutions: Record<string, SyncConflictResolution>,
-  confirmation = "DONG BO",
-) {
-  if (isCloud()) return refuseInCloud();
-  const payload = await request<SyncImportResponse & {
-    duplicate?: boolean;
-    applied?: SyncCounts;
-  }>("/api/v1/sync/import", {
-    method: "POST",
-    body: JSON.stringify({
-      preview_id: previewId,
-      confirmation,
-      conflict_resolutions: conflictResolutions,
-    }),
-  });
-  return {
-    ...payload,
-    backup_path: payload.backup_path ?? "",
-    counts: payload.counts ?? payload.applied ?? {},
-    already_imported: payload.already_imported ?? payload.duplicate ?? false,
-  } satisfies SyncImportResponse;
-}
-
-export async function loadSyncHistory() {
-  const payload = await request<ListResponse<Omit<SyncHistoryItem, "id"> & {
-    id?: number | string;
-    summary_json?: {
-      counts?: SyncCounts;
-      applied?: SyncCounts;
-    } | null;
-  }>>("/api/v1/sync/history");
-  return {
-    ...payload,
-    items: payload.items.map((item) => ({
-      ...item,
-      id: item.id ?? item.package_id,
-      counts: item.counts ?? item.summary_json?.counts ?? item.summary_json?.applied ?? {},
-    })),
-  } satisfies ListResponse<SyncHistoryItem>;
-}
-
-export async function loadUsers() {
-  return request<ListResponse<AdminUser>>("/api/v1/admin/users");
-}
-
-export async function updateUser(userId: number, changes: UserPatch) {
-  return request<AdminUser>(`/api/v1/admin/users/${userId}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
 }
 
 export async function uploadExport(account: string, file: File) {

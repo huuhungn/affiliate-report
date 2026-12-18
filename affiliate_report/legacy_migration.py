@@ -4,8 +4,8 @@ docs/FIRESTORE-ARCHITECTURE.md ("Migration of existing SQLite data") is the desi
 
 - `backup_before_migration`: a verified copy of the database that no later backup ever prunes.
 - `export_lines`: the whole migration payload as NDJSON lines. Every accepted raw row of every batch is normalized
-  again by the code path `sync_service._rebuild_versions` uses (`renormalize_raw`), so the cloud receives what a
-  rebuild of this database would produce today, and the parser-drift count says how far that is from what is stored.
+  again by today's parser (`renormalize_raw`), so the cloud receives what a rebuild of this database would produce
+  today, and the parser-drift count says how far that is from what is stored.
 - `replay_oracle`: replays a set of cloud batches into a temporary SQLite database with "remaining files" semantics
   (each batch imported oldest first, the way `db.import_rows` would) so the TypeScript engine can be compared to it.
 - `freeze` / `is_frozen`: after a verified migration the file stays on disk but refuses writes (`db.py` enforces it in the
@@ -22,7 +22,7 @@ import os
 import sqlite3
 import tempfile
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -47,23 +47,83 @@ from .db import (
     sync_tombstones,
     user_ui_preferences,
 )
-from .reset_data import _check_backup, sqlite_file_path
-from .sync_service import SAMPLE_CLOCK_SLACK, _parse_datetime, exported_sample, renormalize_raw
+from .backups import _check_backup, sqlite_file_path
+from .parser import DATE_FIELDS, normalize_row
 from .version import APP_VERSION
 
 PAYLOAD_SCHEMA = 1
 LOCAL_PRINCIPAL = "local:local-owner"
-# Label api.py gives a batch that a paired phone uploaded.
+# Label the phone pairing of v3.0 and older (removed in v3.1) gave a batch a paired phone uploaded.
 PAIRED_PHONE_LABEL = "Điện thoại đã ghép cặp"
 RECENT_DAYS = 90
 MAX_DELTA_ITEMS = 500
 MAX_ORACLE_BYTES = 64 * 1024 * 1024
+# A sample edited more than this ahead of the local clock gets a fixed stamp (the Firestore rules refuse it).
+SAMPLE_CLOCK_SLACK = timedelta(days=1)
 
 ORDER_COLUMNS = (
     "business_key", "h", "order_id", "sku_id", "product_id", "product_name", "shop_id", "shop_name", "content_type",
     "content_id", "order_type", "commission_type", "currency", "status", "order_date", "settlement_date", "gmv",
     "units_sold", "units_refunded", "estimated_commission", "final_received",
 )
+
+
+def _iso(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (datetime, date)):
+        text = value.isoformat()
+        return text.replace("+00:00", "Z")
+    return value
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Dữ liệu trên máy chứa timestamp không hợp lệ.") from exc
+    try:
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("Dữ liệu trên máy chứa timestamp không hợp lệ.") from exc
+
+
+def exported_sample(row: Any) -> dict[str, Any]:
+    """A `sample_tasks` row as the cloud migration carries it."""
+    return {
+        "sync_id": row["sync_id"],
+        "account": row["account"],
+        "product_name": row["product_name"],
+        "deadline_at": _iso(_parse_datetime(row["deadline_at"])),
+        # "filmed" was dropped in v2.8: it reads as not posted.
+        "status": "posted" if row["status"] == "posted" else "todo",
+        "extended": bool(row["extended"]),
+        "video_url": row["video_url"],
+        "note": row["note"],
+        "posted_at": _iso(_parse_datetime(row["posted_at"])) if row["status"] == "posted" else None,
+        "created_at": _iso(_parse_datetime(row["created_at"])),
+        "updated_at": _iso(_parse_datetime(row["updated_at"])),
+    }
+
+
+def renormalize_raw(raw_json: Any, account: str) -> dict[str, Any]:
+    """The row a stored raw row normalizes to today."""
+    raw_json = dict(raw_json)
+    # Older internal callers and tests sometimes passed an already normalized row instead of `_raw`; SQLAlchemy stored
+    # its datetimes as ISO text. Turn them back into datetimes so the parser yields the hash of the original import.
+    for field in DATE_FIELDS:
+        value = raw_json.get(field)
+        if isinstance(value, str) and "-" in value:
+            try:
+                raw_json[field] = datetime.fromisoformat(value)
+            except ValueError:
+                pass
+    return normalize_row(raw_json, account)
 
 
 def _ms(value: Any) -> int | None:
@@ -127,7 +187,7 @@ def has_legacy_data(engine: Engine) -> bool:
 
 
 def backup_before_migration(engine: Engine) -> dict[str, Any]:
-    """A checked copy of the database next to it, in a folder `reset_data` never prunes. The original is only read."""
+    """A checked copy of the database next to it, in a folder `backups.py` never prunes. The original is only read."""
     db_path = sqlite_file_path(engine)
     folder = db_path.parent / "pre-migration"
     folder.mkdir(parents=True, exist_ok=True)
@@ -191,7 +251,7 @@ def freeze(engine: Engine, expected_fingerprint: str) -> dict[str, Any]:
 # ---- export ---------------------------------------------------------------------------------------
 
 
-def _peer_evidence(conn, own_device: str | None, pairing_enabled: bool) -> dict[str, Any]:
+def _peer_evidence(conn, own_device: str | None) -> dict[str, Any]:
     cutoff = datetime.now(UTC) - timedelta(days=RECENT_DAYS)
 
     def recent(value: Any) -> bool:
@@ -212,7 +272,8 @@ def _peer_evidence(conn, own_device: str | None, pairing_enabled: bool) -> dict[
         "pairedPhoneBatches": len(paired),
         "recentPairedBatches": sum(1 for value in paired if recent(value)),
         "lastPairedAt": last_paired.isoformat() if last_paired else None,
-        "pairingEnabled": pairing_enabled,
+        # Phone pairing was removed in v3.1, so it can no longer be on; the field stays for the payload schema.
+        "pairingEnabled": False,
     }
 
 
@@ -221,7 +282,7 @@ def _batch_plan(conn) -> list[dict[str, Any]]:
     same second so two imports of one second keep the order they had (the fold sorts by `order`).
 
     The order is the one that produced the legacy "current" rows: `source_created_at` (`created_at` without it) at full
-    precision, as `SyncService._rebuild_versions` replays it. Within one instant that rebuild breaks ties by `sync_id`;
+    precision, as the removed `.affsync` import rebuilt it. Within one instant that rebuild broke ties by `sync_id`;
     a database that never received a sync package was only ever imported one batch after another, so there the row id
     (the order the imports ran in) is the tie-break."""
     rows = conn.execute(select(import_batches).order_by(import_batches.c.id)).mappings().all()
@@ -242,7 +303,7 @@ def _batch_plan(conn) -> list[dict[str, Any]]:
     return plan
 
 
-def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict[str, Any]]:
+def export_lines(engine: Engine) -> Iterator[dict[str, Any]]:
     """The migration payload, one JSON-able dict per line. Read-only: nothing here writes to the database."""
     with engine.connect() as conn:
         # Guard every exported read, including the batch plan; a concurrent write must invalidate this export.
@@ -284,7 +345,7 @@ def export_lines(engine: Engine, pairing_enabled: bool = False) -> Iterator[dict
                 "tombstones": len(tombstones), "accounts": len(account_rows), "targets": len(target_rows), "views": len(views), "batches": len(plan),
                 "rawRows": raw_count, "samples": {"todo": statuses["todo"], "posted": statuses["posted"], "total": len(sample_rows)},
             },
-            "peers": _peer_evidence(conn, own_device, pairing_enabled),
+            "peers": _peer_evidence(conn, own_device),
         }
         for row in account_rows:
             yield {"t": "account", "code": row["code"], "displayName": row["display_name"], "active": bool(row["active"]),

@@ -85,17 +85,6 @@ export function roleLabel(value: string | null | undefined) {
   return ROLE_LABELS[value.trim().toLowerCase()] ?? value;
 }
 
-const BACKEND_LABELS: Record<string, string> = {
-  sqlite: "Lưu trên máy (SQLite)",
-  postgresql: "Máy chủ dùng chung (PostgreSQL)",
-  firestore: "Đám mây (Firebase)",
-};
-
-export function backendLabel(value: string | null | undefined) {
-  if (!value) return "Chưa xác định";
-  return BACKEND_LABELS[value.trim().toLowerCase()] ?? value;
-}
-
 export function formatBytes(value: number | null | undefined) {
   if (value == null) return "—";
   if (value < 1024 * 1024) return `${integer.format(Math.max(1, Math.round(value / 1024)))} KB`;
@@ -156,9 +145,8 @@ export function fullyImportedAccounts(scope: readonly string[], missing: readonl
   return scope.filter((account) => !gaps.has(account));
 }
 
-// Khoá là tên bảng SQL thật (xem accounts._dependency_counts, reset_data._table_counts) — thiếu
-// khoá nào thì countsText() rơi xuống in thẳng tên bảng đó (vd. "raw_import_rows: 15000") thay vì
-// nhãn tiếng Việt, đúng lúc người dùng cần đọc rõ nhất (xem trước khi xoá tài khoản/dữ liệu).
+// Keys are real SQL table names (accounts._dependency_counts): a missing key makes
+// countsText() print the raw table name (e.g. "raw_import_rows: 15000") right when the user reads a delete preview.
 const COUNT_LABELS: Record<string, string> = {
   accounts: "Tài khoản",
   targets: "Mục tiêu",
@@ -170,12 +158,8 @@ const COUNT_LABELS: Record<string, string> = {
   rows: "Dòng dữ liệu",
   tombstones: "Bản ghi đã xóa",
   sync_tombstones: "Bản ghi đã xóa",
-  sync_history: "Lượt đồng bộ",
   order_line_versions: "Phiên bản đơn hàng",
   user_account_access: "Phân quyền tài khoản",
-  app_users: "Người dùng",
-  auth_sessions: "Phiên đăng nhập",
-  oidc_login_states: "Yêu cầu đăng nhập đang chờ",
   user_ui_preferences: "Tùy chọn giao diện",
   saved_report_views: "Bộ lọc đã lưu",
   sample_tasks: "Hàng mẫu",

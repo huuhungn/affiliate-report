@@ -1,8 +1,8 @@
 """Import times are UTC end to end: stored as naive UTC by Python, served with an explicit offset.
 
 The browser reads an offset-less ISO string as local time, so a fresh import showed hours in the past
-(UTC+7). The database default (func.now()) is UTC on SQLite but follows the session time zone on
-PostgreSQL, hence the explicit Python timestamp.
+(UTC+7). The timestamp is taken in Python, not from a database default, so it does not depend on the
+database's time zone.
 """
 from __future__ import annotations
 
@@ -15,10 +15,8 @@ import affiliate_report.db as db_module
 from affiliate_report.accounts import create_account
 from affiliate_report.db import import_batches, import_rows
 from affiliate_report.reports import utc_isoformat
-from affiliate_report.sync_service import CONFIRMATION_PHRASE, SyncService
 from tests.test_api import api, raw_export_row, xlsx_bytes
 from tests.test_imports import engine, raw_row
-from tests.test_sync_service import PASSPHRASE, engine_at, imported_engine
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FROZEN_UTC = datetime(2020, 1, 2, 3, 4, 5, 678901, tzinfo=timezone.utc)
@@ -35,8 +33,7 @@ def _batch_created_at_writes():
     """created_at values handed to SQLAlchemy for import_batches inserts, on any engine.
 
     SQLite drops tzinfo on write, so only the value before the dialect sees it shows whether
-    PostgreSQL would shift an aware value to the session time zone. Listens on Engine because
-    the sync import writes through a staging engine of its own.
+    it was naive UTC. Listens on Engine so every engine is covered.
     """
     seen = []
 
@@ -96,28 +93,3 @@ def test_upload_history_undo_preview_and_undo_all_report_the_same_utc_time(tmp_p
     removed = client.request("DELETE", f"/api/v1/imports/{first['batch_id']}", json={"confirmation": preview["confirmation"], "identity": preview["identity"]})
     assert removed.status_code == 200
     assert removed.json()["created_at"] == created_at
-
-
-def test_sync_import_stores_batch_created_at_as_naive_utc(tmp_path):
-    source = imported_engine(tmp_path / "source.db")
-    with source.connect() as conn:
-        source_time = conn.execute(select(import_batches.c.created_at)).scalar_one()
-    package, _ = SyncService(source).export_package(PASSPHRASE)
-    service = SyncService(engine_at(tmp_path / "target.db"))
-
-    with _batch_created_at_writes() as writes:
-        service.import_preview(service.preview(package, PASSPHRASE)["preview_id"], CONFIRMATION_PHRASE)
-
-    assert len(writes) == 1
-    assert writes[0].tzinfo is None
-    assert writes[0] == source_time
-
-
-def test_phone_import_reports_the_same_utc_time_as_the_upload_api(tmp_path):
-    client, _ = api(tmp_path)
-    assert client.get("/api/v1/pairing").status_code == 200
-
-    result = client.app.state.pairing._nhan_tep("CHIISTORE", "affiliate_orders.xlsx", xlsx_bytes([raw_export_row()]))
-
-    assert result["created_at"].endswith("+00:00")
-    assert client.get("/api/v1/imports").json()["items"][0]["created_at"] == result["created_at"]

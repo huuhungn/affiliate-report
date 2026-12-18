@@ -142,8 +142,8 @@ RULES: list[tuple[str, list[tuple[str, str]]]] = [
          rf"\g<1>{VERSION}\g<2>"),
         (rf'(target="\$GITHUB_WORKSPACE/candidate/AffiliateReport-v){SEMVER}(-x86_64-release\.apk")',
          rf"\g<1>{NEXT}\g<2>"),
-        (rf"(--phase seed --package \"\$package\" --expected-version ){SEMVER}", rf"\g<1>{VERSION}"),
-        (rf"(--phase persist --package \"\$package\" --expected-version ){SEMVER}", rf"\g<1>{NEXT}"),
+        (rf"(--phase seed --state \"\$state\" --expected-version ){SEMVER}", rf"\g<1>{VERSION}"),
+        (rf"(--phase persist --state \"\$state\" --expected-version ){SEMVER}", rf"\g<1>{NEXT}"),
         (r"(versionCode=)\d+", rf"\g<1>{NEXT_CODE}"),
     ]),
     ("scripts/ci/verify_android_scaffold.py", [

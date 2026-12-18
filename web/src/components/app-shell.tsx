@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Database, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, Users, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 import { isCloud } from "@/lib/data-source";
 import styles from "./app-shell.module.css";
 
-type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean; sharedDeploymentOnly?: boolean };
+type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean };
 
 const navGroups: Array<{ title: string; items: NavItem[] }> = [
   {
@@ -46,29 +46,22 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
     title: "Hệ thống",
     items: [
       { href: "/settings/preferences", label: "Giao diện", desc: "Sáng, tối hoặc theo hệ thống", icon: Settings },
-      { href: "/settings/data", label: "Dữ liệu", desc: "Xóa, sao lưu, khôi phục", icon: Database, roles: ["owner"] },
-      { href: "/settings/sync", label: "Thiết bị & đồng bộ", desc: "Chuyển dữ liệu bằng gói mã hóa", icon: RefreshCw, roles: ["owner"] },
       { href: "/settings/cloud", label: "Chuyển lên đám mây", desc: "Chuyển dữ liệu cũ, sao lưu hoặc xoá dữ liệu đám mây", icon: UploadCloud, roles: ["owner"] },
       { href: "/settings/update", label: "Cập nhật", desc: "Kiểm tra và cài bản mới", icon: FileSpreadsheet, roles: ["owner"] },
-      { href: "/settings/users", label: "Người dùng", desc: "Vai trò và phạm vi tài khoản", icon: Users, roles: ["owner"], sharedDeploymentOnly: true },
     ],
   },
 ];
 
-// Bản cài trên máy chỉ có đúng một danh tính: auth.py trả local_principal() bất kể session
-// token, nên không có ai để phân vai và "Đăng xuất" không đăng xuất được gì — bấm xong chỉ
-// tải lại trang rồi quay về đúng chỗ cũ. Ẩn cả cụm đó đi thay vì bày ra rồi không làm gì.
-// Chế độ oidc dùng chung vẫn cần đủ, nên gate theo auth_method chứ không xoá.
-export function isSharedDeployment(user: CurrentUser) {
+// Only a cloud sign-in can sign out: the legacy local mode has one fixed owner, so the button would do nothing there.
+function canSignOut(user: CurrentUser) {
   return user.auth_method !== "local";
 }
 
 function allowedItems(user: CurrentUser) {
-  const shared = isSharedDeployment(user);
   return navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => (!item.roles || item.roles.includes(user.role)) && (shared || !item.sharedDeploymentOnly)),
+      items: group.items.filter((item) => !item.roles || item.roles.includes(user.role)),
     }))
     .filter((group) => group.items.length);
 }
@@ -139,7 +132,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const [savingSidebar, setSavingSidebar] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const sharedDeployment = isSharedDeployment(user);
+  const signOut = canSignOut(user);
   const searchParams = useSearchParams();
   const filters = useUrlFilters();
   const commandGroupId = useId();
@@ -284,7 +277,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         <div className="sidebar-footer">
           {exitError ? <span className="exit-error" role="alert">{exitError}</span> : null}
           <div className="sidebar-actions">
-            {sharedDeployment ? <button type="button" onClick={() => void handleLogout()} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
+            {signOut ? <button type="button" onClick={() => void handleLogout()} aria-label="Đăng xuất" title={collapsed ? "Đăng xuất" : undefined}><LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span></button> : null}
             {runtimePlatform !== "android" && user.desktop_app && user.desktop_control_token ? <button className="exit-button" type="button" onClick={() => setAskExit(true)} disabled={exiting} aria-label="Thoát ứng dụng" title={collapsed ? "Thoát ứng dụng" : undefined}><XCircle size={16} aria-hidden="true" /><span>{exiting ? "Đang thoát…" : "Thoát"}</span></button> : null}
           </div>
         </div>
@@ -298,7 +291,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
-              {sharedDeployment ? (
+              {signOut ? (
                 <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">
                   <Shield size={16} aria-hidden="true" />
                   <span className="user-email" title={user.email}>{user.email}</span>
@@ -337,7 +330,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
           {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
-          {sharedDeployment ? <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button> : null}
+          {signOut ? <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button> : null}
         </div>
       </BottomSheet>
 
@@ -400,10 +393,8 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   );
 }
 
-// Chỉ dùng khi backend trả 401 — trong bản cài một danh tính, principal_from_session()
-// luôn trả về local_principal() bất kể session, nên 401 KHÔNG BAO GIỜ xảy ra ở đó (trừ khi
-// truy cập ngoài loopback, việc đó trả 403 riêng). 401 chỉ nổi lên ở bản triển khai OIDC
-// dùng chung khi phiên hết hạn — nút Đăng nhập lúc đó thật sự làm được việc.
+// Shown on a 401, which only the cloud mode answers (no or an expired sign-in): the legacy local
+// mode always has its one owner, and a request from outside loopback gets a 403 instead.
 export function SignInCard({ message }: { message: string }) {
   // The cloud mode has its own sign-in page: a first run or an expired session goes straight there.
   useEffect(() => {

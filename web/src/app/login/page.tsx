@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
-import { legacyApi, loginUrl } from "@/lib/api";
+import { legacyApi } from "@/lib/api";
 import { setDataMode } from "@/lib/data-source";
 
 // Firebase loads on demand: the static export and the legacy mode never start the SDK.
@@ -56,11 +56,6 @@ export default function LoginPage() {
       if (!(await auth.retryCacheClear())) setError(CACHE_MESSAGE);
       // An update from v2 opens here first: say that the data of this machine is safe and moves after the sign-in.
       const legacy = await legacyApi.meta().catch(() => null);
-      // A shared web deployment signs in with its own OIDC provider, not Firebase (removed in v3.1).
-      if (legacy?.capabilities.auth_mode === "oidc") {
-        setDataMode("legacy");
-        return window.location.replace(loginUrl());
-      }
       if (active) setLocalData(Boolean(legacy?.capabilities.legacy_export && !legacy.capabilities.legacy_frozen));
       if (!active) return;
       stop = auth.watchAuth(openCloud(), (state) => void route(state));

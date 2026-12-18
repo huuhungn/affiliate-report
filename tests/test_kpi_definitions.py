@@ -17,7 +17,6 @@ from affiliate_report.kpi_definitions import KPI_DEFINITIONS
 from affiliate_report.parser import COMMISSION_EST_FIELDS, EXPECTED_HEADERS, normalize_row
 from affiliate_report.reports import analytics
 from tests.test_api import api, raw_export_row
-from tests.test_api_auth import login, oidc_api
 
 INELIGIBLE = "Không đủ điều kiện"
 CANCELLED = "Đã hủy"
@@ -148,21 +147,6 @@ def test_meta_serves_only_the_text_the_web_shows(tmp_path):
     assert set(served) == set(PINNED)
     for key, item in served.items():
         assert item == {field: KPI_DEFINITIONS[key][field] for field in ("label", "definition", "formula")}, key
-
-
-def test_meta_serves_the_definitions_to_every_role(tmp_path):
-    client, _, auth = oidc_api(tmp_path)
-    login(client, auth, "owner@example.test", "owner")
-    owner_definitions = client.get("/api/v1/meta").json().get("kpi_definitions")
-    assert owner_definitions and set(owner_definitions) == set(PINNED)
-
-    user, _ = login(client, auth, "viewer@example.test", "viewer")
-    assert client.get("/auth/me").json()["role"] == "viewer"
-    assert client.get("/api/v1/meta").json().get("kpi_definitions") == owner_definitions
-
-    auth.update_user(user.user_id or 0, role="operator", accounts=["CHIISTORE"])
-    assert client.get("/auth/me").json()["role"] == "operator"
-    assert client.get("/api/v1/meta").json().get("kpi_definitions") == owner_definitions
 
 
 def test_definitions_state_when_the_engine_leaves_a_kpi_at_zero_or_empty(tmp_path):

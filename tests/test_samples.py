@@ -1,11 +1,6 @@
 from __future__ import annotations
 
-import sqlite3
-from pathlib import Path
-
-from affiliate_report.reset_data import backup_sqlite_before_change
 from tests.test_api import api
-from tests.test_api_auth import login, oidc_api
 
 DEADLINE = "2026-12-20T23:59:00+07:00"
 
@@ -75,30 +70,6 @@ def test_patch_and_delete_refuse_bad_values_and_missing_rows(tmp_path):
     assert client.delete(path).status_code == 404
 
 
-def test_samples_are_account_scoped_and_viewers_cannot_change_them(tmp_path):
-    client, engine, auth = oidc_api(tmp_path)
-    owner, owner_tokens = login(client, auth, "owner@example.test", "owner")
-    headers = {"X-CSRF-Token": owner_tokens.csrf_token}
-    mine = client.post("/api/v1/samples", json={"account": "CHIISTORE", "product_names": ["A"], "deadline_at": DEADLINE}, headers=headers).json()["items"][0]
-    other = client.post("/api/v1/samples", json={"account": "EMLINHNOIY", "product_names": ["B"], "deadline_at": DEADLINE}, headers=headers).json()["items"][0]
-
-    viewer, tokens = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    headers = {"X-CSRF-Token": tokens.csrf_token}
-    assert [item["id"] for item in client.get("/api/v1/samples").json()["items"]] == [mine["id"]]
-    assert client.get("/api/v1/samples", params={"account": "EMLINHNOIY"}).status_code == 403
-    assert client.patch(f"/api/v1/samples/{mine['id']}", json={"status": "posted"}, headers=headers).status_code == 403
-
-    auth.update_user(viewer.user_id or 0, role="operator", accounts=["CHIISTORE"])
-    assert client.patch(f"/api/v1/samples/{mine['id']}", json={"status": "posted"}).status_code == 403  # no CSRF token
-    assert client.patch(f"/api/v1/samples/{mine['id']}", json={"status": "posted"}, headers=headers).status_code == 200
-    assert client.patch(f"/api/v1/samples/{other['id']}", json={"status": "posted"}, headers=headers).status_code == 404
-    assert client.patch(f"/api/v1/samples/{mine['id']}", json={"account": "EMLINHNOIY"}, headers=headers).status_code == 403
-    assert client.delete(f"/api/v1/samples/{other['id']}", headers=headers).status_code == 404
-    created = client.post("/api/v1/samples", json={"account": "EMLINHNOIY", "product_names": ["C"], "deadline_at": DEADLINE}, headers=headers)
-    assert created.status_code == 403
-
-
 def test_hard_deleting_an_account_counts_and_removes_its_samples(tmp_path):
     client, _ = api(tmp_path)
     client.post("/api/v1/accounts", json={"code": "NEW_ACC", "display_name": "New"})
@@ -107,53 +78,6 @@ def test_hard_deleting_an_account_counts_and_removes_its_samples(tmp_path):
     assert client.get("/api/v1/accounts/NEW_ACC/delete-preview").json()["dependency_counts"]["sample_tasks"] == 2
     assert client.request("DELETE", "/api/v1/accounts/NEW_ACC", json={"confirmation": "XOA NEW_ACC"}).status_code == 200
     assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["C"]
-
-
-def test_restoring_a_backup_from_before_samples_keeps_the_current_samples(tmp_path):
-    client, engine = api(tmp_path)
-    _add(client, ["Giữ lại"])
-    backup = Path(backup_sqlite_before_change(engine, "test") or "")
-    with sqlite3.connect(backup) as conn:
-        conn.execute("DROP TABLE sample_tasks")  # what a backup made by v2.6.6 or older looks like
-    name = backup.name
-
-    preview = client.get(f"/api/v1/admin/backups/{name}/preview")
-    assert preview.status_code == 200
-    assert "sample_tasks" not in preview.json()["counts"]["business"]
-    restored = client.post("/api/v1/admin/backups/restore", json={"backup_id": name, "confirmation": "KHOI PHUC DU LIEU"})
-    assert restored.status_code == 200, restored.text
-    assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["Giữ lại"]
-
-
-def test_restoring_a_backup_with_samples_brings_back_its_samples(tmp_path):
-    client, engine = api(tmp_path)
-    _add(client, ["Trong backup"])
-    backup = Path(backup_sqlite_before_change(engine, "test") or "")
-    _add(client, ["Thêm sau"])
-    preview = client.get(f"/api/v1/admin/backups/{backup.name}/preview").json()
-    assert preview["counts"]["business"]["sample_tasks"] == 1
-    restored = client.post("/api/v1/admin/backups/restore", json={"backup_id": backup.name, "confirmation": "KHOI PHUC DU LIEU"})
-    assert restored.status_code == 200, restored.text
-    assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["Trong backup"]
-
-
-def test_restoring_a_backup_older_than_the_sync_tables_keeps_samples_of_accounts_it_still_has(tmp_path):
-    client, engine = api(tmp_path)
-    backup = Path(backup_sqlite_before_change(engine, "test") or "")
-    with sqlite3.connect(backup) as conn:  # a v2.0-era file: restore migrates a temp copy first
-        conn.execute("DROP TABLE sample_tasks")
-        conn.execute("DROP TABLE sync_history")
-        conn.execute("DELETE FROM schema_migrations WHERE version >= 9")
-    _add(client, ["Giữ lại"])
-    client.post("/api/v1/accounts", json={"code": "LATER_ACC", "display_name": "Later"})
-    _add(client, ["Tài khoản mới"], account="LATER_ACC")
-
-    preview = client.get(f"/api/v1/admin/backups/{backup.name}/preview")
-    assert preview.status_code == 200, preview.text
-    assert "sample_tasks" not in preview.json()["counts"]["business"]
-    restored = client.post("/api/v1/admin/backups/restore", json={"backup_id": backup.name, "confirmation": "KHOI PHUC DU LIEU"})
-    assert restored.status_code == 200, restored.text
-    assert [item["product_name"] for item in client.get("/api/v1/samples").json()["items"]] == ["Giữ lại"]
 
 
 def test_a_deleted_sample_id_is_never_given_to_a_new_sample(tmp_path):

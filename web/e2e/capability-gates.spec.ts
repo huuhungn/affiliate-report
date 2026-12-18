@@ -20,12 +20,11 @@ function contrastRatio(foreground: number[], background: number[]) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-test("PostgreSQL/OIDC settings explain unavailable local operations without calling them", async ({ page }) => {
-  let backupCalls = 0;
+test("an unavailable updater explains itself without calling the update API", async ({ page }) => {
   let updateCalls = 0;
 
   await page.route("**/auth/me", (route) => route.fulfill({
-    json: { email: "owner@example.test", role: "owner", accounts: [], auth_method: "oidc", desktop_app: false },
+    json: { email: "owner@example.test", role: "owner", accounts: [], auth_method: "local", desktop_app: false },
   }));
   await page.route("**/api/v1/meta", (route) => route.fulfill({
     json: {
@@ -35,35 +34,26 @@ test("PostgreSQL/OIDC settings explain unavailable local operations without call
       max_upload_mb: 20,
       app_version: "2.0.1",
       capabilities: {
-        database_backend: "postgresql",
-        auth_mode: "oidc",
-        data_admin: { available: false, reason: "PostgreSQL dùng chung được sao lưu và khôi phục ở tầng hạ tầng." },
-        update_check: { available: false, reason: "Bản triển khai OIDC dùng chung được cập nhật tại máy chủ." },
-        update_install: { available: false, reason: "Bản triển khai OIDC dùng chung được cập nhật tại máy chủ." },
+        database_backend: "sqlite",
+        data_admin: { available: false, reason: "Công cụ dữ liệu cục bộ bị tắt ở chế độ SQLite dùng chung." },
+        update_check: { available: false, reason: "Cập nhật tự động chỉ có trong ứng dụng Windows đã cài." },
+        update_install: { available: false, reason: "Cập nhật tự động chỉ có trong ứng dụng Windows đã cài." },
       },
-      identity_policy: { mode: "oidc", oidc_allowlist_enforced: true, enforcement: "login_and_active_sessions" },
     },
   }));
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({
     json: { theme: "system", sidebar_collapsed: false, dashboard_layout: dashboardLayout, updated_at: null },
   }));
-  await page.route("**/api/v1/admin/backups", (route) => {
-    backupCalls += 1;
-    return route.fulfill({ status: 500, json: { detail: "must not be called" } });
-  });
   await page.route("**/api/v1/admin/update", (route) => {
     updateCalls += 1;
     return route.fulfill({ status: 500, json: { detail: "must not be called" } });
   });
-  await page.route("**/api/v1/admin/users", (route) => route.fulfill({
-    json: { items: [], count: 0 },
-  }));
 
-  await page.goto("/settings/data/");
-  await expect(page.getByRole("heading", { name: "Sao lưu và xóa dữ liệu được quản lý ngoài ứng dụng" })).toBeVisible();
-  await expect(page.getByText("Không gửi lệnh xóa hoặc khôi phục cục bộ")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Xóa dữ liệu báo cáo" })).toHaveCount(0);
-  expect(backupCalls).toBe(0);
+  await page.goto("/settings/update/");
+  await expect(page.getByRole("heading", { name: "Phiên bản được cập nhật tại máy chủ" })).toBeVisible();
+  await expect(page.getByText("Không tự cài phần mềm trên máy này")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cài bản cập nhật" })).toHaveCount(0);
+  expect(updateCalls).toBe(0);
 
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
@@ -79,15 +69,6 @@ test("PostgreSQL/OIDC settings explain unavailable local operations without call
     expect(contrastRatio(colors.foreground, colors.background), `capability ${theme}`).toBeGreaterThanOrEqual(4.5);
   }
 
-  await page.goto("/settings/update/");
-  await expect(page.getByRole("heading", { name: "Phiên bản được cập nhật tại máy chủ" })).toBeVisible();
-  await expect(page.getByText("Không tự cài phần mềm trên máy này")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Cài bản cập nhật" })).toHaveCount(0);
-  expect(updateCalls).toBe(0);
-
-  await page.goto("/settings/users/");
-  await expect(page.getByRole("heading", { name: "Chỉ email được cấp phép mới đăng nhập được" })).toBeVisible();
-  await expect(page.getByText("chưa chắc đủ để họ đăng nhập được", { exact: false })).toBeVisible();
   const accessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();

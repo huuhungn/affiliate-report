@@ -18,12 +18,10 @@ async function mockShell(page: Page, accounts: Array<typeof MINH_TECH> = [MINH_T
       app_version: "2.2.1",
       capabilities: {
         database_backend: "sqlite",
-        auth_mode: "local",
         data_admin: { available: true, reason: null },
         update_check: { available: true, reason: null },
         update_install: { available: true, reason: null },
       },
-      identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" },
     },
   }));
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "light", sidebar_collapsed: false, dashboard_layout: null, updated_at: null } }));

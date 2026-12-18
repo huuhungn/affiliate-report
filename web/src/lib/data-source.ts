@@ -20,5 +20,3 @@ export const isCloud = () => dataMode() === "cloud";
 export function setDataMode(mode: DataMode) {
   localStorage.setItem(DATA_MODE_KEY, mode);
 }
-
-export const CLOUD_ONLY_MESSAGE = "Chế độ đám mây đang bật: tính năng này chỉ dùng được ở chế độ lưu trên máy. Điện thoại nhập thẳng vào đám mây nên không cần ghép đôi hay gói đồng bộ.";

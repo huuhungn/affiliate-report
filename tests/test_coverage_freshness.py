@@ -9,7 +9,6 @@ from sqlalchemy import update
 from affiliate_report.accounts import create_account
 from affiliate_report.db import import_batches, import_rows, raw_import_rows
 from affiliate_report.reports import analytics
-from tests.test_api_auth import login, oidc_api
 from tests.test_imports import engine, raw_row
 from tests.test_trend_coverage import END, START, TODAY, _golden_engine
 
@@ -196,23 +195,3 @@ def test_range_gaps_match_the_not_imported_days_of_the_trend():
 
     assert result["data_quality"]["range_coverage"] == [{"account": "CHIISTORE", "not_imported": [_gap(mar(2), mar(5))], "final": False}]
     assert [row["period"] for row in result["trend"] if row["coverage"] == "not_imported"] == [f"2026-03-0{day}" for day in range(2, 6)]
-
-
-def test_range_coverage_only_lists_accounts_the_caller_may_see(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    _import(e, "chii", "CHIISTORE", *_days(1, 6))
-    _import(e, "emlinh", "EMLINHNOIY", *_days(1, 2))
-    params = {"start": "2026-03-01", "end": "2026-03-06"}
-
-    login(client, auth, "owner@example.test", "owner")
-    owner_view = client.get("/api/v1/analytics", params=params).json()["data_quality"]["range_coverage"]
-    assert [row["account"] for row in owner_view] == ["CHIISTORE", "EMLINHNOIY"]
-
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE", "THAOBRA"])
-    whole_scope = client.get("/api/v1/analytics", params=params).json()["data_quality"]["range_coverage"]
-    selected = client.get("/api/v1/analytics", params={**params, "account": "THAOBRA"}).json()["data_quality"]["range_coverage"]
-
-    assert whole_scope == [{"account": "CHIISTORE", "not_imported": [], "final": True}]
-    assert selected == []
-    assert client.get("/api/v1/analytics", params={**params, "account": "EMLINHNOIY"}).status_code == 403

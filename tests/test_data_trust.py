@@ -6,7 +6,6 @@ from affiliate_report.accounts import create_account
 from affiliate_report.db import import_rows
 from affiliate_report.reports import analytics, data_range
 from tests.test_api import api, normalized
-from tests.test_api_auth import login, oidc_api
 from tests.test_imports import engine, raw_row
 
 ORDER_DATE = "Ngày đặt hàng"
@@ -288,69 +287,6 @@ def test_overview_and_orders_report_data_range_for_selected_accounts(tmp_path):
     march = {"start": "2026-03-01", "end": "2026-03-31"}
     assert client.get("/api/v1/overview", params=march).json()["data_range"] is None
     assert client.get("/api/v1/orders", params=march).json()["data_range"] is None
-
-
-def test_data_range_never_reveals_accounts_outside_the_callers_access(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    import_rows(e, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized(**{ORDER_DATE: "10/03/2026 08:00:00"})])
-    import_rows(e, filename="b.xlsx", file_bytes=b"b", account="EMLINHNOIY", rows=[
-        normalized("EMLINHNOIY", **{ORDER_DATE: "15/02/2026 08:00:00", "ID đơn hàng": "O-EM-1"}),
-    ])
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    only_chii = {"first_order_date": "2026-03-10", "last_order_date": "2026-03-10"}
-    empty = {"first_order_date": None, "last_order_date": None}
-    december = {"start": "2026-12-01", "end": "2026-12-31"}
-
-    for path in ("/api/v1/overview", "/api/v1/orders"):
-        assert client.get(path, params=december).json()["data_range"] == only_chii
-        assert client.get(path, params={**december, "account": "ALL"}).json()["data_range"] == only_chii
-        assert client.get(path, params={**december, "account": "EMLINHNOIY"}).status_code == 403
-        assert client.get(path, params={**december, "account": ["chiistore", "EMLINHNOIY"]}).status_code == 403
-        assert client.get(path, params={**december, "account": ["ALL", "CHIISTORE"]}).status_code == 422
-    # Searching for another account's order id must not reveal when that order happened.
-    assert client.get("/api/v1/orders", params={"search": "O-EM-1"}).json()["data_range"] == empty
-
-    # Only EMLINHNOIY has rows in the previous range: the viewer gets "no comparison", not its existence.
-    march = {"start": "2026-03-01", "end": "2026-03-31"}
-    assert client.get("/api/v1/analytics", params=march).json()["previous_period"] is None
-    assert client.get("/api/v1/analytics", params={**march, "status": "ineligible"}).json()["previous_period"] is None
-
-    auth.update_user(viewer.user_id or 0, accounts=[])
-    for path in ("/api/v1/overview", "/api/v1/orders"):
-        assert client.get(path, params=december).json()["data_range"] == empty
-
-    login(client, auth, "owner@example.test", "owner")
-    assert client.get("/api/v1/analytics", params=march).json()["previous_period"]["summary"]["orders"] == 1
-    assert client.get("/api/v1/orders", params={**december, "search": "O-EM-1"}).json()["data_range"] == {
-        "first_order_date": "2026-02-15",
-        "last_order_date": "2026-02-15",
-    }
-
-
-def test_previous_period_missing_list_never_names_accounts_outside_the_callers_access(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    _import_february(e, "chii-late-february", ["25", "28"])
-    _import_february(e, "em-mid-february", ["10"], account="EMLINHNOIY")
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    march = {"start": "2026-03-01", "end": "2026-03-28"}
-    chii_gap = {"account": "CHIISTORE", "start": "2026-02-01", "end": "2026-02-24"}
-
-    for params in (march, {**march, "account": "ALL"}, {**march, "account": "CHIISTORE"}):
-        response = client.get("/api/v1/analytics", params=params)
-        previous = response.json()["previous_period"]
-        assert previous["partial"] is True
-        assert previous["missing"] == [chii_gap]
-        assert "EMLINHNOIY" not in response.text and "THAOBRA" not in response.text
-
-    login(client, auth, "owner@example.test", "owner")
-    assert client.get("/api/v1/analytics", params=march).json()["previous_period"]["missing"] == [
-        chii_gap,
-        {"account": "EMLINHNOIY", "start": "2026-02-01", "end": "2026-02-09"},
-        {"account": "EMLINHNOIY", "start": "2026-02-11", "end": "2026-02-28"},
-        {"account": "THAOBRA", **FEBRUARY},
-    ]
 
 
 def test_the_whole_scope_lists_every_permitted_account_for_the_compare_link(tmp_path):

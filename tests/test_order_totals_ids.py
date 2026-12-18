@@ -5,7 +5,6 @@ from datetime import date
 from affiliate_report.db import import_rows
 from affiliate_report.reports import _summary, analytics, order_ids, order_totals, orders
 from tests.test_api import api
-from tests.test_api_auth import login, oidc_api
 from tests.test_import_changes import backend_engine  # noqa: F401  (fixture)
 from tests.test_imports import raw_row
 from tests.test_order_id_filters import ACCOUNTS, GOLDEN, MARCH, MARCH_PARAMS, _seed, _seeded_api
@@ -98,18 +97,6 @@ def test_orders_totals_follow_search_and_id_filters(tmp_path):
             assert totals == expected, params
 
 
-def test_orders_totals_stay_inside_a_viewers_accounts(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    _seed(e)
-    user, _ = login(client, auth, "viewer@example.test", "viewer")
-    chii = KPI_GOLDEN[1][3]
-    for role in ("viewer", "operator"):
-        auth.update_user(user.user_id or 0, role=role, accounts=["CHIISTORE"])
-        assert _orders_body(client, **MARCH_PARAMS)["totals"] == chii
-        assert _orders_body(client, **MARCH_PARAMS, account="ALL")["totals"] == chii
-        assert client.get("/api/v1/orders", params={**MARCH_PARAMS, "account": "EMLINHNOIY"}).status_code == 403
-
-
 def _ids(client, **params) -> dict:
     response = client.get("/api/v1/orders/ids", params={**MARCH_PARAMS, **params})
     assert response.status_code == 200, response.text
@@ -157,20 +144,7 @@ def test_order_ids_stop_at_500_newest(tmp_path):
     assert _ids(client, search="C000")["ids"] == [f"C{n:04d}" for n in range(9, -1, -1)]
 
 
-def test_order_ids_stay_inside_a_viewers_accounts(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    _seed(e)
-    user, _ = login(client, auth, "viewer@example.test", "viewer")
-    for role in ("viewer", "operator"):
-        auth.update_user(user.user_id or 0, role=role, accounts=["CHIISTORE"])
-        assert _ids(client)["ids"] == ["O4", "O3", "O2", "O1"]
-        assert _ids(client, account="ALL", product_id="P1")["ids"] == ["O2", "O1"]
-        assert _ids(client, product_id="P9") == {"ids": [], "total": 0, "limit": 500}
-        for account in ("EMLINHNOIY", ["CHIISTORE", "EMLINHNOIY"]):
-            assert client.get("/api/v1/orders/ids", params={**MARCH_PARAMS, "account": account}).status_code == 403
-
-
-def test_totals_and_ids_are_the_same_on_sqlite_and_postgresql(backend_engine):
+def test_totals_and_ids_match_the_golden_values(backend_engine):
     e = backend_engine
     _seed(e)
     for accounts, (start, end), statuses, expected in KPI_GOLDEN:

@@ -2,15 +2,11 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
 
-from affiliate_report.accounts import create_account
-from affiliate_report.db import import_batches, import_rows
+from affiliate_report.db import import_rows
 from affiliate_report.imports import undo_confirmation_phrase, undo_import
 from affiliate_report.reports import import_coverage
-from affiliate_report.sync_service import SyncService
 from tests.test_imports import engine, raw_row
-from tests.test_sync_service import PASSPHRASE, engine_at, import_package
 
 
 def _import(e, name: str, days: list[str], account: str = "CHIISTORE", month: str = "02") -> int:
@@ -58,21 +54,6 @@ def test_import_coverage_counts_unchanged_rows_and_forgets_an_undone_batch():
     undo_import(e, later, undo_confirmation_phrase(later))
 
     assert import_coverage(e, ["CHIISTORE"], feb(1), feb(28)) == {"CHIISTORE": [(feb(1), feb(3))]}
-
-
-def test_import_coverage_survives_a_sync_round_trip(tmp_path):
-    source = engine_at(tmp_path / "source.db")
-    create_account(source, "CHIISTORE", display_name="CHIISTORE")
-    _import(source, "first", ["01", "03"])
-    _import(source, "wider", ["01", "03", "20"])
-    target = engine_at(tmp_path / "target.db")
-
-    package, _ = SyncService(source).export_package(PASSPHRASE)
-    import_package(SyncService(target), package)
-
-    with target.connect() as conn:
-        assert len(conn.execute(select(import_batches.c.id)).all()) == 2
-    assert import_coverage(target, ["CHIISTORE"], feb(1), feb(28)) == {"CHIISTORE": [(feb(1), feb(20))]}
 
 
 def test_import_coverage_is_an_estimate_that_one_outlier_order_date_widens():

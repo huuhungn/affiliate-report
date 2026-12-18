@@ -7,7 +7,6 @@ if __name__ == "__main__":
     import uvicorn
 
     host = os.getenv("API_HOST", "127.0.0.1").strip()
-    auth_mode = os.getenv("AUTH_MODE", "local").strip().lower()
-    if auth_mode != "oidc" and not is_loopback_host(host):
-        raise RuntimeError("AUTH_MODE=local chỉ được bind loopback; dùng AUTH_MODE=oidc trước khi expose API.")
+    if not is_loopback_host(host):
+        raise RuntimeError("API chỉ được bind loopback: bản triển khai dùng chung đã bị gỡ ở v3.1.")
     uvicorn.run(app, host=host, port=int(os.getenv("API_PORT", "8000")))

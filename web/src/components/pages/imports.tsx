@@ -7,7 +7,6 @@ import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCc
 import { ApiError, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { LoadedImportChanges } from "@/components/import-change-summary";
-import { PairingPanel } from "@/components/pairing-panel";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { invalidateApiCache, useApi } from "@/lib/use-api";
@@ -342,7 +341,6 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   </div>
                   <p className={styles.filenameHint}>{EXPORT_FILENAME_HINT}</p>
                 </div>
-                {canWrite(user) ? <PairingPanel account={selectedAccount} onNhanTep={refreshAfterImportChange} /> : null}
               </div>
             </div>
           </section>

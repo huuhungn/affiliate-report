@@ -17,7 +17,7 @@ if not exist "%PYTHON%" (
     if errorlevel 1 goto :failed
 )
 
-"%PYTHON%" -c "import authlib, fastapi, httpx, openpyxl, pandas, psycopg, python_multipart, sqlalchemy, uvicorn" >nul 2>&1
+"%PYTHON%" -c "import fastapi, httpx, openpyxl, pandas, python_multipart, sqlalchemy, uvicorn" >nul 2>&1
 if errorlevel 1 (
     echo [2/3] Dang cai thu vien backend...
     "%PYTHON%" -m pip install -r requirements-api.txt

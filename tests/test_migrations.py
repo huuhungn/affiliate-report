@@ -1,14 +1,10 @@
 from __future__ import annotations
 
-import os
 
 import pytest
-from fastapi import FastAPI
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import inspect, select, text
 
 from affiliate_report import migrations as migration_module
-from affiliate_report.api import _runtime_capabilities
-from affiliate_report.auth import AuthService, AuthSettings
 from affiliate_report.db import (
     accounts,
     get_engine,
@@ -155,26 +151,6 @@ def test_batch_id_index_exists_on_fresh_and_upgraded_sqlite():
             text("EXPLAIN QUERY PLAN SELECT business_key FROM order_line_versions WHERE batch_id = :id"), {"id": batch_id}
         ))
     assert "ix_order_line_versions_batch_id" in plan
-
-
-@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_URL"), reason="POSTGRES_TEST_URL not set")
-def test_batch_id_index_exists_on_fresh_and_upgraded_postgres():
-    e = get_engine(os.environ["POSTGRES_TEST_URL"])
-    try:
-        with e.begin() as conn:
-            conn.execute(text("drop schema public cascade; create schema public"))
-        init_db(e)
-        assert batch_id_indexed(e)
-
-        downgrade_to_v2_6_0(e)
-        assert not batch_id_indexed(e)
-        init_db(e)
-
-        assert batch_id_indexed(e)
-        with e.connect() as conn:
-            assert conn.execute(select(func.max(schema_migrations.c.version))).scalar_one() == 13
-    finally:
-        e.dispose()
 
 
 OLD_TOMBSTONE_TABLE = """
@@ -379,73 +355,6 @@ def test_migration_renames_target_commission_and_keeps_existing_values():
     with e.connect() as conn:
         kept = conn.execute(select(monthly_targets.c.account, monthly_targets.c.daily_target_commission)).all()
     assert kept == [("CHIISTORE", 250000)]
-
-
-@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_URL"), reason="POSTGRES_TEST_URL not set")
-def test_migration_renames_target_commission_on_postgres_too():
-    e = get_engine(os.environ["POSTGRES_TEST_URL"])
-    with e.begin() as conn:
-        conn.execute(text("drop schema public cascade; create schema public"))
-        conn.execute(text("""
-            create table monthly_targets (
-                id serial primary key,
-                account varchar(64) not null,
-                month date not null,
-                target_commission bigint not null
-            )
-        """))
-        conn.execute(text("insert into monthly_targets (account, month, target_commission) values ('CHIISTORE', '2026-03-01', 250000)"))
-
-    try:
-        init_db(e)
-
-        columns = {column["name"] for column in inspect(e).get_columns("monthly_targets")}
-        assert "daily_target_commission" in columns
-        assert "target_commission" not in columns
-        with e.connect() as conn:
-            assert conn.execute(select(monthly_targets.c.daily_target_commission)).scalar_one() == 250000
-    finally:
-        # Postgres trong CI dùng chung cho mọi test; migration 0005 seed accounts từ
-        # monthly_targets, nên không dọn là test migrate chạy sau sẽ thấy target không rỗng.
-        with e.begin() as conn:
-            conn.execute(text(
-                "TRUNCATE TABLE auth_sessions, oidc_login_states, user_account_access, monthly_targets, "
-                "order_line_versions, raw_import_rows, import_batches, app_users, accounts RESTART IDENTITY CASCADE"
-            ))
-        e.dispose()
-
-
-@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_URL"), reason="POSTGRES_TEST_URL not set")
-def test_postgres_runtime_capabilities_disable_local_settings():
-    e = get_engine(os.environ["POSTGRES_TEST_URL"])
-    try:
-        with e.begin() as conn:
-            conn.execute(text("drop schema public cascade; create schema public"))
-        init_db(e)
-        auth = AuthService(
-            e,
-            AuthSettings(
-                mode="oidc",
-                oidc_client_id="client",
-                oidc_issuer="https://idp.example.test",
-                oidc_redirect_uri="https://app.example.test/auth/callback",
-                bootstrap_owner_email="owner@example.test",
-                allowed_emails=("owner@example.test",),
-            ),
-        )
-        app = FastAPI()
-        app.state.engine = e
-        app.state.auth = auth
-
-        capabilities = _runtime_capabilities(app)
-
-        assert capabilities["database_backend"] == "postgresql"
-        assert capabilities["data_admin"]["available"] is False
-        assert "PostgreSQL" in capabilities["data_admin"]["reason"]
-        assert capabilities["update_check"]["available"] is False
-        assert capabilities["update_install"]["available"] is False
-    finally:
-        e.dispose()
 
 
 def test_migrations_repair_import_batches_only_partial_schema():

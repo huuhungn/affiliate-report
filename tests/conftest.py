@@ -5,8 +5,7 @@ tương đối so với thư mục làm việc. Chạy pytest từ gốc repo th
 DATABASE_URL sẽ mở đúng database thật, và init_db() chạy migration lên nó. Đã xảy ra thật:
 một migration DROP COLUMN chạy vào dữ liệu 5.508 dòng của người dùng.
 
-Đổi hướng mặc định sang thư mục tạm. Test nào cần PostgreSQL vẫn tự truyền URL riêng nên
-không bị ảnh hưởng, và DATABASE_URL do CI đặt trỏ chỗ khác cũng được giữ nguyên.
+Point the default at a temporary folder. A DATABASE_URL that CI sets elsewhere is kept.
 """
 
 from __future__ import annotations

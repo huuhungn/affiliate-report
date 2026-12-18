@@ -178,7 +178,7 @@ def delete_sample(engine: Engine, sample_id: int, *, allowed_accounts: list[str]
         if sync_id is None:
             return False
         conn.execute(delete(sample_tasks).where(sample_tasks.c.id == sample_id))
-        # So a .affsync package from another device does not bring the sample back. Sub-second time: an edit
+        # So the cloud migration carries the deletion instead of the sample. Sub-second time: an edit
         # and a deletion are ordered by these clocks, and SQLite's now() keeps whole seconds only.
         record_sync_tombstone(conn, "sample", sync_id, deleted_at=datetime.now(UTC))
         return True

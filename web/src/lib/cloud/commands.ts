@@ -153,7 +153,7 @@ export async function previewDeleteAccount(store: CloudStore, rawCode: string): 
     monthly_targets: Object.keys(settings.targets?.[code] ?? {}).length,
     sample_tasks: (await store.samples()).filter((s) => s.account === code).length,
   };
-  return { code, exists: Boolean(settings.accounts?.[code]), dependency_counts, can_hard_delete: false, postgres_action: "archive", action: "archive" };
+  return { code, exists: Boolean(settings.accounts?.[code]), dependency_counts, can_hard_delete: false, action: "archive" };
 }
 
 export async function deleteAccount(store: CloudStore, rawCode: string): Promise<AccountDeleteResponse> {

@@ -10,10 +10,7 @@ const routes = [
   "/samples/",
   "/accounts/",
   "/settings/preferences/",
-  "/settings/data/",
-  "/settings/sync/",
   "/settings/update/",
-  "/settings/users/",
 ] as const;
 
 const viewports = [
@@ -91,16 +88,6 @@ test("các điều khiển mobile trọng yếu có vùng chạm tối thiểu 4
   const summaryBox = await columnSummary.boundingBox();
   expect(summaryBox).not.toBeNull();
   expect(summaryBox!.height).toBeGreaterThanOrEqual(44);
-
-  await page.goto("/settings/sync/");
-  for (const control of [
-    page.getByRole("button", { name: "Tạo mật khẩu" }),
-    page.locator(".sync-file-picker .file-picker-button"),
-  ]) {
-    const box = await control.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
-  }
 });
 
 test("hộp xác nhận hiện giữa màn hình chứ không dồn về góc", async ({ page }) => {

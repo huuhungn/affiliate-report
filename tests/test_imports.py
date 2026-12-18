@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import json
-import os
 
 from datetime import date, datetime
 
 import pytest
 import pandas as pd
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 
 from affiliate_report.accounts import create_account
 from affiliate_report.db import get_engine, import_batches, import_rows, init_db, monthly_targets, order_line_versions, raw_import_rows
@@ -66,7 +65,7 @@ def engine():
 
 
 def test_database_rejects_unknown_url_scheme():
-    with pytest.raises(ValueError, match="sqlite:/// hoặc postgresql"):
+    with pytest.raises(ValueError, match="DATABASE_URL phải dùng sqlite:///"):
         get_engine("not-a-sqlite-url")
 
 
@@ -601,25 +600,9 @@ def test_dong_bi_tu_choi_khong_thuoc_ve_ky_nao():
     assert thang_nam["summary"]["orders"] == 0
 
 
-@pytest.fixture(params=["sqlite", "postgresql"])
-def freshness_engine(request):
-    if request.param == "sqlite":
-        yield engine()
-        return
-    url = os.getenv("POSTGRES_TEST_URL")
-    if not url:
-        pytest.skip("POSTGRES_TEST_URL not set")
-    e = get_engine(url)
-    with e.begin() as conn:
-        conn.execute(text("drop schema public cascade; create schema public"))
-    init_db(e)
-    try:
-        yield e
-    finally:
-        # Leave the shared database empty for later PostgreSQL tests (e.g. the migration target check).
-        with e.begin() as conn:
-            conn.execute(text("drop schema public cascade; create schema public"))
-        e.dispose()
+@pytest.fixture
+def freshness_engine():
+    return engine()
 
 
 def test_account_freshness_is_per_account_all_time_and_null_when_never_imported(freshness_engine):

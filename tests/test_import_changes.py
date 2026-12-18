@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from datetime import datetime
 
 import pytest
@@ -9,13 +8,11 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import OperationalError
 
 import affiliate_report.imports as imports_module
-from affiliate_report.accounts import create_account
-from affiliate_report.db import get_engine, import_batches, import_rows, init_db, order_line_versions, raw_import_rows
+from affiliate_report.db import import_batches, import_rows, order_line_versions, raw_import_rows
 from affiliate_report.imports import import_changes, undo_import
 from affiliate_report.reports import analytics
-from affiliate_report.reset_data import list_sqlite_backups
+from affiliate_report.backups import sqlite_file_path
 from tests.test_api import api, normalized
-from tests.test_api_auth import login, oidc_api
 
 MONEY_KEYS = ("actual_commission", "actual_gmv", "gross_gmv", "initial_commission", "final_received")
 STATUS_TEXT = {"pending": "Đang chờ", "ineligible": "Không đủ điều kiện", "settled": "Đã quyết toán"}
@@ -211,54 +208,26 @@ def test_reading_changes_writes_nothing(tmp_path):
     assert _state(engine) == before
 
 
-def test_changes_are_account_scoped_for_every_role_and_hide_auth_details(tmp_path):
-    client, engine, auth = oidc_api(tmp_path)
+def test_changes_hide_auth_details_and_answer_404_for_a_missing_or_undone_batch(tmp_path):
+    client, engine = api(tmp_path)
     mine = batch(engine, "a", [line("O1")], auth_subject="subject-secret", auth_method="oidc")
-    other = batch(engine, "b", [line("O1", account="EMLINHNOIY")], account="EMLINHNOIY")
     undone = batch(engine, "c", [line("O9")])
     undo_import(engine, undone, f"HOAN TAC {undone}")
 
-    assert client.get(f"/api/v1/imports/{mine}/changes").status_code == 401
-
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
     allowed = client.get(f"/api/v1/imports/{mine}/changes")
 
-    assert viewer.role == "viewer"
     assert allowed.status_code == 200
     assert allowed.json()["inserted"]["lines"] == 1
     assert "auth_subject" not in allowed.json()
     assert "subject-secret" not in allowed.text
-    denied = client.get(f"/api/v1/imports/{other}/changes")
-    assert denied.status_code == 403
-    # The refusal carries none of the other account's batch data.
-    assert denied.json() == {"detail": "Account access denied"}
     # A missing or undone batch answers 404 before the account check (owner decision Q4).
     assert client.get(f"/api/v1/imports/{undone}/changes").status_code == 404
     assert client.get("/api/v1/imports/999999/changes").status_code == 404
 
 
-@pytest.fixture(params=["sqlite", "postgresql"])
-def backend_engine(request, tmp_path):
-    if request.param == "sqlite":
-        yield api(tmp_path)[1]
-        return
-    url = os.getenv("POSTGRES_TEST_URL")
-    if not url:
-        pytest.skip("POSTGRES_TEST_URL not set")
-    e = get_engine(url)
-    with e.begin() as conn:
-        conn.execute(text("drop schema public cascade; create schema public"))
-    init_db(e)
-    for code in ("CHIISTORE", "EMLINHNOIY"):
-        create_account(e, code, display_name=code)
-    try:
-        yield e
-    finally:
-        # Leave the shared database empty for later PostgreSQL tests (e.g. the migration target check).
-        with e.begin() as conn:
-            conn.execute(text("drop schema public cascade; create schema public"))
-        e.dispose()
+@pytest.fixture
+def backend_engine(tmp_path):
+    return api(tmp_path)[1]
 
 
 def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(backend_engine, monkeypatch):
@@ -266,8 +235,8 @@ def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(backend_
     # (SQLite even reuses the id); the answer must still describe only the batch it started with.
     engine = backend_engine
     target = batch(engine, "a", [line("O1")])
-    # A short lock wait on SQLite; PostgreSQL readers never block this writer.
-    writer = create_engine(engine.url, connect_args={"timeout": 0.2}) if engine.dialect.name == "sqlite" else engine
+    # A short lock wait: the reader's snapshot may hold this writer off.
+    writer = create_engine(engine.url, connect_args={"timeout": 0.2})
     read_sql = imports_module.pd.read_sql
     swaps = []
 
@@ -287,53 +256,11 @@ def test_changes_read_one_snapshot_when_an_undone_id_is_reused_mid_read(backend_
     assert body["inserted"] == {"lines": 1, "actual_commission": 20000, "actual_gmv": 100000, "gross_gmv": 100000, "initial_commission": 20000, "final_received": 7000}
 
 
-def test_changes_recheck_the_account_of_the_computed_batch(tmp_path, monkeypatch):
-    # Undo then a new import can reuse the id between the account check and the read (SQLite).
-    client, engine, auth = oidc_api(tmp_path)
-    mine = batch(engine, "a", [line("O1")])
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    monkeypatch.setattr(
-        "affiliate_report.api.import_changes",
-        lambda _engine, batch_id: {"batch_id": batch_id, "account": "EMLINHNOIY", "inserted": {"lines": 7, "actual_commission": 123456}},
-    )
-
-    denied = client.get(f"/api/v1/imports/{mine}/changes")
-    assert denied.status_code == 403
-    assert denied.json() == {"detail": "Account access denied"}
-
-
-def test_a_reused_batch_id_answers_for_the_import_that_holds_it_now(tmp_path):
-    # SQLite gives an undone newest batch's id to the next import. For a user of the old account the
-    # id now belongs to another account: every batch route refuses with no data (404 before 403, Q4).
-    client, engine, auth = oidc_api(tmp_path)
-    old = batch(engine, "a", [line("O1")])
-    undo_import(engine, old, f"HOAN TAC {old}")
-    reused = batch(engine, "b", [line("O7", gmv="555.000", account="EMLINHNOIY")], account="EMLINHNOIY")
-    assert reused == old
-    operator, tokens = login(client, auth, "viewer@example.test", "operator")
-    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
-
-    refused = [
-        client.get(f"/api/v1/imports/{old}/changes"),
-        client.get(f"/api/v1/imports/{old}/undo-preview"),
-        client.request("DELETE", f"/api/v1/imports/{old}", json={"confirmation": f"HOAN TAC {old}"}, headers={"X-CSRF-Token": tokens.csrf_token}),
-    ]
-
-    assert [response.status_code for response in refused] == [403, 403, 403]
-    assert [response.json() for response in refused] == [{"detail": "Account access denied"}] * 3
-    auth.update_user(operator.user_id or 0, accounts=["CHIISTORE", "EMLINHNOIY"])
-    body = changes(client, old)
-    assert (body["account"], body["filename"], body["inserted"]["lines"]) == ("EMLINHNOIY", "affiliate_orders_b.xlsx", 1)
-
-
 def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypatch):
     # Undo plus a new import for another account can reuse the id between the route's account check
     # and the undo itself (SQLite); the undo must then refuse instead of removing that import.
-    client, engine, auth = oidc_api(tmp_path)
+    client, engine = api(tmp_path)
     mine = batch(engine, "a", [line("O1")])
-    operator, tokens = login(client, auth, "viewer@example.test", "operator")
-    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
     identity = client.get(f"/api/v1/imports/{mine}/undo-preview").json()["identity"]
     swapped = []
 
@@ -345,7 +272,7 @@ def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypa
         return preview
 
     monkeypatch.setattr("affiliate_report.api.undo_preview", check_then_swap)
-    response = client.request("DELETE", f"/api/v1/imports/{mine}", json={"confirmation": f"HOAN TAC {mine}", "identity": identity}, headers={"X-CSRF-Token": tokens.csrf_token})
+    response = client.request("DELETE", f"/api/v1/imports/{mine}", json={"confirmation": f"HOAN TAC {mine}", "identity": identity})
 
     assert swapped == [mine]
     assert response.status_code == 404
@@ -358,10 +285,8 @@ def test_undo_leaves_alone_an_import_that_took_the_checked_id(tmp_path, monkeypa
 def test_undo_preview_refuses_when_the_id_moves_to_another_import_mid_read(tmp_path, monkeypatch):
     # The preview reads the batch row and its counts in separate statements; an undo plus a new import
     # for another account in between (SQLite reuses the id) must not show that import's counts.
-    client, engine, auth = oidc_api(tmp_path)
+    client, engine = api(tmp_path)
     mine = batch(engine, "a", [line("O1")])
-    operator, _ = login(client, auth, "viewer@example.test", "operator")
-    auth.update_user(operator.user_id or 0, role="operator", accounts=["CHIISTORE"])
     batch_keys = imports_module._batch_keys
     swapped = []
 
@@ -385,13 +310,17 @@ STALE_UNDO = "Lần nhập này đã thay đổi kể từ lúc xem trước nê
 OLD_PAGE_UNDO = "Trang đang dùng bản cũ nên chưa hoàn tác gì. Hãy tải lại trang rồi thử lại."
 
 
+def engine_dir(engine):
+    return sqlite_file_path(engine).parent
+
+
 def batch_state(engine, batch_id):
     with engine.connect() as conn:
         return (
             conn.execute(select(import_batches.c.filename).where(import_batches.c.id == batch_id)).scalar_one_or_none(),
             conn.execute(select(func.count()).select_from(order_line_versions).where(order_line_versions.c.batch_id == batch_id)).scalar_one(),
             conn.execute(select(func.count()).select_from(raw_import_rows).where(raw_import_rows.c.batch_id == batch_id)).scalar_one(),
-            len(list_sqlite_backups(engine)),
+            len(list((engine_dir(engine) / "backups").glob("*.db"))),
         )
 
 

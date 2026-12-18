@@ -31,7 +31,7 @@ $activity = "$packageName/.MainActivity"
 $startedAt = [System.DateTimeOffset]::UtcNow
 $runId = $startedAt.ToString("yyyyMMdd-HHmmss") + "-api$ApiLevel-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 $evidenceDir = Join-Path $repo "artifacts\android\local-smoke\$runId"
-$syncPackage = Join-Path $evidenceDir "AffiliateReport-$runId.affsync"
+$smokeState = Join-Path $evidenceDir "AffiliateReport-$runId-state.json"
 $summaryPath = Join-Path $evidenceDir "summary.json"
 $emulatorProcess = $null
 $serialOwned = $false
@@ -108,7 +108,7 @@ function Read-AndroidToken {
 }
 
 function Invoke-RuntimeSmoke {
-    param([Parameter(Mandatory = $true)][ValidateSet("seed", "persist", "restore", "cross-check")][string]$Phase)
+    param([Parameter(Mandatory = $true)][ValidateSet("seed", "persist")][string]$Phase)
 
     $previousErrorActionPreference = $ErrorActionPreference
     try {
@@ -118,7 +118,7 @@ function Invoke-RuntimeSmoke {
                 --phase $Phase `
                 --base-url "http://127.0.0.1:$forwardPort" `
                 --fixture $fixture `
-                --package $syncPackage `
+                --state $smokeState `
                 --expected-version $appVersion 2>&1
         )
         $exitCode = $LASTEXITCODE
@@ -270,8 +270,8 @@ try {
     Invoke-Adb -Arguments @("-s", $serial, "shell", "pm", "clear", $packageName) | Out-Host
     Start-App
     $env:ANDROID_LOCAL_TOKEN = Read-AndroidToken
-    $restored = Invoke-RuntimeSmoke -Phase "restore"
-    $crossChecked = Invoke-RuntimeSmoke -Phase "cross-check"
+    # A wiped app starts on an empty database and takes a fresh import again.
+    $reseeded = Invoke-RuntimeSmoke -Phase "seed"
 
     $summary = [ordered]@{
         schema = "affiliate-report.android-local-smoke.v1"
@@ -288,8 +288,7 @@ try {
         seed = $seed
         rotated = $rotated
         restarted = $restarted
-        restored = $restored
-        cross_checked = $crossChecked
+        reseeded = $reseeded
     }
     $summaryJson = $summary | ConvertTo-Json -Depth 12
     [System.IO.File]::WriteAllText($summaryPath, $summaryJson + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))

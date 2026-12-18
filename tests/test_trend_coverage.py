@@ -11,7 +11,7 @@ from affiliate_report.accounts import create_account
 from affiliate_report.db import import_batches, import_rows, monthly_targets, raw_import_rows
 from affiliate_report.imports import undo_confirmation_phrase, undo_import
 from affiliate_report.reports import analytics, daily_report
-from tests.test_api_auth import login, oidc_api
+from tests.test_api import api
 from tests.test_imports import engine, raw_row
 
 TODAY = date(2026, 12, 2)
@@ -332,19 +332,14 @@ def test_ranges_longer_than_a_year_and_an_empty_scope_keep_the_sparse_trend():
     assert empty["coverage"] is None and empty["trend"] == []
 
 
-def test_api_returns_null_for_not_imported_days_and_hides_other_accounts(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
+def test_api_returns_null_for_not_imported_days(tmp_path):
+    client, e = api(tmp_path)
     _batch(e, "chii", "CHIISTORE", "02/03/2026")
     _batch(e, "emlinh", "EMLINHNOIY", "01/03/2026", "03/03/2026")
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["CHIISTORE"])
-    march = {"start": "2026-03-01", "end": "2026-03-03"}
 
-    for params in (march, {**march, "account": "ALL"}, {**march, "account": "CHIISTORE"}):
-        response = client.get("/api/v1/analytics", params=params)
-        first = response.json()["trend"][0]
-        assert first == {"period": "2026-03-01", "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED, **NO_TARGET}
-        assert "EMLINHNOIY" not in response.text and "THAOBRA" not in response.text
+    response = client.get("/api/v1/analytics", params={"start": "2026-03-01", "end": "2026-03-03", "account": "CHIISTORE"})
+    first = response.json()["trend"][0]
+    assert first == {"period": "2026-03-01", "coverage": "not_imported", "missing_accounts": ["CHIISTORE"], **NOT_IMPORTED, **NO_TARGET}
 
 
 # --- Daily target on the dense day trend ------------------------------------------------------

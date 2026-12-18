@@ -10,12 +10,10 @@
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
 - Dashboard `ALL` và từng account: đơn hàng, GMV, hoa hồng, huỷ, KPI ngày/tháng.
 - Sửa KPI/ngày theo từng account; owner sửa thêm target tổng `ALL`.
-- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Mục Hàng mẫu trên menu hiện số mẫu quá hạn hoặc còn ≤ 3 ngày, Tổng quan đưa chúng lên đầu việc cần làm; mẫu quá hạn hiện thời gian còn lại trong 28 ngày đăng bù; tài khoản từ 5 mẫu mở mà chưa đăng video nào và có mẫu quá hạn được cảnh báo có thể bị khoá xin mẫu. Đi cùng gói `.affsync` từ v2.9.0.
+- **Hàng mẫu**: lịch hạn lên video cho sản phẩm mẫu theo từng account (dán nhiều sản phẩm một lần, chọn hạn chót trên lịch có tô màu và số hàng mẫu đã hẹn mỗi ngày), tự xếp theo hạn gần nhất, nhóm theo ngày, đếm ngược theo giờ thực; còn ≤ 3 ngày tô đỏ, ≤ 5 ngày tô vàng; khối "Ưu tiên ngay" nêu việc làm trước và xếp hạng tài khoản cần ưu tiên; Đã đăng ghi giờ đăng thật để biết đúng hạn hay trễ và theo dõi 3 ngày giữ video bằng thanh tiến độ; gia hạn +7 ngày, link video, nhịp video/ngày cần giữ. Mục Hàng mẫu trên menu hiện số mẫu quá hạn hoặc còn ≤ 3 ngày, Tổng quan đưa chúng lên đầu việc cần làm; mẫu quá hạn hiện thời gian còn lại trong 28 ngày đăng bù; tài khoản từ 5 mẫu mở mà chưa đăng video nào và có mẫu quá hạn được cảnh báo có thể bị khoá xin mẫu.
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
-- Hybrid Pairing gửi file từ điện thoại: ưu tiên cùng Wi-Fi/LAN hoặc dùng Cloudflare relay khi hai thiết bị khác mạng; nội dung được mã hóa AES-256-GCM trước khi lên cloud.
-- Đồng bộ thủ công Windows ↔ Android bằng gói `.affsync` mã hóa AES-256-GCM, không sao chép trực tiếp SQLite và không đưa database lên cloud.
-- Roles `owner` / `operator` / `viewer`, account allowlist, OIDC session + CSRF cho shared web.
-- SQLite cho local single-user; PostgreSQL cho shared multi-user.
+- Cloud mode (the default since v3.0): sign in with Google (Firebase Auth); data lives in Firestore under the signed-in account, so every device of that account sees the same data without pairing or sync packages.
+- Legacy local data (SQLite from v2.x) is only read to move it to the cloud: **Cài đặt → Chuyển lên đám mây** backs it up, migrates it, verifies it and then freezes the local copy.
 - Android chạy Python 3.12/FastAPI/SQLite ngay trong ứng dụng qua Chaquopy; dữ liệu nằm trong internal app storage.
 - PWA responsive dùng chung cho web/desktop/Android, có safe-area, bottom navigation và luồng cài APK riêng cho Android.
 
@@ -48,8 +46,6 @@ App chỉ chạy một instance. Nếu mở shortcut lần nữa, instance mới
 
 Lần đầu sử dụng: vào **Accounts** tạo account, vào **Imports** chọn account và upload file TikTok `.xlsx`, sau đó xem **Dashboard**/**Analytics** và đặt KPI tại **Targets**. Scope **ALL** tự tổng hợp các account; không upload file vào **ALL**.
 
-Trong **Imports → Gửi tệp từ điện thoại**, chọn **Cùng Wi-Fi** để gửi trực tiếp tới máy tính hoặc **Khác mạng** để dùng Cloud Pairing tại `aff-report.huuhungn.io.vn`. Máy người dùng không cần tài khoản Cloudflare hay cấu hình domain; relay dùng chung chỉ giữ ciphertext tối đa 15 phút và xóa ngay sau khi desktop xác nhận đã nhận. URL `workers.dev` của cùng Worker được nhúng làm fallback khi custom domain tạm lỗi.
-
 ### Mở lại, đóng app và xử lý lỗi
 
 - Mở lại: dùng shortcut Desktop hoặc Start Menu; không cần chạy command.
@@ -58,11 +54,9 @@ Trong **Imports → Gửi tệp từ điện thoại**, chọn **Cùng Wi-Fi** �
 - Muốn mở lại dashboard khi app đang chạy: double-click biểu tượng tray hoặc mở shortcut lần nữa.
 - Nếu trình duyệt không tự mở: mở shortcut lần nữa hoặc chọn **Mở Affiliate Report** trong tray. Log chẩn đoán nằm tại `%LOCALAPPDATA%\AffiliateReport\data\launcher.log`.
 - Nếu app bị chặn khi cài/chạy: kiểm tra SmartScreen/antivirus và xác minh SHA-256 trước khi cho phép.
-- Update hoặc cài lại giữ nguyên database. Muốn xoá lịch sử, dùng **Settings → Data → Reset Data** để app backup trước; không dùng reinstall để reset.
+- Update hoặc cài lại giữ nguyên database. To delete cloud data, use **Cài đặt → Chuyển lên đám mây → Xoá dữ liệu đám mây**; a wrong import is undone from **Imports**.
 
-Máy người dùng không cần Python, Node.js, pnpm, Docker hoặc Railway. Dữ liệu nằm tại `%LOCALAPPDATA%\AffiliateReport\data\affiliate_report.db` và không được nhúng vào installer hay ghi đè khi nâng cấp/cài lại. Đây là chủ ý để giữ lịch sử; muốn làm mới dữ liệu phải thực hiện thao tác reset riêng, không dùng reinstall.
-
-Mỗi máy cài đặt hoạt động độc lập với database riêng. Người dùng chỉ cần cài full installer rồi chạy local; domain, Cloudflare Tunnel, OIDC và PostgreSQL chỉ cần khi chủ động chuyển sang mô hình dùng chung nhiều người.
+Máy người dùng không cần Python, Node.js, pnpm, Docker hoặc Railway. Legacy local data stays at `%LOCALAPPDATA%\AffiliateReport\data\affiliate_report.db` until it is moved to the cloud; it is never bundled into the installer or overwritten by an upgrade or a reinstall.
 
 ## Cài và sử dụng trên Android
 
@@ -71,26 +65,15 @@ Tải `AffiliateReport-v3.0.0-arm64.apk` từ cùng trang Releases và đối ch
 1. Mở APK, cho phép trình duyệt hoặc trình quản lý tệp cài ứng dụng không rõ nguồn khi Android yêu cầu, rồi xác nhận cài đặt.
 2. Mở **Affiliate Report**. FastAPI và SQLite chạy cục bộ trong ứng dụng; không cần máy Windows, Docker hay server riêng.
 3. Dùng trình chọn tệp hệ thống để import Excel. Ứng dụng không yêu cầu quyền truy cập toàn bộ bộ nhớ.
-4. Trước khi gỡ ứng dụng, vào **Cài đặt → Thiết bị & đồng bộ** và export gói `.affsync`; Android có thể xóa toàn bộ local database khi uninstall.
+4. Sign in with the same Google account as on Windows: the data is in the cloud, so uninstalling the app loses nothing that was moved there. Move legacy local data to the cloud before uninstalling, because Android deletes the local database with the app.
 
 Android kiểm tra cùng update feed Ed25519 như Windows, xác minh filename/kích thước/SHA-256 của APK rồi chuyển tệp đã xác minh sang trình cài đặt hệ thống. Android vẫn bắt buộc người dùng xác nhận cài đặt và chỉ cho phép cài đè khi APK mới dùng đúng signing key.
 
-## Đồng bộ dữ liệu Windows ↔ Android
+## Legacy local data
 
-Trang **Cài đặt → Thiết bị & đồng bộ** chỉ khả dụng trong local mode dùng SQLite. Gói `AffiliateReport-<date>.affsync` có header `AFFSYNC1`, được nén và mã hóa AES-256-GCM; khóa được dẫn xuất bằng Scrypt từ mật khẩu do người dùng nhập.
+Versions up to v2.9 kept the data in a SQLite file on each device and exchanged it by phone pairing or `.affsync` packages. v3.1 removed pairing, the sync packages, the shared-server mode (OIDC + PostgreSQL), user management and Reset Data / restore: the cloud keeps one copy per Google account instead.
 
-- Export không chứa session, OIDC user, updater state, log, backup hoặc cấu hình riêng của thiết bị.
-- Import luôn theo luồng chọn gói → nhập mật khẩu → preview → xử lý từng conflict → nhập `DONG BO` → backup → kiểm tra integrity/KPI → áp dụng atomic.
-- Package đã import được ghi nhận để import lại không nhân đôi đơn hàng hoặc lần import.
-- Account/target xung đột mặc định giữ bản local cho tới khi người dùng chọn rõ phương án khác.
-- Hàng mẫu hợp nhất tự động theo từng mẫu: bản sửa hoặc lần xóa mới hơn thắng, không cần chọn xung đột. Gói có hàng mẫu chỉ mở được bằng app v2.9.0 trở lên; thiết bị chưa có hàng mẫu vẫn xuất gói đúng định dạng cũ.
-- Preview hết hạn sau 15 phút; kích thước gói tối đa 100 MiB.
-
-Cloud Pairing và `.affsync` có mục đích khác nhau: Cloud Pairing chỉ chuyển file Excel mã hóa tạm thời; `.affsync` mới là định dạng trao đổi dữ liệu ứng dụng giữa các thiết bị. Cloudflare không lưu database của người dùng.
-
-Owner có thể dùng mục **Reset Data** trong dashboard local. App bắt buộc nhập cụm xác nhận, tạo backup đầy đủ tại `%LOCALAPPDATA%\AffiliateReport\data\backups`, kiểm tra backup rồi mới xoá lịch sử import và đơn hàng. Account, target, cấu hình đăng nhập và tùy chọn giao diện được giữ nguyên.
-
-Mục **Khôi phục backup** liệt kê thời gian, dung lượng và row counts để xem trước. Restore chỉ thay các bảng dữ liệu báo cáo, giữ nguyên user/session đang dùng và luôn tạo thêm một safety backup của trạng thái hiện tại trước khi ghi đè.
+The local API still serves the legacy SQLite data so that **Cài đặt → Chuyển lên đám mây** can read it: it answers only on loopback, accepts one local owner, and its export, backup and verification endpoints need the CSRF cookie the app sets. After a successful move the local copy is frozen and refuses writes.
 
 Mục **Cập nhật phiên bản** tự check một lần khi owner mở dashboard và có nút kiểm tra lại. App đọc public feed `stable.json` + `stable.json.sig` từ `huuhungn/affiliate-report`, xác minh chữ ký Ed25519 bằng public key ghim trong app, rồi mới tải installer HTTPS đúng tên/kích thước/SHA-256. Không cần GitHub token trên máy người dùng; biến `TIKTOK_REPORT_UPDATE_FEED_URL` chỉ dùng được khi chạy source/dev, không dùng trong bản cài frozen.
 
@@ -128,42 +111,7 @@ pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. `AUTH_MODE=local` chỉ được bind loopback và dùng local owner.
-
-## Shared web tùy chọn với OIDC + PostgreSQL
-
-Shared multi-user cần PostgreSQL, OIDC provider thật, TLS/reverse proxy và secret injection ngoài Git:
-
-```powershell
-$env:DATABASE_URL = 'postgresql+psycopg://app:<PASSWORD>@127.0.0.1:5432/affiliate_report'
-$env:AUTH_MODE = 'oidc'
-$env:OIDC_ISSUER = 'https://id.example.com'
-$env:OIDC_CLIENT_ID = '<CLIENT_ID>'
-$env:OIDC_CLIENT_SECRET = '<CLIENT_SECRET>'
-$env:OIDC_REDIRECT_URI = 'https://report.example.com/auth/callback'
-$env:AUTH_BOOTSTRAP_OWNER_EMAIL = 'owner@example.com'
-$env:AUTH_ALLOWED_EMAILS = 'owner@example.com,user@example.com'
-$env:WEB_APP_URL = 'https://report.example.com'
-$env:API_CORS_ORIGINS = 'https://report.example.com'
-$env:API_HOST = '0.0.0.0'
-.\.venv\Scripts\python.exe run_api.py
-```
-
-`AUTH_DEFAULT_ACCOUNTS` mặc định rỗng. User mới chỉ thấy account sau khi owner cấp quyền qua API quản trị. Không commit client secret hoặc database password.
-
-`AUTH_ALLOWED_EMAILS` là chính sách truy cập liên tục, không chỉ là danh sách cho lần đăng nhập đầu. Mỗi OIDC login và mỗi request của session đang hoạt động đều kiểm tra email hiện tại: email phải khớp `AUTH_BOOTSTRAP_OWNER_EMAIL` hoặc nằm trong `AUTH_ALLOWED_EMAILS`. Sau khi đổi biến môi trường và khởi động lại service, session không còn hợp lệ bị thu hồi ở request tiếp theo. Cờ `active` trong trang **Người dùng** vẫn được áp dụng, nhưng không thể vượt qua allowlist.
-
-Trong PostgreSQL dùng chung, **Cài đặt → Dữ liệu** chỉ hiển thị trạng thái quản trị hạ tầng; app không chạy Reset Data, backup hoặc restore kiểu file SQLite. **Cài đặt → Cập nhật** cũng không chạy installer Windows: phiên bản phải được triển khai tại máy chủ. API `/api/v1/meta` công bố capability và lý do để frontend không gọi nhầm endpoint local-only.
-
-Chuyển database SQLite local sang PostgreSQL rỗng:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\migrate_sqlite_to_postgres.py `
-  --source data\affiliate_report.db `
-  --target 'postgresql+psycopg://app:<PASSWORD>@127.0.0.1:5432/affiliate_report'
-```
-
-Tool copy dữ liệu nghiệp vụ và user/account mapping, không copy session/OIDC state, rồi kiểm tra row counts và PostgreSQL sequences.
+Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. The local API binds loopback only and serves one local owner.
 
 ## Build full installer
 
@@ -216,7 +164,6 @@ Kịch bản này cố ý không nằm trong CI: mỗi lần chạy phải tải
 - [Input/output mapping](docs/DATA_MAPPING.md)
 - [Database schema](docs/schema.sql)
 - [Phase 2 architecture](docs/PHASE-2-ARCHITECTURE.md)
-- [Hybrid Pairing trên Cloudflare](docs/HYBRID-PAIRING-CLOUDFLARE.md)
 - [Android local runtime](docs/android-runtime.md)
 
 ## Quy tắc dữ liệu

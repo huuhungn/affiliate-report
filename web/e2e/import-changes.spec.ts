@@ -89,12 +89,10 @@ async function mockImports(page: Page, ids: number[], changesFor: (id: number) =
       app_version: "2.3.0",
       capabilities: {
         database_backend: "sqlite",
-        auth_mode: "local",
         data_admin: { available: true, reason: null },
         update_check: { available: true, reason: null },
         update_install: { available: true, reason: null },
       },
-      identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" },
     },
   }));
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "light", sidebar_collapsed: false, dashboard_layout: null, updated_at: null } }));
