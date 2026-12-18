@@ -45,6 +45,8 @@ interface Session {
 }
 
 let current: Promise<Session> | null = null;
+/** Sample numbers carried into the session that replaces one stopped by the quota (same user only). */
+let keptIds: { uid: string; ids: commands.SampleIds } | null = null;
 
 export function deviceIdentity(): Device {
   let deviceId = typeof localStorage === "undefined" ? null : localStorage.getItem("ar.cloud.deviceId");
@@ -65,6 +67,7 @@ export function session(): Promise<Session> {
       if (!s.store.quotaLifted()) return s;
       if (current === started) {
         removeNotice("quota");
+        keptIds = { uid: s.store.uid, ids: s.ids }; // open pages and dialogs still hold the sample numbers of this session
         resetSession();
       }
       return session();
@@ -86,7 +89,8 @@ export function session(): Promise<Session> {
       void current?.then((s) => (s.store === store ? resetSession() : undefined));
     });
     store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));
-    const ids = new commands.SampleIds();
+    const ids = keptIds?.uid === uid ? keptIds.ids : new commands.SampleIds();
+    keptIds = null;
     store.onSamples((items) => {
       // The nav badge, dashboard and samples page share one list (sample-store.ts); keep it live.
       void import("../sample-store").then((m) => m.publishSamples(commands.sampleList(ids, items))).catch(() => undefined);

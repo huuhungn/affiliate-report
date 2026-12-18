@@ -8,8 +8,8 @@ import { androidGoogleSignIn } from "../android-native.ts";
 import type { Cloud } from "./app.ts";
 import { chunkIds, type ShardDoc } from "./entries.ts";
 import { CloudError } from "./sample-model.ts";
-import type { CloudStore } from "./store.ts";
-import { createBatch } from "./write.ts";
+import { quotaResetText, type CloudStore } from "./store.ts";
+import { createBatch, type Batch } from "./write.ts";
 
 /** One step of the run, for the progress line. */
 export type EraseStep = "chunks" | "samples" | "manifest" | "devices" | "settings" | "account";
@@ -17,17 +17,27 @@ export type EraseStep = "chunks" | "samples" | "manifest" | "devices" | "setting
 /** Firestore takes at most 500 writes in one batch. */
 const PER_BATCH = 400;
 
-async function removeAll(store: CloudStore, refs: DocumentReference[]) {
+const quotaError = () => new CloudError(`Đã dùng hết hạn mức miễn phí trong ngày. Chưa xoá xong; hãy chạy lại sau ${quotaResetText(Date.now())} giờ Việt Nam.`, 429);
+
+const commit = (batch: Batch) =>
+  batch.commit().catch((error) => {
+    throw (error as { code?: string })?.code === "resource-exhausted" ? quotaError() : error;
+  });
+
+async function removeAll(store: CloudStore, refs: DocumentReference[]): Promise<number> {
   for (let offset = 0; offset < refs.length; offset += PER_BATCH) {
     const batch = createBatch(store.db);
     refs.slice(offset, offset + PER_BATCH).forEach((ref) => batch.delete(ref));
-    await batch.commit();
+    await commit(batch);
   }
+  return refs.length;
 }
 
 const server = <T>(snap: Promise<QuerySnapshot<T>>) =>
   snap.catch((error) => {
-    throw (error as { code?: string })?.code === "permission-denied" ? error : new CloudError("Cần kết nối mạng để xoá dữ liệu trên đám mây. Chưa xoá xong; hãy chạy lại khi có mạng.", 503);
+    const code = (error as { code?: string })?.code;
+    if (code === "permission-denied") throw error;
+    throw code === "resource-exhausted" ? quotaError() : new CloudError("Cần kết nối mạng để xoá dữ liệu trên đám mây. Chưa xoá xong; hãy chạy lại khi có mạng.", 503);
   });
 
 /**
@@ -35,8 +45,9 @@ const server = <T>(snap: Promise<QuerySnapshot<T>>) =>
  * downloaded), then a sweep of the chunk collection catches what no manifest names (normally nothing, one read).
  * Live samples become tombstones before they are removed: the rules only let a tombstone be deleted.
  */
-export async function eraseCloudData(store: CloudStore, onStep: (step: EraseStep) => void = () => undefined, now = Date.now()): Promise<void> {
-  onStep("chunks");
+export async function eraseCloudData(store: CloudStore, onStep: (step: EraseStep) => void | Promise<void> = () => undefined, now = Date.now()): Promise<number> {
+  let found = 0;
+  await onStep("chunks");
   const manifest = await server(getDocsFromServer(store.refs.manifest));
   const derived = manifest.docs.flatMap((doc) =>
     Object.entries((doc.data() as ShardDoc).batches ?? {}).flatMap(([batchId, entry]) => [
@@ -44,14 +55,14 @@ export async function eraseCloudData(store: CloudStore, onStep: (step: EraseStep
       ...(entry.staleAttempts ?? []).flatMap((stale) => chunkIds(batchId, stale.attemptId, stale.plannedChunkCount)),
     ]),
   );
-  await removeAll(store, derived.map((id) => store.refs.chunk(id)));
+  await removeAll(store, derived.map((id) => store.refs.chunk(id))); // derived ids may name chunks long gone: not counted
   for (;;) {
     const left = await server(getDocsFromServer(query(store.refs.chunks, limit(20))));
     if (left.empty) break;
-    await removeAll(store, left.docs.map((doc) => doc.ref));
+    found += await removeAll(store, left.docs.map((doc) => doc.ref));
   }
 
-  onStep("samples");
+  await onStep("samples");
   const samples = await server(getDocsFromServer(store.refs.samples));
   const live = samples.docs.filter((doc) => doc.data().status !== "deleted");
   for (let offset = 0; offset < live.length; offset += PER_BATCH) {
@@ -64,21 +75,31 @@ export async function eraseCloudData(store: CloudStore, onStep: (step: EraseStep
         [["updatedAt"], serverTimestamp()],
       ]);
     }
-    await batch.commit();
+    await commit(batch);
   }
-  await removeAll(store, samples.docs.map((doc) => doc.ref));
+  found += await removeAll(store, samples.docs.map((doc) => doc.ref));
 
-  onStep("manifest");
-  await removeAll(store, manifest.docs.map((doc) => doc.ref));
-  onStep("devices");
-  await removeAll(store, (await server(getDocsFromServer(store.refs.devices))).docs.map((doc) => doc.ref));
-  onStep("settings");
+  await onStep("manifest");
+  found += await removeAll(store, manifest.docs.map((doc) => doc.ref));
+  await onStep("devices");
+  found += await removeAll(store, (await server(getDocsFromServer(store.refs.devices))).docs.map((doc) => doc.ref));
+  await onStep("settings");
   // The index goes last of the data: while it is there, other devices still see where the data was.
   const meta = await server(getDocsFromServer(store.refs.meta));
   const index = meta.docs.filter((doc) => doc.id === "index").map((doc) => doc.ref);
-  await removeAll(store, [...meta.docs.filter((doc) => doc.id !== "index").map((doc) => doc.ref), store.refs.user]);
-  await removeAll(store, index);
+  found += await removeAll(store, meta.docs.filter((doc) => doc.id !== "index").map((doc) => doc.ref));
+  await removeAll(store, [store.refs.user]); // never read (no rule-free way to list it): not counted
+  found += await removeAll(store, index);
   store.clearLocal();
+  return found;
+}
+
+/** Sweeps until a whole pass finds nothing, so a write another device made during the run is not left behind. */
+export async function eraseUntilEmpty(store: CloudStore, onStep?: (step: EraseStep) => void | Promise<void>, passes = 3): Promise<void> {
+  for (let pass = 0; pass < passes; pass++) {
+    if ((await eraseCloudData(store, onStep)) === 0) return;
+  }
+  throw new CloudError("Một thiết bị khác vẫn đang ghi dữ liệu vào tài khoản này. Hãy đăng xuất ở các thiết bị khác rồi xoá lại; tài khoản đăng nhập chưa bị xoá.", 409);
 }
 
 /** Signs the user in again with the method they used, when Firebase wants a recent sign-in to delete the account. */
@@ -94,11 +115,11 @@ export async function reauthenticate(user: User, password: string | null, native
 export type EraseResult = { status: "done" } | { status: "needs-recent-login"; methods: ("password" | "google")[] };
 
 /** Data first, then the sign-in account. Repeat after `needs-recent-login` once `reauthenticate` succeeded. */
-export async function eraseAccount(cloud: Cloud, store: CloudStore, onStep?: (step: EraseStep) => void): Promise<EraseResult> {
+export async function eraseAccount(cloud: Cloud, store: CloudStore, onStep?: (step: EraseStep) => void | Promise<void>): Promise<EraseResult> {
   const user = cloud.auth.currentUser;
   if (!user || user.uid !== store.uid) throw new CloudError("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", 401);
-  await eraseCloudData(store, onStep);
-  onStep?.("account");
+  await eraseUntilEmpty(store, onStep);
+  await onStep?.("account");
   try {
     await deleteUser(user);
   } catch (error) {

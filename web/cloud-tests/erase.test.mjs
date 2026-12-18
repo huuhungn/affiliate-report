@@ -55,9 +55,18 @@ test("erasing the account removes the data and the sign-in; a recent-login deman
   const c = await seeded("erase-account");
   await reauthenticate(c.cloud.auth.currentUser, PASSWORD, null);
   const steps = [];
-  const result = await eraseAccount(c.cloud, c.store, (step) => steps.push(step));
+  let wrote = false;
+  const result = await eraseAccount(c.cloud, c.store, (step) => {
+    steps.push(step);
+    // Another device adds a sample after this run swept the samples: the next pass must find and remove it.
+    if (step === "devices" && !wrote) {
+      wrote = true;
+      return createSamples(c.store, c.ids, { account: "SARAH.REIGN", product_names: ["Late"], deadline_at: DEADLINE }, NOW + 2).catch(() => undefined);
+    }
+  });
   assert.deepEqual(result, { status: "done" });
-  assert.deepEqual(steps, ["chunks", "samples", "manifest", "devices", "settings", "account"]);
+  assert.deepEqual(steps.slice(-6), ["chunks", "samples", "manifest", "devices", "settings", "account"]);
+  assert.ok(steps.length > 6, "a second pass ran");
   assert.deepEqual(await leftovers(c.uid), empty);
   assert.equal(c.cloud.auth.currentUser, null);
   const again = mod.app.openCloud("erase-account-again");

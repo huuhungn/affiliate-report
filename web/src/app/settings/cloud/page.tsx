@@ -121,8 +121,6 @@ export default function CloudMigrationPage() {
           <>
             <Alert tone="info" title="Máy này không có dữ liệu cũ cần chuyển." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Dùng đám mây</Button></div>
-            <BackupPanel connect={connect} />
-            <ErasePanel connect={connect} />
           </>
         ) : null}
 
@@ -130,8 +128,6 @@ export default function CloudMigrationPage() {
           <>
             <Alert tone="success" title="Dữ liệu trên máy này đã được chuyển lên đám mây." />
             <div className={styles.actions}><Button tone="primary" onClick={toCloud}>Mở ứng dụng</Button></div>
-            <BackupPanel connect={connect} />
-            <ErasePanel connect={connect} />
           </>
         ) : null}
 
@@ -154,6 +150,14 @@ export default function CloudMigrationPage() {
         ) : null}
 
         {view.kind === "finished" ? <Finished view={view} onOpen={toCloud} onRetry={() => window.location.reload()} /> : null}
+
+        {/* The cloud account is managed here whatever this machine holds, also while its old data waits to be moved. */}
+        {view.kind === "none" || view.kind === "frozen" || view.kind === "review" ? (
+          <>
+            <BackupPanel connect={connect} />
+            <ErasePanel connect={connect} />
+          </>
+        ) : null}
       </section>
     </main>
   );
@@ -413,13 +417,13 @@ function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
         return;
       }
       await auth.signOutCloud(session.cloud, session.store, { force: true }).catch(() => undefined);
-      setDataMode("legacy");
       window.location.replace("/login/");
     } catch (reason) {
       const [, auth] = await sdk();
       const code = (reason as { code?: string })?.code;
       setProblem(code?.startsWith("auth/") ? auth.authMessage(reason) : message(reason));
       setStep("");
+      setAsking(false); // the alert sits outside the modal dialog
     } finally {
       setBusy(false);
     }
@@ -466,6 +470,7 @@ function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
         onConfirm={() => void erase()}
       >
         <p>Mọi thiết bị đang đăng nhập tài khoản này sẽ mất dữ liệu đám mây. Dữ liệu cũ còn trên máy (nếu có) không bị đụng tới.</p>
+        <p>Hãy đăng xuất ở các thiết bị khác trước: thiết bị còn đăng nhập có thể gửi lại thay đổi chưa kịp gửi.</p>
       </ConfirmDialog>
     </section>
   );
