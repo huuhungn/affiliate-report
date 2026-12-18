@@ -692,9 +692,11 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert "Fresh/runtime smoke: API 24 and API 36 passed" in android
     assert f"AffiliateReport-v{APP_VERSION}-x86_64-release.apk" in android
     assert f"AffiliateReport-v{NEXT}-x86_64-release.apk" in android
-    # The installed N+1 is the very file the app downloaded and verified, and it is the built N+1.
-    assert 'test "$(sha256sum "$downloaded" | cut -d\' \' -f1)" = "$(sha256sum "$target" | cut -d\' \' -f1)"' in upgrade_smoke
-    assert 'adb install -r "$downloaded"' in upgrade_smoke
+    # The installed N+1 is the built N+1 whose SHA-256 the signed feed announced and the app checked; a release build
+    # cannot be read back with run-as.
+    assert 'test "$feed_sha" = "$(sha256sum "$target" | cut -d\' \' -f1)"' in upgrade_smoke
+    assert 'adb install -r "$target"' in upgrade_smoke
+    assert "exec-out run-as" not in upgrade_smoke
     assert f"--expected-version {NEXT}" in upgrade_smoke
     assert f"versionCode={NEXT_CODE}" in upgrade_smoke
     assert "storeType 'PKCS12'" in gradle
