@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.3.0 - 2026-12-18
+
+**The Android app no longer carries a Python runtime.** It serves its own pages from `https://localhost`
+and checks updates in the page.
+
+- Android: the built-in Python server (Chaquopy) is gone, which makes the APK smaller.
+  Because the app's web address changed, sign in once more after this update; the app downloads its
+  web files and your cloud data again. Make sure the phone is online when it updates, so any change
+  made offline reaches the cloud first.
+- Android updates are checked in the page against the same signed feed and pinned Ed25519 keys as
+  before. The app accepts only this repository's release asset for that version, and checks its size,
+  SHA-256 and package name again before Android's installer opens.
+- A phone that still holds v2.x data that never moved keeps the file untouched and keeps showing the
+  "do not uninstall" notice, also when the file is damaged.
+- Windows is unchanged.
+
 ## v3.2.0 - 2026-12-18
 
 **The app is cloud-only now.** Reports, imports, samples, targets and settings come only from the
