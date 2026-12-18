@@ -1,9 +1,10 @@
 # Affiliate Report
 
-Ứng dụng local-first cho Windows và Android để import Excel export từ TikTok Affiliate, chống double-count khi file bị overlap và theo dõi hiệu suất theo từng affiliate account. UI production là **Next.js Momentum Canvas**; Python/FastAPI giữ toàn bộ parser, dedupe, versioning và công thức báo cáo trên cả hai nền tảng.
+Ứng dụng cho Windows và Android để import Excel export từ TikTok Affiliate, chống double-count khi file bị overlap và theo dõi hiệu suất theo từng affiliate account. Từ v3.0.0 dữ liệu nằm trên đám mây (Firebase Auth + Cloud Firestore, gói miễn phí): đăng nhập một lần là máy tính và điện thoại thấy cùng dữ liệu. UI production là **Next.js Momentum Canvas**; parser, chống trùng và công thức báo cáo chạy bằng engine TypeScript ngay trong ứng dụng.
 
 ## Chức năng
 
+- **Đăng nhập và dữ liệu đám mây (v3.0.0)**: đăng nhập bằng Google hoặc email + mật khẩu (chỉ email trong danh sách cho phép). Mỗi tài khoản chỉ thấy dữ liệu của mình (Firestore Security Rules). Lần đầu đăng nhập trên máy có dữ liệu cũ, app sao lưu vào `data\pre-migration`, chuyển toàn bộ lên đám mây rồi đối chiếu từng tháng, từng hàng mẫu trước khi báo xong. **Cài đặt → Chuyển lên đám mây** có tải bản sao lưu, khôi phục và xoá toàn bộ dữ liệu đám mây. Chi tiết: [Kiến trúc Firestore](docs/FIRESTORE-ARCHITECTURE.md).
 - Parser đúng 47 cột TikTok; giữ ID dạng text và raw JSON để audit.
 - Giới hạn upload 20 MB và 50.000 dòng/file.
 - Dedupe file bằng SHA-256; versioning theo `account + order_id + sku_id` khi dữ liệu thay đổi.
@@ -20,7 +21,7 @@
 
 ## Cài và chạy trên máy Windows không cần Python
 
-Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v2.9.1.exe`.
+Tải installer từ [public GitHub Releases](https://github.com/huuhungn/affiliate-report/releases), đối chiếu `SHA256SUMS.txt`, rồi chạy `AffiliateReportSetup-v3.0.0.exe`.
 
 Installer cài theo user vào `%LOCALAPPDATA%\AffiliateReport`, tạo shortcut Desktop/Start Menu. Double-click app sẽ:
 
@@ -37,7 +38,7 @@ App chỉ chạy một instance. Nếu mở shortcut lần nữa, instance mới
 2. Mở PowerShell tại thư mục tải xuống và kiểm tra hash nếu cần:
 
    ```powershell
-   Get-FileHash .\AffiliateReportSetup-v2.9.1.exe -Algorithm SHA256
+   Get-FileHash .\AffiliateReportSetup-v3.0.0.exe -Algorithm SHA256
    ```
 
    Giá trị phải trùng dòng tương ứng trong `SHA256SUMS.txt`.
@@ -65,7 +66,7 @@ Mỗi máy cài đặt hoạt động độc lập với database riêng. Ngư�
 
 ## Cài và sử dụng trên Android
 
-Tải `AffiliateReport-v2.9.1-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
+Tải `AffiliateReport-v3.0.0-arm64.apk` từ cùng trang Releases và đối chiếu dòng tương ứng trong `SHA256SUMS.txt`. APK hỗ trợ thiết bị Android 7.0 trở lên dùng ABI `arm64-v8a`.
 
 1. Mở APK, cho phép trình duyệt hoặc trình quản lý tệp cài ứng dụng không rõ nguồn khi Android yêu cầu, rồi xác nhận cài đặt.
 2. Mở **Affiliate Report**. FastAPI và SQLite chạy cục bộ trong ứng dụng; không cần máy Windows, Docker hay server riêng.
@@ -173,8 +174,8 @@ Tool copy dữ liệu nghiệp vụ và user/account mapping, không copy sessio
 
 Artifact phát hành:
 
-- `artifacts\installer\AffiliateReportSetup-v2.9.1.exe`
-- `artifacts\android\AffiliateReport-v2.9.1-arm64.apk`
+- `artifacts\installer\AffiliateReportSetup-v3.0.0.exe`
+- `artifacts\android\AffiliateReport-v3.0.0-arm64.apk`
 - `artifacts\installer\TikTokAffiliateUpdater-v1.0.0.ps1`
 - `artifacts\installer\SHA256SUMS.txt`
 - `artifacts\installer\stable.json`
