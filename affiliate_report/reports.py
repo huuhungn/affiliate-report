@@ -363,7 +363,7 @@ def order_totals(engine: Engine, accounts=None, start=None, end=None, statuses=N
     ).where(*_current_filters(accounts, start, end, statuses, search, product_ids, shop_ids))
     with engine.connect() as conn:
         row = conn.execute(stmt).one()
-    # SUM over no rows is NULL; PostgreSQL returns bigint sums as Decimal.
+    # SUM over no rows is NULL.
     return dict(zip(("actual_commission", "actual_gmv", "units_sold", "ineligible_lines"), (int(value or 0) for value in row)))
 
 

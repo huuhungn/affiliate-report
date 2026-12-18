@@ -31,11 +31,17 @@ from affiliate_report.legacy_migration import _batch_plan, export_lines, fingerp
 from affiliate_report.samples import delete_sample
 from affiliate_report.reports import overview
 from tests.test_api import api
-from tests.test_api_auth import login, oidc_api
 from tests.test_import_changes import batch, line
 
 FIXTURES = sorted((Path(__file__).parent / "fixtures" / "legacy").glob("*.db"))
 LEGACY = ("/api/v1/legacy/backup", "/api/v1/legacy/oracle?account=CHIISTORE", "/api/v1/legacy/export")
+
+
+def with_csrf(client: TestClient) -> TestClient:
+    """What the web app does: `meta` sets the double-submit cookie, every legacy call echoes it in X-CSRF-Token."""
+    assert client.get("/api/v1/meta").status_code == 200
+    client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
+    return client
 
 
 def open_fixture(tmp_path: Path, database: Path, host: str = "127.0.0.1"):
@@ -43,7 +49,13 @@ def open_fixture(tmp_path: Path, database: Path, host: str = "127.0.0.1"):
     shutil.copyfile(database, copy)
     engine = get_engine("sqlite:///" + copy.as_posix())
     init_db(engine)  # what the app does at start-up, so an old schema is current before it is exported
-    return TestClient(create_app(engine), base_url=f"http://{host}", client=("127.0.0.1", 50000)), engine, copy
+    client = TestClient(create_app(engine), base_url=f"http://{host}", client=("127.0.0.1", 50000))
+    return (with_csrf(client) if host == "127.0.0.1" else client), engine, copy
+
+
+def legacy_api(tmp_path: Path):
+    client, engine = api(tmp_path)
+    return with_csrf(client), engine
 
 
 def lines_of(response) -> list[dict]:
@@ -112,27 +124,42 @@ def test_oracle_replay_equals_the_reports_of_the_same_database(tmp_path, databas
         assert replay["batches"] == sum(1 for item in lines if item["t"] == "batch" and item["account"] == account)
 
 
-@pytest.mark.parametrize("path", LEGACY)
+@pytest.mark.parametrize("path", LEGACY + ("/api/v1/legacy/freeze",))
 def test_foreign_host_is_refused(tmp_path, path):
     client, _, _ = open_fixture(tmp_path, FIXTURES[-1], host="evil.example.test")
+    # A valid double-submit pair, so only the Host check can refuse.
+    headers = {"Cookie": "csrf_token=token-1", "X-CSRF-Token": "token-1"}
     method = client.get if path.endswith("export") else client.post
-    response = method(path)
+    response = method(path, headers=headers, **({} if path.endswith("export") else {"json": {"fingerprint": "0" * 64}}))
     assert response.status_code in (400, 403), response.text
+    assert "CSRF" not in response.text
 
 
-@pytest.mark.parametrize("path", LEGACY[:2] + ("/api/v1/legacy/freeze",))
-def test_missing_csrf_token_is_refused_for_every_writing_endpoint(tmp_path, path):
-    client, _, auth = oidc_api(tmp_path)
-    login(client, auth, "owner@example.test", "owner")  # session cookie only, no X-CSRF-Token header
-    response = client.post(path, json={"fingerprint": "0" * 64})
+@pytest.mark.parametrize("path", LEGACY + ("/api/v1/legacy/freeze",))
+@pytest.mark.parametrize("token", ["missing", "cookie only", "header only", "wrong"])
+def test_a_missing_or_wrong_csrf_token_is_refused(tmp_path, path, token):
+    client, _, _ = open_fixture(tmp_path, FIXTURES[-1])
+    cookie = client.cookies["csrf_token"]
+    del client.headers["X-CSRF-Token"]
+    if token in ("missing", "header only"):
+        client.cookies.clear()
+    if token == "header only":
+        client.headers["X-CSRF-Token"] = cookie
+    if token == "wrong":
+        client.headers["X-CSRF-Token"] = cookie[::-1]
+    method = client.get if path.endswith("export") else client.post
+    response = method(path, **({} if path.endswith("export") else {"json": {"fingerprint": "0" * 64}}))
     assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "CSRF token is invalid"
 
 
-def test_oidc_deployments_cannot_export_even_with_csrf(tmp_path):
-    client, _, auth = oidc_api(tmp_path)
-    _, tokens = login(client, auth, "owner@example.test", "owner")
-    response = client.get("/api/v1/legacy/export", headers={"X-CSRF-Token": tokens.csrf_token})
-    assert response.status_code == 409
+def test_meta_sets_the_csrf_cookie_once(tmp_path):
+    client, _ = api(tmp_path)
+    first = client.get("/api/v1/meta")
+    cookie = first.cookies.get("csrf_token")
+    assert cookie and "samesite=strict" in first.headers["set-cookie"].lower() and "httponly" not in first.headers["set-cookie"].lower()
+    assert "set-cookie" not in client.get("/api/v1/meta").headers, "an existing token is kept, so open tabs stay valid"
+    assert client.cookies["csrf_token"] == cookie
 
 
 def test_backup_is_a_separate_complete_copy_and_the_original_is_untouched(tmp_path):
@@ -153,7 +180,7 @@ def test_backup_is_a_separate_complete_copy_and_the_original_is_untouched(tmp_pa
 def test_capability_follows_whether_legacy_data_exists(tmp_path):
     engine = get_engine("sqlite:///" + (tmp_path / "empty.db").as_posix())
     init_db(engine)
-    client = TestClient(create_app(engine), base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    client = with_csrf(TestClient(create_app(engine), base_url="http://127.0.0.1", client=("127.0.0.1", 50000)))
     assert client.get("/api/v1/meta").json()["capabilities"]["legacy_export"] is False
     assert client.get("/api/v1/legacy/export").status_code == 404
     (tmp_path / "full").mkdir()
@@ -173,13 +200,13 @@ def test_freeze_refuses_a_changed_database_then_blocks_every_write(tmp_path):
     assert is_frozen(engine)
     assert client.get("/api/v1/meta").json()["capabilities"]["legacy_frozen"] is True
     assert client.get("/api/v1/overview").status_code == 200  # reading stays possible
-    refused = client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"})
+    refused = client.put("/api/v1/targets/CHIISTORE/2026-03", json={"daily_target_commission": 1})
     assert refused.status_code == 423
     assert client.post("/api/v1/legacy/backup").status_code == 200  # the way back stays open
 
 
 def test_an_undone_older_import_is_listed_as_the_known_undo_difference(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     first = batch(engine, "1", [line("O1", "pending")])
     batch(engine, "2", [line("O1", "pending")])  # same row again: no new version, so the undo below leaves O1 without one
     undo_import(engine, first, f"HOAN TAC {first}")
@@ -206,7 +233,7 @@ def add_sample(engine, name="Sample", **values):
 
 
 def test_a_write_during_the_export_is_visible_in_the_closing_fingerprint(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     batch(engine, "1", [line("O1")])
     stream = export_lines(engine)
     header = next(stream)
@@ -239,7 +266,7 @@ def test_a_write_between_batch_plan_and_header_cannot_pass_freeze(tmp_path, monk
 
 
 def test_an_undisturbed_export_opens_and_closes_with_the_same_fingerprint(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     batch(engine, "1", [line("O1")])
     lines = list(export_lines(engine))
     assert lines[0]["fingerprint"] == lines[-1]["fingerprint"]
@@ -248,12 +275,12 @@ def test_an_undisturbed_export_opens_and_closes_with_the_same_fingerprint(tmp_pa
 
 
 def test_every_write_path_is_refused_once_frozen(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     batch(engine, "1", [line("O1")])
     with engine.connect() as conn:
         freeze(engine, fingerprint(conn))
     with pytest.raises(LegacyFrozenError):
-        batch(engine, "2", [line("O2")])  # what a paired phone or a sync import runs
+        batch(engine, "2", [line("O2")])  # what an import runs
     with pytest.raises(LegacyFrozenError):
         add_sample(engine)
     with engine.connect() as conn:
@@ -262,7 +289,7 @@ def test_every_write_path_is_refused_once_frozen(tmp_path):
 
 
 def test_a_write_that_began_before_the_freeze_is_rolled_back_at_commit(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     with pytest.raises(LegacyFrozenError):
         with engine.begin() as conn:
             conn.execute(sample_tasks.insert().values(sync_id="late", account="CHIISTORE", product_name="late", deadline_at=datetime(2026, 1, 5), status="todo"))
@@ -271,23 +298,13 @@ def test_a_write_that_began_before_the_freeze_is_rolled_back_at_commit(tmp_path)
         assert conn.execute(select(func.count()).select_from(sample_tasks)).scalar_one() == 0
 
 
-def test_freeze_switches_pairing_off_first_and_a_late_write_is_answered_with_423(tmp_path):
-    client, engine = api(tmp_path)
+def test_a_late_write_after_the_freeze_is_answered_with_423(tmp_path):
+    client, engine = legacy_api(tmp_path)
     batch(engine, "1", [line("O1")])
-    stopped = []
-
-    class Runner:
-        def trang_thai(self):
-            return {"enabled": True}
-
-        def tat(self):
-            assert not is_frozen(engine), "pairing is switched off before the freeze reads the database"
-            stopped.append(True)
-
-    client.app.state.pairing = Runner()
     fingerprint_now = lines_of(client.get("/api/v1/legacy/export"))[0]["fingerprint"]
     assert client.post("/api/v1/legacy/freeze", json={"fingerprint": fingerprint_now}).status_code == 200
-    assert stopped == [True]
+    header = lines_of(client.get("/api/v1/legacy/export"))[0]
+    assert header["peers"]["pairingEnabled"] is False
 
     @client.app.get("/api/v1/zz-late-write")  # a GET that writes passes the method check; the engine still refuses it
     def late_write():
@@ -297,7 +314,7 @@ def test_freeze_switches_pairing_off_first_and_a_late_write_is_answered_with_423
 
 
 def test_tombstones_of_samples_and_undone_batches_are_exported(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     first = batch(engine, "1", [line("O1")])
     batch(engine, "2", [line("O2")])
     kept = add_sample(engine, "kept", sync_id="11111111-1111-4111-8111-111111111111")
@@ -315,14 +332,14 @@ def test_tombstones_of_samples_and_undone_batches_are_exported(tmp_path):
 
 
 def test_a_sample_stamped_in_the_future_gets_a_fixed_stamp_not_now(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     add_sample(engine, "ahead", created_at=datetime(2026, 2, 1), updated_at=datetime.now(UTC) + timedelta(days=400))
     stamps = {item["clientUpdatedAt"] for _ in range(2) for item in export_lines(engine) if item["t"] == "sample"}
     assert stamps == {int(datetime(2026, 2, 1).replace(tzinfo=UTC).timestamp() * 1000)}
 
 
 def test_batch_order_follows_the_legacy_current_rows(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     same_second = datetime(2026, 3, 1, 10, 0, 0)
     with engine.begin() as conn:
         for sync_id in ("b-first-by-id", "a-first-by-sync-id"):
@@ -339,7 +356,7 @@ def test_batch_order_follows_the_legacy_current_rows(tmp_path):
 
 
 def test_parser_drift_is_not_also_reported_as_an_undo_difference(tmp_path):
-    client, engine = api(tmp_path)
+    client, engine = legacy_api(tmp_path)
     batch(engine, "1", [line("O1"), line("O2")])
     second = batch(engine, "2", [line("O3")])
     undo_import(engine, second, f"HOAN TAC {second}")  # a tombstone exists, so the undo comparison runs

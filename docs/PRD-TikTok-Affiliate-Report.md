@@ -81,7 +81,7 @@ Ràng buộc:
 - Không làm mất lịch sử khi trạng thái đơn đổi.
 - Báo cáo có thể drill-down về dòng nguồn và batch upload.
 - Công thức KPI có tên rõ ràng, tránh nhầm “hoa hồng thực nhận của TikTok” với “hoa hồng thực tế theo logic workbook”.
-- Một codebase chạy local bằng FastAPI + static Next.js và SQLite; shared multi-user dùng cùng API với PostgreSQL/OIDC.
+- One codebase: the cloud mode (Firebase Auth + Firestore) since v3.0; the local FastAPI + SQLite mode only serves legacy data until it moves to the cloud. The shared PostgreSQL/OIDC mode was removed in v3.1.
 
 ## 7. Giải pháp
 
@@ -264,7 +264,7 @@ Operations Cockpit Next.js là UI production cho local web/desktop và là surfa
 Lộ trình ít viết lại nhất:
 
 1. Giữ `parser`, dedupe, migration và reporting core trong Python, độc lập với giao diện.
-2. Dùng cùng FastAPI + Next.js/PWA cho local single-user và shared web; shared mode bật OIDC, account access và PostgreSQL.
+2. Dùng cùng FastAPI + Next.js/PWA cho local single-user. (The shared web mode with OIDC, account access and PostgreSQL was removed in v3.1.)
 3. Khi cần phân phối desktop native ngoài bộ cài hiện tại, bọc web UI bằng Tauri; khi cần app store, bọc cùng PWA bằng Capacitor cho Android/iOS.
 4. Chỉ chọn Expo/React Native thay Capacitor khi offline/background, push notification hoặc native gesture trở thành yêu cầu chính.
 

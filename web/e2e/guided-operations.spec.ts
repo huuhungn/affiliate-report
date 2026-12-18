@@ -24,12 +24,10 @@ async function mockShell(page: Page, options: ShellOptions = {}) {
       app_version: "2.0.4",
       capabilities: {
         database_backend: "sqlite",
-        auth_mode: "local",
         data_admin: { available: true, reason: null },
         update_check: { available: true, reason: null },
         update_install: { available: true, reason: null },
       },
-      identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" },
     },
   }));
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "system", sidebar_collapsed: false, dashboard_layout: dashboardLayout, updated_at: null } }));
@@ -88,8 +86,8 @@ test("imports zero-account state is safe and successful import keeps results plu
     await expect(importStepper.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(page.getByRole("heading", { name: "Chọn nguồn tệp" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Cùng Wi-Fi/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Khác mạng/ })).toBeVisible();
+  // Phone pairing was removed in v3.1: the phone signs in and imports into the cloud itself.
+  await expect(page.getByRole("button", { name: /Cùng Wi-Fi|Khác mạng/ })).toHaveCount(0);
   await page.getByLabel("File Excel đã xuất từ TikTok").setInputFiles({ name: "affiliate_orders.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("fixture") });
   await expect(page.getByRole("heading", { name: "Kiểm tra hàng đợi" })).toBeVisible();
   await page.getByRole("button", { name: "Nhập dữ liệu" }).click();
@@ -112,7 +110,7 @@ test("rename keeps committed result when shell metadata refresh fails and retry 
       failNextRefresh = false;
       return route.fulfill({ status: 503, json: { detail: "metadata temporarily unavailable" } });
     }
-    return route.fulfill({ json: { accounts: ["SHOP_A"], account_items: [record()], statuses: [], max_upload_mb: 50, app_version: "2.0.4", capabilities: { database_backend: "sqlite", auth_mode: "local", data_admin: { available: true, reason: null }, update_check: { available: true, reason: null }, update_install: { available: true, reason: null } }, identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" } } });
+    return route.fulfill({ json: { accounts: ["SHOP_A"], account_items: [record()], statuses: [], max_upload_mb: 50, app_version: "2.0.4", capabilities: { database_backend: "sqlite", data_admin: { available: true, reason: null }, update_check: { available: true, reason: null }, update_install: { available: true, reason: null } } } });
   });
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "system", sidebar_collapsed: false, dashboard_layout: dashboardLayout, updated_at: null } }));
   await page.route("**/api/v1/accounts**", async (route) => {
@@ -146,7 +144,7 @@ test("account mutations refresh metadata once only after a successful commit", a
   await page.route("**/auth/me", (route) => route.fulfill({ json: { email: "owner@example.test", role: "owner", accounts: records.map((item) => item.code), auth_method: "local", desktop_app: false } }));
   await page.route("**/api/v1/meta", (route) => {
     metaCalls += 1;
-    return route.fulfill({ json: { accounts: records.filter((item) => item.active).map((item) => item.code), account_items: records, statuses: [], max_upload_mb: 50, app_version: "2.0.4", capabilities: { database_backend: "sqlite", auth_mode: "local", data_admin: { available: true, reason: null }, update_check: { available: true, reason: null }, update_install: { available: true, reason: null } }, identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" } } });
+    return route.fulfill({ json: { accounts: records.filter((item) => item.active).map((item) => item.code), account_items: records, statuses: [], max_upload_mb: 50, app_version: "2.0.4", capabilities: { database_backend: "sqlite", data_admin: { available: true, reason: null }, update_check: { available: true, reason: null }, update_install: { available: true, reason: null } } } });
   });
   await page.route("**/api/v1/ui/preferences", (route) => route.fulfill({ json: { theme: "system", sidebar_collapsed: false, dashboard_layout: dashboardLayout, updated_at: null } }));
   await page.route("**/api/v1/accounts**", async (route) => {
@@ -156,7 +154,7 @@ test("account mutations refresh metadata once only after a successful commit", a
     const path = url.pathname;
     if (method === "GET" && path.endsWith("/delete-preview")) {
       const code = decodeURIComponent(path.split("/").at(-2) ?? "");
-      return route.fulfill({ json: { code, exists: true, dependency_counts: {}, can_hard_delete: true, postgres_action: "archive", action: "hard_delete" } });
+      return route.fulfill({ json: { code, exists: true, dependency_counts: {}, can_hard_delete: true, action: "hard_delete" } });
     }
     if (method === "GET") return route.fulfill({ json: { items: records, count: records.length, hard_delete_supported: true } });
     if (method === "POST") {

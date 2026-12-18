@@ -107,7 +107,6 @@ def delete_account_preview(engine: Engine, code: str) -> dict[str, Any]:
         "exists": exists,
         "dependency_counts": deps,
         "can_hard_delete": exists and can_hard_delete_accounts(engine),
-        "postgres_action": "archive",
     }
 
 
@@ -122,13 +121,12 @@ def delete_account(engine: Engine, code: str, *, hard: bool = False) -> dict[str
             "account": archived,
             "dependency_counts": delete_account_preview(engine, code)["dependency_counts"],
         }
-    from .reset_data import backup_sqlite_before_change
+    from .backups import backup_sqlite_before_change
 
     with engine.connect() as conn:
         conn.exec_driver_sql("BEGIN IMMEDIATE")
         try:
-            # Dùng chung đường sao lưu với reset/restore/hoàn tác: cùng cách kiểm tra và cùng
-            # chính sách chỉ giữ lại vài bản gần nhất.
+            # The same backup path as undoing an import: the same check and the same keep-the-newest-few policy.
             backup_path = backup_sqlite_before_change(engine, "delete-account")
             deps = _dependency_counts(conn, code)
             batch_ids = select(import_batches.c.id).where(import_batches.c.account == code)

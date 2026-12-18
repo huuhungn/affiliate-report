@@ -32,7 +32,6 @@ from sqlalchemy import (
     event,
     func,
     select,
-    text,
     update,
 )
 from sqlalchemy.engine import Engine
@@ -166,14 +165,12 @@ Index(
     order_line_versions.c.business_key,
     unique=True,
     sqlite_where=order_line_versions.c.is_current.is_(True),
-    postgresql_where=order_line_versions.c.is_current.is_(True),
 )
 Index(
     "ix_order_line_versions_account_order_date",
     order_line_versions.c.account,
     order_line_versions.c.order_date,
     sqlite_where=order_line_versions.c.is_current.is_(True),
-    postgresql_where=order_line_versions.c.is_current.is_(True),
 )
 Index("ix_order_line_versions_order_id", order_line_versions.c.order_id)
 Index("ix_order_line_versions_sku_id", order_line_versions.c.sku_id)
@@ -196,7 +193,7 @@ monthly_targets = Table(
 )
 
 # Free samples a creator must post a video for before a deadline. deadline_at and posted_at are UTC
-# without tzinfo (SQLite keeps no offset); the API adds "Z". sync_id is kept for a later .affsync entity.
+# without tzinfo (SQLite keeps no offset); the API adds "Z". sync_id identifies a sample in the cloud migration and its tombstones.
 SAMPLE_STATUSES = ("todo", "filmed", "posted")
 sample_tasks = Table(
     "sample_tasks", metadata,
@@ -296,7 +293,6 @@ Index(
     saved_report_views.c.route,
     unique=True,
     sqlite_where=saved_report_views.c.is_default.is_(True),
-    postgresql_where=saved_report_views.c.is_default.is_(True),
 )
 
 device_identity = Table(
@@ -379,7 +375,7 @@ def _unicode_lower(value: Any) -> Any:
 
 def _register_sqlite_unicode_lower(dbapi_connection, _record) -> None:
     # lower() dựng sẵn của SQLite chỉ đổi hoa-thường cho ASCII, nên tìm "áo thun" sẽ không ra
-    # "Áo Thun". Thay bằng str.lower của Python để tìm kiếm tiếng Việt khớp như PostgreSQL.
+    # "Áo Thun". Thay bằng str.lower của Python để tìm kiếm tiếng Việt khớp cả chữ có dấu.
     dbapi_connection.create_function("lower", 1, _unicode_lower, deterministic=True)
     dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
@@ -438,13 +434,7 @@ def get_engine(database_url: str | None = None) -> Engine:
         if file.name not in ("", ":memory:"):
             _guard_frozen_writes(engine, file.parent / FROZEN_NAME)
         return engine
-    if url.startswith("postgres://"):
-        url = "postgresql+psycopg://" + url.removeprefix("postgres://")
-    elif url.startswith("postgresql://"):
-        url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
-    if url.startswith("postgresql+psycopg://"):
-        return create_engine(url, future=True, pool_pre_ping=True)
-    raise ValueError("DATABASE_URL phải dùng sqlite:/// hoặc postgresql+psycopg://.")
+    raise ValueError("DATABASE_URL phải dùng sqlite:///.")
 
 
 def init_db(engine: Engine) -> None:
@@ -482,15 +472,9 @@ def _ensure_account(conn, account: str) -> None:
         "source_device_id": identity["device_id"],
         "sync_updated_at": func.now(),
     }
-    if conn.dialect.name == "postgresql":
-        from sqlalchemy.dialects.postgresql import insert
+    from sqlalchemy.dialects.sqlite import insert
 
-        stmt = insert(accounts).values(**values).on_conflict_do_nothing(index_elements=["code"])
-    else:
-        from sqlalchemy.dialects.sqlite import insert
-
-        stmt = insert(accounts).values(**values).on_conflict_do_nothing(index_elements=["code"])
-    conn.execute(stmt)
+    conn.execute(insert(accounts).values(**values).on_conflict_do_nothing(index_elements=["code"]))
     conn.execute(delete(sync_tombstones).where(
         sync_tombstones.c.entity_type == "account",
         sync_tombstones.c.entity_key == account_sync_id(account),
@@ -618,11 +602,6 @@ def import_rows(
 
     sha = file_sha256(file_bytes)
     with engine.begin() as conn:
-        if engine.dialect.name == "postgresql":
-            conn.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
-                {"lock_key": f"tiktok-affiliate-import:{account}"},
-            )
         _ensure_account(conn, account)
         identity = ensure_device_identity(conn)
         old_batch = conn.execute(
@@ -640,8 +619,7 @@ def import_rows(
             sync_tombstones.c.entity_type == "import_batch",
             sync_tombstones.c.entity_key == import_batch_sync_id(account, sha),
         ))
-        # Naive UTC taken in Python: the column has no time zone, and func.now() follows the
-        # PostgreSQL session time zone instead of UTC. reports.utc_isoformat adds the offset on read.
+        # Naive UTC taken in Python: the column has no time zone. reports.utc_isoformat adds the offset on read.
         # Whole seconds, as SQLite CURRENT_TIMESTAMP stored before, keep <time dateTime> valid.
         created_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
         batch_id = conn.execute(import_batches.insert().values(

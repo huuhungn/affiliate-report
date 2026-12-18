@@ -7,8 +7,7 @@ import pytest
 from affiliate_report.db import import_rows
 from affiliate_report.reports import analytics
 from tests.test_api import api, normalized
-from tests.test_api_auth import login, oidc_api
-from tests.test_import_changes import backend_engine  # noqa: F401  (pytest fixture: SQLite, plus PostgreSQL when POSTGRES_TEST_URL is set)
+from tests.test_import_changes import backend_engine  # noqa: F401  (pytest fixture)
 
 STATUS_TEXT = {"pending": "Đang chờ", "ineligible": "Không đủ điều kiện", "settled": "Đã quyết toán"}
 MARCH = {"start": "2026-03-01", "end": "2026-03-31"}
@@ -130,19 +129,6 @@ def test_order_hours_places_orders_by_weekday_and_hour(tmp_path):
     assert all(item["orders"] == 0 and item["actual_commission"] == 0 for item in empty["cells"])
 
     assert client.get("/api/v1/analytics/order-hours", params={"start": "2026-03-31", "end": "2026-03-01"}).status_code == 422
-
-
-def test_order_hours_only_reads_accounts_the_caller_may_see(tmp_path):
-    client, engine, auth = oidc_api(tmp_path)
-    seed(engine)
-    viewer, _ = login(client, auth, "viewer@example.test", "viewer")
-    auth.update_user(viewer.user_id or 0, accounts=["EMLINHNOIY"])
-
-    body = client.get("/api/v1/analytics/order-hours").json()
-
-    assert body["filters"]["accounts"] == ["EMLINHNOIY"]
-    assert body["orders"] == 1 and cell(body, 0, 20)["orders"] == 1
-    assert client.get("/api/v1/analytics/order-hours", params={"account": "CHIISTORE"}).status_code == 403
 
 
 def test_order_hours_rejects_a_reversed_range(backend_engine):

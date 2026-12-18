@@ -6,29 +6,6 @@
   --font-sans: var(--font-app);
 }
 
-.targetList {
-  display: grid;
-  gap: 12px;
-}
-
-.userCard {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.userCard strong, .userCard span {
-  display: block;
-}
-
-.userCard span {
-  color: var(--ink-soft);
-  font-size: 0.84rem;
-}
-
 .syncWarning {
   display: flex;
   align-items: center;
@@ -41,54 +18,6 @@
   color: var(--warning-text);
 }
 .syncWarning button { flex: 0 0 auto; }
-
-.dangerZone {
-  border-color: var(--danger-line);
-  background: var(--danger-wash);
-}
-
-.dangerLabel { color: var(--danger); }
-
-.resetForm {
-  display: grid;
-  gap: 12px;
-}
-
-.backupList {
-  display: grid;
-  gap: 10px;
-}
-
-.backupItem {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.backupItem[data-invalid="true"] {
-  border-color: var(--danger-line);
-  background: var(--danger-soft);
-}
-
-.backupItem input { margin-top: 3px; min-height: auto; }
-
-.backupItem strong, .backupItem small {
-  display: block;
-}
-
-.backupItem strong {
-  overflow-wrap: anywhere;
-}
-
-.backupItem small {
-  margin-top: 4px;
-  color: var(--ink-soft);
-  line-height: 1.45;
-}
 
 .updateSettingsPage { display: grid; gap: 18px; width: 100%; max-width: 1240px; }
 .updateLayout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(290px, .75fr); min-width: 0; }
@@ -168,53 +97,6 @@
 .updateMessage p { margin: 0; }
 .updateMessage[data-tone="danger"] { border-color: var(--danger-line); background: var(--danger-soft); }
 
-.resetForm .field span {
-  color: var(--ink-soft);
-  font-size: 0.84rem;
-}
-
-.dangerButton {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--on-accent);
-}
-
-.dangerButton:hover {
-  border-color: var(--danger-strong);
-  background: var(--danger-strong);
-}
-
-.resetResult {
-  margin: 0;
-  color: var(--danger);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.backupItem small {
-  font-variant-numeric: tabular-nums;
-}
-
-.backupItem strong {
-  font-family: var(--font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
-  font-size: 0.92em;
-  letter-spacing: -0.01em;
-}
-
-.backupItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.backupItem:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
-.backupItem span { display: grid; gap: 3px; min-width: 0; }
-.backupItem small { color: var(--ink-soft); font-size: 0.82rem; }
-.backupItem[data-invalid="true"] { border-color: var(--danger-line); background: var(--danger-soft); }
-
 .preferencePanel { max-width: 920px; }
 .themePreferenceGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .themePreferenceCard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 112px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); text-align: left; }
@@ -227,13 +109,6 @@
 @media (max-width: 620px) {
   .themePreferenceGrid { grid-template-columns: 1fr; }
 }
-.targetList, .userManagementList { display: grid; gap: 10px; }
-.userCard { padding: 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
-.settingsSummaryRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 9px; }
-.settingsSummaryRow > * { padding: 10px; border-radius: 12px; background: var(--surface-soft); }
-.settingsSummaryRow { margin-bottom: 14px; }
-.userPermissionGrid { display: grid; grid-template-columns: minmax(180px, 280px) auto; align-items: end; gap: 10px; }
-.userPermissionGrid .rowActions button { min-height: 44px; }
 .downloadProgress { display: grid; gap: 7px; }
 .downloadProgress progress { width: 100%; }
 .downloadProgress > span { color: var(--ink-soft); font-size: .82rem; }
@@ -245,13 +120,6 @@
 .capabilityFacts > div { display: grid; gap: 4px; padding: 11px 12px; border-radius: 12px; background: var(--surface-soft); }
 .capabilityFacts dt { display: flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: .82rem; }
 .capabilityFacts dd { margin: 0; color: var(--ink); font-weight: 700; }
-.identityPolicy { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 14px; background: var(--surface-soft); }
-.identityPolicy > svg { flex: 0 0 auto; color: var(--teal); }
-.identityPolicy h3, .identityPolicy p { margin: 0; }
-.identityPolicy > div { display: grid; gap: 7px; }
-.identityPolicy code { overflow-wrap: anywhere; font-size: .88em; }
-.identityPolicy .hint { display: flex; align-items: flex-start; gap: 6px; }
-.identityPolicy .hint svg { flex: 0 0 auto; margin-top: 2px; }
 
 @media (max-width: 520px) {
   .capabilityGate { display: grid; gap: 12px; }
@@ -280,56 +148,7 @@
   .updateVersionGrid { grid-template-columns: 1fr; }
   .updateVersionGrid > div + div { border-top: 1px solid var(--line); border-left: 0; }
   .themePreferenceGrid { grid-template-columns: 1fr; }
-  .userPermissionGrid { grid-template-columns: 1fr; }
-  .userPermissionGrid .rowActions button { width: 100%; }
 }
-
-.syncSettingsPage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.syncOverview { display: grid; gap: 14px; }
-.syncOverview .sectionHeading button, .syncWorkflow > button, .syncPrimaryAction { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.syncDeviceFacts, .syncPreviewFacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; margin: 0; }
-.syncDeviceFacts > div, .syncPreviewFacts > div { min-width: 0; padding: 10px 11px; border-radius: 12px; background: var(--surface-soft); }
-.syncDeviceFacts dt, .syncPreviewFacts dt { display: flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: .76rem; font-weight: 700; }
-.syncDeviceFacts dd, .syncPreviewFacts dd { margin: 5px 0 0; overflow-wrap: anywhere; font-weight: 800; }
-.syncWorkflow { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
-.syncWorkflow .sectionHeading { margin-bottom: 0; }
-.syncWorkflow .sectionHeading > svg { flex: 0 0 auto; color: var(--teal); }
-.syncStepList { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); }
-.syncStepList span { min-width: 0; padding: 10px 8px; color: var(--ink-soft); font-size: .78rem; font-weight: 800; text-align: center; }
-.syncStepList span + span { border-left: 1px solid var(--line); }
-.syncStepList span[data-state="active"] { background: var(--teal-soft); color: var(--accent-strong); }
-.syncStepList span[data-state="done"] { color: var(--success); }
-.syncSecretControl { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
-.syncSecretControl button { min-height: 44px; }
-.syncSecretControl button { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.syncFilePicker { min-height: 54px; }
-.syncPrimaryAction { align-self: flex-start; }
-.syncPreview { display: grid; gap: 13px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line-strong); }
-.syncPreview .recordTitle { align-items: baseline; }
-.syncPreview .recordTitle h3 { margin: 0; font-size: 1rem; }
-.syncPreview .recordTitle span { color: var(--ink-soft); font-size: .82rem; }
-.syncWarningText { margin: 0; padding: 10px 12px; border: 1px solid var(--warning-line); border-radius: 12px; background: var(--warning-soft); color: var(--warning); line-height: 1.5; }
-.syncReady { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--success); font-weight: 800; }
-.syncConflicts { display: grid; gap: 0; margin: 0; padding: 0; border: 0; }
-.syncConflicts legend { padding: 0; font-weight: 800; }
-.syncConflicts > p { margin: 5px 0 4px; color: var(--ink-soft); line-height: 1.5; }
-.syncConflict { display: grid; grid-template-columns: minmax(130px, .7fr) minmax(0, 1.3fr) minmax(190px, .7fr); align-items: end; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
-.syncConflict > div { display: grid; gap: 3px; }
-.syncConflict small { color: var(--ink-soft); }
-.syncConflict dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.syncConflict dl > div { min-width: 0; }
-.syncConflict dt { color: var(--ink-soft); font-size: .74rem; }
-.syncConflict dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: .84rem; font-weight: 700; }
-.syncConflict > label { align-self: center; font-size: .78rem; font-weight: 700; }
-.syncConflict > select { grid-column: 3; }
-.syncMessage { padding: 12px 14px; border: 1px solid var(--accent-line); border-radius: 12px; background: var(--teal-soft); color: var(--ink); line-height: 1.5; }
-.syncHistory { display: grid; gap: 8px; }
-.syncHistoryList { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.syncHistoryList li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-.syncHistoryList li > div { display: grid; gap: 3px; min-width: 0; }
-.syncHistoryList span, .syncHistoryList small, .syncHistoryList time { color: var(--ink-soft); font-size: .8rem; }
-.syncDirectionIcon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: var(--teal-soft); color: var(--teal) !important; }
-.syncDirectionIcon[data-direction="import"] { background: var(--success-soft); color: var(--success) !important; }
 
 .androidUpdateProgress, .androidUpdateResult, .androidUpdateError { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 11px 12px; border-radius: 12px; line-height: 1.5; }
 .androidUpdateProgress { border: 1px solid var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
@@ -338,30 +157,12 @@
 .androidUpdateResult svg { flex: 0 0 auto; }
 .androidUpdateError { border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); }
 
-@media (max-width: 980px) {
-  .syncSettingsPage { grid-template-columns: 1fr; }
-  .syncConflict { grid-template-columns: 1fr; align-items: stretch; }
-  .syncConflict > select { grid-column: 1; }
-}
-
 @media (max-width: 620px) {
-  .syncSecretControl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .syncSecretControl input { grid-column: 1 / -1; }
-  .syncSecretControl button { justify-content: center; white-space: normal; }
-  .syncStepList { grid-template-columns: 1fr; }
-  .syncStepList span { text-align: left; }
-  .syncStepList span + span { border-top: 1px solid var(--line); border-left: 0; }
-  .syncPrimaryAction { width: 100%; }
-  .syncHistoryList li { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .syncHistoryList time { grid-column: 2; }
-  .syncConflict dl { grid-template-columns: 1fr; }
   .androidUpdateProgress { align-items: stretch; flex-direction: column; }
   .androidUpdateProgress progress { width: 100%; }
 }
 
-
 /* Commerce OS scoped refinements. */
-.workspace,
 .surface,
 .preference {
   --commerce-gap: clamp(1rem, 1.35vw, 1.5rem);
@@ -369,28 +170,11 @@
   container-type: inline-size;
 }
 
-.workspace {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--commerce-gap);
-  align-items: start;
-}
-
-.workspace > .wide,
-.workspace > .syncMessage {
-  grid-column: 1 / -1;
-}
-
-.workspace > .section:not(.wide) {
-  grid-column: span 6;
-}
-
 .surface,
 .preference {
   width: min(100%, 1040px);
 }
 
-.workspace .section,
 .surface.section,
 .preference.section {
   padding: var(--commerce-pad);
@@ -399,7 +183,6 @@
   box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
-.workspace .sectionHeading,
 .surface .sectionHeading,
 .preference .sectionHeading {
   align-items: flex-start;
@@ -407,7 +190,6 @@
   margin-bottom: 1.25rem;
 }
 
-.workspace .sectionHeading h2,
 .surface .sectionHeading h2,
 .preference .sectionHeading h2 {
   max-width: 28ch;
@@ -417,7 +199,6 @@
   letter-spacing: -0.025em;
 }
 
-.workspace .sectionHeading p:not(.sectionLabel),
 .surface .sectionHeading p:not(.sectionLabel),
 .preference .sectionHeading p:not(.sectionLabel) {
   max-width: 68ch;
@@ -426,7 +207,6 @@
   line-height: 1.55;
 }
 
-.workspace .sectionLabel,
 .surface .sectionLabel,
 .preference .sectionLabel {
   color: var(--teal);
@@ -440,15 +220,6 @@
   color: var(--ink-soft);
 }
 
-.workspace .settingsOverview,
-.workspace .syncOverview {
-  border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--teal-soft) 18%, var(--surface));
-}
-
-.workspace .settingsSummaryRow,
-.workspace .syncDeviceFacts,
-.surface .settingsSummaryRow,
 .surface .updateVersionGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -458,16 +229,12 @@
   background: var(--line);
 }
 
-.workspace .settingsSummaryRow > *,
-.workspace .syncDeviceFacts > *,
-.surface .settingsSummaryRow > *,
 .surface .updateVersionGrid > * {
   min-width: 0;
   padding: 0.85rem 1rem;
   background: var(--surface-soft);
 }
 
-.workspace .syncDeviceFacts dt,
 .surface .updateVersionGrid dt {
   display: flex;
   gap: 0.45rem;
@@ -477,29 +244,12 @@
   font-weight: 700;
 }
 
-.workspace .syncDeviceFacts dd,
 .surface .updateVersionGrid dd {
   margin: 0.35rem 0 0;
   font-weight: 800;
   overflow-wrap: anywhere;
 }
 
-.workspace .syncWorkflow {
-  position: relative;
-  min-height: 100%;
-}
-
-.workspace .syncWorkflow::before {
-  position: absolute;
-  inset-block: 1rem;
-  inset-inline-start: 0;
-  width: 3px;
-  border-radius: 999px;
-  background: var(--teal);
-  content: "";
-}
-
-.workspace .syncStepList,
 .surface .updateStages {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -507,7 +257,6 @@
   margin-block: 0 1.25rem;
 }
 
-.workspace .syncStepList > span,
 .surface .updateStages > li {
   min-width: 0;
   padding: 0.65rem 0.75rem;
@@ -519,96 +268,16 @@
   font-weight: 700;
 }
 
-.workspace .syncStepList > [data-state="active"],
 .surface .updateStages > [data-state="active"] {
   border-color: var(--accent-line);
   color: var(--accent-strong);
   background: var(--teal-soft);
 }
 
-.workspace .syncSecretControl {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 0.65rem;
-}
-
-.workspace .syncPrimaryAction {
-  width: 100%;
-  justify-content: center;
-}
-
-.workspace .syncPreview {
-  margin-top: 1.25rem;
-  padding: 1rem;
-  border: 1px solid var(--accent-line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--teal-soft) 58%, var(--surface));
-}
-
-.workspace .syncConflict {
-  padding: 1rem;
-  border: 1px solid var(--warning-line);
-  border-radius: 12px;
-  background: var(--warning-soft);
-}
-
-.workspace .syncHistoryList {
-  display: grid;
-  gap: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-}
-
-.workspace .syncHistoryList > li {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  padding: 0.9rem 1rem;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-}
-
-.workspace .syncHistoryList > li:last-child {
-  border-bottom: 0;
-}
-
-.workspace .backupList,
-.surface .targetList {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.workspace .backupItem,
-.surface .userCard {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  transition: border-color 160ms ease-out, background-color 160ms ease-out;
-}
-
-.workspace .backupItem:has(input:checked),
-.surface .userCard[data-state="active"] {
-  border-color: var(--accent-line);
-}
-
-.workspace .dangerZone {
-  border-color: var(--danger-line);
-  background: color-mix(in srgb, var(--danger-soft) 45%, var(--surface));
-}
-
-.surface.usersSettingsPage {
-  width: 100%;
-}
-
-.surface .identityPolicy,
 .surface .updateSafeguards,
 .surface .updateMessage,
 .surface .updateFeedNote {
   border-radius: 14px;
-}
-
-.surface .userPermissionGrid {
-  align-items: end;
 }
 
 .surface.updateSettingsPage {
@@ -726,9 +395,6 @@
 }
 
 @container (max-width: 760px) {
-  .workspace > .section:not(.wide) {
-    grid-column: 1 / -1;
-  }
 
   .surface .updateLayout {
     grid-template-columns: 1fr;
@@ -757,55 +423,12 @@
 }
 
 @media (max-width: 720px) {
-  .workspace,
   .surface,
   .preference {
     --commerce-pad: 1rem;
   }
 
-  .workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .workspace > .wide,
-  .workspace > .section:not(.wide),
-  .workspace > .syncMessage {
-    grid-column: 1;
-  }
-
-  .workspace .settingsOverview,
-  .workspace .syncOverview {
-    background: var(--surface);
-  }
-
-  .workspace .syncSecretControl {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .workspace .syncSecretControl input {
-    grid-column: 1 / -1;
-  }
-
-  .workspace .syncStepList {
-    grid-template-columns: 1fr;
-  }
-
-  .workspace .syncHistoryList > li {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .workspace .syncHistoryList time {
-    grid-column: 2;
-  }
-
   .surface .updateState {
     grid-template-columns: auto minmax(0, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace .backupItem,
-  .surface .userCard {
-    transition: none;
   }
 }

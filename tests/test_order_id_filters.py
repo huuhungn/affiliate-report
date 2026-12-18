@@ -9,7 +9,6 @@ from sqlalchemy import update
 from affiliate_report.db import import_batches, import_rows
 from affiliate_report.reports import analytics, count_orders, daily_report, data_range, orders, overview
 from tests.test_api import api
-from tests.test_api_auth import login, oidc_api
 from tests.test_imports import raw_row
 
 ACCOUNTS = ["CHIISTORE", "EMLINHNOIY"]
@@ -239,7 +238,7 @@ def test_too_many_or_too_long_ids_are_rejected(tmp_path):
             assert client.get(path, params={key: "x" * 129}).status_code == 422
             assert client.get(path, params={key: [f"P{i}" for i in range(20)]}).status_code == 200
             assert client.get(path, params={key: [f"P{i}" for i in range(21)]}).status_code == 422
-            # PostgreSQL cannot bind NUL in text: refuse it as input instead of failing with a 500.
+            # NUL in an id is refused as input, not passed on to the database.
             assert client.get(path, params={key: "P1\x00"}).status_code == 422
 
 
@@ -253,32 +252,11 @@ def test_blank_padded_repeated_and_comma_ids(tmp_path):
     assert _order_ids(client, product_id="P1,P2") == []
 
 
-def test_id_filters_never_widen_a_viewers_account_scope(tmp_path):
-    client, e, auth = oidc_api(tmp_path)
-    _seed(e)
-    user, _ = login(client, auth, "viewer@example.test", "viewer")
-    for role in ("viewer", "operator"):
-        auth.update_user(user.user_id or 0, role=role, accounts=["CHIISTORE"])
-        # P1 and SHOP1 also have EMLINHNOIY rows (O5); P9 and SHOP9 only exist there.
-        assert _order_ids(client, product_id="P1") == ["O2", "O1"]
-        assert _order_ids(client, shop_id="SHOP1") == ["O2", "O1"]
-        assert _exported_ids(client, product_id="P1") == ["O2", "O1"]
-        assert _order_ids(client, product_id="P9") == []
-        assert _order_ids(client, shop_id="SHOP9", account="ALL") == []
-        hidden = client.get("/api/v1/orders", params={"start": "2026-12-01", "end": "2026-12-31", "product_id": "P9"}).json()
-        assert hidden["data_range"] == {"first_order_date": None, "last_order_date": None}
-        for path in ("/api/v1/orders", "/api/v1/orders/export.xlsx"):
-            assert client.get(path, params={"account": "EMLINHNOIY", "product_id": "P1"}).status_code == 403
-            assert client.get(path, params={"account": ["CHIISTORE", "EMLINHNOIY"], "shop_id": "SHOP1"}).status_code == 403
-
-
 def test_saved_order_views_keep_valid_id_filters_only(tmp_path):
-    client, _, auth = oidc_api(tmp_path)
-    _, tokens = login(client, auth, "owner@example.test", "owner")
-    headers = {"X-CSRF-Token": tokens.csrf_token}
+    client, _ = api(tmp_path)
 
     def save(name: str, filters: dict):
-        return client.post("/api/v1/ui/saved-views", json={"route": "orders", "name": name, "filters": filters}, headers=headers)
+        return client.post("/api/v1/ui/saved-views", json={"route": "orders", "name": name, "filters": filters})
 
     created = save("Một sản phẩm", {"schema": 1, "product_id": ["P1"], "shop_id": ["SHOP1", "SHOP9"]})
     assert created.status_code == 200, created.text
@@ -293,6 +271,5 @@ def test_saved_order_views_keep_valid_id_filters_only(tmp_path):
     dashboard = client.post(
         "/api/v1/ui/saved-views",
         json={"route": "dashboard", "name": "Bảng điều khiển", "filters": {"product_id": ["P1"]}},
-        headers=headers,
     )
     assert dashboard.status_code == 422

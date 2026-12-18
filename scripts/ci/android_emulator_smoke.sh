@@ -3,7 +3,7 @@ set -euo pipefail
 
 api_level="${1:?Android API level is required}"
 apk="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.0.0-x86_64-debug.apk"
-package="$RUNNER_TEMP/android-${api_level}.affsync"
+state="$RUNNER_TEMP/android-${api_level}-state.json"
 
 dump_diagnostics() {
   status=$?
@@ -36,17 +36,17 @@ adb install -r "$apk"
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
 adb forward tcp:9876 tcp:8765
 read_token
-python scripts/ci/android_runtime_smoke.py --phase seed --package "$package"
+python scripts/ci/android_runtime_smoke.py --phase seed --state "$state"
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 2
-python scripts/ci/android_runtime_smoke.py --phase persist --package "$package"
+python scripts/ci/android_runtime_smoke.py --phase persist --state "$state"
 adb shell am force-stop vn.io.huuhungn.affiliatereport
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
-python scripts/ci/android_runtime_smoke.py --phase persist --package "$package"
+python scripts/ci/android_runtime_smoke.py --phase persist --state "$state"
 adb shell pm clear vn.io.huuhungn.affiliatereport
 adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
 read_token
-python scripts/ci/android_runtime_smoke.py --phase restore --package "$package"
-python scripts/ci/android_runtime_smoke.py --phase cross-check --package "$package"
+# A wiped app starts on an empty database and takes a fresh import again.
+python scripts/ci/android_runtime_smoke.py --phase seed --state "$state"
 adb shell pidof vn.io.huuhungn.affiliatereport

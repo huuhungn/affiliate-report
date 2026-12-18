@@ -9,8 +9,7 @@ test("the cloud page offers a backup download and a restore from file when the m
     route.fulfill({
       json: {
         accounts: [], account_items: [], statuses: [], max_upload_mb: 50, app_version: "3.0.0", runtime_platform: "windows",
-        capabilities: { database_backend: "sqlite", auth_mode: "local", data_admin: capability, sync: capability, update_check: capability, update_install: capability, android_update: capability, legacy_export: false, legacy_frozen: false },
-        identity_policy: { mode: "local", oidc_allowlist_enforced: false, enforcement: "local_owner" },
+        capabilities: { database_backend: "sqlite", data_admin: capability, update_check: capability, update_install: capability, android_update: capability, legacy_export: false, legacy_frozen: false },
       },
     }),
   );

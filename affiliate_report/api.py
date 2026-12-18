@@ -19,11 +19,12 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 try:  # Pydantic v1 trên Android không có AliasChoices/model_dump.
     from pydantic import AliasChoices
@@ -33,7 +34,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
-from starlette.background import BackgroundTask
 
 from .accounts import (
     ACCOUNT_CODE_RE,
@@ -45,14 +45,12 @@ from .accounts import (
     update_account,
 )
 from .auth import AuthService, AuthSettings, Principal, is_loopback_host
-from .cloud_pairing import CloudPairingError, CloudPairingRunner
 from .db import accounts as account_registry
 from .db import LegacyFrozenError, ensure_device_identity, get_engine, import_batches, import_rows, init_db, monthly_targets, sync_tombstones, target_sync_id
 from .imports import ImportChangedError, import_changes, order_line_history, undo_import, undo_preview
 from .kpi_definitions import KPI_HELP
 from .legacy_migration import (
     MAX_ORACLE_BYTES,
-    PAIRED_PHONE_LABEL,
     backup_before_migration,
     export_lines,
     freeze as freeze_legacy,
@@ -60,7 +58,6 @@ from .legacy_migration import (
     is_frozen,
     replay_oracle,
 )
-from .pairing import PairingRunner
 from .parser import FILENAME_REJECT_MESSAGE, is_valid_export_filename, read_xlsx
 from .samples import create_samples, delete_sample, list_samples, update_sample
 from .reports import (
@@ -81,22 +78,7 @@ from .reports import (
     utc_isoformat,
 )
 from .static_export import StaticExportFiles, service_worker_response
-from .reset_data import (
-    RESET_CONFIRMATION_PHRASE,
-    RESTORE_CONFIRMATION_PHRASE,
-    list_sqlite_backups,
-    preview_sqlite_backup,
-    reset_sqlite_business_data,
-    restore_sqlite_business_backup,
-    sqlite_file_path,
-)
-from .sync_service import (
-    MAX_PACKAGE_BYTES,
-    SyncError,
-    SyncPackageTooLarge,
-    SyncPreviewExpired,
-    SyncService,
-)
+from .backups import sqlite_file_path
 from .updater import (
     INSTALL_CONFIRMATION_PHRASE,
     UpdateError,
@@ -113,15 +95,9 @@ from .version import APP_VERSION
 
 MAX_UPLOAD_MB = 20
 ANDROID_APK_TOKEN_TTL = timedelta(minutes=5)
-SYNC_EXPORT_TOKEN_TTL = timedelta(minutes=5)
 ANDROID_LOCAL_TOKEN_COOKIE = "android_local_token"
 STATUSES = ["settled", "ineligible", "pending", "unknown"]
 
-
-class UserUpdate(BaseModel):
-    role: Literal["owner", "operator", "viewer"] | None = None
-    accounts: list[str] | None = None
-    active: bool | None = None
 
 class LegacyFreeze(BaseModel):
     fingerprint: str = Field(min_length=64, max_length=64)
@@ -225,7 +201,7 @@ def _valid_date_filter(value: Any, pattern: str) -> bool:
 def _valid_ids(value: Any) -> bool:
     items = value if isinstance(value, list) else [value]
     return 1 <= len(items) <= MAX_ID_FILTERS and all(
-        # PostgreSQL rejects NUL in text parameters with a 500, so it is refused here as invalid input.
+        # A NUL can never be part of an id, so it is refused here as invalid input.
         isinstance(item, str) and item.strip() and len(item) <= MAX_ID_LENGTH and "\x00" not in item for item in items
     )
 
@@ -317,27 +293,8 @@ else:
             return values
 
 
-class ResetDataRequest(BaseModel):
-    confirmation: str
-
-
-class RestoreBackupRequest(BaseModel):
-    backup_id: str
-    confirmation: str
-
-
 class InstallUpdateRequest(BaseModel):
     confirmation: str
-
-
-class SyncExportRequest(BaseModel):
-    passphrase: str = Field(min_length=8, max_length=256)
-
-
-class SyncImportRequest(BaseModel):
-    preview_id: str = Field(min_length=36, max_length=36)
-    confirmation: str
-    conflict_resolutions: dict[str, Literal["local", "incoming"]] = Field(default_factory=dict)
 
 
 # Pydantic 1 (Android) names this constraint regex= and silently ignores pattern=.
@@ -374,7 +331,8 @@ class UndoImportRequest(BaseModel):
 
 
 def _cors_origins() -> list[str]:
-    raw = os.getenv("API_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    # No cross-origin access unless a developer opts in (run_api.py does for the Next.js dev server).
+    raw = os.getenv("API_CORS_ORIGINS", "")
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
@@ -456,14 +414,6 @@ def _auth(app: FastAPI) -> AuthService:
     return app.state.auth
 
 
-def _web_app_url(auth: AuthService) -> str:
-    return getattr(auth.settings, "web_app_url", None) or os.getenv("WEB_APP_URL", "http://127.0.0.1:3000")
-
-
-def _csrf_cookie_name(auth: AuthService) -> str:
-    return getattr(auth.settings, "csrf_cookie_name", "csrf_token")
-
-
 def _automatic_update_supported(app: FastAPI) -> bool:
     return (
         os.name == "nt"
@@ -473,11 +423,7 @@ def _automatic_update_supported(app: FastAPI) -> bool:
 
 
 def _desktop_shutdown_supported(app: FastAPI) -> bool:
-    return (
-        _auth(app).settings.mode == "local"
-        and _automatic_update_supported(app)
-        and bool(os.getenv("DESKTOP_CONTROL_TOKEN"))
-    )
+    return _automatic_update_supported(app) and bool(os.getenv("DESKTOP_CONTROL_TOKEN"))
 
 
 def _capability(available: bool, reason: str | None = None) -> dict[str, Any]:
@@ -507,36 +453,18 @@ def _configured_android_local_token() -> str | None:
 
 def _runtime_capabilities(app: FastAPI) -> dict[str, Any]:
     engine = _engine(app)
-    auth_mode = _auth(app).settings.mode
     runtime_platform = _runtime_platform()
     try:
         sqlite_file_path(engine)
         data_admin = _capability(True)
     except ValueError as exc:
-        if engine.dialect.name == "postgresql":
-            reason = (
-                "PostgreSQL dùng chung được sao lưu và khôi phục ở tầng hạ tầng; "
-                "Reset Data và backup cục bộ đã tắt để tránh thao tác phá hủy ngoài phạm vi một máy."
-            )
-        else:
-            reason = str(exc)
-        data_admin = _capability(False, reason)
+        data_admin = _capability(False, str(exc))
 
-    sync_available = data_admin["available"] and auth_mode == "local"
-    sync_reason = "Đồng bộ thiết bị chỉ khả dụng ở chế độ local với SQLite riêng trên thiết bị."
-    update_check_available = runtime_platform == "windows" and auth_mode == "local" and data_admin["available"]
+    update_check_available = runtime_platform == "windows" and data_admin["available"]
     if runtime_platform != "windows":
         update_reason = "Trình cập nhật Windows chỉ khả dụng trong ứng dụng Windows đã cài đặt."
-    elif auth_mode != "local":
-        update_reason = (
-            "Bản triển khai OIDC dùng chung được cập nhật tại máy chủ; "
-            "trình cập nhật Windows cục bộ không chạy trong môi trường này."
-        )
     else:
-        update_reason = (
-            "Trình cập nhật Windows cần database SQLite cục bộ để lưu trạng thái; "
-            "môi trường database dùng chung được cập nhật tại máy chủ."
-        )
+        update_reason = "Trình cập nhật Windows cần database SQLite cục bộ để lưu trạng thái."
     install_available = update_check_available and _automatic_update_supported(app)
     install_reason = (
         update_reason
@@ -545,28 +473,17 @@ def _runtime_capabilities(app: FastAPI) -> dict[str, Any]:
     )
     return {
         "database_backend": engine.dialect.name,
-        "auth_mode": auth_mode,
         "runtime_platform": runtime_platform,
         "data_admin": data_admin,
         # The cloud migration: a legacy database with data exists, and whether it is already frozen read-only.
-        "legacy_export": auth_mode == "local" and has_legacy_data(engine),
+        "legacy_export": has_legacy_data(engine),
         "legacy_frozen": is_frozen(engine),
-        "sync": _capability(sync_available, sync_reason),
         "update_check": _capability(update_check_available, update_reason),
         "update_install": _capability(install_available, install_reason),
         "android_update": _capability(
-            runtime_platform == "android" and sync_available,
+            runtime_platform == "android" and data_admin["available"],
             "Cập nhật APK chỉ khả dụng trong ứng dụng Android local.",
         ),
-    }
-
-
-def _identity_policy(app: FastAPI) -> dict[str, Any]:
-    mode = _auth(app).settings.mode
-    return {
-        "mode": mode,
-        "oidc_allowlist_enforced": mode == "oidc",
-        "enforcement": "login_and_active_sessions" if mode == "oidc" else "local_owner",
     }
 
 
@@ -603,15 +520,6 @@ async def _read_upload(file: UploadFile) -> bytes:
     return bytes(data)
 
 
-async def _read_sync_upload(file: UploadFile) -> bytes:
-    data = bytearray()
-    while chunk := await file.read(min(1024 * 1024, MAX_PACKAGE_BYTES + 1 - len(data))):
-        data.extend(chunk)
-        if len(data) > MAX_PACKAGE_BYTES:
-            raise HTTPException(status_code=413, detail="Gói đồng bộ vượt giới hạn 100 MiB.")
-    return bytes(data)
-
-
 def _xlsx_response(df: pd.DataFrame, filename: str, sheet_name: str) -> StreamingResponse:
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
@@ -630,21 +538,6 @@ def _xlsx_response(df: pd.DataFrame, filename: str, sheet_name: str) -> Streamin
     )
 
 
-def _sweep_sync_export_spool(engine: Engine) -> None:
-    """Remove private one-time export files which cannot survive app restart."""
-
-    try:
-        export_dir = sqlite_file_path(engine).parent / "sync-exports"
-    except ValueError:
-        return
-    if not export_dir.is_dir():
-        return
-    for pattern in ("*.affsync", "*.tmp"):
-        for candidate in export_dir.glob(pattern):
-            if candidate.is_file():
-                candidate.unlink(missing_ok=True)
-
-
 # Mutating paths a frozen database still answers: the migration's own, updates and shutdown touch no data.
 FROZEN_WRITE_ALLOWED = ("/api/v1/legacy/", "/api/v1/admin/update", "/api/v1/admin/shutdown", "/api/v1/update/")
 
@@ -653,22 +546,18 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     android_local_token = _configured_android_local_token()
     app = FastAPI(
         title="Affiliate Report API",
-        description="Phase-2 API with local-safe mode, OIDC sessions and account-scoped RBAC.",
+        description="Local API of the legacy SQLite mode: loopback only, one local owner.",
         version=APP_VERSION,
     )
     app.state.engine = engine or get_engine()
     init_db(app.state.engine)
     app.state.auth = auth or AuthService(app.state.engine, AuthSettings.from_env())
-    app.state.sync = SyncService(app.state.engine)
     app.state.update_lock = threading.Lock()
     # Same format as update-status.json timestamps, so the two compare as strings.
     app.state.started_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
     app.state.update_scheduled = False
     app.state.android_apk_lock = threading.Lock()
     app.state.android_apk_tokens = {}
-    app.state.sync_export_lock = threading.Lock()
-    app.state.sync_export_tokens = {}
-    _sweep_sync_export_spool(app.state.engine)
 
     @app.exception_handler(LegacyFrozenError)
     async def frozen_write_refused(_: Request, exc: LegacyFrozenError) -> JSONResponse:
@@ -689,16 +578,17 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     origins = _cors_origins()
     if "*" in origins:
         raise ValueError("API_CORS_ORIGINS không được dùng * khi cookie credentials được bật.")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Accept", "Content-Type", "X-CSRF-Token", "X-Desktop-Control-Token", "X-Android-Local-Token"],
-    )
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Accept", "Content-Type", "X-CSRF-Token", "X-Desktop-Control-Token", "X-Android-Local-Token"],
+        )
     # Static export bundles are served by this same local API process. Compressing text assets
     # materially reduces first paint over LAN/Android loopback while Starlette preserves file
-    # response/pathsend downloads such as verified APK and one-time .affsync packages.
+    # response/pathsend downloads such as the verified APK.
     app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 
     def require_android_local_access(request: Request) -> None:
@@ -710,28 +600,19 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
 
     def principal(request: Request) -> Principal:
         require_android_local_access(request)
-        service = _auth(app)
-        if service.settings.mode == "local" and (
+        if (
             request.client is None
             or not is_loopback_host(request.client.host)
             or not is_loopback_host(request.url.hostname)
         ):
             raise HTTPException(status_code=403, detail="Local auth is restricted to loopback")
-        try:
-            current = service.get_principal(request.cookies.get(service.settings.cookie_name))
-        except (LookupError, PermissionError):
-            current = None
-        if current is None:
-            raise HTTPException(status_code=401, detail="Authentication required")
-        return current
+        return _auth(app).local_principal()
 
-    def csrf(request: Request) -> None:
-        require_android_local_access(request)
+    def legacy_csrf(request: Request) -> None:
+        # These routes hand out or freeze the whole legacy database, so a request another site makes the browser send
+        # to the loopback API must not reach them: it needs the double-submit token `meta` sets.
         service = _auth(app)
-        if not service.require_csrf(
-            request.cookies.get(service.settings.cookie_name),
-            request.headers.get("X-CSRF-Token"),
-        ):
+        if not service.verify_csrf(request.cookies.get(service.settings.csrf_cookie_name), request.headers.get("X-CSRF-Token")):
             raise HTTPException(status_code=403, detail="CSRF token is invalid")
 
     def permitted_accounts(current: Principal, requested: list[str] | None) -> list[str]:
@@ -790,56 +671,6 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             conn.execute(select(1))
         return {"status": "ok", "app_version": APP_VERSION}
 
-    @app.get("/auth/login")
-    async def login() -> RedirectResponse:
-        service = _auth(app)
-        if service.settings.mode == "local":
-            return RedirectResponse(_web_app_url(service), status_code=302)
-        try:
-            pending = await service.acreate_login_url()
-        except (ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-        response = RedirectResponse(pending.authorization_url, status_code=302)
-        response.set_cookie(
-            key=f"{service.settings.cookie_name}_oidc_state",
-            value=pending.state,
-            max_age=service.settings.state_ttl_seconds,
-            path="/",
-            secure=service.settings.cookie_secure,
-            httponly=True,
-            samesite="lax",
-        )
-        return response
-
-    @app.get("/auth/callback")
-    async def callback(request: Request, code: str, state: str) -> RedirectResponse:
-        service = _auth(app)
-        if service.settings.mode != "oidc":
-            raise HTTPException(status_code=404, detail="OIDC is not enabled")
-        browser_state = request.cookies.get(f"{service.settings.cookie_name}_oidc_state")
-        if not browser_state or not secrets.compare_digest(browser_state, state):
-            raise HTTPException(status_code=400, detail="OIDC browser state is invalid")
-        try:
-            _, tokens = await service.acomplete_oidc_callback(state=state, code=code)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except (ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        response = RedirectResponse(_web_app_url(service), status_code=302)
-        response.delete_cookie(f"{service.settings.cookie_name}_oidc_state", path="/")
-        response.set_cookie(value=tokens.session_token, **service.cookie_options(tokens.expires_at))
-        response.set_cookie(
-            key=_csrf_cookie_name(service),
-            value=tokens.csrf_token,
-            max_age=service.settings.session_ttl_seconds,
-            expires=tokens.expires_at,
-            path="/",
-            secure=service.settings.cookie_secure,
-            httponly=False,
-            samesite="lax",
-        )
-        return response
-
     @app.get("/auth/me")
     def me(current: Principal = Depends(principal)) -> dict[str, Any]:
         desktop_app = current.role == "owner" and _desktop_shutdown_supported(app)
@@ -853,22 +684,11 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "desktop_control_token": os.getenv("DESKTOP_CONTROL_TOKEN") if desktop_app else None,
         }
 
-    @app.post("/auth/logout")
-    def logout(
-        request: Request,
-        _: None = Depends(csrf),
-        current: Principal = Depends(principal),
-    ) -> JSONResponse:
-        del current
-        service = _auth(app)
-        service.revoke_session(request.cookies.get(service.settings.cookie_name))
-        response = JSONResponse({"ok": True})
-        response.delete_cookie(service.settings.cookie_name, path="/")
-        response.delete_cookie(_csrf_cookie_name(service), path="/")
-        return response
-
     @app.get("/api/v1/meta")
-    def meta(current: Principal = Depends(principal)) -> dict[str, Any]:
+    def meta(request: Request, response: Response, current: Principal = Depends(principal)) -> dict[str, Any]:
+        csrf_cookie = _auth(app).settings.csrf_cookie_name
+        if not request.cookies.get(csrf_cookie):
+            response.set_cookie(csrf_cookie, _auth(app).new_csrf_token(), path="/", samesite="strict", httponly=False)
         accounts = permitted_accounts(current, None)
         allowed = set(accounts)
         return {
@@ -884,7 +704,6 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             # đang offline. Trang Cập nhật gọi endpoint riêng khi người dùng thực sự mở nó.
             "android_update": None,
             "capabilities": _runtime_capabilities(app),
-            "identity_policy": _identity_policy(app),
             # The "how calculated" text for the KPI labels; same for every role.
             "kpi_definitions": KPI_HELP,
         }
@@ -897,7 +716,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/accounts", status_code=201)
     def create_account_endpoint(
         changes: AccountCreate,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, Any]:
         try:
@@ -916,7 +735,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     def update_account_endpoint(
         code: str,
         changes: AccountUpdate,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, Any]:
         try:
@@ -947,7 +766,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     def delete_account_endpoint(
         code: str,
         request: AccountDeleteRequest,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, Any]:
         normalized = code.strip().upper()
@@ -1073,7 +892,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         account: str,
         month: str,
         changes: TargetUpdate,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         if current.role not in {"owner", "operator"}:
@@ -1095,10 +914,8 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
                 "source_device_id": device_id,
                 "sync_updated_at": sync_timestamp,
             }
-            if conn.dialect.name == "postgresql":
-                from sqlalchemy.dialects.postgresql import insert
-            else:
-                from sqlalchemy.dialects.sqlite import insert
+            from sqlalchemy.dialects.sqlite import insert
+
             stmt = insert(monthly_targets).values(**values).on_conflict_do_update(
                 index_elements=["account", "month"],
                 set_={
@@ -1127,7 +944,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/targets/{month}/copy-previous")
     def copy_previous_targets_endpoint(
         month: str,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         """Chép KPI tháng trước sang tháng này cho các tài khoản chưa đặt.
@@ -1200,7 +1017,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/samples", status_code=201)
     def create_samples_endpoint(
         request: SampleCreate,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(sample_writer),
     ) -> dict[str, Any]:
         account = request.account.strip().upper()
@@ -1222,7 +1039,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     def patch_sample_endpoint(
         sample_id: int,
         changes: SamplePatch,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(sample_writer),
     ) -> dict[str, Any]:
         values = _model_dump(changes, exclude_none=True)
@@ -1241,7 +1058,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.delete("/api/v1/samples/{sample_id}")
     def delete_sample_endpoint(
         sample_id: int,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(sample_writer),
     ) -> dict[str, bool]:
         if not delete_sample(_engine(app), sample_id, allowed_accounts=permitted_accounts(current, None)):
@@ -1339,7 +1156,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     async def imports_endpoint(
         account: str = Form(...),
         file: UploadFile = File(...),
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         if current.role not in {"owner", "operator"}:
@@ -1383,126 +1200,6 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             "rejected_rows": result.get("rejected_rows", []),
             "warnings": result.get("warnings", []),
         }
-
-    # --- Ghép cặp điện thoại ---------------------------------------------------------------
-    # Ba endpoint này nằm trên app chính nên vẫn đi qua principal + loopback guard như mọi
-    # route khác. Chế độ LAN chỉ điều khiển listener riêng ở pairing.py; chế độ cloud tạo một
-    # phiên relay ngắn hạn và chỉ nhận ciphertext trước khi giải mã trong tiến trình desktop.
-
-    def _pairing_importer(app: FastAPI) -> Callable[[str, str, bytes], dict[str, Any]]:
-        def nhan_tep(account: str, filename: str, data: bytes) -> dict[str, Any]:
-            # Cả LAN lẫn cloud đều đi đúng đường nhập của máy tính: cùng read_xlsx, cùng
-            # import_rows, nên chống trùng SHA-256 và mọi kiểm tra dữ liệu giữ nguyên. Kiểm tra
-            # tên tệp ở ĐÚNG MỘT chỗ này thay vì lặp lại trong pairing.py/cloud_pairing.py: cả
-            # hai nơi đó đã bọc sẵn try/except ValueError quanh lệnh gọi nhan_tep và tự chuyển
-            # thành lỗi hiện lên điện thoại, nên raise thẳng ValueError là đủ.
-            if not is_valid_export_filename(filename):
-                raise ValueError(FILENAME_REJECT_MESSAGE)
-            result = import_rows(
-                _engine(app),
-                filename=filename,
-                file_bytes=data,
-                account=account,
-                rows=read_xlsx(BytesIO(data), account),
-                uploaded_by_label=PAIRED_PHONE_LABEL,
-                auth_method="pairing",
-                auth_subject=account,
-            )
-            # Phone results are serialized as JSON too; send the same UTC string as the upload API.
-            return {**result, "created_at": utc_isoformat(result.get("created_at"))}
-
-        return nhan_tep
-
-    def _pairing(app: FastAPI) -> PairingRunner:
-        runner = getattr(app.state, "pairing", None)
-        if runner is None:
-            runner = PairingRunner(nhan_tep=_pairing_importer(app), max_upload_mb=MAX_UPLOAD_MB)
-            app.state.pairing = runner
-        return runner
-
-    def _cloud_pairing(app: FastAPI) -> CloudPairingRunner:
-        runner = getattr(app.state, "cloud_pairing", None)
-        if runner is None:
-            runner = CloudPairingRunner(nhan_tep=_pairing_importer(app), max_upload_mb=MAX_UPLOAD_MB)
-            app.state.cloud_pairing = runner
-        return runner
-
-    @app.get("/api/v1/pairing")
-    def pairing_status_endpoint(current: Principal = Depends(principal)) -> dict[str, Any]:
-        if current.role not in {"owner", "operator"}:
-            raise HTTPException(status_code=403, detail="Ghép cặp cần quyền nhập dữ liệu")
-        if getattr(app.state, "pairing_mode", "lan") == "cloud":
-            status = _cloud_pairing(app).trang_thai()
-        else:
-            runner = _pairing(app)
-            runner.don_neu_het_han()
-            status = runner.trang_thai()
-        if status.get("enabled") and current.role != "owner":
-            permitted_accounts(current, [str(status.get("account", ""))])
-        return status
-
-    @app.post("/api/v1/pairing")
-    def pairing_start_endpoint(
-        account: str = Form(...),
-        mode: Literal["lan", "cloud"] = Form("lan"),
-        _: None = Depends(csrf),
-        current: Principal = Depends(principal),
-    ) -> dict[str, Any]:
-        if current.role not in {"owner", "operator"}:
-            raise HTTPException(status_code=403, detail="Ghép cặp cần quyền nhập dữ liệu")
-        account = account.strip().upper()
-        if not account or account == "ALL":
-            raise HTTPException(status_code=422, detail="Hãy chọn một tài khoản TikTok cụ thể")
-        permitted_accounts(current, [account])
-        # Một process chỉ có một QR hoạt động. Operator không được thay thế phiên của account
-        # nằm ngoài scope của mình; owner vẫn có thể chủ động chuyển chế độ cho toàn app.
-        if current.role != "owner":
-            active_mode = getattr(app.state, "pairing_mode", "lan")
-            active_runner = getattr(app.state, "cloud_pairing" if active_mode == "cloud" else "pairing", None)
-            if active_runner is not None:
-                active_status = active_runner.trang_thai()
-                if active_status.get("enabled"):
-                    permitted_accounts(current, [str(active_status.get("account", ""))])
-        if mode == "cloud":
-            lan_runner = getattr(app.state, "pairing", None)
-            if lan_runner is not None:
-                lan_runner.tat()
-            try:
-                runner = _cloud_pairing(app)
-                runner.bat(account)
-            except CloudPairingError as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-        else:
-            cloud_runner = getattr(app.state, "cloud_pairing", None)
-            if cloud_runner is not None:
-                cloud_runner.tat()
-            runner = _pairing(app)
-            runner.bat(account)
-        app.state.pairing_mode = mode
-        return runner.trang_thai()
-
-    @app.delete("/api/v1/pairing")
-    def pairing_stop_endpoint(
-        _: None = Depends(csrf),
-        current: Principal = Depends(principal),
-    ) -> dict[str, Any]:
-        if current.role not in {"owner", "operator"}:
-            raise HTTPException(status_code=403, detail="Ghép cặp cần quyền nhập dữ liệu")
-        if current.role != "owner":
-            active_mode = getattr(app.state, "pairing_mode", "lan")
-            active_runner = getattr(app.state, "cloud_pairing" if active_mode == "cloud" else "pairing", None)
-            if active_runner is not None:
-                active_status = active_runner.trang_thai()
-                if active_status.get("enabled"):
-                    permitted_accounts(current, [str(active_status.get("account", ""))])
-        lan_runner = getattr(app.state, "pairing", None)
-        if lan_runner is not None:
-            lan_runner.tat()
-        cloud_runner = getattr(app.state, "cloud_pairing", None)
-        if cloud_runner is not None:
-            cloud_runner.tat()
-        app.state.pairing_mode = "lan"
-        return {"enabled": False}
 
     @app.get("/api/v1/imports")
     def imports_history_endpoint(
@@ -1573,7 +1270,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     def undo_import_endpoint(
         batch_id: int,
         request: UndoImportRequest,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         checked = writable_batch(current, batch_id)
@@ -1599,189 +1296,26 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         permitted_accounts(current, [str(items[0]["account"])])
         return {"items": [_clean_nested(item) for item in items], "count": len(items)}
 
-    @app.get("/api/v1/sync/status")
-    def sync_status_endpoint(_: Principal = Depends(owner)) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["sync"])
-        try:
-            return app.state.sync.status()
-        except SyncError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.get("/api/v1/sync/history")
-    def sync_history_endpoint(
-        limit: int = Query(100, ge=1, le=200),
-        _: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["sync"])
-        try:
-            return app.state.sync.history(limit)
-        except SyncError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.post("/api/v1/sync/export")
-    def sync_export_endpoint(
-        request: SyncExportRequest,
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> StreamingResponse:
-        _require_capability(_runtime_capabilities(app)["sync"])
-        try:
-            package, manifest = app.state.sync.export_package(request.passphrase)
-        except SyncPackageTooLarge as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except SyncError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return StreamingResponse(
-            BytesIO(package),
-            media_type="application/vnd.affiliate-report.sync",
-            headers={
-                "Content-Disposition": f'attachment; filename="{manifest["filename"]}"',
-                "Content-Encoding": "identity",
-                "X-Affsync-Package-Id": manifest["package_id"],
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
-
-    @app.post("/api/v1/sync/export/prepare")
-    def prepare_sync_export_endpoint(
-        request: SyncExportRequest,
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        """Prepare a one-time loopback download for Android's native file picker.
-
-        Browser Blob URLs are not visible to the native bridge. A short-lived random
-        token gives Android a same-origin URL without exposing the user's passphrase.
-        Only one prepared export is retained, and the encrypted bytes are spooled to
-        the private data directory instead of being held in RAM until the user picks a file.
-        """
-        _require_capability(_runtime_capabilities(app)["sync"])
-        if _runtime_platform() != "android":
-            raise HTTPException(status_code=409, detail="Liên kết tải đồng bộ chỉ dùng trong ứng dụng Android.")
-        try:
-            package, manifest = app.state.sync.export_package(request.passphrase)
-        except SyncPackageTooLarge as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except SyncError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        now = datetime.now(UTC)
-        expires_at = now + SYNC_EXPORT_TOKEN_TTL
-        token = secrets.token_urlsafe(32)
-        export_dir = sqlite_file_path(_engine(app)).parent / "sync-exports"
-        export_dir.mkdir(parents=True, exist_ok=True)
-        package_path = export_dir / f"{token}.affsync"
-        temporary_path = package_path.with_suffix(".tmp")
-        temporary_path.write_bytes(package)
-        os.replace(temporary_path, package_path)
-        package_size = package_path.stat().st_size
-        with app.state.sync_export_lock:
-            previous = list(app.state.sync_export_tokens.values())
-            app.state.sync_export_tokens = {}
-            app.state.sync_export_tokens[token] = {
-                "path": package_path,
-                "filename": manifest["filename"],
-                "size": package_size,
-                "expires_at": expires_at,
-            }
-        for old in previous:
-            Path(old["path"]).unlink(missing_ok=True)
-        return {
-            "download_url": f"/api/v1/sync/export/download/{token}",
-            "filename": manifest["filename"],
-            "size": package_size,
-            "expires_at": expires_at.isoformat().replace("+00:00", "Z"),
-        }
-
-    @app.get("/api/v1/sync/export/download/{token}")
-    def download_prepared_sync_export(token: str) -> FileResponse:
-        now = datetime.now(UTC)
-        with app.state.sync_export_lock:
-            entry = app.state.sync_export_tokens.pop(token, None)
-            for expired_token, expired in list(app.state.sync_export_tokens.items()):
-                if expired["expires_at"] <= now:
-                    stale = app.state.sync_export_tokens.pop(expired_token, None)
-                    if stale:
-                        Path(stale["path"]).unlink(missing_ok=True)
-        if entry is None or entry["expires_at"] <= now:
-            if entry:
-                Path(entry["path"]).unlink(missing_ok=True)
-            raise HTTPException(status_code=404, detail="Liên kết .affsync đã hết hạn hoặc đã được sử dụng.")
-        package_path = Path(entry["path"])
-        if not package_path.is_file():
-            raise HTTPException(status_code=404, detail="Gói .affsync đã chuẩn bị không còn tồn tại.")
-        return FileResponse(
-            package_path,
-            media_type="application/vnd.affiliate-report.sync",
-            filename=entry["filename"],
-            content_disposition_type="attachment",
-            headers={
-                "Content-Encoding": "identity",
-                "X-Content-Type-Options": "nosniff",
-            },
-            background=BackgroundTask(package_path.unlink, missing_ok=True),
-        )
-
-    @app.post("/api/v1/sync/preview")
-    async def sync_preview_endpoint(
-        package: UploadFile = File(...),
-        passphrase: str = Form(..., min_length=8, max_length=256),
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["sync"])
-        try:
-            package_bytes = await _read_sync_upload(package)
-            return await run_in_threadpool(app.state.sync.preview, package_bytes, passphrase)
-        except SyncPackageTooLarge as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except SyncError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    @app.post("/api/v1/sync/import")
-    def sync_import_endpoint(
-        request: SyncImportRequest,
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["sync"])
-        try:
-            return app.state.sync.import_preview(
-                request.preview_id,
-                request.confirmation,
-                request.conflict_resolutions,
-            )
-        except SyncPreviewExpired as exc:
-            raise HTTPException(status_code=410, detail=str(exc)) from exc
-        except SyncError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
     def legacy_source(_: Principal = Depends(owner)) -> Engine:
-        if _auth(app).settings.mode != "local":
-            raise HTTPException(status_code=409, detail="Chuyển dữ liệu chỉ dùng được ở chế độ local với SQLite riêng trên thiết bị.")
         _require_capability(_runtime_capabilities(app)["data_admin"])
         return _engine(app)
 
     @app.post("/api/v1/legacy/backup")
-    def legacy_backup_endpoint(_: None = Depends(csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
+    def legacy_backup_endpoint(_: None = Depends(legacy_csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
         return backup_before_migration(source)
 
     @app.get("/api/v1/legacy/export")
-    def legacy_export_endpoint(source: Engine = Depends(legacy_source)) -> StreamingResponse:
+    def legacy_export_endpoint(_: None = Depends(legacy_csrf), source: Engine = Depends(legacy_source)) -> StreamingResponse:
         if not has_legacy_data(source):
             raise HTTPException(status_code=404, detail="Không có dữ liệu trên máy để chuyển.")
-        pairing_on = any(
-            getattr(app.state, name, None) is not None and bool(getattr(app.state, name).trang_thai().get("enabled"))
-            for name in ("pairing", "cloud_pairing")
-        )
-        lines = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in export_lines(source, pairing_on))
+        lines = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in export_lines(source))
         return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/v1/legacy/oracle")
     async def legacy_oracle_endpoint(
         request: Request,
         account: str = Query(..., pattern=r"^[A-Z0-9_.-]{1,64}$"),
-        _: None = Depends(csrf),
+        _: None = Depends(legacy_csrf),
         __: Engine = Depends(legacy_source),
     ) -> dict[str, Any]:
         declared = request.headers.get("content-length")
@@ -1809,66 +1343,11 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
             raise HTTPException(status_code=422, detail=f"Dữ liệu đối chiếu không hợp lệ: {exc}") from exc
 
     @app.post("/api/v1/legacy/freeze")
-    def legacy_freeze_endpoint(body: LegacyFreeze, _: None = Depends(csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
-        for name in ("pairing", "cloud_pairing"):  # first, so no phone upload lands while the freeze reads the database
-            runner = getattr(app.state, name, None)
-            if runner is not None:
-                runner.tat()
+    def legacy_freeze_endpoint(body: LegacyFreeze, _: None = Depends(legacy_csrf), source: Engine = Depends(legacy_source)) -> dict[str, Any]:
         try:
             return freeze_legacy(source, body.fingerprint)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.post("/api/v1/admin/reset-data")
-    def reset_data_endpoint(
-        request: ResetDataRequest,
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["data_admin"])
-        if request.confirmation != RESET_CONFIRMATION_PHRASE:
-            raise HTTPException(status_code=422, detail=f"confirmation must be {RESET_CONFIRMATION_PHRASE!r}")
-        try:
-            return reset_sqlite_business_data(_engine(app))
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    @app.get("/api/v1/admin/backups")
-    def list_backups_endpoint(_: Principal = Depends(owner)) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["data_admin"])
-        try:
-            items = list_sqlite_backups(_engine(app))
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"items": items, "count": len(items)}
-
-    @app.get("/api/v1/admin/backups/{backup_id:path}/preview")
-    def preview_backup_endpoint(backup_id: str, _: Principal = Depends(owner)) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["data_admin"])
-        try:
-            return preview_sqlite_backup(_engine(app), backup_id)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    @app.post("/api/v1/admin/backups/restore")
-    def restore_backup_endpoint(
-        request: RestoreBackupRequest,
-        _: None = Depends(csrf),
-        __: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        _require_capability(_runtime_capabilities(app)["data_admin"])
-        if request.confirmation != RESTORE_CONFIRMATION_PHRASE:
-            raise HTTPException(status_code=422, detail=f"confirmation must be {RESTORE_CONFIRMATION_PHRASE!r}")
-        try:
-            return restore_sqlite_business_backup(_engine(app), request.backup_id, request.confirmation)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @app.get("/api/v1/admin/update")
     def check_update_endpoint(_: Principal = Depends(owner)) -> dict[str, Any]:
@@ -1882,7 +1361,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
 
     @app.post("/api/v1/update/android/prepare")
     def prepare_android_update_endpoint(
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, Any]:
         _require_capability(_runtime_capabilities(app)["android_update"])
@@ -1977,7 +1456,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/admin/update/install")
     def install_update_endpoint(
         request: InstallUpdateRequest,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, Any]:
         if request.confirmation != INSTALL_CONFIRMATION_PHRASE:
@@ -2078,7 +1557,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/admin/shutdown")
     def shutdown_endpoint(
         request: Request,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         __: Principal = Depends(owner),
     ) -> dict[str, str]:
         if not _desktop_shutdown_supported(app):
@@ -2092,41 +1571,6 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         timer.daemon = True
         timer.start()
         return {"status": "shutting_down"}
-
-    @app.get("/api/v1/admin/users")
-    def users(_: Principal = Depends(owner)) -> dict[str, Any]:
-        items = _auth(app).list_users()
-        return {"items": items, "count": len(items)}
-
-    @app.patch("/api/v1/admin/users/{user_id}")
-    def update_user_endpoint(
-        user_id: int,
-        changes: UserUpdate,
-        _: None = Depends(csrf),
-        current: Principal = Depends(owner),
-    ) -> dict[str, Any]:
-        if current.user_id == user_id and (changes.active is False or changes.role in {"operator", "viewer"}):
-            raise HTTPException(status_code=409, detail="Owner cannot remove their own active owner access")
-        accounts = None if changes.accounts is None else list(dict.fromkeys(account.strip().upper() for account in changes.accounts))
-        try:
-            updated = _auth(app).update_user(
-                user_id,
-                role=changes.role,
-                accounts=accounts,
-                active=changes.active,
-            )
-        except LookupError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {
-            "id": updated.user_id,
-            "email": updated.email,
-            "display_name": updated.display_name,
-            "role": updated.role,
-            "active": updated.active,
-            "accounts": list(updated.accounts),
-        }
 
     @app.get("/api/v1/ui/preferences")
     def get_preferences(current: Principal = Depends(principal)) -> dict[str, Any]:
@@ -2150,7 +1594,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.patch("/api/v1/ui/preferences")
     def patch_preferences(
         changes: PreferencesPatch,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         current_values = get_preferences(current)
@@ -2177,7 +1621,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     @app.post("/api/v1/ui/saved-views")
     def post_saved_view(
         request: SavedViewCreate,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         name = request.name.strip()
@@ -2195,7 +1639,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
     def patch_saved_view(
         view_id: int,
         request: SavedViewPatch,
-        _: None = Depends(csrf),
+        _: None = Depends(require_android_local_access),
         current: Principal = Depends(principal),
     ) -> dict[str, Any]:
         existing = _auth(app).get_view(current, view_id)
@@ -2224,7 +1668,7 @@ def create_app(engine: Engine | None = None, auth: AuthService | None = None) ->
         return updated
 
     @app.delete("/api/v1/ui/saved-views/{view_id}")
-    def remove_saved_view(view_id: int, _: None = Depends(csrf), current: Principal = Depends(principal)) -> dict[str, bool]:
+    def remove_saved_view(view_id: int, _: None = Depends(require_android_local_access), current: Principal = Depends(principal)) -> dict[str, bool]:
         if not _auth(app).delete_view(current, view_id):
             raise HTTPException(status_code=404, detail="Không tìm thấy chế độ xem.")
         return {"deleted": True}

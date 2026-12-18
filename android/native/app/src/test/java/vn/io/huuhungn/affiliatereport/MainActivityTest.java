@@ -59,11 +59,11 @@ public final class MainActivityTest {
     @Test
     public void downloadFilenameCannotEscapeTheChosenDirectory() {
         assertEquals(
-                "AffiliateReport.affsync",
+                "daily.xlsx",
                 MainActivity.safeDownloadFilename(
-                        "../../AffiliateReport.affsync",
-                        "http://127.0.0.1:8765/api/v1/sync/export/download/token",
-                        "application/vnd.affiliate-report.sync"
+                        "../../daily.xlsx",
+                        "http://127.0.0.1:8765/api/v1/reports/daily.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 )
         );
     }

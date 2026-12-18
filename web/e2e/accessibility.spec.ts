@@ -10,16 +10,12 @@ const ROUTES = [
   "/samples/",
   "/accounts/",
   "/settings/preferences/",
-  "/settings/data/",
-  "/settings/sync/",
   "/settings/update/",
-  "/settings/users/",
 ];
 
 const SUMMARY_REGIONS = [
   { route: "/accounts/", name: "Tổng quan tài khoản" },
   { route: "/settings/update/", name: "Thông tin phiên bản" },
-  { route: "/settings/users/", name: "Tổng quan phân quyền" },
 ] as const;
 
 const ACCESSIBILITY_VIEWPORTS = [

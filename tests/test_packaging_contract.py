@@ -126,11 +126,6 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert "--hidden-import affiliate_report.updater" in batch
     assert "--hidden-import affiliate_report.version" in batch
     assert "--hidden-import pystray._win32" in batch
-    # segno chỉ được nhập BÊN TRONG hàm ma_qr_svg, và pairing được nhập gián tiếp qua api.
-    # Thiếu hai dòng này thì gói vẫn dựng xong, chỉ vỡ lúc người dùng bấm bật ghép cặp.
-    assert "--hidden-import segno" in batch
-    assert "--hidden-import affiliate_report.pairing" in batch
-    assert "--hidden-import affiliate_report.cloud_pairing" in batch
     assert '--add-data "%CD%\\packaging\\app.ico;packaging"' in batch
     assert 'pystray==0.19.5; sys_platform == "win32"' in Path("requirements-api.txt").read_text(encoding="utf-8")
     assert "TikTokAffiliateReport.SingleInstance" in Path("desktop_launcher.py").read_text(encoding="utf-8")
@@ -148,7 +143,6 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     # chặn gì — mà nhìn log lại tưởng nhầm là đã có cơ chế duyệt.
     assert "\n    environment: release\n" in workflow
     assert "\n    permissions:\n      actions: write\n      contents: write" in workflow
-    assert "POSTGRES_TEST_URL" in workflow
     assert '"artifacts\\installer\\SHA256SUMS.txt"' in workflow
     assert "UPDATE_SIGNING_KEY_B64" in workflow
     # Một repo duy nhất nên không còn PAT chéo repo: mọi thao tác release và ghi feed dùng
@@ -290,7 +284,8 @@ def test_windows_installer_smoke_is_version_parameterized():
     assert "Get-FileHash -LiteralPath $Path -Algorithm SHA256" in smoke
     assert "'/settings/preferences'" in smoke
     assert "Assert-Routes $baseUrl -IncludePreferences" in smoke
-    assert "'/settings/data'" in smoke
+    assert "'/settings/cloud'" in smoke
+    assert "'/settings/data'" not in smoke
     assert "PreviousVersion must be lower than CurrentVersion" in smoke
 
     assert "workflow_dispatch:" in workflow
@@ -647,19 +642,12 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     emulator_smoke = Path("scripts/ci/android_emulator_smoke.sh").read_text(encoding="utf-8")
     runtime_smoke = Path("scripts/ci/android_runtime_smoke.py").read_text(encoding="utf-8")
 
-    # Cross-check runs after restore and drives the real desktop SyncService against the
-    # emulator, so the job must install the desktop runtime stack, not httpx alone.
-    restore_phase = 'android_runtime_smoke.py --phase restore --package "$package"'
-    cross_check_phase = 'android_runtime_smoke.py --phase cross-check --package "$package"'
-    assert emulator_smoke.index(restore_phase) < emulator_smoke.index(cross_check_phase)
-    assert "--phase cross-check" not in upgrade_smoke
-    emulator_job = android[android.index("  emulator-smoke:"):android.index("  signed-candidate:")]
-    # The same hashed lock the Windows build ships, so the gate checks the shipped versions.
-    assert "pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt" in emulator_job
-    assert 'choices=("seed", "persist", "cross-check", "restore")' in runtime_smoke
-    assert 'UNICODE_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "affsync_unicode"' in runtime_smoke
-    assert 'unicodedata.normalize("NFD"' in runtime_smoke
-    assert 'unicodedata.normalize("NFC"' in runtime_smoke
+    # Seed records what it imported; persist compares it after rotation, process recreation and the upgrade.
+    assert emulator_smoke.count('android_runtime_smoke.py --phase persist --state "$state"') == 2
+    assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
+    assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
+    assert 'choices=("seed", "persist")' in runtime_smoke
+    assert "snapshot != seeded" in runtime_smoke
 
     assert "push:\n    branches: [main]" in android
     assert "pull_request:\n    branches: [main]" in android
@@ -734,9 +722,8 @@ def test_local_android_emulator_scripts_cover_supported_api_levels_and_cleanup()
         '"-wipe-data"',
         'Invoke-RuntimeSmoke -Phase "seed"',
         'Invoke-RuntimeSmoke -Phase "persist"',
-        'Invoke-RuntimeSmoke -Phase "restore"',
-        '$crossChecked = Invoke-RuntimeSmoke -Phase "cross-check"',
-        "cross_checked = $crossChecked",
+        '$reseeded = Invoke-RuntimeSmoke -Phase "seed"',
+        "--state $smokeState",
         'Invoke-Adb -Arguments @("-s", $serial, "emu", "kill")',
         'schema = "affiliate-report.android-local-smoke.v1"',
         'AffiliateReport-v$appVersion-x86_64-debug.apk',
@@ -881,15 +868,8 @@ def test_ci_runs_the_python_suite_on_the_exact_android_pins():
     assert f'python-version: "{chaquopy_python}"' in job
     assert "python -m pip install -r requirements-android.txt " in job
     assert "requirements-api.txt" not in job and "requirements.txt" not in job
-    assert "python -m pytest tests " in job
-    assert "--ignore" not in job and "continue-on-error" not in job
-    # Each deselected test is a desktop-only feature listed with its reason in the job comment.
-    assert job.count("--deselect ") == 3
-    assert all(f"--deselect tests/test_auth_service.py::{name}" in job for name in (
-        "test_start_oidc_login_stores_only_state_hash_and_pkce_server_side",
-        "test_finish_login_validates_id_token_claims",
-        "test_finish_login_rejects_wrong_issuer_and_nonce_error",
-    ))
+    assert "run: python -m pytest tests\n" in job
+    assert "--ignore" not in job and "--deselect" not in job and "continue-on-error" not in job
 
 
 LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt"
@@ -948,11 +928,11 @@ def test_python_lock_check_runs_in_ci_and_passes():
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-def test_settings_data_page_is_not_ignored():
+def test_gitignore_ignores_only_the_root_data_folder():
+    # A bare "data/" would also hide every nested source folder of that name.
     ignored = Path(".gitignore").read_text(encoding="utf-8").splitlines()
     assert "/data/" in ignored
     assert "data/" not in ignored
-    assert Path("web/src/app/settings/data/page.tsx").is_file()
 
 
 def test_every_workflow_is_valid_yaml():

@@ -132,8 +132,8 @@ them: a repo with an old name ends the redirect that keeps v2.0.26+ updating.
 ## Python dependencies: ranges and the lock
 
 `requirements.txt` and `requirements-api.txt` hold the ranges. `requirements-api.lock.txt` pins every
-package, transitive ones included, with hashes. The release, the installer candidate, `BUILD_EXE.bat`,
-the CI test job and the Android emulator gate's desktop cross-check install only the lock
+package, transitive ones included, with hashes. The release, the installer candidate, `BUILD_EXE.bat`
+and the CI test job install only the lock
 (`pip install --require-hashes --only-binary :all: -r requirements-api.lock.txt`), so the installer that
 ships has exactly the versions CI tested. `--only-binary` makes a pin without a wheel fail loudly instead
 of building from source with build tools pip does not hash-check. PyInstaller stays a separate exact pin,
@@ -215,7 +215,7 @@ gây lỗ hổng thật:
 nhận cả chữ thường vd. `sarah.reign`). `api._sanitize_view_filters`'s `valid_account()` dựa vào
 `ACCOUNT_CODE_RE` chỉ nhận chữ hoa để tự chặn `"all"` viết thường lọt qua so sánh case-sensitive
 `!= "ALL"`. Từng thử gộp hai pattern (thêm `a-z` vào `ACCOUNT_CODE_RE`) — làm `"all"` lọt qua,
-bắt được nhờ `test_saved_views_are_csrf_protected_scoped_and_sanitized` khi chạy full suite chứ
+bắt được nhờ `test_saved_views_are_sanitized` khi chạy full suite chứ
 không phải lúc code review.
 
 Tên tệp export TikTok (`affiliate_orders*.xlsx`) cũng có hai bản tay, không chia sẻ được code vì

@@ -20,22 +20,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub rate-limits shared runners (429); same official image
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-          POSTGRES_DB: affiliate_report_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d affiliate_report_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      POSTGRES_TEST_URL: postgresql+psycopg://postgres:postgres@localhost:5432/affiliate_report_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -48,19 +32,13 @@ jobs:
       - name: Check the Python lock matches the ranges
         run: python -m scripts.lock_requirements --check
       - name: Run Python tests
-        run: python -m pytest tests --ignore=tests/test_migrate_sqlite_to_postgres.py
-      - name: Run SQLite to Postgres migration integration
-        run: python -m pytest tests/test_migrate_sqlite_to_postgres.py -q
+        run: python -m pytest tests
 
   # The phone app ships the Python engine with the exact pins in requirements-android.txt
   # (Chaquopy, CPython 3.12: pandas 2.1.3, Pydantic 1, SQLAlchemy 2.0), not the desktop ranges
   # the test job installs, so a pandas-3-only or Pydantic-2-only idiom would pass there and still
   # give the phone a different result. pytest is the only test-only package installed here.
-  # Postgres tests skip without POSTGRES_TEST_URL (the phone only uses SQLite) and Windows-only
-  # tests skip on Linux, as in the test job. Deselected, desktop-only OIDC sign-in for shared
-  # deployments: the phone runs AUTH_MODE local, requirements-android.txt must not list authlib
-  # (scripts/ci/verify_android_scaffold.py), and Authlib >=1.7.2 needs cryptography >=45 while
-  # the Android pin is 42.0.8, so these three tests cannot import Authlib here.
+  # Windows-only tests skip on Linux, as in the test job.
   test-android-pins:
     runs-on: ubuntu-latest
     steps:
@@ -71,11 +49,7 @@ jobs:
       - name: Install the Android pins
         run: python -m pip install -r requirements-android.txt "pytest>=8.2,<10"
       - name: Run Python tests on the Android pins
-        run: |
-          python -m pytest tests \
-            --deselect tests/test_auth_service.py::test_start_oidc_login_stores_only_state_hash_and_pkce_server_side \
-            --deselect tests/test_auth_service.py::test_finish_login_validates_id_token_claims \
-            --deselect tests/test_auth_service.py::test_finish_login_rejects_wrong_issuer_and_nonce_error
+        run: python -m pytest tests
 
   web:
     runs-on: ubuntu-latest

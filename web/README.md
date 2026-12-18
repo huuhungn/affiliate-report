@@ -26,4 +26,4 @@ Mở `http://127.0.0.1:3000`.
 - Manifest: `src/app/manifest.ts`
 - Service worker: `public/sw.js`
 - App shell có thể mở offline; dữ liệu báo cáo vẫn cần kết nối API.
-- Production đặt API sau HTTPS với `AUTH_MODE=oidc`; PWA dùng cookie session/CSRF, không lưu token trong `localStorage`.
+- Production signs in with Firebase Auth and reads and writes Firestore directly; the legacy local API is loopback only and keeps no token in `localStorage`.

@@ -3,26 +3,22 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-import time
 from datetime import date, datetime
 from io import BytesIO
 from urllib.parse import quote
 
 import pandas as pd
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 import affiliate_report.api as api_module
-import affiliate_report.reset_data as reset_data_module
+from affiliate_report.backups import BACKUP_RETENTION, backup_sqlite_before_change
 from affiliate_report.accounts import create_account, list_accounts, update_account
 from affiliate_report.api import create_app
 from affiliate_report.db import (
-    accounts,
     get_engine,
     import_batches,
     import_rows,
     monthly_targets,
-    order_line_versions,
 )
 from affiliate_report.parser import EXPECTED_HEADERS, FILENAME_REJECT_MESSAGE, normalize_row
 from affiliate_report.version import APP_VERSION
@@ -87,11 +83,7 @@ def test_health_and_meta(tmp_path):
     assert meta["capabilities"]["database_backend"] == "sqlite"
     assert meta["capabilities"]["data_admin"]["available"] is True
     assert meta["capabilities"]["update_check"]["available"] is True
-    assert meta["identity_policy"] == {
-        "mode": "local",
-        "oidc_allowlist_enforced": False,
-        "enforcement": "local_owner",
-    }
+    assert "sync" not in meta["capabilities"] and "identity_policy" not in meta
 
 
 def test_fresh_database_has_no_user_specific_accounts_or_targets(tmp_path):
@@ -698,157 +690,14 @@ def test_import_rejects_file_when_stream_crosses_size_limit(tmp_path, monkeypatc
     assert response.json() == {"detail": "File exceeds 0 MB"}
 
 
-def test_owner_reset_data_creates_backup_deletes_imports_and_preserves_targets(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    with engine.begin() as conn:
-        conn.execute(monthly_targets.insert().values(account="CHIISTORE", month=date(2026, 3, 1), daily_target_commission=100))
-
-    wrong = client.post("/api/v1/admin/reset-data", json={"confirmation": "RESET DATA"})
-    response = client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"})
-
-    assert wrong.status_code == 422
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["deleted_counts"]["import_batches"] == 1
-    assert payload["deleted_counts"]["order_line_versions"] == 1
-    assert payload["backup_path"].endswith(".db")
-    with engine.connect() as conn:
-        assert conn.execute(select(import_batches)).all() == []
-        assert conn.execute(select(order_line_versions)).all() == []
-        assert conn.execute(select(monthly_targets.c.account, monthly_targets.c.daily_target_commission)).all() == [("CHIISTORE", 100)]
-        assert conn.execute(select(accounts.c.code).where(accounts.c.code == "CHIISTORE")).scalar_one() == "CHIISTORE"
-
-
-def test_reset_data_shrinks_the_database_file_instead_of_leaving_dead_pages(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(
-        engine,
-        filename="big.xlsx",
-        file_bytes=b"big",
-        account="CHIISTORE",
-        rows=[normalized(**{"ID đơn hàng": f"O{index}", "ID SKU": f"S{index}"}) for index in range(2000)],
-    )
-    db_path = tmp_path / "api.db"
-    engine.dispose()
-    before = db_path.stat().st_size
-
-    payload = client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"}).json()
-
-    after = db_path.stat().st_size
-    # Không VACUUM thì xoá xong file vẫn nằm ì nguyên kích thước cũ.
-    assert before > 1_000_000
-    assert after < before / 2
-    assert payload["freed_bytes"] >= before - after
-    assert client.get("/api/v1/orders").json()["total"] == 0
-
-
 def test_backups_keep_only_the_most_recent_few_instead_of_piling_up(tmp_path):
-    client, engine = api(tmp_path)
+    _, engine = api(tmp_path)
     import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    backup_dir = tmp_path / "backups"
 
     for _ in range(6):
-        assert client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"}).status_code == 200
+        assert backup_sqlite_before_change(engine, "test")
 
-    kept = sorted(backup_dir.glob("*.db"))
-    assert len(kept) == reset_data_module.BACKUP_RETENTION
-    assert client.get("/api/v1/admin/backups").json()["count"] == reset_data_module.BACKUP_RETENTION
-
-
-def test_restore_never_prunes_the_backup_it_is_restoring(tmp_path):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    # Lấp đủ hạn mức rồi khôi phục từ bản CŨ NHẤT còn giữ. Bản sao lưu an toàn tạo trong lúc
-    # khôi phục sẽ dọn bớt, và nếu không chừa thì nó xoá đúng bản đang được đọc.
-    for _ in range(reset_data_module.BACKUP_RETENTION):
-        assert client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"}).status_code == 200
-    oldest = client.get("/api/v1/admin/backups").json()["items"][-1]["id"]
-
-    restored = client.post(
-        "/api/v1/admin/backups/restore",
-        json={"backup_id": oldest, "confirmation": "KHOI PHUC DU LIEU"},
-    )
-    assert restored.status_code == 200
-    assert (tmp_path / "backups" / oldest).exists()
-
-
-def test_reset_data_aborts_before_delete_when_backup_check_fails(tmp_path, monkeypatch):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-
-    def fail_backup_check(_backup_path):
-        raise RuntimeError("bad backup")
-
-    monkeypatch.setattr(reset_data_module, "_check_backup", fail_backup_check)
-
-    response = client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"})
-
-    assert response.status_code == 500
-    with engine.connect() as conn:
-        assert conn.execute(select(import_batches)).all()
-        assert conn.execute(select(order_line_versions)).all()
-
-
-def test_reset_data_does_not_lose_concurrent_import_after_backup(tmp_path, monkeypatch):
-    client, engine = api(tmp_path)
-    import_rows(engine, filename="a.xlsx", file_bytes=b"a", account="CHIISTORE", rows=[normalized()])
-    concurrent_row = normalized(**{"ID đơn hàng": "O2", "ID SKU": "S2"})
-    backup_checked = threading.Event()
-    import_started = threading.Event()
-    original_check_backup = reset_data_module._check_backup
-
-    def slow_backup_check(backup_path):
-        original_check_backup(backup_path)
-        backup_checked.set()
-        import_started.wait(2)
-        time.sleep(0.2)
-
-    monkeypatch.setattr(reset_data_module, "_check_backup", slow_backup_check)
-    reset_result = {}
-    import_result = {}
-
-    def reset():
-        reset_result["response"] = client.post("/api/v1/admin/reset-data", json={"confirmation": "XOA DU LIEU"})
-
-    def concurrent_import():
-        import_started.set()
-        import_result["summary"] = import_rows(
-            engine,
-            filename="concurrent.xlsx",
-            file_bytes=b"concurrent",
-            account="CHIISTORE",
-            rows=[concurrent_row],
-        )
-
-    reset_thread = threading.Thread(target=reset)
-    reset_thread.start()
-    assert backup_checked.wait(2)
-    import_thread = threading.Thread(target=concurrent_import)
-    import_thread.start()
-    reset_thread.join(2)
-    import_thread.join(2)
-
-    assert not reset_thread.is_alive()
-    assert not import_thread.is_alive()
-    assert reset_result["response"].status_code == 200
-    assert import_result["summary"]["inserted"] == 1
-    business_key = concurrent_row["business_key"]
-    with engine.connect() as conn:
-        in_live_db = bool(
-            conn.execute(
-                select(order_line_versions.c.id).where(order_line_versions.c.business_key == business_key)
-            ).first()
-        )
-    backup_path = reset_result["response"].json()["backup_path"]
-    with sqlite3.connect(backup_path) as conn:
-        in_backup = bool(
-            conn.execute(
-                "SELECT 1 FROM order_line_versions WHERE business_key = ?",
-                (business_key,),
-            ).fetchone()
-        )
-    assert in_live_db or in_backup
+    assert len(sorted((tmp_path / "backups").glob("*.db"))) == BACKUP_RETENTION
 
 
 def test_optional_static_web_mount_keeps_api_routes(tmp_path, monkeypatch):
@@ -931,7 +780,7 @@ def test_static_export_caches_only_hashed_next_assets_for_a_year(tmp_path, monke
     assert client.get("/").headers["cache-control"] == "no-cache"
 
 
-def test_owner_account_crud_hard_delete_with_backup_and_restore(tmp_path):
+def test_owner_account_crud_hard_delete_with_a_checked_backup(tmp_path):
     client, engine = api(tmp_path)
     created = client.post(
         "/api/v1/accounts",
@@ -961,14 +810,8 @@ def test_owner_account_crud_hard_delete_with_backup_and_restore(tmp_path):
     assert deleted.json()["backup_path"].endswith(".db")
     assert all(item["code"] != "NEW_ACC" for item in client.get("/api/v1/accounts").json()["items"])
     assert client.get("/api/v1/overview", params={"account": "NEW_ACC"}).status_code == 403
-
-    backup_name = deleted.json()["backup_path"].replace("\\", "/").split("/")[-1]
-    restored = client.post(
-        "/api/v1/admin/backups/restore",
-        json={"backup_id": backup_name, "confirmation": "KHOI PHUC DU LIEU"},
-    )
-    assert restored.status_code == 200
-    assert any(item["code"] == "NEW_ACC" for item in client.get("/api/v1/accounts").json()["items"])
+    with sqlite3.connect(deleted.json()["backup_path"]) as conn:
+        assert conn.execute("select count(*) from accounts where code = 'NEW_ACC'").fetchone() == (1,)
 
 
 def test_create_account_with_space_in_code_returns_pydantic_array_detail(tmp_path):
