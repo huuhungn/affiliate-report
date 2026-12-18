@@ -15,7 +15,7 @@ final class ApkUpdate {
     static final String RELEASE_HOST = "github.com";
     /** This repository's release downloads; stable.json's APK URL starts here (tests/test_android_update_contract.py). */
     static final String RELEASE_PATH = "/huuhungn/affiliate-report/releases/download/";
-    private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
+    private static final Pattern VERSION = Pattern.compile("(\\d{1,9})\\.(\\d{1,9})\\.(\\d{1,9})");
     private static final Pattern SHA256 = Pattern.compile("[0-9A-F]{64}");
 
     private ApkUpdate() {
@@ -82,6 +82,11 @@ final class ApkUpdate {
     }
 
     /** The downloaded file is an update of this app, not another package; Android then insists on this app's signer. */
+    /** The APK must carry the version the signed feed announced, not merely any newer release. */
+    static boolean isAnnouncedVersion(String archiveVersionName, String version) {
+        return archiveVersionName != null && appVersion(archiveVersionName).equals(version);
+    }
+
     static boolean isThisAppsPackage(String archivePackage, String appPackage) {
         return archivePackage != null && archivePackage.equals(appPackage);
     }

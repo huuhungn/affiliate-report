@@ -343,7 +343,7 @@ public final class MainActivity extends BridgeActivity {
             } else {
                 replyError(reply, id, "failed");
             }
-        } catch (org.json.JSONException error) {
+        } catch (org.json.JSONException | RuntimeException error) {
             if (isRequestId(id)) replyError(reply, id, "failed");
         }
     }
@@ -721,6 +721,9 @@ public final class MainActivity extends BridgeActivity {
             PackageInfo archive = getPackageManager().getPackageArchiveInfo(partial.getPath(), 0);
             if (!ApkUpdate.isThisAppsPackage(archive == null ? null : archive.packageName, getPackageName())) {
                 throw new IllegalStateException("APK không phải bản cập nhật của ứng dụng này");
+            }
+            if (!ApkUpdate.isAnnouncedVersion(archive.versionName, version)) {
+                throw new IllegalStateException("APK không đúng phiên bản đã xác minh");
             }
             if (apk.exists() && !apk.delete()) throw new IllegalStateException("Không thể thay tệp cập nhật cũ");
             if (!partial.renameTo(apk)) throw new IllegalStateException("Không thể hoàn tất tệp cập nhật");
