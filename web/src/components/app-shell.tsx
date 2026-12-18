@@ -249,6 +249,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
 
   return (
     <div className={cn("cockpit-shell", styles.shell, collapsed && "sidebar-collapsed")}>
+      <a className={styles.skipLink} href="#main-content">Bỏ qua tới nội dung</a>
       <aside className="sidebar" aria-label="Điều hướng chính">
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true" />
@@ -277,7 +278,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         </div>
       </aside>
 
-      <main className="cockpit-main">
+      <main id="main-content" tabIndex={-1} className={cn("cockpit-main", styles.main)}>
         <div className="workspace-frame">
           <header className="cockpit-header">
             {heading}
