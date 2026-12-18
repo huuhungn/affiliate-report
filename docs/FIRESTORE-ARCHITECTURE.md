@@ -145,7 +145,7 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 
 - **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter, migrate, backup, delete-my-data). `api.ts` keeps its signatures and routes every data call to the cloud; only `/auth/me` and `/api/v1/meta` go to the local server.
 - **Desktop Python:** launcher, tray, static server, `/health`, `/api/v1/meta` (version, platform, capabilities including `legacy_unmigrated`), updater endpoints and shutdown. No business data since v3.2. A busy saved port fails loudly (no silent origin change), because the origin includes the port and Auth and IndexedDB are per origin.
-- **Android:** Chaquopy keeps serving the same shell on `127.0.0.1:8765` until the optional Phase 6.
+- **Android:** no Python since Phase 6. Capacitor serves the export at `https://localhost`; the app answers what `/api/v1/meta` gave (version, `legacy_unmigrated`) through its bridge, and the page verifies the signed update feed (`docs/android-runtime.md`).
 - **Pairing and `.affsync`:** phone imports go straight to Firestore. Legacy sync and pairing were removed in v3.1, and `infra/cloudflare` in v3.2.
 - **xlsx:** `read-excel-file` parses with the same 47-header validation and 20 MiB / 50,000-row limits; `write-excel-file` produces the exports. Not npm SheetJS.
 - **Backup:** JSON export from the local cache (0 reads); restore uses the same idempotent uploader. Spark has no managed backups.
@@ -237,7 +237,7 @@ Each phase is shippable. Release procedure: `affiliate_report/version.py`, `pyth
 | 3 | Cloud default, JSON backup/restore, delete-my-data, compaction on, heartbeat, quota banner and circuit breaker, docs | **v3.0.0** | 1-1.5 weeks |
 | 4 | Retire sync, pairing, OIDC/session auth and reset; oracle modules and pandas stay; oracle CI job moves to frozen golden JSON for engine PRs | **v3.1.0** | 1 week |
 | 5 | Legacy cutoff, brought forward from 2027-06-30: delete the local data API, legacy export/oracle/freeze endpoints, the Python business modules, pandas, openpyxl, SQLAlchemy, `infra/cloudflare` and the local-mode UI; the server reports `legacy_unmigrated` and the web asks such devices to install v3.1.0 first | **v3.2.0** | 3-4 days |
-| 6 (optional) | Android without Chaquopy: `https://localhost` origin, JS update check with `@noble/ed25519`; users sign in once more | later | 1.5-2 weeks |
+| 6 (optional) | Android without Chaquopy: `https://localhost` origin, JS update check with `@noble/ed25519`; users sign in once more | next release after v3.2.0 | 1.5-2 weeks |
 
 Total: about 10-13 weeks to v3.1, 12-15 with Phase 6. Long poles: Phase 1 parity and the Phase 2 two-platform cutover.
 

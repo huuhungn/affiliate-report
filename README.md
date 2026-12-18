@@ -14,7 +14,7 @@
 - Upload `.xlsx`, phản hồi duplicate/inserted/updated/unchanged/rejected và lịch sử import gần nhất.
 - Cloud-only: sign in with Google (Firebase Auth); data lives in Firestore under the signed-in account, so every device of that account sees the same data without pairing or sync packages.
 - A device that still holds unmigrated local data from v2.x must install v3.1.0 first to move it (see [Legacy local data](#legacy-local-data)).
-- Android runs a small Python 3.12/FastAPI loopback server inside the app through Chaquopy; it serves the web app and the APK updater, not business data.
+- Android serves the bundled web app at `https://localhost` with no local server; the update page verifies the signed feed itself before the app installs an APK.
 - PWA responsive dùng chung cho web/desktop/Android, có safe-area, bottom navigation và luồng cài APK riêng cho Android.
 
 ## Cài và chạy trên máy Windows không cần Python

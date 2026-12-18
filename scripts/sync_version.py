@@ -108,9 +108,6 @@ RULES: list[tuple[str, list[tuple[str, str]]]] = [
         (r"(versionCode )\d+", rf"\g<1>{CODE}"),
         (rf'(versionName "){SEMVER}(")', rf"\g<1>{VERSION}\g<2>"),
     ]),
-    ("android/native/app/src/main/java/vn/io/huuhungn/affiliatereport/AffiliateReportApplication.java", [
-        (rf'(WEB_VERSION = "){SEMVER}(")', rf"\g<1>{VERSION}\g<2>"),
-    ]),
     (".github/workflows/windows-installer-smoke.yml", [
         (rf'(current_version:{EOL}\s+description: [^\r\n]*{EOL}\s+required: true{EOL}\s+default: "){SEMVER}(")',
          rf"\g<1>{VERSION}\g<2>"),
@@ -134,7 +131,6 @@ RULES: list[tuple[str, list[tuple[str, str]]]] = [
         (rf"(AffiliateReport-v){SEMVER}(-x86_64-debug\.apk)", rf"\g<1>{VERSION}\g<2>"),
     ]),
     ("scripts/ci/android_runtime_smoke.py", [
-        (rf'(!= "){SEMVER}(")', rf"\g<1>{VERSION}\g<2>"),
         (rf'(default="){SEMVER}(")', rf"\g<1>{VERSION}\g<2>"),
     ]),
     ("scripts/ci/android_signed_upgrade_smoke.sh", [

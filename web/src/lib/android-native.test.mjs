@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MAX_SAVED_FILE_BYTES, androidFileSave, androidGoogleSignIn, androidImageShare } from "./android-native.ts";
+import { MAX_SAVED_FILE_BYTES, androidApkInstall, androidFileSave, androidGoogleSignIn, androidImageShare, androidRuntime } from "./android-native.ts";
+import { androidServerMeta } from "./api.ts";
 
 // A window holding the app's message port. `answer(request)` plays the app: it returns the replies to post back
 // (in order, asynchronously), or nothing.
@@ -112,4 +113,58 @@ test("Google sign-in failures become the Firebase codes the login page words", a
       await assert.rejects(androidGoogleSignIn()(), { code });
     });
   }
+});
+
+const APK = { url: "https://github.com/huuhungn/affiliate-report/releases/download/v3.2.1/AffiliateReport-v3.2.1-arm64.apk", name: "AffiliateReport-v3.2.1-arm64.apk", version: "3.2.1", size: 1234, sha256: "ab".repeat(32) };
+
+function withRuntime(info, run) {
+  globalThis.window = { AffiliateReportAndroid: { runtimeInfo: () => info } };
+  try {
+    return run();
+  } finally {
+    delete globalThis.window;
+  }
+}
+
+test("the app's runtime facts come from runtimeInfo, and a broken or missing answer means no app", () => {
+  assert.deepEqual(withRuntime(JSON.stringify({ version: "3.3.0", legacyUnmigrated: false }), androidRuntime), { version: "3.3.0", legacyUnmigrated: false });
+  assert.equal(withRuntime("not json", androidRuntime), null);
+  assert.equal(withRuntime(JSON.stringify({ legacyUnmigrated: false }), androidRuntime), null);
+  globalThis.window = { AffiliateReportAndroid: {} };
+  assert.equal(androidRuntime(), null);
+  delete globalThis.window;
+  assert.equal(androidRuntime(), null);
+});
+
+test("anything but a plain no keeps the old-data notice, and only a complete CI feed is taken", () => {
+  assert.equal(withRuntime(JSON.stringify({ version: "3.3.0" }), androidRuntime).legacyUnmigrated, true);
+  assert.equal(withRuntime(JSON.stringify({ version: "3.3.0", legacyUnmigrated: "false" }), androidRuntime).legacyUnmigrated, true);
+  const update = { feedUrl: "https://update-feed.ci.invalid/stable.json", keyId: "ci", publicKey: "AAAA", apkHost: "update-feed.ci.invalid" };
+  assert.deepEqual(withRuntime(JSON.stringify({ version: "3.3.0", legacyUnmigrated: false, update }), androidRuntime).update, update);
+  assert.equal(withRuntime(JSON.stringify({ version: "3.3.0", legacyUnmigrated: false, update: { feedUrl: "x" } }), androidRuntime).update, undefined);
+});
+
+test("the Android meta says android, the app version and the legacy flag, with the Windows updater off", () => {
+  const meta = androidServerMeta({ version: "3.3.0", legacyUnmigrated: true });
+  assert.equal(meta.runtime_platform, "android");
+  assert.equal(meta.app_version, "3.3.0");
+  assert.equal(meta.capabilities.legacy_unmigrated, true);
+  assert.equal(meta.capabilities.android_update.available, true);
+  assert.equal(meta.capabilities.update_check.available, false);
+  assert.equal(meta.capabilities.update_install.available, false);
+});
+
+test("an APK install sends the verified facts and resolves only when the app checked the same APK", async () => {
+  await withApp((request) => [{ id: request.id, installer: true, version: request.version, size: request.size, sha256: request.sha256.toUpperCase() }], async (sent) => {
+    await androidApkInstall()(APK);
+    assert.equal(sent[0].type, "install-apk");
+    assert.deepEqual({ url: sent[0].url, name: sent[0].name, version: sent[0].version, size: sent[0].size, sha256: sent[0].sha256 }, APK);
+  });
+  await withApp((request) => [{ id: request.id, installer: true, version: request.version, size: request.size + 1, sha256: request.sha256.toUpperCase() }], async () => {
+    await assert.rejects(androidApkInstall()(APK), /không khớp gói đã xác minh/);
+  });
+  await withApp((request) => [{ id: request.id, error: "APK không khớp thông tin xác minh" }], async () => {
+    await assert.rejects(androidApkInstall()(APK), /APK không khớp thông tin xác minh/);
+  });
+  await withApp(null, async () => assert.equal(androidApkInstall(), null));
 });

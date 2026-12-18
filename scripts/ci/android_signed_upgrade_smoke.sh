@@ -3,42 +3,35 @@ set -euo pipefail
 
 current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.0-x86_64-release.apk"
 target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.1-x86_64-release.apk"
+feed="$GITHUB_WORKSPACE/candidate/update-feed"
 state="$RUNNER_TEMP/android-signed-upgrade-state.json"
+downloaded="$RUNNER_TEMP/android-downloaded-update.apk"
 
-dump_diagnostics() {
-  status=$?
-  set +e
-  echo "::group::Android runtime diagnostics"
-  adb shell run-as vn.io.huuhungn.affiliatereport cat cache/startup-error.txt 2>/dev/null || true
-  adb logcat -d -t 500 -s AffiliateReport:E AndroidRuntime:E python.stderr:V chaquopy:V 2>/dev/null || true
-  echo "::endgroup::"
-  exit "$status"
-}
+source scripts/ci/android_smoke_lib.sh
 trap dump_diagnostics ERR
-
-read_token() {
-  local raw=""
-  for _ in $(seq 1 30); do
-    raw="$(adb exec-out run-as vn.io.huuhungn.affiliatereport cat files/android-local-token 2>/dev/null | tr -d '\r\n' || true)"
-    if [[ "$raw" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
-      break
-    fi
-    raw=""
-    sleep 1
-  done
-  test "${#raw}" -eq 43
-  ANDROID_LOCAL_TOKEN="$raw"
-  echo "::add-mask::$ANDROID_LOCAL_TOKEN"
-  export ANDROID_LOCAL_TOKEN
-}
+trap stop_feed EXIT
 
 adb install "$current"
-adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
-adb forward tcp:9876 tcp:8765
-read_token
-python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.2.0
-adb install -r "$target"
-adb shell am force-stop vn.io.huuhungn.affiliatereport
-adb shell am start -W -n vn.io.huuhungn.affiliatereport/.MainActivity
-python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.2.1
-adb shell dumpsys package vn.io.huuhungn.affiliatereport | grep -q 'versionCode=3002001'
+start_app
+# A device that still holds unmigrated v2.x data: the update must leave that file exactly as it was.
+adb shell am force-stop "$PACKAGE"
+legacy_sha="$(plant_legacy_db)"
+start_app
+python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.2.0 --legacy yes
+
+# N+1 through the app's own path: the page verifies the signed feed, the app downloads the APK and checks its size and
+# SHA-256 before the package installer opens. The system installer's buttons are not automated, so the exact bytes
+# the app verified are installed with adb.
+allow_package_installs
+serve_feed "$feed"
+restart_app
+python scripts/ci/android_runtime_smoke.py --phase install-update --state "$state"
+stop_feed
+adb exec-out run-as "$PACKAGE" cat cache/updates/AffiliateReport-update.apk > "$downloaded"
+test "$(sha256sum "$downloaded" | cut -d' ' -f1)" = "$(sha256sum "$target" | cut -d' ' -f1)"
+adb install -r "$downloaded"
+
+restart_app
+python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.2.1 --legacy yes
+test "$(legacy_db_sha)" = "$legacy_sha"
+adb shell dumpsys package "$PACKAGE" | grep -q 'versionCode=3002001'

@@ -1,6 +1,0 @@
-# Chaquopy 17 / CPython 3.12 / Android API 24+.
-# Native wheels available in Chaquopy's Android repository are intentionally pinned.
-fastapi==0.116.1
-pydantic==1.10.24
-uvicorn==0.35.0
-cryptography==42.0.8

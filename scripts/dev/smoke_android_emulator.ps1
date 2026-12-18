@@ -24,7 +24,6 @@ $python = Join-Path $repo ".venv\Scripts\python.exe"
 $avdName = "AffiliateReport_API$ApiLevel"
 $emulatorPort = if ($ApiLevel -eq 24) { 5560 } else { 5562 }
 $serial = "emulator-$emulatorPort"
-$forwardPort = $null
 $packageName = "vn.io.huuhungn.affiliatereport"
 $activity = "$packageName/.MainActivity"
 $startedAt = [System.DateTimeOffset]::UtcNow
@@ -34,7 +33,6 @@ $smokeState = Join-Path $evidenceDir "AffiliateReport-$runId-state.json"
 $summaryPath = Join-Path $evidenceDir "summary.json"
 $emulatorProcess = $null
 $serialOwned = $false
-$forwardCreated = $false
 $smokePassed = $false
 $mutexAcquired = $false
 $smokeMutex = [System.Threading.Mutex]::new($false, "Local\AffiliateReport.AndroidEmulatorSmoke")
@@ -93,19 +91,6 @@ function Start-App {
     Write-Output $output
 }
 
-function Read-AndroidToken {
-    $deadline = [System.DateTimeOffset]::UtcNow.AddSeconds(90)
-    while ([System.DateTimeOffset]::UtcNow -lt $deadline) {
-        $raw = Invoke-Adb -Arguments @("-s", $serial, "exec-out", "run-as", $packageName, "cat", "files/android-local-token") -AllowFailure
-        $token = $raw.Trim()
-        if ($token -match "^[A-Za-z0-9_-]{43}$") {
-            return $token
-        }
-        Start-Sleep -Seconds 2
-    }
-    throw "Android private local token was not created within 90 seconds."
-}
-
 function Invoke-RuntimeSmoke {
     param([Parameter(Mandatory = $true)][ValidateSet("seed", "persist")][string]$Phase)
 
@@ -115,7 +100,6 @@ function Invoke-RuntimeSmoke {
         $rawOutput = @(
             & $python $runtimeSmoke `
                 --phase $Phase `
-                --base-url "http://127.0.0.1:$forwardPort" `
                 --state $smokeState `
                 --expected-version $appVersion 2>&1
         )
@@ -133,9 +117,7 @@ function Invoke-RuntimeSmoke {
 
 function Write-Diagnostics {
     New-Item -ItemType Directory -Path $evidenceDir -Force | Out-Null
-    $startupError = Invoke-Adb -Arguments @("-s", $serial, "exec-out", "run-as", $packageName, "cat", "cache/startup-error.txt") -AllowFailure
-    [System.IO.File]::WriteAllText((Join-Path $evidenceDir "startup-error.txt"), $startupError, [System.Text.UTF8Encoding]::new($false))
-    $logcat = Invoke-Adb -Arguments @("-s", $serial, "logcat", "-d", "-t", "1000", "AffiliateReport:E", "AndroidRuntime:E", "python.stderr:V", "chaquopy:V", "*:S") -AllowFailure
+    $logcat = Invoke-Adb -Arguments @("-s", $serial, "logcat", "-d", "-t", "1000", "AffiliateReport:V", "AndroidRuntime:E", "Capacitor:V", "chromium:V", "*:S") -AllowFailure
     [System.IO.File]::WriteAllText((Join-Path $evidenceDir "logcat.txt"), $logcat, [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -160,6 +142,10 @@ try {
     }
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
         throw "Project Python environment is missing: $python"
+    }
+    & $python -c "import websocket" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "The runtime smoke needs websocket-client in the project environment: uv pip install --python $python websocket-client"
     }
     $versionSource = Get-Content -LiteralPath (Join-Path $repo "affiliate_report\version.py") -Raw
     $versionMatch = [regex]::Match($versionSource, 'APP_VERSION\s*=\s*"(\d+\.\d+\.\d+)"')
@@ -246,14 +232,9 @@ try {
     Write-Output "[INFO] Installing $apk."
     Invoke-Adb -Arguments @("-s", $serial, "install", "-r", $apk) | Out-Host
     Start-App
-    $allocatedPort = (Invoke-Adb -Arguments @("-s", $serial, "forward", "tcp:0", "tcp:8765")).Trim()
-    if ($allocatedPort -notmatch '^\d+$') {
-        throw "adb did not allocate a valid host port: $allocatedPort"
-    }
-    $forwardPort = [int]$allocatedPort
-    $forwardCreated = $true
-
-    $env:ANDROID_LOCAL_TOKEN = Read-AndroidToken
+    # The runtime smoke drives the app's WebView over DevTools with the adb on PATH; point it at this emulator.
+    $env:ANDROID_SERIAL = $serial
+    $env:PATH = (Split-Path -Parent $adb) + [IO.Path]::PathSeparator + $env:PATH
     $seed = Invoke-RuntimeSmoke -Phase "seed"
 
     Invoke-Adb -Arguments @("-s", $serial, "shell", "settings", "put", "system", "accelerometer_rotation", "0") | Out-Null
@@ -267,8 +248,7 @@ try {
 
     Invoke-Adb -Arguments @("-s", $serial, "shell", "pm", "clear", $packageName) | Out-Host
     Start-App
-    $env:ANDROID_LOCAL_TOKEN = Read-AndroidToken
-    # A wiped app starts on an empty database and takes a fresh import again.
+    # A wiped app starts again with the same fresh state.
     $reseeded = Invoke-RuntimeSmoke -Phase "seed"
 
     $summary = [ordered]@{
@@ -310,10 +290,7 @@ try {
     [System.IO.File]::WriteAllText($summaryPath, (($failureSummary | ConvertTo-Json -Depth 6) + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
     throw
 } finally {
-    Remove-Item Env:ANDROID_LOCAL_TOKEN -ErrorAction SilentlyContinue
-    if ($forwardCreated) {
-        try { Invoke-Adb -Arguments @("-s", $serial, "forward", "--remove", "tcp:$forwardPort") -AllowFailure | Out-Null } catch {}
-    }
+    Remove-Item Env:ANDROID_SERIAL -ErrorAction SilentlyContinue
     if ($serialOwned -and -not $KeepEmulator) {
         try { Invoke-Adb -Arguments @("-s", $serial, "emu", "kill") -AllowFailure | Out-Null } catch {}
     }

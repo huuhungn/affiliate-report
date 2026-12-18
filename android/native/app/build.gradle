@@ -1,10 +1,6 @@
 apply plugin: 'com.android.application'
-apply plugin: 'com.chaquo.python'
 
 def repoRoot = file('../../..')
-def androidRequirements = new File(repoRoot, 'requirements-android.txt')
-def generatedPython = layout.buildDirectory.dir('generated/python/main')
-def generatedWebAssets = layout.buildDirectory.dir('generated/assets/main')
 
 def releaseSigningValues = [
     storeFile: System.getenv('ANDROID_KEYSTORE_PATH') ?: findProperty('affiliateReportKeystorePath'),
@@ -21,22 +17,21 @@ if (releaseRequested && !missingSigningValues.isEmpty()) {
     throw new GradleException("Release signing is fail-closed. Missing: ${missingSigningValues.join(', ')}")
 }
 
-tasks.register('preparePythonSources', Sync) {
-    from(new File(repoRoot, 'affiliate_report')) {
-        exclude '__pycache__/**', '**/*.pyc'
-    }
-    into(generatedPython.map { it.dir('affiliate_report') })
+// The CI build's synthetic update feed (scripts/ci/android_signed_upgrade_smoke.sh): the public half of a key made for
+// one CI run. A published (arm64) APK never trusts it: only the ci flavor reads it.
+def ciUpdatePublicKey = (System.getenv('AFFILIATE_REPORT_CI_UPDATE_KEY') ?: '').trim()
+if (!ciUpdatePublicKey.isEmpty() && !(ciUpdatePublicKey ==~ /[A-Za-z0-9+\/]{43}=/)) {
+    throw new GradleException("AFFILIATE_REPORT_CI_UPDATE_KEY must be a base64 Ed25519 public key")
 }
 
-tasks.register('prepareWebBundle', Sync) {
-    def webOutput = new File(repoRoot, 'web/out')
-    doFirst {
-        if (!new File(webOutput, 'index.html').isFile()) {
-            throw new GradleException("Missing web/out/index.html. Run the production web build before Android packaging.")
+// Capacitor serves the Next.js export that `cap sync` copies from web/out (capacitor.config.ts webDir).
+tasks.register('requireWebBundle') {
+    def page = file('src/main/assets/public/index.html')
+    doLast {
+        if (!page.isFile()) {
+            throw new GradleException("Missing src/main/assets/public/index.html. Build web/out, then run `npx cap sync android` in android/.")
         }
     }
-    from(webOutput)
-    into(generatedWebAssets.map { it.dir('web') })
 }
 
 android {
@@ -49,6 +44,9 @@ android {
         versionCode 3002000
         versionName "3.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField "String", "CI_UPDATE_HOST", '""'
+        buildConfigField "String", "CI_UPDATE_RUNNER", '""'
+        buildConfigField "String", "CI_UPDATE_PUBLIC_KEY", '""'
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -65,6 +63,10 @@ android {
             dimension 'runtimeAbi'
             versionNameSuffix '-ci'
             ndk { abiFilters 'x86_64' }
+            // Never resolves (.invalid); MainActivity maps it to the runner's port, forwarded with adb reverse.
+            buildConfigField "String", "CI_UPDATE_HOST", '"update-feed.ci.invalid"'
+            buildConfigField "String", "CI_UPDATE_RUNNER", '"http://127.0.0.1:8766"'
+            buildConfigField "String", "CI_UPDATE_PUBLIC_KEY", "\"${ciUpdatePublicKey}\""
         }
     }
     signingConfigs {
@@ -91,38 +93,13 @@ android {
             matchingFallbacks = ['release']
         }
     }
-    sourceSets {
-        main {
-            assets.srcDir(generatedWebAssets)
-        }
-    }
-}
-
-chaquopy {
-    defaultConfig {
-        version = '3.12'
-        pip {
-            install '-r', androidRequirements.absolutePath
-        }
-    }
-    sourceSets {
-        getByName('main') {
-            srcDir(generatedPython)
-        }
+    buildFeatures {
+        buildConfig true
     }
 }
 
 tasks.named('preBuild').configure {
-    dependsOn tasks.named('preparePythonSources'), tasks.named('prepareWebBundle')
-}
-
-tasks.configureEach { task ->
-    if (task.name.startsWith('merge') && task.name.endsWith('PythonSources')) {
-        task.dependsOn tasks.named('preparePythonSources')
-    }
-    if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-        task.dependsOn tasks.named('prepareWebBundle')
-    }
+    dependsOn tasks.named('requireWebBundle')
 }
 
 repositories {

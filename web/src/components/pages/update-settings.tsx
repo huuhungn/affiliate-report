@@ -1,17 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, AndroidUpdatePrepareResponse, AndroidUpdateSummary, CapabilityState, UpdateProgress, UpdateStatus, apiUrl, checkUpdate, installUpdate, loadAndroidUpdateStatus, loadUpdateProgress, prepareAndroidUpdate } from "@/lib/api";
+import { ApiError, CapabilityState, UpdateProgress, UpdateStatus, checkUpdate, installUpdate, loadUpdateProgress } from "@/lib/api";
 import { forgetPostponedUpdate } from "@/components/update-banner";
 import { ConfirmDialog } from "@/components/ui";
-import { errorMessage, formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
 import { ArrowRight, Check, CheckCircle2, ChevronDown, CircleAlert, CloudCog, Download, ExternalLink, HardDriveDownload, Info, MonitorUp, RefreshCw, RotateCw, ShieldCheck, Smartphone, WifiOff, type LucideIcon } from "lucide-react";
-import { requestAndroidNativeDownload } from "@/lib/android-native";
-import { compareSemanticVersions, deriveUpdatePresentation, type UpdateExperienceState, type UpdateIssueKind } from "@/lib/update-presentation";
+import { androidApkInstall, androidRuntime, type AndroidRuntime } from "@/lib/android-native";
+import { checkAndroidUpdate, type AndroidApk, type AndroidUpdateCheck } from "@/lib/android-update";
+import { deriveUpdatePresentation, type UpdateExperienceState, type UpdateIssueKind } from "@/lib/update-presentation";
 import styles from "./settings-commerce.module.css";
 
 const UPDATE_RECONNECT_TIMEOUT_MS = 90_000;
-const ANDROID_APK_HANDOFF_TIMEOUT_MS = 180_000;
 // Đo trên Windows: gọi tới cổng loopback đã đóng mất ~2,03 giây mới báo ConnectionRefused, chứ
 // không trả lỗi ngay. Trong lúc chờ app sống lại, phần lớn thời gian mỗi vòng là chờ TCP chứ
 // không phải khoảng nghỉ giữa hai lần hỏi. Cắt sớm là cách duy nhất rút ngắn được vòng đó. Khi
@@ -107,93 +107,53 @@ function updateStateCopy(state: UpdateExperienceState, targetVersion: string | n
   return copy[state];
 }
 
-export function AndroidUpdateSettings({ capability, status }: { capability?: CapabilityState; status?: AndroidUpdateSummary | null }) {
-  const available = capability?.available ?? Boolean(status);
-  const unsupported = capability?.available === false;
-  const [liveStatus, setLiveStatus] = useState<AndroidUpdateSummary | null>(status ?? null);
-  const [checking, setChecking] = useState(available);
-  const current = liveStatus?.current_version ?? status?.current_version ?? null;
-  const published = liveStatus?.latest_version ?? null;
-  const hasNewerRelease = Boolean(available && liveStatus?.available && compareSemanticVersions(published, current) === 1);
-  const latest = hasNewerRelease ? published : null;
-  const failed = Boolean(liveStatus?.error);
+/** The feed and key the app reads: the release feed, or the CI build's synthetic one (AndroidRuntime.update). */
+function androidUpdateOptions(runtime: AndroidRuntime) {
+  const ci = runtime.update;
+  return ci ? { feedUrls: [ci.feedUrl], keys: { [ci.keyId]: ci.publicKey }, apkHosts: [ci.apkHost] } : {};
+}
+
+export function AndroidUpdateSettings({ capability }: { capability?: CapabilityState }) {
+  const [runtime] = useState(androidRuntime);
+  const unsupported = capability?.available === false || !runtime;
+  const reason = capability?.available === false ? capability.reason : "Trang này chỉ cập nhật được trong ứng dụng Android.";
+  const [check, setCheck] = useState<AndroidUpdateCheck | null>(null);
+  const [checkError, setCheckError] = useState("");
+  const [checking, setChecking] = useState(!unsupported);
+  const current = runtime?.version ?? null;
+  const hasNewerRelease = Boolean(check?.available && check.apk);
+  const latest = hasNewerRelease ? check?.latest_version ?? null : null;
+  const failed = Boolean(checkError);
   const [preparing, setPreparing] = useState(false);
-  const [prepared, setPrepared] = useState<AndroidUpdatePrepareResponse | null>(null);
+  const [prepared, setPrepared] = useState<AndroidApk | null>(null);
   const [prepareError, setPrepareError] = useState("");
 
   useEffect(() => {
-    if (!available) return;
+    if (unsupported || !runtime) return;
     let active = true;
-    void loadAndroidUpdateStatus()
-      .then((next) => { if (active) setLiveStatus(next); })
-      .catch((reason) => {
-        if (active) setLiveStatus({
-          current_version: status?.current_version ?? "—",
-          available: false,
-          installable: false,
-          error: errorMessage(reason, "Không thể kiểm tra bản APK."),
-        });
-      })
+    // The signed feed is checked here, in the page: the app has no server after 3.2 (lib/android-update.ts).
+    void checkAndroidUpdate(runtime.version, androidUpdateOptions(runtime))
+      .then((next) => { if (active) setCheck(next); })
+      .catch((reason) => { if (active) setCheckError(reason instanceof Error && reason.message ? reason.message : "Không thể kiểm tra bản APK."); })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
-  }, [available, status?.current_version]);
-
-  function waitForNativeVerification(expected: AndroidUpdatePrepareResponse) {
-    return new Promise<void>((resolve, reject) => {
-      let timer = 0;
-      const cleanup = () => {
-        window.clearTimeout(timer);
-        window.removeEventListener("affiliate-report-apk-ready", onReady);
-        window.removeEventListener("affiliate-report-apk-error", onError);
-      };
-      const onReady = (event: Event) => {
-        const detail = (event as CustomEvent<Record<string, unknown>>).detail ?? {};
-        const size = Number(detail.size);
-        const sha256 = String(detail.sha256 ?? "").toUpperCase();
-        const version = String(detail.version ?? "");
-        if (size !== expected.size || sha256 !== expected.sha256.toUpperCase() || version !== expected.version) {
-          cleanup();
-          reject(new Error("APK được Android nhận không khớp gói đã xác minh."));
-          return;
-        }
-        cleanup();
-        resolve();
-      };
-      const onError = (event: Event) => {
-        const detail = (event as CustomEvent<{ message?: string }>).detail;
-        cleanup();
-        reject(new Error(detail?.message || "Android không thể xác minh APK."));
-      };
-      window.addEventListener("affiliate-report-apk-ready", onReady);
-      window.addEventListener("affiliate-report-apk-error", onError);
-      timer = window.setTimeout(() => {
-        cleanup();
-        reject(new Error("Android chưa xác nhận tải APK. Hãy thử lại hoặc mở trang phát hành."));
-      }, ANDROID_APK_HANDOFF_TIMEOUT_MS);
-    });
-  }
+  }, [runtime, unsupported]);
 
   async function handoffAndroidUpdate() {
+    const apk = check?.apk;
+    if (!apk) return;
     setPreparing(true);
     setPrepareError("");
     setPrepared(null);
     try {
-      const result = await prepareAndroidUpdate();
-      const downloadUrl = new URL(result.download_url, `${apiUrl()}/`);
-      if (downloadUrl.origin !== new URL(apiUrl()).origin) throw new Error("API trả về URL tải APK ngoài ứng dụng.");
-      const nativeVerification = waitForNativeVerification(result);
-      requestAndroidNativeDownload(
-        downloadUrl.toString(),
-        result.filename,
-        "application/vnd.android.package-archive",
-      );
-      await nativeVerification;
-      setPrepared(result);
+      const install = androidApkInstall();
+      if (!install) throw new Error("Ứng dụng Android này chưa nhận được APK. Hãy tải bản mới từ trang phát hành.");
+      // The app downloads the APK and checks its size and SHA-256 against this verified feed again before the installer.
+      await install({ url: apk.url, name: apk.name, version: apk.version, size: apk.size, sha256: apk.sha256 });
+      setPrepared(apk);
     } catch (reason) {
-      // Không đổi sang errorMessage() ở đây: reason luôn là Error tự ném trong hàm này (dòng 155,
-      // 164, 170, 182), message đã là tiếng Việt cụ thể sẵn — errorMessage() sẽ ép về câu chung
-      // chung, mất chi tiết hữu ích (vd. "APK không khớp gói đã xác minh" vs "Không thể tải APK").
-      setPrepareError(reason instanceof Error ? reason.message : "Không thể tải và xác minh APK.");
+      // The app's and this function's messages are already specific Vietnamese sentences: show them as they are.
+      setPrepareError(reason instanceof Error && reason.message ? reason.message : "Không thể tải và xác minh APK.");
     } finally {
       setPreparing(false);
     }
@@ -206,10 +166,9 @@ export function AndroidUpdateSettings({ capability, status }: { capability?: Cap
           <span className={`update-state-icon ${styles.updateStateIcon}`}><Smartphone size={24} aria-hidden="true" /></span>
           <div>
             <p className={`section-label ${styles.sectionLabel}`}>Ứng dụng Android</p>
-            <h2>{checking ? "Đang kiểm tra bản cập nhật" : unsupported ? "Cập nhật chưa được hỗ trợ" : failed ? "Chưa kiểm tra được bản cập nhật" : hasNewerRelease ? `Có bản cập nhật ${latest} sẵn sàng` : "Bạn đang dùng bản mới nhất"}</h2>
-            <p>{checking ? "Ứng dụng đang kiểm tra nguồn cập nhật có chữ ký trong nền." : unsupported ? capability?.reason : liveStatus?.error ?? liveStatus?.message ?? (available
-              ? "Ứng dụng luôn kiểm tra kỹ để chắc chắn file cài đặt còn nguyên vẹn trước khi đưa vào trình cài đặt của Android."
-              : capability?.reason ?? "Kênh cập nhật đang được chuẩn bị.")}</p>
+            <h2>{unsupported ? "Cập nhật chưa được hỗ trợ" : checking ? "Đang kiểm tra bản cập nhật" : failed ? "Chưa kiểm tra được bản cập nhật" : hasNewerRelease ? `Có bản cập nhật ${latest} sẵn sàng` : "Bạn đang dùng bản mới nhất"}</h2>
+            <p>{unsupported ? reason : checking ? "Ứng dụng đang kiểm tra nguồn cập nhật có chữ ký trong nền." : failed ? checkError
+              : "Ứng dụng luôn kiểm tra kỹ để chắc chắn file cài đặt còn nguyên vẹn trước khi đưa vào trình cài đặt của Android."}</p>
           </div>
         </div>
       </div>
@@ -224,8 +183,8 @@ export function AndroidUpdateSettings({ capability, status }: { capability?: Cap
       {prepared ? <div className={`android-update-result ${styles.androidUpdateResult}`} role="status"><CheckCircle2 size={18} aria-hidden="true" /><span>APK {prepared.version} đã được xác minh và chuyển sang trình cài đặt Android. Hãy xác nhận cài đặt trong màn hình hệ thống.</span></div> : null}
       {prepareError ? <div className={`android-update-error ${styles.androidUpdateError}`} role="alert">{prepareError}</div> : null}
       <div className={`row-actions ${styles.rowActions} update-actions`}>
-        {hasNewerRelease && liveStatus?.installable !== false ? <button className={`primary`} type="button" disabled={preparing} onClick={() => void handoffAndroidUpdate()}><Download size={16} aria-hidden="true" />{preparing ? "Đang tải và xác minh…" : "Tải và cài đặt"}</button> : null}
-        {liveStatus?.release_url ? <a className={`button-link ${styles.buttonLink} secondary-link`} href={liveStatus.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" />Xem bản phát hành</a> : null}
+        {hasNewerRelease ? <button className={`primary`} type="button" disabled={preparing} onClick={() => void handoffAndroidUpdate()}><Download size={16} aria-hidden="true" />{preparing ? "Đang tải và xác minh…" : "Tải và cài đặt"}</button> : null}
+        {check?.release_url ? <a className={`button-link ${styles.buttonLink} secondary-link`} href={check.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" />Xem bản phát hành</a> : null}
       </div>
     </section>
   );

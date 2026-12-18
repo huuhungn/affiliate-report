@@ -1,5 +1,6 @@
 type AffiliateReportAndroidBridge = {
-  download: (url: string, filename: string, mimeType: string) => void;
+  /** The app's facts as JSON (APKs newer than 3.2, which have no local server): see AndroidRuntime. */
+  runtimeInfo?: () => string;
   /** Opens the Android share sheet for a PNG given as base64 (APKs built after 2.5.0). */
   shareImage?: (pngBase64: string, filename: string) => void;
 };
@@ -20,12 +21,34 @@ declare global {
   }
 }
 
-export function requestAndroidNativeDownload(url: string, filename: string, mimeType: string) {
-  const bridge = window.AffiliateReportAndroid;
-  if (!bridge || typeof bridge.download !== "function") {
-    throw new Error("Ứng dụng Android chưa sẵn sàng nhận tệp. Hãy đóng và mở lại ứng dụng.");
+/**
+ * What the Android app says about itself. `update` is set only by the internal CI build, which reads a synthetic signed
+ * feed from the CI runner; a published APK never sets it.
+ */
+export type AndroidRuntime = {
+  version: string;
+  /** v2.x data is still in the app's storage and was never moved to the cloud (affiliate_report/legacy_data.py's rule). */
+  legacyUnmigrated: boolean;
+  update?: { feedUrl: string; keyId: string; publicKey: string; apkHost: string };
+};
+
+/** The Android app's facts, or null outside it (and in APKs of 3.2 and older, which still run their own server). */
+export function androidRuntime(): AndroidRuntime | null {
+  const info = typeof window === "undefined" ? undefined : window.AffiliateReportAndroid?.runtimeInfo;
+  if (typeof info !== "function") return null;
+  try {
+    const value = JSON.parse(info.call(window.AffiliateReportAndroid)) as Partial<AndroidRuntime>;
+    if (typeof value.version !== "string" || !value.version) return null;
+    const update = value.update;
+    return {
+      version: value.version,
+      // Anything but a plain "no" keeps the notice: v3.1 is the safe answer, as on the desktop.
+      legacyUnmigrated: value.legacyUnmigrated !== false,
+      ...(update && typeof update.feedUrl === "string" && typeof update.keyId === "string" && typeof update.publicKey === "string" && typeof update.apkHost === "string" ? { update } : {}),
+    };
+  } catch {
+    return null;
   }
-  bridge.download(url, filename, mimeType);
 }
 
 const androidBridge = () => (typeof window === "undefined" ? undefined : window.AffiliateReportAndroid);
@@ -125,5 +148,27 @@ export function androidGoogleSignIn() {
     const reply = await ask(port, { type: "google-sign-in" }, REQUEST_TIMEOUT_MS, "Android chưa trả lời đăng nhập Google.");
     if (typeof reply.idToken === "string" && reply.idToken) return reply.idToken;
     throw withCode("Google sign-in failed", GOOGLE_ERRORS[String(reply.error)] ?? "auth/android-google-failed");
+  };
+}
+
+/** The APK a verified feed offers (lib/android-update.ts), as the app downloads and checks it again. */
+export type AndroidApkRequest = { url: string; name: string; version: string; size: number; sha256: string };
+
+/** A 250 MB APK over a slow connection: the app answers when the installer opens or the download fails. */
+const INSTALL_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Asks the app to download the APK, check its size and SHA-256 against the verified feed and open Android's installer.
+ * Resolves once the installer is open, with what the app checked; rejects with the app's reason. Null outside the app.
+ */
+export function androidApkInstall() {
+  const port = messagePort();
+  if (!port) return null;
+  return async (apk: AndroidApkRequest) => {
+    const reply = await ask(port, { type: "install-apk", ...apk }, INSTALL_TIMEOUT_MS, "Android chưa xác nhận tải APK. Hãy thử lại hoặc mở trang phát hành.");
+    if (reply.error !== undefined) throw new Error(typeof reply.error === "string" && reply.error ? reply.error : "Android không thể xác minh APK.");
+    if (reply.sha256 !== apk.sha256.toUpperCase() || reply.size !== apk.size || reply.version !== apk.version) {
+      throw new Error("APK được Android nhận không khớp gói đã xác minh.");
+    }
   };
 }

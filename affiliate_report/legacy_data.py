@@ -13,7 +13,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-# The launchers point DATABASE_URL at the old database (desktop_launcher.py, android_runtime.py); the default is the
+# The launchers point DATABASE_URL at the old database (desktop_launcher.py; Android reads it in LegacyData.java); the default is the
 # development layout.
 DEFAULT_DATABASE_URL = "sqlite:///data/affiliate_report.db"
 # Written next to the database by v3.0 and v3.1 once a verified cloud migration froze it read-only.

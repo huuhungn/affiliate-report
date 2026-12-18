@@ -30,7 +30,7 @@ export function StandaloneUpdate() {
         {error ? <Alert tone="danger" title={error} /> : null}
         {!meta && !error ? <LoadingState label="Đang tải thông tin phiên bản…" /> : null}
         {meta ? meta.runtime_platform === "android"
-          ? <AndroidUpdateSettings capability={meta.capabilities.android_update} status={meta.android_update} />
+          ? <AndroidUpdateSettings capability={meta.capabilities.android_update} />
           : <UpdateSettingsPage checkCapability={meta.capabilities.update_check} installCapability={meta.capabilities.update_install} /> : null}
         <a className="button-link secondary-link" href={loginUrl()}><LogIn size={17} aria-hidden="true" />Đăng nhập để dùng dữ liệu đám mây</a>
       </section>

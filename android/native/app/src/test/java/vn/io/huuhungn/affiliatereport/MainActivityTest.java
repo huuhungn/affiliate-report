@@ -1,8 +1,10 @@
 package vn.io.huuhungn.affiliatereport;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -13,13 +15,69 @@ import org.junit.Test;
 
 public final class MainActivityTest {
     @Test
-    public void downloadBoundaryAllowsOnlyTheLocalApi() {
-        assertTrue(MainActivity.isTrustedLoopbackUrl("http://127.0.0.1:8765/api/v1/orders/export.xlsx"));
-        assertFalse(MainActivity.isTrustedLoopbackUrl("http://localhost:8765/api/v1/orders/export.xlsx"));
-        assertFalse(MainActivity.isTrustedLoopbackUrl("https://127.0.0.1:8765/api/v1/orders/export.xlsx"));
-        assertFalse(MainActivity.isTrustedLoopbackUrl("http://127.0.0.1:9000/api/v1/orders/export.xlsx"));
-        assertFalse(MainActivity.isTrustedLoopbackUrl("https://example.com/file.xlsx"));
-        assertFalse(MainActivity.isTrustedLoopbackUrl("not a URL"));
+    public void onlyTheBundledAppOriginIsTrusted() {
+        assertTrue(MainActivity.isTrustedAppUrl("https://localhost/settings/update/"));
+        assertTrue(MainActivity.isTrustedAppUrl("https://localhost"));
+        assertFalse(MainActivity.isTrustedAppUrl("http://localhost/"));
+        assertFalse(MainActivity.isTrustedAppUrl("https://localhost:8443/"));
+        assertFalse(MainActivity.isTrustedAppUrl("http://127.0.0.1:8765/"));
+        assertFalse(MainActivity.isTrustedAppUrl("https://user@localhost/"));
+        assertFalse(MainActivity.isTrustedAppUrl("https://localhost.example.com/"));
+        assertFalse(MainActivity.isTrustedAppUrl("not a URL"));
+        assertFalse(MainActivity.isTrustedAppUrl(null));
+    }
+
+    @Test
+    public void everyRouteOfTheExportIsItsOwnIndexHtml() {
+        assertEquals("public/index.html", MainActivity.pageAsset("/"));
+        assertEquals("public/index.html", MainActivity.pageAsset(""));
+        assertEquals("public/orders/index.html", MainActivity.pageAsset("/orders/"));
+        assertEquals("public/settings/update/index.html", MainActivity.pageAsset("/settings/update"));
+        // Files are Capacitor's to serve.
+        assertNull(MainActivity.pageAsset("/_next/static/chunks/app.js"));
+        assertNull(MainActivity.pageAsset("/orders/index.txt"));
+        // Nothing outside the export.
+        assertNull(MainActivity.pageAsset("/../capacitor.config/"));
+        assertNull(MainActivity.pageAsset("/a/../../b/"));
+        assertNull(MainActivity.pageAsset("relative/"));
+    }
+
+    @Test
+    public void runtimeInfoCarriesTheCiFeedOnlyWhenTheBuildHasOne() throws Exception {
+        org.json.JSONObject release = new org.json.JSONObject(MainActivity.buildRuntimeInfo("3.2.0", true, "", ""));
+        assertEquals("3.2.0", release.getString("version"));
+        assertTrue(release.getBoolean("legacyUnmigrated"));
+        assertFalse(release.has("update"));
+        assertFalse(new org.json.JSONObject(MainActivity.buildRuntimeInfo("3.2.0", false, "update-feed.ci.invalid", "")).has("update"));
+        org.json.JSONObject ci = new org.json.JSONObject(MainActivity.buildRuntimeInfo("3.2.0", false, "update-feed.ci.invalid", "K".repeat(43) + "="));
+        assertEquals("https://update-feed.ci.invalid/stable.json", ci.getJSONObject("update").getString("feedUrl"));
+        assertEquals("update-feed.ci.invalid", ci.getJSONObject("update").getString("apkHost"));
+    }
+
+    @Test
+    public void retiredRuntimeFilesGoButTheOldDatabaseStays() throws IOException {
+        File files = Files.createTempDirectory("files").toFile();
+        File database = LegacyData.databaseFile(files);
+        assertTrue(database.getParentFile().mkdirs());
+        Files.write(database.toPath(), new byte[] {1, 2, 3});
+        File updates = new File(files, "data/updates/v3.1.0/AffiliateReport-v3.1.0-arm64.apk");
+        assertTrue(updates.getParentFile().mkdirs());
+        Files.write(updates.toPath(), new byte[] {4});
+        File python = new File(files, "chaquopy/AssetFinder/stdlib/os.py");
+        assertTrue(python.getParentFile().mkdirs());
+        Files.write(python.toPath(), new byte[] {5});
+        File web = new File(files, "web/3.2.0/index.html");
+        assertTrue(web.getParentFile().mkdirs());
+        Files.write(web.toPath(), new byte[] {6});
+        Files.write(new File(files, "android-local-token").toPath(), new byte[] {7});
+
+        MainActivity.removeRetiredRuntimeFiles(files);
+
+        assertFalse(new File(files, "chaquopy").exists());
+        assertFalse(new File(files, "web").exists());
+        assertFalse(new File(files, "android-local-token").exists());
+        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(database.toPath()));
+        assertTrue(updates.isFile());
     }
 
     @Test
@@ -29,43 +87,6 @@ public final class MainActivityTest {
         assertTrue(MainActivity.isEncodedWithinImageLimit("A".repeat(limit)));
         assertFalse(MainActivity.isEncodedWithinImageLimit("A".repeat(limit + 1)));
         assertFalse(MainActivity.isEncodedWithinImageLimit(null));
-    }
-
-    @Test
-    public void apkDetectionUsesMimeTypeOrFileExtension() {
-        assertTrue(MainActivity.isApkDownload(
-                "http://127.0.0.1:8765/api/v1/admin/update/android/package",
-                "application/vnd.android.package-archive"
-        ));
-        assertTrue(MainActivity.isApkDownload(
-                "http://127.0.0.1:8765/cache/AffiliateReport.apk",
-                "application/octet-stream"
-        ));
-        assertFalse(MainActivity.isApkDownload(
-                "http://127.0.0.1:8765/api/v1/orders/export.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ));
-    }
-
-    @Test
-    public void apkMetadataRequiresExactSizeAndSha256() {
-        String digest = "A".repeat(64);
-        assertTrue(MainActivity.matchesApkMetadata(123, digest, 123, digest.toLowerCase()));
-        assertFalse(MainActivity.matchesApkMetadata(122, digest, 123, digest));
-        assertFalse(MainActivity.matchesApkMetadata(123, "B".repeat(64), 123, digest));
-        assertFalse(MainActivity.matchesApkMetadata(0, digest, 0, digest));
-    }
-
-    @Test
-    public void downloadFilenameCannotEscapeTheChosenDirectory() {
-        assertEquals(
-                "daily.xlsx",
-                MainActivity.safeDownloadFilename(
-                        "../../daily.xlsx",
-                        "http://127.0.0.1:8765/api/v1/reports/daily.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                )
-        );
     }
 
     @Test
@@ -142,16 +163,12 @@ public final class MainActivityTest {
     }
 
     @Test
-    public void nullUrlIsNotTrustedInsteadOfThrowing() {
-        assertFalse(MainActivity.isTrustedLoopbackUrl(null));
-    }
-
-    @Test
     public void bridgeCallersMustBeTheAppOriginInTheMainFrame() {
-        assertTrue(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", true));
-        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", false));
+        assertTrue(MainActivity.isTrustedBridgeCaller("https://localhost", true));
+        assertFalse(MainActivity.isTrustedBridgeCaller("https://localhost", false));
         assertFalse(MainActivity.isTrustedBridgeCaller("https://example.com", true));
-        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:9000", true));
+        // The origin of 3.2 and older is no longer the app.
+        assertFalse(MainActivity.isTrustedBridgeCaller("http://127.0.0.1:8765", true));
         assertFalse(MainActivity.isTrustedBridgeCaller("null", true));
         assertFalse(MainActivity.isTrustedBridgeCaller(null, true));
     }

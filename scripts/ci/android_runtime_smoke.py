@@ -1,14 +1,26 @@
+"""Drive the Android app's WebView over Chrome DevTools and check what it serves and reports.
+
+After 3.2 the APK has no local server: Capacitor serves the bundled Next.js export at https://localhost and the page asks
+the app for its facts (`AffiliateReportAndroid.runtimeInfo()`). The CI builds are debuggable, so their WebView exposes
+DevTools; the published APK does not. Needs `adb` on PATH and the websocket-client package.
+"""
+
 from __future__ import annotations
 
 import argparse
 import json
-import os
+import secrets
+import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
-import httpx
+import websocket
 
-
+PACKAGE = "vn.io.huuhungn.affiliatereport"
+ORIGIN = "https://localhost"
+DEVTOOLS_PORT = 9222
+MARKER_KEY = "affiliate-report-ci-marker"
 ROUTES = (
     "/",
     "/analytics/",
@@ -20,92 +32,173 @@ ROUTES = (
     "/settings/preferences/",
     "/settings/cloud/",
     "/settings/update/",
-    "/login/",  # the cloud-mode sign-in page ships in the APK
+    "/login/",  # the cloud sign-in page ships in the APK
 )
 
 
-def _wait(client: httpx.Client, timeout: float = 90) -> dict:
-    deadline = time.monotonic() + timeout
-    error = "not started"
-    while time.monotonic() < deadline:
-        try:
-            response = client.get("/health", timeout=3)
-            response.raise_for_status()
-            return response.json()
-        except Exception as exc:  # noqa: BLE001 - preserve last runtime failure in CI
-            error = str(exc)
+def _adb(*args: str) -> str:
+    return subprocess.run(["adb", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class Page:
+    """One WebView page over the DevTools protocol."""
+
+    def __init__(self, timeout: float = 120) -> None:
+        deadline = time.monotonic() + timeout
+        error = "not started"
+        while time.monotonic() < deadline:
+            try:
+                pid = _adb("shell", "pidof", PACKAGE).split()[0]
+                _adb("forward", f"tcp:{DEVTOOLS_PORT}", f"localabstract:webview_devtools_remote_{pid}")
+                with urllib.request.urlopen(f"http://127.0.0.1:{DEVTOOLS_PORT}/json", timeout=5) as response:
+                    targets = json.load(response)
+                page = next(t for t in targets if t.get("type") == "page" and str(t.get("url", "")).startswith(ORIGIN))
+                self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=60, suppress_origin=True)
+                self.calls = 0
+                self.wait_for("document.readyState === 'complete'", timeout=60)
+                return
+            except Exception as exc:  # noqa: BLE001 - the app is still starting; keep the last reason for the log
+                error = f"{type(exc).__name__}: {exc}"
+                time.sleep(2)
+        raise RuntimeError(f"The app's WebView did not open {ORIGIN}: {error}")
+
+    def evaluate(self, expression: str):
+        self.calls += 1
+        call = self.calls
+        self.ws.send(json.dumps({
+            "id": call,
+            "method": "Runtime.evaluate",
+            "params": {"expression": expression, "awaitPromise": True, "returnByValue": True},
+        }))
+        while True:
+            message = json.loads(self.ws.recv())
+            if message.get("id") == call:
+                break
+        if "error" in message:
+            raise RuntimeError(f"DevTools error: {message['error']}")
+        result = message["result"]
+        if "exceptionDetails" in result:
+            raise RuntimeError(f"Page error: {result['exceptionDetails'].get('exception', {}).get('description') or result['exceptionDetails']}")
+        return result["result"].get("value")
+
+    def wait_for(self, expression: str, timeout: float = 60):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                last = self.evaluate(expression)
+                if last:
+                    return last
+            except RuntimeError as exc:  # a navigation destroys the context the call ran in
+                last = str(exc)
             time.sleep(1)
-    raise RuntimeError(f"Android loopback runtime did not become healthy: {error}")
+        raise RuntimeError(f"Timed out waiting for {expression!r} (last: {last!r})")
+
+    def open(self, path: str) -> None:
+        self.evaluate(f"location.assign({json.dumps(path)}), true")
+        self.wait_for(f"location.pathname === {json.dumps(path)} && document.readyState === 'complete'")
+
+    def runtime(self) -> dict:
+        return json.loads(self.evaluate("AffiliateReportAndroid.runtimeInfo()"))
 
 
-def _assert_routes(client: httpx.Client) -> None:
-    for route in ROUTES:
-        response = client.get(route)
-        if response.status_code != 200 or "<!DOCTYPE html" not in response.text[:200]:
-            raise RuntimeError(f"Static route {route} failed: HTTP {response.status_code}")
+def _assert_origin_and_routes(page: Page) -> None:
+    origin = page.evaluate("location.origin")
+    if origin != ORIGIN:
+        raise RuntimeError(f"The app runs at {origin!r}, not {ORIGIN}")
+    pages = page.evaluate(
+        "Promise.all(" + json.dumps(list(ROUTES)) + ".map(async (route) => {"
+        " const response = await fetch(route, { cache: 'no-store' });"
+        " return [route, response.status, await response.text()]; }))"
+    )
+    for route, status, body in pages:
+        if status != 200 or not body.lstrip().lower().startswith("<!doctype html"):
+            raise RuntimeError(f"Static route {route} failed: HTTP {status}")
+    # Each route is its own page of the export, not the root index.html of an SPA fallback.
+    if len({body for _, _, body in pages}) != len(ROUTES):
+        raise RuntimeError("Two routes served the same page: the per-route index.html is not used")
+    for missing in ("/no-such-page/", "/api/v1/meta", "/auth/me", "/health"):
+        status = page.evaluate(f"fetch({json.dumps(missing)}, {{ cache: 'no-store' }}).then((response) => response.status)")
+        if status != 404:
+            raise RuntimeError(f"{missing} answered HTTP {status}; the app has no server after 3.2, so it must be 404")
 
 
-def _snapshot(client: httpx.Client) -> dict:
-    """What the runtime reports about itself, compared after a restart or an upgrade.
+def _assert_update_page(page: Page, version: str, legacy: bool) -> None:
+    """The update page works without a sign-in and shows the Android variant of the old-data notice when it applies."""
+    page.open("/settings/update/")
+    page.wait_for("document.querySelector('.android-update-page') !== null", timeout=90)
+    shown = page.wait_for(
+        "(() => { const text = document.querySelector('.android-update-page').innerText;"
+        " return text.includes('Đang dùng') && text; })()"
+    )
+    if version not in shown:
+        raise RuntimeError(f"The update page does not show version {version}: {shown!r}")
+    if legacy:
+        page.wait_for("document.body.innerText.includes('Đừng gỡ ứng dụng')", timeout=30)
+    elif "Đừng gỡ ứng dụng" in page.evaluate("document.body.innerText"):
+        raise RuntimeError("The old-data notice shows on a device without old data")
 
-    The request carries the local token the app stored under files/ when it first started. A wiped or replaced
-    app data folder means a new token and a 401 here, so a pass also proves the folder survived.
-    """
-    response = client.get("/api/v1/meta")
-    response.raise_for_status()
-    meta = response.json()
-    if "accounts" in meta:
-        raise RuntimeError(f"Android runtime still serves business data: {sorted(meta)!r}")
+
+def _snapshot(page: Page) -> dict:
+    info = page.runtime()
     return {
-        "runtime_platform": meta.get("runtime_platform"),
-        "app_version": meta.get("app_version"),
-        "legacy_unmigrated": meta.get("capabilities", {}).get("legacy_unmigrated"),
+        "version": info.get("version"),
+        "legacy_unmigrated": info.get("legacyUnmigrated"),
+        "marker": page.evaluate(f"localStorage.getItem({json.dumps(MARKER_KEY)})"),
     }
 
-def _seed(client: httpx.Client, state: Path) -> dict:
-    health = _wait(client)
-    if health.get("app_version") != "3.2.0":
-        raise RuntimeError(f"Unexpected Android runtime version: {health!r}")
-    _assert_routes(client)
-    snapshot = _snapshot(client)
-    # A fresh install has no data from before the cloud, so it has nothing to move with v3.1.0.
-    if snapshot != {"runtime_platform": "android", "app_version": health["app_version"], "legacy_unmigrated": False}:
-        raise RuntimeError(f"Unexpected Android runtime meta: {snapshot!r}")
-    state.write_text(json.dumps(snapshot), encoding="utf-8")
-    return {"health": health, "snapshot": snapshot}
 
-def _verify_persistence(client: httpx.Client, state: Path, expected_version: str) -> dict:
-    health = _wait(client)
-    if health.get("app_version") != expected_version:
-        raise RuntimeError(f"Android runtime did not upgrade to {expected_version}: {health!r}")
-    _assert_routes(client)
-    seeded = {**json.loads(state.read_text(encoding="utf-8")), "app_version": expected_version}
-    snapshot = _snapshot(client)
-    if snapshot != seeded:
-        raise RuntimeError(f"Android restart or upgrade changed the runtime state: {seeded!r} -> {snapshot!r}")
-    return {"health": health, "snapshot": snapshot}
+def _check(page: Page, expected: dict) -> dict:
+    _assert_origin_and_routes(page)
+    snapshot = _snapshot(page)
+    if snapshot != expected:
+        raise RuntimeError(f"The app's state changed: expected {expected!r}, got {snapshot!r}")
+    _assert_update_page(page, expected["version"], bool(expected["legacy_unmigrated"]))
+    return snapshot
+
+
+def _install_update(page: Page, expect: str) -> dict:
+    """Presses the update button and waits for the app's answer: the installer opened, or the refusal."""
+    page.open("/settings/update/")
+    page.wait_for(
+        "[...document.querySelectorAll('.android-update-page button')].some((b) => b.innerText.includes('Tải và cài đặt'))",
+        timeout=90,
+    )
+    page.evaluate(
+        "[...document.querySelectorAll('.android-update-page button')].find((b) => b.innerText.includes('Tải và cài đặt')).click(), true"
+    )
+    outcome = page.wait_for(
+        "(() => { const done = document.querySelector('.android-update-result, .android-update-error');"
+        " return done && { ok: done.classList.contains('android-update-result'), text: done.innerText }; })()",
+        timeout=600,
+    )
+    if expect == "installer" and not outcome["ok"]:
+        raise RuntimeError(f"The verified update was not handed to the installer: {outcome['text']!r}")
+    if expect == "refused" and outcome["ok"]:
+        raise RuntimeError(f"An APK that does not match the signed feed reached the installer: {outcome['text']!r}")
+    return outcome
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist"), required=True)
-    parser.add_argument("--base-url", default="http://127.0.0.1:9876")
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.2.0")
-    parser.add_argument("--android-token", default=os.getenv("ANDROID_LOCAL_TOKEN", ""))
+    parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
     args = parser.parse_args()
-    if len(args.android_token) < 32:
-        raise RuntimeError("Private Android local token is required for runtime smoke")
-    with httpx.Client(
-        base_url=args.base_url,
-        headers={"X-Android-Local-Token": args.android_token},
-        follow_redirects=True,
-        timeout=30,
-    ) as client:
-        if args.phase == "seed":
-            result = _seed(client, args.state)
-        else:
-            result = _verify_persistence(client, args.state, args.expected_version)
-    print(json.dumps({"phase": args.phase, **result}, sort_keys=True))
+    page = Page()
+    legacy = args.legacy == "yes"
+    if args.phase == "seed":
+        marker = secrets.token_hex(16)
+        page.evaluate(f"localStorage.setItem({json.dumps(MARKER_KEY)}, {json.dumps(marker)}), true")
+        result = _check(page, {"version": args.expected_version, "legacy_unmigrated": legacy, "marker": marker})
+        args.state.write_text(json.dumps(result), encoding="utf-8")
+    elif args.phase == "persist":
+        seeded = json.loads(args.state.read_text(encoding="utf-8"))
+        result = _check(page, {**seeded, "version": args.expected_version, "legacy_unmigrated": legacy})
+    else:
+        result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
+    print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == "__main__":
