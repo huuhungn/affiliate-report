@@ -279,7 +279,8 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       </aside>
 
       <main id="main-content" tabIndex={-1} className={cn("cockpit-main", styles.main)}>
-        <div className="workspace-frame">
+        {/* The fade runs on mount: each route change remounts the shell behind its loading state. Moving the shell into a layout would stop it. */}
+        <div className={cn("workspace-frame", styles.pageEnter)}>
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
