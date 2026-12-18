@@ -149,66 +149,6 @@ def check_for_update(*, current_version: str = APP_VERSION, token: str | None = 
     return result
 
 
-def check_for_android_update(*, current_version: str = APP_VERSION, read_timeout: float = 3.0) -> dict[str, Any]:
-    manifest = _latest_release_with_fallback(read_timeout=read_timeout)
-    latest = _parse_version(str(manifest["version"]))
-    current = _parse_version(current_version)
-    android = manifest.get("android")
-    available = latest > current and isinstance(android, dict)
-    result: dict[str, Any] = {
-        "current_version": current_version,
-        "latest_version": ".".join(map(str, latest)),
-        "available": available,
-        "installable": available,
-        "release_url": str(manifest["release_url"]),
-        "published_at": manifest.get("published_at"),
-    }
-    if isinstance(android, dict):
-        result.update({
-            "name": android["name"],
-            "url": android["url"],
-            "size": android["size"],
-            "sha256": android["sha256"],
-            "min_sdk": android["min_sdk"],
-            "abis": list(android["abis"]),
-        })
-    return result
-
-
-def download_latest_android(
-    data_dir: Path,
-    *,
-    current_version: str = APP_VERSION,
-    progress_callback: Callable[[int, int], None] | None = None,
-) -> dict[str, Any]:
-    manifest = _latest_release_with_fallback()
-    latest = _parse_version(str(manifest["version"]))
-    if latest <= _parse_version(current_version):
-        raise UpdateError("Ứng dụng đang ở phiên bản mới nhất.")
-    android = manifest.get("android")
-    if not isinstance(android, dict):
-        raise UpdateError("Update manifest chưa có gói cài Android.")
-    target_dir = Path(data_dir).resolve() / "updates" / f"v{manifest['version']}"
-    target_dir.mkdir(parents=True, exist_ok=True)
-    destination = target_dir / str(android["name"])
-    actual_hash = _download_file(
-        str(android["url"]),
-        destination,
-        int(android["size"]),
-        MAX_ANDROID_APK_BYTES,
-        progress_callback,
-    )
-    if actual_hash != str(android["sha256"]).upper():
-        destination.unlink(missing_ok=True)
-        raise UpdateError("SHA-256 của APK không khớp; đã hủy cập nhật.")
-    return {
-        "version": str(manifest["version"]),
-        "apk_path": str(destination),
-        "sha256": actual_hash,
-        "release_url": str(manifest["release_url"]),
-    }
-
-
 def download_latest_update(
     data_dir: Path,
     *,

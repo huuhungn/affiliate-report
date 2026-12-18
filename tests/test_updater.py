@@ -237,50 +237,6 @@ def test_sign_update_feed_adds_signed_android_release_metadata(tmp_path, monkeyp
     assert verified["android"] == raw["android"]
 
 
-def test_android_update_uses_signed_metadata_and_verifies_download(tmp_path, monkeypatch):
-    apk = b"signed-apk"
-    version = "2.1.0"
-    name = f"AffiliateReport-v{version}-arm64.apk"
-    manifest, signature, installer = stable_feed(
-        version=version,
-        android={
-            "name": name,
-            "url": f"https://github.com/anhtahaylove/affiliate-report/releases/download/v{version}/{name}",
-            "size": len(apk),
-            "sha256": hashlib.sha256(apk).hexdigest().upper(),
-            "version": version,
-            "min_sdk": 24,
-            "abis": ["arm64-v8a"],
-        },
-    )
-
-    class AndroidResponse(Response):
-        pass
-
-    def fake_urlopen(request, timeout=0):
-        del timeout
-        url = request.full_url
-        if url.endswith("stable.json"):
-            return Response(manifest)
-        if url.endswith("stable.json.sig"):
-            return Response(signature)
-        if url.endswith(".apk"):
-            return AndroidResponse(apk)
-        return Response(installer)
-
-    monkeypatch.setattr(updater, "TRUSTED_UPDATE_KEYS", {TEST_KEY_ID: TEST_PUBLIC_B64})
-    monkeypatch.setattr(updater, "urlopen", fake_urlopen)
-    monkeypatch.delenv("TIKTOK_REPORT_UPDATE_FEED_URL", raising=False)
-
-    checked = updater.check_for_android_update(current_version="2.0.29")
-    downloaded = updater.download_latest_android(tmp_path, current_version="2.0.29")
-
-    assert checked["available"] is True
-    assert checked["name"] == name
-    assert Path(downloaded["apk_path"]).read_bytes() == apk
-    assert downloaded["sha256"] == hashlib.sha256(apk).hexdigest().upper()
-
-
 def test_check_and_download_update_with_verified_signed_public_feed(tmp_path, monkeypatch):
     manifest, signature, installer = stable_feed()
     seen_headers = install_feed(monkeypatch, manifest, signature, installer)
@@ -1550,8 +1506,7 @@ def test_update_feed_canonical_url_is_the_current_repo_with_old_owners_as_fallba
     assert updater.DEFAULT_UPDATE_FEED_URL not in updater.FALLBACK_UPDATE_FEED_URLS
 
 
-@pytest.mark.parametrize("download", ["windows", "android"])
-def test_downloads_also_fall_back_when_the_canonical_feed_fails(monkeypatch, tmp_path, download):
+def test_downloads_also_fall_back_when_the_canonical_feed_fails(monkeypatch, tmp_path):
     monkeypatch.delenv("TIKTOK_REPORT_UPDATE_FEED_URL", raising=False)
     called: list[str] = []
 
@@ -1562,11 +1517,10 @@ def test_downloads_also_fall_back_when_the_canonical_feed_fails(monkeypatch, tmp
         return {"version": "1.0.0"}
 
     monkeypatch.setattr(updater, "_latest_release", fake_latest_release)
-    run = updater.download_latest_update if download == "windows" else updater.download_latest_android
 
     # The fallback manifest is not newer, so reaching this message proves the fallback was read.
     with pytest.raises(updater.UpdateError, match="phiên bản mới nhất"):
-        run(tmp_path, current_version="1.0.0")
+        updater.download_latest_update(tmp_path, current_version="1.0.0")
     assert called == [updater.DEFAULT_UPDATE_FEED_URL, updater.FALLBACK_UPDATE_FEED_URLS[0]]
 
 
