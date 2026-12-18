@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.3.0-x86_64-release.apk"
-target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.3.1-x86_64-release.apk"
+current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.3.1-x86_64-release.apk"
+target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.3.2-x86_64-release.apk"
 feed="$GITHUB_WORKSPACE/candidate/update-feed"
 state="$RUNNER_TEMP/android-signed-upgrade-state.json"
 
@@ -16,7 +16,7 @@ start_app
 adb shell am force-stop "$PACKAGE"
 legacy_sha="$(plant_legacy_db)"
 start_app
-python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.3.0 --legacy yes
+python scripts/ci/android_runtime_smoke.py --phase seed --state "$state" --expected-version 3.3.1 --legacy yes
 
 # N+1 through the app's own path: the page verifies the signed feed, the app downloads the APK and checks its size and
 # SHA-256 before the package installer opens. The system installer's buttons are not automated, and a release build
@@ -31,6 +31,6 @@ test "$feed_sha" = "$(sha256sum "$target" | cut -d' ' -f1)"
 adb install -r "$target"
 
 restart_app
-python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.3.1 --legacy yes
+python scripts/ci/android_runtime_smoke.py --phase persist --state "$state" --expected-version 3.3.2 --legacy yes
 test "$(legacy_db_sha)" = "$legacy_sha"
-adb shell dumpsys package "$PACKAGE" | grep -q 'versionCode=3003001'
+adb shell dumpsys package "$PACKAGE" | grep -q 'versionCode=3003002'
