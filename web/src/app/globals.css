@@ -7,7 +7,7 @@
   --ink-soft: #5d6966;
   --line: #d4ddda;
   --line-strong: #93a4a0;
-  /* Borders of inputs and buttons: 3:1 against the surface and the page (WCAG 1.4.11); --line stays for dividers. */
+  /* Borders of inputs and selects: 3:1 against the surface and the page (WCAG 1.4.11); --line stays for dividers. */
   --control-line: #738481;
   --teal: #007985;
   --teal-soft: #ddf4f5;
@@ -215,11 +215,16 @@ body {
 
 button, input, select {
   min-height: 44px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+}
+
+/* A text button is named by its label; an input is found by its border, which needs 3:1 (WCAG 1.4.11). */
+input, select, textarea {
+  border-color: var(--control-border);
 }
 
 button {
@@ -262,6 +267,9 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   padding: 28px;
 }
 
+.auth-card form { display: grid; gap: var(--space-3); margin-top: var(--space-5); }
+.auth-card form h2 { margin: 0; }
+.auth-card form > p { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin: var(--space-1) 0 0; }
 .auth-card h1, .cockpit-header h1 {
   margin: 0;
   letter-spacing: -0.035em;
