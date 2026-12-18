@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail  # -E: the ERR trap also fires inside functions such as smoke
+set -Eeuo pipefail
 
 current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.0-x86_64-release.apk"
 target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.1-x86_64-release.apk"
@@ -8,7 +8,7 @@ state="$RUNNER_TEMP/android-signed-upgrade-state.json"
 downloaded="$RUNNER_TEMP/android-downloaded-update.apk"
 
 source scripts/ci/android_smoke_lib.sh
-trap dump_diagnostics ERR
+trap dump_diagnostics ERR  # set -E makes it fire inside functions such as smoke too
 trap stop_feed EXIT
 
 adb install "$current"

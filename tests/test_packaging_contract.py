@@ -636,7 +636,8 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
         Path("scripts/ci/android_signed_upgrade_smoke.sh"),
     ):
         text = script.read_text(encoding="utf-8")
-        assert text.startswith("#!/usr/bin/env bash\nset -euo pipefail\n")
+        # -E: without it the ERR trap does not fire inside functions and failures leave no diagnostics.
+        assert text.startswith("#!/usr/bin/env bash\nset -Eeuo pipefail\n")
         assert "trap dump_diagnostics ERR" in text
         assert "source scripts/ci/android_smoke_lib.sh" in text
         # A v2.x database planted before the app runs must come out byte for byte the same.
@@ -652,7 +653,7 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert emulator_smoke.count("smoke --phase persist") >= 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
-    assert 'choices=("seed", "persist", "install-update", "refuse-update")' in runtime_smoke
+    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render")' in runtime_smoke
     assert "snapshot != expected" in runtime_smoke
     # The same signed feed serving other APK bytes must be refused by the app before the installer.
     assert 'printf \'x\' >> "$tampered"' in emulator_smoke and "--phase refuse-update" in emulator_smoke
