@@ -13,7 +13,7 @@ test("no rows, one order day or only unknown days is an empty state with the cou
   assert.equal(MIN_ACTIVE_DAYS, 2);
 });
 
-test("week and month trends have no day to count and stay empty", () => {
+test("month trends have no day to count and stay empty", () => {
   assert.equal(streakModel([row("2026-03", 5), row("2026-04", 6)]).status, "empty");
 });
 
@@ -89,8 +89,14 @@ test("month totals add the days of each calendar month across a month boundary",
     row("2026-01-30", 1, 100), row("2026-01-31", 1, 100),
     row("2026-02-01", 1, 150), row("2026-02-02", 1, 60), row("2026-02-03", 1, 1),
   ]);
-  // January 200 vs February 211.
-  assert.deepEqual(model.bestCommissionMonth, { value: 211, period: "2026-02", isNew: true });
+  // January 200 vs February 211, but the range starts on January 30: beating a cut month is not a record.
+  assert.deepEqual(model.bestCommissionMonth, { value: 211, period: "2026-02", isNew: false });
+
+  const fullJanuary = streakModel([
+    ...Array.from({ length: 31 }, (_, i) => row(`2026-01-${String(i + 1).padStart(2, "0")}`, 1, i === 0 ? 100 : 0)),
+    row("2026-02-01", 1, 150), row("2026-02-02", 1, 60), row("2026-02-03", 1, 1),
+  ]);
+  assert.deepEqual(fullJanuary.bestCommissionMonth, { value: 211, period: "2026-02", isNew: true });
 
   const earlier = streakModel([
     row("2026-01-30", 1, 300), row("2026-01-31", 1, 300),
@@ -114,4 +120,13 @@ test("the latest day is new only when a day record is held by it, and it is not 
 
   const lowLatest = streakModel([row("2026-03-01", 4), row("2026-03-02", 1)]);
   assert.equal(lowLatest.bestOrdersDay.isNew, false);
+});
+
+test("a missing or partial comparison day suppresses the monthly record badge", () => {
+  const january = Array.from({ length: 31 }, (_, i) => ({ ...row(`2026-01-${String(i + 1).padStart(2, "0")}`, 1, 1), coverage: "covered" }));
+  const february = row("2026-02-01", 1, 100);
+  assert.equal(streakModel([...january, february]).bestCommissionMonth.isNew, true);
+  assert.equal(streakModel([...january.slice(1), february]).bestCommissionMonth.isNew, false);
+  january[10].coverage = "partial";
+  assert.equal(streakModel([...january, february]).bestCommissionMonth.isNew, false);
 });

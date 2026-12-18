@@ -6,7 +6,7 @@
 // Ties: a record shared by several days or months is attributed to the earliest one, so a record is "new"
 // only when the latest day (or month) is strictly better than everything before it.
 
-export type StreakRow = { period: string; orders: number | null; actual_commission: number | null };
+export type StreakRow = { period: string; orders: number | null; actual_commission: number | null; coverage?: string };
 
 /** `period` is a day ("2026-03-09") for the day records and a month ("2026-03") for the month record. */
 export type StreakRecord = { value: number; period: string; isNew: boolean };
@@ -42,7 +42,7 @@ function best<T>(items: readonly T[], value: (item: T) => number): T | null {
 }
 
 export function streakModel(rows: readonly StreakRow[]): StreakModel {
-  // A week or month trend (period without a day) has no calendar run to count.
+  // Callers pass a day trend. A month period is skipped; a week period looks like a day, so never pass weeks.
   const known = rows
     .filter((row) => DAY_RE.test(row.period) && row.orders != null)
     .sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
@@ -64,13 +64,21 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
   const dayRecord = (value: (row: StreakRow) => number): StreakRecord | null => {
     const top = best(known, value);
     // Ties go to the earliest day, so the latest day is the top only when it beats every earlier one.
-    return top && { value: value(top), period: top.period, isNew: top.period === latest.period && known.length > 1 };
+    return top && { value: value(top), period: top.period, isNew: top.period === latest.period };
   };
 
   const months = new Map<string, number>();
   for (const row of known) if (row.actual_commission != null) months.set(row.period.slice(0, 7), (months.get(row.period.slice(0, 7)) ?? 0) + row.actual_commission);
   const monthTotals = [...months].map(([period, value]) => ({ period, value }));
   const topMonth = best(monthTotals, (month) => month.value);
+  const latestMonth = latest.period.slice(0, 7);
+  // A cut or incompletely imported comparison month cannot establish a monthly record.
+  const earlierMonths = monthTotals.filter((month) => month.period !== latestMonth);
+  const fullEarlierMonths = earlierMonths.length > 0 && earlierMonths.every(({ period }) => {
+    const days = known.filter((row) => row.period.startsWith(`${period}-`));
+    const expected = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).getUTCDate();
+    return new Set(days.map((row) => row.period)).size === expected && days.every((row) => row.actual_commission != null && (!row.coverage || row.coverage === "covered"));
+  });
 
   return {
     status: "ready",
@@ -78,7 +86,7 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
     currentStreak: lastRun.end === latest.period ? lastRun : null,
     longestStreak,
     bestCommissionDay: dayRecord((row) => row.actual_commission ?? 0),
-    bestCommissionMonth: topMonth && { ...topMonth, isNew: topMonth.period === latest.period.slice(0, 7) && monthTotals.length > 1 },
+    bestCommissionMonth: topMonth && { ...topMonth, isNew: topMonth.period === latestMonth && fullEarlierMonths },
     bestOrdersDay: dayRecord((row) => row.orders ?? 0),
   };
 }

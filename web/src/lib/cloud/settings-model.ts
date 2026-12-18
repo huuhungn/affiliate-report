@@ -115,6 +115,15 @@ export function validateLayout(value: unknown): UiPreferences["dashboard_layout"
   return { schema: 1, order: [...order], hidden: [...hidden] } as UiPreferences["dashboard_layout"];
 }
 
+/** Keep the eight-widget wire layout readable by older clients; store the new widget separately. */
+export function storedLayout(value: unknown) {
+  const layout = validateLayout(value);
+  return {
+    dashboard_layout: { schema: 1, order: layout.order.filter((id) => id !== "streaks"), hidden: layout.hidden.filter((id) => id !== "streaks") },
+    streak_widget: { index: layout.order.indexOf("streaks"), hidden: layout.hidden.includes("streaks") },
+  };
+}
+
 /** GET /api/v1/ui/preferences: a stored value that fails validation falls back to the default, as the API does. */
 export function preferences(settings: SettingsDoc): UiPreferences {
   const prefs = settings.prefs ?? {};
@@ -124,6 +133,13 @@ export function preferences(settings: SettingsDoc): UiPreferences {
     layout = validateLayout(prefs.dashboard_layout ?? DEFAULT_LAYOUT);
   } catch {
     layout = validateLayout(DEFAULT_LAYOUT);
+  }
+  const streak = prefs.streak_widget as { index?: unknown; hidden?: unknown } | undefined;
+  if (streak && Number.isInteger(streak.index) && Number(streak.index) >= 0 && Number(streak.index) < DASHBOARD_WIDGETS.length && typeof streak.hidden === "boolean") {
+    layout.order = layout.order.filter((id) => id !== "streaks");
+    layout.order.splice(Number(streak.index), 0, "streaks");
+    layout.hidden = layout.hidden.filter((id) => id !== "streaks");
+    if (streak.hidden) layout.hidden.push("streaks");
   }
   return {
     theme,

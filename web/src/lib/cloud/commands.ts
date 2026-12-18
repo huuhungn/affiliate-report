@@ -32,7 +32,7 @@ import {
   routeViews,
   sanitizeViewFilters,
   targetRows,
-  validateLayout,
+  storedLayout,
   viewItem,
   type SettingsDoc,
   type StoredView,
@@ -203,7 +203,10 @@ export async function savePreferences(store: CloudStore, changes: Partial<Pick<U
     merged.theme = changes.theme;
   }
   if (changes.sidebar_collapsed !== undefined) merged.sidebar_collapsed = Boolean(changes.sidebar_collapsed);
-  if (changes.dashboard_layout !== undefined) merged.dashboard_layout = validateLayout(changes.dashboard_layout);
+  if (changes.dashboard_layout !== undefined) {
+    Object.assign(merged, storedLayout(changes.dashboard_layout));
+    writes.push([prefPath("streak_widget"), merged.streak_widget]);
+  }
   for (const name of ["theme", "sidebar_collapsed", "dashboard_layout"]) if (name in changes) writes.push([prefPath(name), merged[name]]);
   if (writes.length) {
     merged.updated_at = new Date().toISOString().slice(0, 19) + "Z";
