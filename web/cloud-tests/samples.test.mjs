@@ -52,3 +52,30 @@ test("a write that never reached the server is sent again after a restart, and a
   const snap = await getDocFromServer(second.store.refs.sample(uuid));
   assert.equal(snap.data().note, "kept across restart");
 });
+
+test("samples posted long ago still reach a new device, from the server once and then from the cache", async () => {
+  const writer = await open("samples-history-writer");
+  const [old, recent] = await createSamples(writer.store, writer.ids, { account: "SMP", product_names: ["Old video", "New video"], deadline_at: DEADLINE }, NOW);
+  await updateSample(writer.store, writer.ids, old.id, { status: "posted", posted_at: new Date(NOW - 40 * 86_400_000).toISOString() }, NOW + 1000);
+  await updateSample(writer.store, writer.ids, recent.id, { status: "posted", posted_at: new Date(NOW - 86_400_000).toISOString() }, NOW + 1000);
+  const oldId = writer.ids.uuidOf(old.id);
+
+  const storage = mod.store.memoryStorage();
+  const reader = await open("samples-history-reader", storage);
+  const names = async (c) => (await c.store.samples()).filter((s) => s.status === "posted").map((s) => s.productName).sort();
+  assert.deepEqual(await names(reader), ["New video", "Old video"]);
+  assert.ok(storage.getItem(`ar.cloud.sampleHistory.${reader.uid}`), "the daily history read is remembered");
+
+  // Reopened the same day (a second store over the same cache; Node's test cache lives in memory): the history comes
+  // from the cache, not from another server read.
+  const key = `ar.cloud.sampleHistory.${reader.uid}`;
+  storage.setItem(key, String(Date.now() - 60_000)); // read a minute ago
+  const stamp = storage.getItem(key);
+  const again = new mod.store.CloudStore(reader.cloud.db, reader.uid, storage);
+  try {
+    assert.ok((await again.samples()).some((s) => s.id === oldId));
+    assert.equal(storage.getItem(key), stamp, "no second history read the same day");
+  } finally {
+    again.dispose();
+  }
+});

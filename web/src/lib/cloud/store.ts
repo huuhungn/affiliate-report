@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromCache,
   getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   query,
   Timestamp,
@@ -77,7 +78,7 @@ const journalKey = (uid: string) => `ar.cloud.settingsJournal.${uid}`;
 
 /** Everything this device keeps in localStorage for a user; sign-out calls it even when no store was started. */
 export function clearLocalFor(storage: KeyValue, uid: string) {
-  [seenKey(uid), outboxKey(uid), journalKey(uid)].forEach((key) => storage.removeItem(key));
+  [seenKey(uid), outboxKey(uid), journalKey(uid), `ar.cloud.sampleHistory.${uid}`].forEach((key) => storage.removeItem(key));
 }
 
 export function memoryStorage(): KeyValue {
@@ -223,15 +224,24 @@ export class CloudStore {
     );
   }
 
-  /** Open samples plus the recently posted ones: two queries, merged (the status+postedAt index serves the second). */
+  /**
+   * Open samples and the recently posted ones are listened to on the server (two queries, the status+postedAt index
+   * serves the second). Older posted samples (the history) are listened to in the local cache only, which also shows
+   * this device's own edits at once, and refreshed from the server at most once a day: their read cost does not grow
+   * with every reopen.
+   */
   private watchSamples() {
     const cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000);
-    const parts = new Map<string, Map<string, SampleRecord>>();
+    // The history first: when a document sits in two parts for a moment, the server-listened one wins the merge.
+    const parts = new Map<string, Map<string, SampleRecord>>([["history", new Map()], ["todo", new Map()], ["posted", new Map()]]);
+    const history = query(this.refs.samples, where("status", "==", "posted"), where("postedAt", "<", cutoff));
     const queries = {
       todo: query(this.refs.samples, where("status", "==", "todo")),
       posted: query(this.refs.samples, where("status", "==", "posted"), where("postedAt", ">=", cutoff)),
+      history,
     };
     for (const [name, listened] of Object.entries(queries)) {
+      const cacheOnly = name === "history";
       let settled = false;
       this.readyPieces.push(
         new Promise<void>((resolve) => {
@@ -239,13 +249,13 @@ export class CloudStore {
           this.unsubscribers.push(
             onSnapshot(
               listened,
-              { includeMetadataChanges: true },
+              { includeMetadataChanges: true, source: cacheOnly ? "cache" : "default" },
               (snap) => {
-                countQuery("samples", snap);
+                if (!cacheOnly) countQuery("samples", snap);
                 parts.set(name, new Map(snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }])));
                 this.sampleRecords = new Map([...parts.values()].flatMap((part) => [...part]));
                 this.sampleListeners.forEach((listener) => listener([...this.sampleRecords.values()]));
-                if (!snap.metadata.fromCache && !settled) {
+                if ((cacheOnly || !snap.metadata.fromCache) && !settled) {
                   settled = true;
                   clearTimeout(timer);
                   resolve();
@@ -260,6 +270,23 @@ export class CloudStore {
         }),
       );
     }
+    this.readyPieces.push(this.refreshHistory(history));
+  }
+
+  private historyKey = () => `ar.cloud.sampleHistory.${this.uid}`;
+
+  /** Reads the posted history from the server into the cache once a day (the cache listener above shows it). */
+  private async refreshHistory(history: ReturnType<typeof query>, now = Date.now()): Promise<void> {
+    const last = Number(this.storage.getItem(this.historyKey()));
+    // shortcut: an edit another device makes to a sample posted over 14 days ago shows here within a day, not at once.
+    if (Number.isFinite(last) && last <= now && now - last < 86_400_000) return;
+    const read = getDocsFromServer(history)
+      .then((snap) => {
+        countRead("samples", Math.max(1, snap.size));
+        this.storage.setItem(this.historyKey(), String(now));
+      })
+      .catch((error) => this.fail(error)); // offline: the cache answers, and the next start tries again
+    await Promise.race([read, new Promise((resolve) => setTimeout(resolve, FRESH_WAIT_MS))]);
   }
 
   /** Every open sample, after the first answer; later changes come through `onSamples`. */
