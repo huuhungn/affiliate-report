@@ -32,6 +32,7 @@ import { accountItems, preferences } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
+import { maintainAfterImport } from "./compact.ts";
 
 export { CloudError };
 
@@ -81,7 +82,7 @@ export function session(): Promise<Session> {
     const device = deviceIdentity();
     void store.settings().then(() => recordDevice(store, device,
       typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent) ? "android" : "web",
-    )).catch(() => undefined); // optional presence must not prevent offline reports
+    )).catch(() => console.warn("Cloud device heartbeat was not acknowledged; offline reports remain available."));
     return { cloud, store, ids, device };
   })();
   current.catch(() => {
@@ -309,6 +310,7 @@ export async function uploadExport(account: string, file: File): Promise<UploadR
   const s = await session();
   const outcome = await importFile(s.store, { account, filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), device: s.device });
   const rank = (await s.store.loaded()).rankOf.get(outcome.batchId);
+  void maintainAfterImport(s.store, account, s.device);
   return {
     batch_id: rank ?? null,
     duplicate: outcome.duplicate,

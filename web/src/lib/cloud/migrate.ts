@@ -5,7 +5,7 @@
 // nothing.
 import { Timestamp, getDocFromServer, getDocsFromServer, serverTimestamp } from "firebase/firestore";
 import { decodeChunk, encodeChunks, type ChunkRow } from "../engine/chunk.ts";
-import { assertNoCollisions, fold, type OrderRow } from "../engine/fold.ts";
+import { assertNoCollisions, expandBatches, fold, type OrderRow } from "../engine/fold.ts";
 import { ValueError } from "../engine/parser.ts";
 import { buildReportModel } from "../engine/report-model.ts";
 import { overviewRows } from "../engine/reports.ts";
@@ -271,6 +271,8 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
   const live = liveEntries(shards);
   const rows = await serverRows(store, live);
   const byId = new Map(live.map((item) => [item.id, item]));
+  const assembled = assemble(live, (item) => rows.get(item.id) ?? null);
+  const expanded = new Map(expandBatches(assembled.input).map((batch) => [batch.id, batch.rows]));
 
   // Settings: read back from the server, planning again must find nothing left to write.
   const freshSettings = ((await getDocFromServer(store.refs.settings)).data() ?? {}) as SettingsDoc;
@@ -280,7 +282,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
   // A batch the legacy app undid must not be committed in the cloud: it would count in the reports there and not in the old ones.
   for (const tombstone of payload.tombstones) {
     const item = tombstone.kind === "import_batch" ? byId.get(tombstone.id) : undefined;
-    if (item?.entry.state === "committed") report.engine.tombstoned.push(item.entry.filename);
+    if (item?.entry.state === "committed" || item?.entry.state === "compacted") report.engine.tombstoned.push(item.entry.filename);
   }
 
   // 2a: every exported batch, row by row, against what the cloud decodes.
@@ -295,11 +297,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
       else report.engine.batchDifferences.push({ ...where, detail: "không thấy trên đám mây" });
       continue;
     }
-    if (item.entry.state === "compacted") {
-      report.engine.skipped.push(`${batch.filename}: đã nén`);
-      continue;
-    }
-    const cloud = rows.get(batch.id);
+    const cloud = expanded.get(batch.id);
     if (!cloud) report.engine.batchDifferences.push({ ...where, detail: "thiếu dữ liệu trên đám mây" });
     else {
       const detail = firstRowDifference(batch.rows, cloud as OrderRow[]);
@@ -311,11 +309,11 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
   for (const account of accounts) {
     const own = live.filter((item) => item.account === account);
     if (!own.length) continue;
-    if (own.some((item) => item.entry.state !== "committed" || isSnapshotId(item.id) || !rows.get(item.id))) {
-      report.engine.skipped.push(`${account}: có phần đã nén hoặc thiếu dữ liệu, không đối chiếu được toàn bộ`);
+    const { input, metas, missing } = assemble(own, (item) => rows.get(item.id) ?? null);
+    if (missing.length) {
+      report.engine.skipped.push(`${account}: thiếu dữ liệu, không đối chiếu được toàn bộ`);
       continue;
     }
-    const { input, metas } = assemble(own, (item) => rows.get(item.id) ?? null);
     const folded = fold(input);
     const model = buildReportModel(input, metas, { accounts: { [account]: { displayName: account, displayOrder: 0, active: true } }, targets: {} }, folded);
     const months = monthTotals(model.lines as unknown as OrderRow[]);
@@ -324,10 +322,10 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
       report.engine.skipped.push(`${account}: không có bộ tính cũ để đối chiếu`);
       continue;
     }
-    const lines = own.map((item) => ({ t: "batch", id: item.id, account, filename: item.entry.filename, order: orderOf(item.entry), rows: rows.get(item.id) }));
+    const lines = own.filter((item) => !isSnapshotId(item.id)).map((item) => ({ t: "batch", id: item.id, account, filename: item.entry.filename, order: orderOf(item.entry), rows: expanded.get(item.id) }));
     const oracle = await opts.oracle(account, lines);
     const differences: string[] = [];
-    if (oracle.batches !== own.length) differences.push(`số lần nhập: ${own.length} khác ${oracle.batches}`);
+    if (oracle.batches !== lines.length) differences.push(`số lần nhập: ${lines.length} khác ${oracle.batches}`);
     if (oracle.currentRows !== model.lines.length) differences.push(`số dòng hiện tại: ${model.lines.length} khác ${oracle.currentRows}`);
     for (const month of new Set([...Object.keys(months), ...Object.keys(oracle.months)])) {
       if (!sameJson(months[month], oracle.months[month])) differences.push(`tháng ${month}: ${JSON.stringify(months[month])} khác ${JSON.stringify(oracle.months[month])}`);
@@ -471,25 +469,27 @@ export async function runMigration(store: CloudStore, payload: Payload, opts: Mi
 /**
  * The cloud data of this user as the same NDJSON payload the legacy export writes. Batches and settings come from what this
  * device holds; samples are read from the server, never from the cache, and the backup fails loudly when it cannot reach it.
- * It also refuses when the manifest lists a committed batch whose data did not load, or a history that was compacted: a
- * backup that silently lacks part of the data would look like a good one.
+ * Compacted histories expand back to their original batches; incomplete histories fail rather than produce a partial backup.
  */
 export async function cloudBackup(store: CloudStore, opts: { appVersion: string; device: Device; now?: () => number }): Promise<string> {
   store.invalidate();
   const loaded = await store.loaded();
-  if (loaded.live.some((item) => item.entry.state !== "committed" || isSnapshotId(item.id))) throw new CloudError("Dữ liệu đã được nén nên chưa sao lưu được thành tệp.", 409);
-  const complete = new Set(loaded.live.map((item) => item.id));
-  const missing = [...liveEntries(await serverShards(store))].filter((item) => item.entry.state === "committed" && !complete.has(item.id));
+  const complete = new Map(loaded.live.map((item) => [item.id, item]));
+  const fresh = liveEntries(await serverShards(store));
+  const missing = fresh.filter((item) => !complete.has(item.id));
   if (missing.length) throw new CloudError(`${missing.length} lần nhập đã lưu nhưng thiếu dữ liệu trên đám mây, nên chưa sao lưu được. Hãy nhập lại các tệp đó rồi thử lại.`, 409);
+  if (fresh.length !== complete.size || fresh.some((item) => !sameJson(item, complete.get(item.id)))) {
+    throw new CloudError("Lịch sử nhập đã thay đổi trong khi sao lưu. Hãy thử sao lưu lại.", 409);
+  }
   const settings = await store.settings();
-  const rowsOf = new Map(loaded.input.batches.map((b) => [b.id, b.rows ?? []]));
+  const rowsOf = new Map(expandBatches(loaded.input).map((batch) => [batch.id, batch.rows]));
   const samples = (await getDocsFromServer(store.refs.samples).catch(() => {
     throw new CloudError("Không đọc được hàng mẫu từ máy chủ, nên chưa sao lưu được. Hãy kiểm tra kết nối rồi thử lại.", 503);
   })).docs.map((d) => ({ id: d.id, ...(d.data() as SampleDoc) }));
   const accounts = Object.entries(settings.accounts ?? {}).map(([code, a]) => ({ t: "account", code, displayName: a.displayName, active: a.active, displayOrder: a.displayOrder, createdAt: a.createdAt ?? null }));
   const targets = Object.entries(settings.targets ?? {}).flatMap(([account, months]) => Object.entries(months).map(([month, t]) => ({ t: "target", account, month, value: t.value, at: t.at ?? null })));
   const views = Object.entries(settings.views ?? {}).map(([id, v]) => ({ t: "view", id, ...v }));
-  const batches = loaded.live.map((item) => ({
+  const batches = loaded.live.filter((item) => !isSnapshotId(item.id)).map((item) => ({
     t: "batch", id: item.id, account: item.account, fileSha: item.entry.fileSha, filename: item.entry.filename, importedAt: item.entry.importedAt?.toMillis() ?? 0,
     order: orderOf(item.entry), state: "committed", uploadedBy: item.entry.uploadedBy, stats: item.entry.stats, rows: rowsOf.get(item.id) ?? [],
   }));

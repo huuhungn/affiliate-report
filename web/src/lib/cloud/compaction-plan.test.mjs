@@ -37,6 +37,42 @@ test("successive compaction preserves original batch ids and refuses partial pri
   assert.equal(planCompaction(again, partial, "A", now), null);
 });
 
+test("histories spanning eleven shard years compact in bounded independent segments", () => {
+  const batches = Array.from({ length: 33 }, (_, n) => ({ id: `b${String(n).padStart(2, "0")}`, order: n, rows: [row] }));
+  const live = batches.map((batch, n) => ({ id: batch.id, account: "A", shardId: `A_${2000 + Math.floor(n / 3)}`, entry: { state: "committed", order: batch.order, rowCount: 1 } }));
+  const first = planCompaction({ batches }, live, "A", now);
+  assert.ok(first);
+  assert.ok(new Set(first.sources.map((item) => item.shardId)).size <= 10);
+  const covered = new Set(first.sources.map((item) => item.id));
+  const second = planCompaction({ batches: batches.map((batch) => covered.has(batch.id) ? { id: batch.id, order: batch.order } : batch), snapshot: first.rows }, [
+    ...live.map((item) => covered.has(item.id) ? { ...item, entry: { ...item.entry, state: "compacted" } } : item),
+    { id: first.id, account: "A", shardId: first.shardId, entry: { state: "committed", order: 29, rowCount: 1 } },
+  ], "A", now);
+  assert.ok(second);
+  assert.ok(new Set(second.sources.map((item) => item.shardId)).size <= 10);
+  assert.deepEqual(second.rows[0].seen, ["b30", "b31", "b32"]);
+});
+
+test("historical imports before an existing snapshot boundary receive a new snapshot id", () => {
+  const { input, live } = fixture();
+  const first = planCompaction(input, live, "A", now);
+  const extra = [1.1, 1.2, 1.3].map((order, i) => ({ id: `late${i}`, order, rows: [row] }));
+  const next = planCompaction({ batches: [...input.batches.map(({ id, order }) => ({ id, order })), ...extra], snapshot: first.rows }, [
+    ...live.map((item) => ({ ...item, entry: { ...item.entry, state: "compacted" } })),
+    { id: first.id, account: "A", shardId: "A_2026", entry: { state: "committed", order: 3, rowCount: 1 } },
+    ...extra.map((batch) => ({ id: batch.id, account: "A", shardId: "A_2026", entry: { state: "committed", order: batch.order, rowCount: 1 } })),
+  ], "A", now);
+  assert.ok(next);
+  assert.notEqual(next.id, first.id);
+  assert.equal(next.rows[0].seen.length, 6);
+});
+
+test("batches with repeated rows retain their original chunks for exact backup and migration checks", () => {
+  const { input, live } = fixture();
+  const repeated = { batches: input.batches.map((batch) => ({ ...batch, rows: [row, row] })) };
+  assert.equal(planCompaction(repeated, live.map((item) => ({ ...item, entry: { ...item.entry, rowCount: 2 } })), "A", now), null);
+});
+
 test("young, incomplete and non-overlapping inputs do not trigger compaction", () => {
   const { input, live } = fixture();
   assert.equal(planCompaction(input, live, "A", 1), null);
