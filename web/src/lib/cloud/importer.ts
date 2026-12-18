@@ -2,7 +2,7 @@
 // and commit are separate steps so no transaction spans thousands of documents, and every step can be retried.
 import { Timestamp, serverTimestamp } from "firebase/firestore";
 import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
-import { ValueError, FILENAME_REJECT_MESSAGE, fileSha256, isValidExportFilename, readXlsx } from "../engine/parser.ts";
+import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAliases, fileSha256, isValidExportFilename, readXlsx } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
@@ -26,6 +26,8 @@ export interface ImportInput {
   filename: string;
   bytes: Uint8Array;
   device: Device;
+  /** Header -> TikTok field pairs for columns TikTok renamed; a file that already matches reads the same without them. */
+  columnAliases?: ColumnAliases;
   /** Tests pin these; the app takes a random attempt id and the machine clock. */
   attemptId?: string;
   now?: () => number;
@@ -149,7 +151,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     repair = existing.entry;
   }
 
-  const parsed = await readXlsx(bytes, account).catch((error) => {
+  const parsed = await readXlsx(bytes, account, input.columnAliases).catch((error) => {
     throw error instanceof ValueError ? new CloudError(error.message) : error;
   });
   const accepted: OrderRow[] = [];

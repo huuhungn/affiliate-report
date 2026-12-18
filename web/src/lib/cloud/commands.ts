@@ -1,8 +1,10 @@
 // Writes of everything except imports: accounts, targets, preferences, saved views and samples. Settings are one
 // document edited field by field (`setMergedFields`), samples one document each with last-writer-wins on `clientUpdatedAt`.
 import { Timestamp, deleteField, getDocFromServer, serverTimestamp, waitForPendingWrites } from "firebase/firestore";
+import type { ColumnAlias } from "../engine/parser.ts";
 import type { AccountDeleteResponse, AccountDeletePreview, AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
+import { mergeAliases, storedAliases, withoutAlias } from "./column-aliases.ts";
 import { accountPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
@@ -214,6 +216,23 @@ export async function savePreferences(store: CloudStore, changes: Partial<Pick<U
 }
 
 export const loadPreferences = async (store: CloudStore) => preferences(await store.settings());
+
+// ---- remembered column matches -------------------------------------------------------------------
+
+export const loadColumnAliases = async (store: CloudStore) => storedAliases(await store.settings());
+
+/** Remembers the matches the user confirmed; a header matched again replaces its earlier entry. */
+export async function saveColumnAliases(store: CloudStore, added: readonly ColumnAlias[]): Promise<ColumnAlias[]> {
+  const merged = mergeAliases(await loadColumnAliases(store), added);
+  await editSettings(store, [[prefPath("column_aliases"), merged]]);
+  return merged;
+}
+
+export async function forgetColumnAlias(store: CloudStore, header: string): Promise<ColumnAlias[]> {
+  const kept = withoutAlias(await loadColumnAliases(store), header);
+  await editSettings(store, [[prefPath("column_aliases"), kept]]);
+  return kept;
+}
 
 export async function loadViews(store: CloudStore, route: SavedViewRoute) {
   const items = routeViews(await store.settings(), route);
