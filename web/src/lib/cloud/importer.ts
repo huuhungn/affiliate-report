@@ -2,10 +2,9 @@
 // and commit are separate steps so no transaction spans thousands of documents, and every step can be retried.
 import { Timestamp, serverTimestamp } from "firebase/firestore";
 import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
-import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, inspectTable, isValidExportFilename, loadExport, parseExport } from "../engine/parser.ts";
-import { needsMapping, rememberableAliases } from "../column-mapping.ts";
+import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, isValidExportFilename, loadExport, parseExport } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
-import { matchesFingerprint } from "./column-aliases.ts";
+import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
@@ -165,16 +164,9 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     throw unreadable(error);
   });
   const remembered = input.columnAliases;
-  let chosenMap: ColumnAliases | undefined;
-  let plan = inspectTable(table, remembered);
-  let confirmed: ColumnAlias[] = [];
-  if (input.chooseColumns && needsMapping(plan)) {
-    const chosen = await input.chooseColumns(plan);
-    if (!chosen) throw new CloudError("Đã huỷ ghép cột nên tệp này chưa được nhập.");
-    confirmed = chosen;
-    chosenMap = new Map(chosen.map(({ header, field }) => [header, field] as const));
-    plan = inspectTable(table, remembered, chosenMap);
-  }
+  const matched = await matchColumns(table, remembered, input.chooseColumns);
+  if (!matched) throw new CloudError("Đã huỷ ghép cột nên tệp này chưa được nhập.");
+  const { plan, chosen: chosenMap } = matched;
   // A batch whose chunks are gone is rebuilt from the file, so it must be read the way its first import read it.
   const matchesSha = matchesFingerprint(plan.applied);
   if (repair && (repair.columnsSha ?? "") !== matchesSha) {
@@ -228,15 +220,14 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
 
   const published = await publishBatch(store, { account, batchId, attemptId, clock, base, chunks, repair: repair !== null });
   if (published.duplicate) return duplicate(published.stats ?? zero);
-  const confirmedKeys = new Set(confirmed.map(({ header, field }) => `${header}\0${field}`));
   return {
     duplicate: false,
     batchId,
     stats,
     rejectedRows,
     warnings: parsed.warnings,
-    columnMatches: plan.applied.map((match) => ({ ...match, confirmed: confirmedKeys.has(`${match.header}\0${match.field}`) })),
-    rememberable: rememberableAliases(plan, plan.applied.filter((match) => confirmedKeys.has(`${match.header}\0${match.field}`))),
+    columnMatches: matched.columnMatches,
+    rememberable: matched.rememberable,
   };
 }
 

@@ -89,7 +89,7 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
       open
       onOpenChange={(open) => { if (!open) onCancel(); }}
       title="Ghép cột của tệp"
-      description={`TikTok có thể đã đổi tên cột trong ${fileName}. Chọn cột tương ứng cho từng trường còn thiếu rồi kiểm tra giá trị mẫu. Chỉ tên sản phẩm và tên cửa hàng được chọn sẵn; mọi trường khác, nhất là cột tiền, do bạn tự chọn.`}
+      description={`TikTok đã đổi tên cột trong ${fileName}. Chọn cột tương ứng; cột tiền luôn do bạn tự chọn.`}
       footer={<>
         <Button onClick={onCancel}>Huỷ, chưa nhập tệp này</Button>
         <Button tone="primary" type="submit" form={formId}>Dùng cách ghép này và nhập</Button>
