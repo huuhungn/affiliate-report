@@ -10,6 +10,7 @@ import { DataRangeHint } from "@/components/data-range-hint";
 import { LoadError, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { copyText } from "@/lib/clipboard";
+import { buildCsv } from "@/lib/csv";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -35,15 +36,9 @@ function commissionTypeLabel(value: string | null | undefined) {
   return COMMISSION_TYPE_LABELS[value.trim().toLowerCase()] ?? value;
 }
 
-function csvCell(value: unknown) {
-  const text = value == null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 function downloadCsv(name: string, rows: OrderRow[]) {
   const columns: Array<keyof OrderRow> = ["account", "order_id", "sku_id", "product_name", "shop_name", "status", "order_date", "gmv", "units_sold", "units_refunded", "estimated_commission", "final_received", "version", "created_at"];
-  const csv = [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))].join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([buildCsv(columns, rows)], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
