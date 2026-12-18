@@ -54,7 +54,8 @@ class Page:
         while time.monotonic() < deadline:
             try:
                 self._attach()
-                self.wait_for("document.readyState === 'complete'", timeout=60)
+                # The target can still be passing through a document with an opaque origin, where localStorage is denied.
+                self.wait_for(f"location.origin === {json.dumps(ORIGIN)} && document.readyState === 'complete'", timeout=60)
                 agent = self.evaluate("navigator.userAgent")
                 match = re.search(r"Chrome/(\d+)", agent)
                 self.chrome = int(match.group(1)) if match else 0
@@ -216,7 +217,7 @@ def main() -> None:
     legacy = args.legacy == "yes"
     if args.phase == "seed":
         marker = secrets.token_hex(16)
-        page.evaluate(f"localStorage.setItem({json.dumps(MARKER_KEY)}, {json.dumps(marker)}), true")
+        page.wait_for(f"(localStorage.setItem({json.dumps(MARKER_KEY)}, {json.dumps(marker)}), true)")
         result = _check(page, {"version": args.expected_version, "legacy_unmigrated": legacy, "marker": marker})
         args.state.write_text(json.dumps(result), encoding="utf-8")
     elif args.phase == "persist":
