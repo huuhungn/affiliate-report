@@ -39,9 +39,17 @@ test("preferences fall back to the defaults when a stored value is bad", () => {
   const empty = preferences({});
   assert.equal(empty.theme, "system");
   assert.equal(empty.sidebar_collapsed, false);
-  assert.equal(empty.dashboard_layout.order.length, 8);
+  assert.equal(empty.dashboard_layout.order.length, 9);
   assert.equal(preferences({ prefs: { theme: "neon", dashboard_layout: { schema: 1, order: [], hidden: [] } } }).theme, "system");
   assert.throws(() => validateLayout({ schema: 1, order: ["trend"], hidden: [] }), CloudError);
+});
+
+test("a layout stored before the streaks widget keeps its order and hidden list and gains it after the trend", () => {
+  const legacy = { schema: 1, order: ["recent_imports", "trend", "today_pulse", "target_progress", "action_alerts", "account_contribution", "settlement", "data_freshness"], hidden: ["settlement"] };
+  assert.deepEqual(validateLayout(legacy), { schema: 1, order: ["recent_imports", "trend", "streaks", "today_pulse", "target_progress", "action_alerts", "account_contribution", "settlement", "data_freshness"], hidden: ["settlement"] });
+  assert.deepEqual(preferences({ prefs: { dashboard_layout: legacy } }).dashboard_layout.order.slice(0, 3), ["recent_imports", "trend", "streaks"]);
+  // An unknown id in the hidden list is still refused.
+  assert.throws(() => validateLayout({ ...legacy, hidden: ["nope"] }), CloudError);
 });
 
 test("saved view filters: strict refuses, lenient drops, the route decides what is allowed", () => {
