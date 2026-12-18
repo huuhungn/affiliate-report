@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -19,6 +21,9 @@ import websocket
 
 PACKAGE = "vn.io.huuhungn.affiliatereport"
 ORIGIN = "https://localhost"
+# Next.js 16 needs Chrome 111 or newer. The API 24 emulator image ships an older system WebView, which only real devices
+# update from the Play Store, so there the smoke checks the native side and the static files but not the rendered pages.
+MIN_RENDER_CHROME = 111
 DEVTOOLS_PORT = 9222
 MARKER_KEY = "affiliate-report-ci-marker"
 ROUTES = (
@@ -56,6 +61,10 @@ class Page:
                 self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=60, suppress_origin=True)
                 self.calls = 0
                 self.wait_for("document.readyState === 'complete'", timeout=60)
+                agent = self.evaluate("navigator.userAgent")
+                match = re.search(r"Chrome/(\d+)", agent)
+                self.chrome = int(match.group(1)) if match else 0
+                print(f"WebView: {agent}", file=sys.stderr)
                 return
             except Exception as exc:  # noqa: BLE001 - the app is still starting; keep the last reason for the log
                 error = f"{type(exc).__name__}: {exc}"
@@ -106,7 +115,7 @@ def _assert_origin_and_routes(page: Page) -> None:
     origin = page.evaluate("location.origin")
     if origin != ORIGIN:
         raise RuntimeError(f"The app runs at {origin!r}, not {ORIGIN}")
-    pages = page.evaluate(
+    pages = page.wait_for(
         "Promise.all(" + json.dumps(list(ROUTES)) + ".map(async (route) => {"
         " const response = await fetch(route, { cache: 'no-store' });"
         " return [route, response.status, await response.text()]; }))"
@@ -118,7 +127,7 @@ def _assert_origin_and_routes(page: Page) -> None:
     if len({body for _, _, body in pages}) != len(ROUTES):
         raise RuntimeError("Two routes served the same page: the per-route index.html is not used")
     for missing in ("/no-such-page/", "/api/v1/meta", "/auth/me", "/health"):
-        status = page.evaluate(f"fetch({json.dumps(missing)}, {{ cache: 'no-store' }}).then((response) => response.status)")
+        status = page.wait_for(f"fetch({json.dumps(missing)}, {{ cache: 'no-store' }}).then((response) => response.status)")
         if status != 404:
             raise RuntimeError(f"{missing} answered HTTP {status}; the app has no server after 3.2, so it must be 404")
 
@@ -153,7 +162,10 @@ def _check(page: Page, expected: dict) -> dict:
     snapshot = _snapshot(page)
     if snapshot != expected:
         raise RuntimeError(f"The app's state changed: expected {expected!r}, got {snapshot!r}")
-    _assert_update_page(page, expected["version"], bool(expected["legacy_unmigrated"]))
+    if page.chrome >= MIN_RENDER_CHROME:
+        _assert_update_page(page, expected["version"], bool(expected["legacy_unmigrated"]))
+    else:
+        print(f"Skipping the rendered update page: WebView Chrome {page.chrome} < {MIN_RENDER_CHROME}", file=sys.stderr)
     return snapshot
 
 
@@ -181,12 +193,15 @@ def _install_update(page: Page, expect: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.2.0")
     parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
     args = parser.parse_args()
     page = Page()
+    if args.phase == "can-render":
+        print("yes" if page.chrome >= MIN_RENDER_CHROME else "no")
+        return
     legacy = args.legacy == "yes"
     if args.phase == "seed":
         marker = secrets.token_hex(16)

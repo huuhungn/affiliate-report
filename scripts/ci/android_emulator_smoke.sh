@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail  # -E: the ERR trap also fires inside functions such as smoke
 
 api_level="${1:?Android API level is required}"
 apk="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.0-x86_64-debug.apk"
@@ -45,6 +45,8 @@ start_app
 smoke --phase persist --legacy no
 
 # The page checks the signed synthetic feed; the app downloads the APK, checks it again and opens the installer.
+# It needs the rendered page, which the API 24 image's old system WebView cannot run (see MIN_RENDER_CHROME).
+if [ "$(smoke --phase can-render)" = yes ]; then
 allow_package_installs
 serve_feed "$feed"
 restart_app
@@ -59,6 +61,9 @@ serve_feed "$tampered"
 restart_app
 smoke --phase refuse-update
 stop_feed
+else
+  echo "Skipping the update install gates: this WebView cannot render the app"
+fi
 
 adb shell pm clear "$PACKAGE"
 start_app

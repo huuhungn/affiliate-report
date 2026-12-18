@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail  # -E: the ERR trap also fires inside functions such as smoke
 
 current="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.0-x86_64-release.apk"
 target="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.2.1-x86_64-release.apk"
