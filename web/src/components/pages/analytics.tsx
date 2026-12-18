@@ -8,7 +8,7 @@ import { Tabs } from "radix-ui";
 import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, loadOrderHours, periodOrdersHref, rowOrdersHref, type KpiDefinition, type OrderHoursCell, type OrderHoursResponse } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
-import { Notice, Skeleton, StateCard, StatusBadge } from "@/components/ui";
+import { LoadError, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
@@ -36,12 +36,12 @@ const StatusMixChart = dynamic(
 export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useCompactAnalytics();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
-  const { data, error, loading } = useApi<AnalyticsResponse>(
+  const { data, error, loading, retry } = useApi<AnalyticsResponse>(
     `analytics-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
     () => loadAnalytics({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end }),
     "Không thể tải dữ liệu phân tích.",
   );
-  if (error) return <Notice text={error} />;
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading) return <Skeleton rows={4} tall label="Đang tải Phân tích" />;
   if (!data) return <StateCard text="Chưa có dữ liệu phân tích." />;
 
@@ -60,6 +60,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
 
   return (
     <div className={styles.page}>
+      {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       <section className={styles.summary} aria-labelledby="analytics-summary-title">
         <div className={styles.summaryHeading}>
           <div>
@@ -251,7 +252,7 @@ const ORDER_HOURS_METRICS: { value: OrderHoursMetric; label: string }[] = [
 
 function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: boolean }) {
   const [metric, setMetric] = useState<OrderHoursMetric>("orders");
-  const { data, error, loading } = useApi<OrderHoursResponse>(
+  const { data, error, loading, retry } = useApi<OrderHoursResponse>(
     `order-hours:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
     () => loadOrderHours({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end }),
     "Không thể tải giờ đặt hàng.",
@@ -272,7 +273,7 @@ function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: 
     };
   }, [data, metric, compact]);
 
-  if (error) return <Notice text={error} />;
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading) return <Skeleton rows={3} tall label="Đang tải giờ đặt hàng" />;
   if (!data) return <StateCard text="Chưa có dữ liệu giờ đặt hàng." />;
 
@@ -297,6 +298,7 @@ function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: 
 
   return (
     <section className={styles.surface} aria-labelledby="order-hours-title">
+      {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       <div className={styles.panelHeading}>
         <div><p className={styles.sectionLabel}>Nhịp đặt hàng</p><h2 id="order-hours-title">Giờ khách đặt đơn trong tuần</h2></div>
         {data.orders ? (

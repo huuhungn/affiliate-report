@@ -7,7 +7,7 @@ import { OrderRow, OrderTotals, OrderVersionRow, loadOrderIds, loadOrderVersions
 import { UrlFilters } from "@/components/filters";
 import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
 import { DataRangeHint } from "@/components/data-range-hint";
-import { Notice, Skeleton, StatusBadge } from "@/components/ui";
+import { LoadError, Skeleton, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/use-api";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
@@ -105,7 +105,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
-  const { data, error, loading, stale } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
+  const { data, error, loading, stale, retry } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
       accounts: filters.accounts,
@@ -121,6 +121,8 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       direction: filters.sort ? filters.direction : undefined,
     }),
     "Không thể tải đơn hàng.",
+    // Paging and sorting keep the toolbar and the previous rows on screen (dimmed) instead of swapping in a skeleton.
+    { keepPrevious: true },
   );
 
   function navigate(changes: Record<string, string | null>) {
@@ -166,7 +168,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
     router.replace(`${pathname}?${query.toString()}`);
   }, [pastLastPage, stale, error, lastPage, filters.size, pathname, router, searchParams]);
 
-  if (error) return <Notice text={error} />;
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data || pastLastPage) return <Skeleton rows={1} tall label="Đang tải đơn hàng" />;
   const orders = data.items;
   const total = data.total;
@@ -178,6 +180,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
 
   return (
     <section className={`${styles.page} orders-workflow-page`}>
+      {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       <div className={styles.heading}>
         <div>
           <p className="section-label">Danh sách đơn hàng</p>
@@ -259,7 +262,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       </div>
 
       <div className={`${styles.tableWrap} orders-table`} role="region" aria-label="Danh sách đơn hàng, có thể cuộn ngang" tabIndex={0}>
-        <table className={styles.table}>
+        <table className={styles.table} aria-busy={stale || undefined}>
           <thead>
             <tr>{activeColumns.map((header) => {
               const active = header.sort && filters.sort === header.sort;
@@ -287,6 +290,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         className={`${styles.mobileList} orders-card-list`}
         role={orders.length ? "list" : undefined}
         aria-label={orders.length ? "Danh sách đơn hàng trên màn hình nhỏ" : undefined}
+        aria-busy={stale || undefined}
       >
         {orders.map((row, index) => (
           <article className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>

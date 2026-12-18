@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/format";
 
 /**
@@ -30,7 +30,11 @@ export function refreshApi() {
   refreshers.forEach((refresh) => refresh());
 }
 
-export function useApi<T>(key: string, load: () => Promise<T>, fallback: string) {
+/**
+ * `keepPrevious`: while a new key loads with no cached data, keep returning the last loaded data (marked stale)
+ * so the page does not unmount. Only for callers whose view stays valid for a neighbouring key (a paged list).
+ */
+export function useApi<T>(key: string, load: () => Promise<T>, fallback: string, { keepPrevious = false } = {}) {
   const [result, setResult] = useState<{ key: string; data: T | null; error: string } | null>(null);
   const [round, setRound] = useState(0);
   const loadRef = useRef(load);
@@ -60,8 +64,14 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string)
     };
   }, [key, fallback, round]);
 
+  const retry = useCallback(() => {
+    setResult(null);
+    setRound((value) => value + 1);
+  }, []);
+
   const fresh = result?.key === key ? result : null;
-  const data = (fresh?.data ?? (cache.get(key) as T | undefined)) ?? null;
-  // stale: the data comes from the cache and its refresh is still loading.
-  return { data, error: fresh?.error ?? "", loading: !fresh && data === null, stale: !fresh && data !== null };
+  const previous = keepPrevious && !fresh ? result?.data : null;
+  const data = (fresh?.data ?? (cache.get(key) as T | undefined) ?? previous) ?? null;
+  // stale: the data comes from the cache (or the previous key) and its refresh is still loading.
+  return { data, error: fresh?.error ?? "", loading: !fresh && data === null, stale: !fresh && data !== null, retry };
 }

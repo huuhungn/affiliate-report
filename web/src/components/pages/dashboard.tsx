@@ -29,7 +29,7 @@ import {
 } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
-import { Notice, Skeleton, canWrite } from "@/components/ui";
+import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
 import { AppTooltip, Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
@@ -97,7 +97,7 @@ export function DashboardHome(props: DashboardHomeProps) {
 function DashboardDataView({ user, filters, accounts, directory, preferences, onPreferencesChange, kpiDefinitions = {} }: DashboardHomeProps) {
   const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end };
   const onboardingMonth = currentMonth();
-  const { data, error, loading } = useApi<DashboardData>(
+  const { data, error, loading, stale, retry } = useApi<DashboardData>(
     `dashboard-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
     async () => {
       const [dashboard, monthly, analytics, imports, targets] = await Promise.all([
@@ -114,7 +114,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const compactDashboard = useCompactDashboard();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
-  if (error) return <Notice text={error} />;
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
   const { overview, kpi, analytics, history, targets, dataRange } = data;
@@ -163,6 +163,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
 
   return (
     <div className={styles.page} data-testid="commerce-dashboard">
+      {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
       <DashboardCustomizer compact={compactDashboard} preferences={preferences} onPreferencesChange={onPreferencesChange} />
@@ -189,6 +190,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <span className={styles.freshnessDot} aria-hidden="true" />
               <span>Dữ liệu cập nhật</span>
               <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
+              <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
             </span>
             <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
             <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} />
