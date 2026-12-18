@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "115269316053-3sge2ie20e69e3cmfh54ga110s3jiifm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "vn.io.huuhungn.affiliatereport",
+            "certificate_hash": "6dcab56db54675e3e7dd4428a18a9cd70a5eb1c1"
+          }
+        },
+        {
           "client_id": "115269316053-q3j5pf63ovbiplcu9q8et6cjiqphjbrq.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
