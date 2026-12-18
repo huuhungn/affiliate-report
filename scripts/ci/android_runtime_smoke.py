@@ -64,7 +64,7 @@ def _snapshot(client: httpx.Client) -> dict:
 
 def _seed(client: httpx.Client, state: Path) -> dict:
     health = _wait(client)
-    if health.get("app_version") != "3.1.0":
+    if health.get("app_version") != "3.2.0":
         raise RuntimeError(f"Unexpected Android runtime version: {health!r}")
     _assert_routes(client)
     snapshot = _snapshot(client)
@@ -90,7 +90,7 @@ def main() -> None:
     parser.add_argument("--phase", choices=("seed", "persist"), required=True)
     parser.add_argument("--base-url", default="http://127.0.0.1:9876")
     parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--expected-version", default="3.1.0")
+    parser.add_argument("--expected-version", default="3.2.0")
     parser.add_argument("--android-token", default=os.getenv("ANDROID_LOCAL_TOKEN", ""))
     args = parser.parse_args()
     if len(args.android_token) < 32:
