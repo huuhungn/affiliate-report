@@ -15,6 +15,7 @@
     "test:cloud": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore,auth --project demo-affiliate-report \"node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-concurrency=1 cloud-tests/*.test.mjs\""
   },
   "dependencies": {
+    "@noble/ed25519": "^3.3.0",
     "@tailwindcss/postcss": "^4.3.3",
     "clsx": "^2.1.1",
     "firebase": "^12.19.0",

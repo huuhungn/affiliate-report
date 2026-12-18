@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
+const STABLE_VERSION: string = JSON.parse(readFileSync(resolve(__dirname, "..", "..", "stable.json"), "utf8")).version;
 const NOTICE = "Máy này còn dữ liệu cũ chưa chuyển lên đám mây";
 const RELEASE = "https://github.com/huuhungn/affiliate-report/releases/tag/v3.1.0";
 
@@ -85,6 +88,46 @@ test("a phone with old data is told not to uninstall instead of installing v3.1.
   await expect(page.getByText("Điện thoại này còn dữ liệu cũ chưa chuyển lên đám mây")).toBeVisible();
   await expect(page.getByText("Đừng gỡ ứng dụng")).toBeVisible();
   await expect(page.getByRole("link", { name: "Affiliate Report v3.1.0" })).toHaveCount(0);
+});
+
+// The Android app has no server: the page asks the app (runtimeInfo) and reads the signed feed itself.
+async function asAndroidApp(page: Page, { version, legacyUnmigrated, feed }: { version: string; legacyUnmigrated: boolean; feed: (name: string, body: Buffer) => Buffer }) {
+  const serverRequests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/(api|auth)\//.test(pathname)) serverRequests.push(pathname);
+  });
+  await page.addInitScript((info) => {
+    Object.defineProperty(window, "AffiliateReportAndroid", { value: { runtimeInfo: () => info } });
+  }, JSON.stringify({ version, legacyUnmigrated }));
+  // Every feed: after a bad one the page tries the next, as the desktop updater does.
+  await page.route("https://raw.githubusercontent.com/**", async (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    await route.fulfill({ status: 200, body: feed(name, readFileSync(resolve(__dirname, "..", "..", name))) });
+  });
+  return serverRequests;
+}
+
+test("the Android app offers a newer signed release and warns about its old data without a server", async ({ page }) => {
+  const serverRequests = await asAndroidApp(page, { version: "3.0.0", legacyUnmigrated: true, feed: (_name, body) => body });
+  await page.goto("/settings/update/");
+  await expect(page.getByRole("heading", { name: `Có bản cập nhật ${STABLE_VERSION} sẵn sàng` })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tải và cài đặt" })).toBeEnabled();
+  await expect(page.getByText("Đừng gỡ ứng dụng")).toBeVisible();
+  expect(serverRequests).toEqual([]);
+});
+
+test("the Android app refuses a feed whose signature does not match", async ({ page }) => {
+  await asAndroidApp(page, {
+    version: "3.0.0",
+    legacyUnmigrated: false,
+    // Same meaning, one more byte: only the signature can tell.
+    feed: (name, body) => (name === "stable.json" ? Buffer.from(body.toString("utf8").replace('"channel":"stable"', '"channel": "stable"')) : body),
+  });
+  await page.goto("/settings/update/");
+  await expect(page.getByRole("heading", { name: "Chưa kiểm tra được bản cập nhật" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tải và cài đặt" })).toHaveCount(0);
+  await expect(page.getByText("Đừng gỡ ứng dụng")).toHaveCount(0);
 });
 
 test("the update page works without a cloud sign-in", async ({ page }) => {

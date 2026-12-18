@@ -134,14 +134,17 @@ if ($Variant -eq "arm64Release" -and $isDebuggable) {
     throw "Published arm64 APK must not be debuggable."
 }
 if ($Variant -ne "arm64Release" -and -not $isDebuggable) {
-    throw "Internal x86_64 APK must be debuggable for private runtime-token smoke tests."
+    throw "Internal x86_64 APK must be debuggable so the emulator smoke can drive its WebView over DevTools."
 }
 
 $apkEntries = (& $aapt list $source 2>&1) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw "Unable to inspect APK contents: $apkEntries" }
-$requiredAbi = if ($Variant -eq "arm64Release") { "arm64-v8a" } else { "x86_64" }
-if ($apkEntries -notmatch "(?m)^lib/$([regex]::Escape($requiredAbi))/libpython3\.12\.so$") {
-    throw "APK does not contain the expected $requiredAbi Python runtime."
+if ($apkEntries -notmatch "(?m)^assets/public/index\.html$" -or $apkEntries -notmatch "(?m)^assets/public/settings/update/index\.html$") {
+    throw "APK does not contain the bundled web export."
+}
+# After 3.2 the app has no Python runtime: a stale Chaquopy build must not ship.
+if ($apkEntries -match "(?mi)(libpython|chaquopy|^assets/web/)") {
+    throw "APK still contains the retired Python runtime."
 }
 
 $signature = (& $apksigner verify --verbose --print-certs $source 2>&1) -join "`n"

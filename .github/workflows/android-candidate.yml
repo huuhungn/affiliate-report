@@ -48,6 +48,14 @@ jobs:
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw "Android sdkmanager is unavailable" }
           & $sdkManager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned Android SDK packages" }
+      - name: Make a throwaway key for the synthetic update feed
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "cryptography==50.0.2"
+          if ($LASTEXITCODE -ne 0) { throw "Could not install cryptography" }
+          # Only the public half is read by the build steps; the private half signs the feed and is then deleted.
+          python scripts/ci/android_update_feed.py keygen --private-key "$env:RUNNER_TEMP\ci-update-key.txt" > "$env:RUNNER_TEMP\ci-update-key.pub"
+          if ($LASTEXITCODE -ne 0) { throw "Could not make the synthetic update key" }
       - name: Build web bundle and x86_64 CI APK
         shell: pwsh
         run: |
@@ -57,16 +65,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "web production build failed" }
           pnpm --dir web test:bundle
           if ($LASTEXITCODE -ne 0) { throw "web release bundle check failed" }
+          $env:AFFILIATE_REPORT_CI_UPDATE_KEY = (Get-Content -Raw "$env:RUNNER_TEMP\ci-update-key.pub").Trim()
           .\scripts\ci\build_android_candidate.ps1 -Variant ciDebug -SkipWebBuild
       - name: Verify generated Android scaffold contract
         run: python scripts/ci/verify_android_scaffold.py
       - name: Run Android JVM unit tests
         working-directory: android/native
         run: .\gradlew.bat --no-daemon testCiDebugUnitTest
+      - name: Sign the synthetic N+1 update feed
+        shell: pwsh
+        run: |
+          try {
+            python scripts/ci/android_update_feed.py sign --apk "artifacts/android/AffiliateReport-v3.2.0-x86_64-debug.apk" --private-key "$env:RUNNER_TEMP\ci-update-key.txt" --out artifacts/android/update-feed
+            if ($LASTEXITCODE -ne 0) { throw "Could not sign the synthetic update feed" }
+          } finally {
+            Remove-Item -LiteralPath "$env:RUNNER_TEMP\ci-update-key.txt" -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_CI_NAME }}
-          path: artifacts/android/AffiliateReport-v3.2.0-x86_64-debug.apk
+          path: |
+            artifacts/android/AffiliateReport-v3.2.0-x86_64-debug.apk
+            artifacts/android/update-feed/
           if-no-files-found: error
           retention-days: 3
 
@@ -85,7 +105,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python -m pip install --disable-pip-version-check "httpx==0.28.1"
+      - run: python -m pip install --disable-pip-version-check "websocket-client==1.8.0"
       - uses: actions/download-artifact@v8
         with:
           name: ${{ env.ANDROID_CI_NAME }}
@@ -95,7 +115,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Fresh install, Excel import, process recreation and a wiped reinstall
+      - name: Fresh install, old data notice, signed update feed, process recreation and a wiped reinstall
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
@@ -136,6 +156,14 @@ jobs:
           $sdkManager = Join-Path $env:ANDROID_HOME "cmdline-tools\latest\bin\sdkmanager.bat"
           & $sdkManager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned Android SDK packages" }
+      - name: Make a throwaway key for the synthetic update feed
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "cryptography==50.0.2"
+          if ($LASTEXITCODE -ne 0) { throw "Could not install cryptography" }
+          # Only the public half is read by the build steps; the private half signs the feed and is then deleted.
+          python scripts/ci/android_update_feed.py keygen --private-key "$env:RUNNER_TEMP\ci-update-key.txt" > "$env:RUNNER_TEMP\ci-update-key.pub"
+          if ($LASTEXITCODE -ne 0) { throw "Could not make the synthetic update key" }
       - name: Build web bundle
         shell: pwsh
         run: |
@@ -171,6 +199,7 @@ jobs:
             $env:ANDROID_KEYSTORE_PASSWORD = $env:KEYSTORE_PASSWORD
             $env:ANDROID_KEY_ALIAS = $env:KEY_ALIAS
             $env:ANDROID_KEY_PASSWORD = $env:KEY_PASSWORD
+            $env:AFFILIATE_REPORT_CI_UPDATE_KEY = (Get-Content -Raw "$env:RUNNER_TEMP\ci-update-key.pub").Trim()
 
             .\scripts\ci\build_android_candidate.ps1 -Variant arm64Release -SkipWebBuild
             .\scripts\ci\build_android_candidate.ps1 -Variant ciRelease -SkipWebBuild
@@ -189,6 +218,15 @@ jobs:
             $builder | Set-Content -Encoding utf8 $builderPath
             Remove-Item Env:ANDROID_KEYSTORE_PATH, Env:ANDROID_KEYSTORE_PASSWORD, Env:ANDROID_KEY_ALIAS, Env:ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
+          }
+      - name: Sign the synthetic N+1 update feed
+        shell: pwsh
+        run: |
+          try {
+            python scripts/ci/android_update_feed.py sign --apk "artifacts/android/AffiliateReport-v3.2.1-x86_64-release.apk" --private-key "$env:RUNNER_TEMP\ci-update-key.txt" --out artifacts/android/update-feed
+            if ($LASTEXITCODE -ne 0) { throw "Could not sign the synthetic update feed" }
+          } finally {
+            Remove-Item -LiteralPath "$env:RUNNER_TEMP\ci-update-key.txt" -Force -ErrorAction SilentlyContinue
           }
       - name: Verify signed arm64 candidate
         shell: pwsh
@@ -232,6 +270,7 @@ jobs:
           path: |
             artifacts/android/AffiliateReport-v3.2.0-x86_64-release.apk
             artifacts/android/AffiliateReport-v3.2.1-x86_64-release.apk
+            artifacts/android/update-feed/
           if-no-files-found: error
           retention-days: 1
 
@@ -247,7 +286,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python -m pip install --disable-pip-version-check "httpx==0.28.1"
+      - run: python -m pip install --disable-pip-version-check "websocket-client==1.8.0"
       - uses: actions/download-artifact@v8
         with:
           name: affiliate-report-android-upgrade-${{ github.sha }}
@@ -257,7 +296,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Same-key synthetic 3.2.0 to 3.2.1 upgrade keeps the app data
+      - name: Same-key synthetic 3.2.0 to 3.2.1 upgrade through the signed feed keeps the app data
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -281,5 +320,5 @@ jobs:
             echo "## Android release gate"
             echo "- Source SHA: \`${{ github.sha }}\`"
             echo "- Fresh/runtime smoke: API 24 and API 36 passed"
-            echo "- Signed same-key upgrade smoke: passed"
+            echo "- Signed same-key upgrade through the verified feed: passed"
           } >> "$GITHUB_STEP_SUMMARY"

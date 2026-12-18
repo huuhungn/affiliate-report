@@ -3,7 +3,8 @@
 Cloud-only app: a Next.js static export signs in with Firebase Auth and keeps all business data in
 Firestore. A small FastAPI loopback server, packaged with PyInstaller and shipped by an Inno Setup
 installer, serves the export, `/health`, `/api/v1/meta` and the Ed25519-signed self-updater; it never
-reads or writes business data. The Android build (Capacitor + Chaquopy) shares the version.
+reads or writes business data. The Android build (Capacitor, no Python: it serves the export at `https://localhost` and checks updates in the
+page, see `docs/android-runtime.md`) shares the version.
 
 Install v3.1 first: v3.1.0 is the last version that moves v2.x local SQLite data to the cloud. The
 server opens a legacy database read-only (`affiliate_report/legacy_data.py`) and reports
@@ -158,8 +159,7 @@ python -m scripts.lock_requirements --check                  # offline; CI and t
   the lock to the same PR. Comment-only edits to the ranges need no relock.
 - Dependabot can also bump a single pin in the lock. If CI then fails to install it (a conflict with
   another pin), run `python -m scripts.lock_requirements --upgrade-package <name>` on its branch instead.
-- `requirements-android.txt` (Chaquopy wheels) is not part of the lock. `START_REPORT.bat` still installs
-  the ranges for running from source.
+- `START_REPORT.bat` still installs the ranges for running from source.
 
 ## Giao diện
 

@@ -1,3 +1,4 @@
+import { androidRuntime, type AndroidRuntime } from "./android-native.ts";
 import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
 import type { SampleTask } from "./samples";
 
@@ -226,13 +227,12 @@ export type UpdateProgress = {
   updated_at: string | null;
 };
 
-/** GET /api/v1/meta of the server on this machine. */
+/** GET /api/v1/meta of the server on this machine; the Android app (no server after 3.2) answers it itself. */
 export type ServerMeta = {
   app_version?: string;
   /** Nền tảng đang phục vụ UI. Bỏ trống ở backend cũ và được xem như web/desktop. */
   runtime_platform?: "windows" | "android" | "web";
   capabilities: RuntimeCapabilities;
-  android_update?: AndroidUpdateSummary | null;
 };
 
 /** The server facts plus the signed-in user's accounts and the fixed import and KPI facts (cloud/api.ts). */
@@ -262,29 +262,6 @@ export type RuntimeCapabilities = {
   android_update?: CapabilityState;
   /** Business data from v2.x is still on this machine and was never moved to the cloud: install v3.1.0 first. */
   legacy_unmigrated?: boolean;
-};
-
-export type AndroidUpdateSummary = {
-  current_version: string;
-  latest_version?: string | null;
-  available?: boolean;
-  installable?: boolean;
-  release_url?: string | null;
-  published_at?: string | null;
-  name?: string | null;
-  size?: number | null;
-  min_sdk?: number | null;
-  abis?: string[];
-  message?: string | null;
-  error?: string | null;
-};
-
-export type AndroidUpdatePrepareResponse = {
-  download_url: string;
-  filename: string;
-  version: string;
-  size: number;
-  sha256: string;
 };
 
 export type UserRole = "viewer" | "operator" | "owner";
@@ -707,8 +684,10 @@ function reportQuery(filters: ReportFilters & OrderIdFilters & { search?: string
 
 export async function loadCurrentUser() {
   // The signed-in cloud user decides who you are; the desktop server on this machine only adds the exit button's token.
-  const [user, local] = await Promise.all([viaCloud((cloud) => cloud.loadCurrentUser()), request<CurrentUser>("/auth/me").catch(() => null)]);
-  return { ...user, desktop_app: local?.desktop_app, desktop_control_token: local?.desktop_control_token ?? null } satisfies CurrentUser;
+  // The Android app has no server to ask.
+  const local = androidRuntime() ? Promise.resolve(null) : request<CurrentUser>("/auth/me").catch(() => null);
+  const [user, localUser] = await Promise.all([viaCloud((cloud) => cloud.loadCurrentUser()), local]);
+  return { ...user, desktop_app: localUser?.desktop_app, desktop_control_token: localUser?.desktop_control_token ?? null } satisfies CurrentUser;
 }
 
 export async function logout(force = false): Promise<Record<string, unknown>> {
@@ -729,9 +708,26 @@ const OFFLINE_META: ServerMeta = {
   capabilities: { update_check: NO_SERVER, update_install: NO_SERVER },
 };
 
+const WINDOWS_ONLY = { available: false, reason: "Trình cập nhật Windows chỉ khả dụng trong ứng dụng Windows đã cài đặt." };
+
+/** The meta the Android server used to serve (affiliate_report/api.py), from the app's own facts. */
+export function androidServerMeta(android: AndroidRuntime): ServerMeta {
+  return {
+    app_version: android.version,
+    runtime_platform: "android",
+    capabilities: {
+      update_check: WINDOWS_ONLY,
+      update_install: WINDOWS_ONLY,
+      android_update: { available: true, reason: null },
+      legacy_unmigrated: android.legacyUnmigrated,
+    },
+  };
+}
+
 /** The server on this machine: version, platform and update facts, and whether old local data still waits to move. */
 export async function loadServerMeta() {
-  return request<ServerMeta>("/api/v1/meta");
+  const android = androidRuntime();
+  return android ? androidServerMeta(android) : request<ServerMeta>("/api/v1/meta");
 }
 
 export async function loadMeta() {
@@ -932,16 +928,6 @@ export async function installUpdate(confirmation: string) {
     method: "POST",
     body: JSON.stringify({ confirmation }),
   });
-}
-
-export async function prepareAndroidUpdate() {
-  return request<AndroidUpdatePrepareResponse>("/api/v1/update/android/prepare", {
-    method: "POST",
-  });
-}
-
-export async function loadAndroidUpdateStatus() {
-  return request<AndroidUpdateSummary>("/api/v1/update/android/status");
 }
 
 export async function loadUpdateProgress(signal?: AbortSignal) {

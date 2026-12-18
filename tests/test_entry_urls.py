@@ -63,8 +63,11 @@ def test_service_worker_precaches_and_falls_back_to_urls_without_redirects():
 def test_android_shell_starts_at_the_app_root():
     source = (ROOT / "android" / "native" / "app" / "src" / "main" / "java" / "vn" / "io" / "huuhungn"
               / "affiliatereport" / "MainActivity.java").read_text(encoding="utf-8")
-    start = re.search(r'APP_URL = "([^"]+)"', source)
-    assert start and _needs_no_redirect(start.group(1))
+    # Capacitor opens its own origin at "/", the export's root index.html; no server.url sends it elsewhere.
+    origin = re.search(r'APP_ORIGIN = "([^"]+)"', source)
+    assert origin and origin.group(1) == "https://localhost" and _needs_no_redirect(origin.group(1) + "/")
+    config = (ROOT / "android" / "capacitor.config.ts").read_text(encoding="utf-8")
+    assert "url:" not in config and 'webDir: "../web/out"' in config
 
 
 def test_local_urls_in_the_docs_need_no_redirect():

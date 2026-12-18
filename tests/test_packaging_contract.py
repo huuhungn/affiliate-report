@@ -636,22 +636,31 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
         Path("scripts/ci/android_signed_upgrade_smoke.sh"),
     ):
         text = script.read_text(encoding="utf-8")
-        assert text.startswith("#!/usr/bin/env bash\nset -euo pipefail\n")
+        # -E: without it the ERR trap does not fire inside functions and failures leave no diagnostics.
+        assert text.startswith("#!/usr/bin/env bash\nset -Eeuo pipefail\n")
         assert "trap dump_diagnostics ERR" in text
-        assert "cat cache/startup-error.txt" in text
-        assert "^[A-Za-z0-9_-]{43}$" in text
-        assert 'test "${#raw}" -eq 43' in text
+        assert "source scripts/ci/android_smoke_lib.sh" in text
+        # A v2.x database planted before the app runs must come out byte for byte the same.
+        assert 'legacy_sha="$(plant_legacy_db)"' in text
+        assert 'test "$(legacy_db_sha)" = "$legacy_sha"' in text
+        assert 'serve_feed "$feed"' in text and "--phase install-update" in text
     upgrade_smoke = Path("scripts/ci/android_signed_upgrade_smoke.sh").read_text(encoding="utf-8")
     emulator_smoke = Path("scripts/ci/android_emulator_smoke.sh").read_text(encoding="utf-8")
     runtime_smoke = Path("scripts/ci/android_runtime_smoke.py").read_text(encoding="utf-8")
 
-    # Seed records what the runtime reports; persist compares it after rotation, process recreation and the upgrade,
-    # with the local token the app stored, which a wiped data folder would have replaced.
-    assert emulator_smoke.count('android_runtime_smoke.py --phase persist --state "$state"') == 2
+    # Seed records what the app reports and a localStorage marker; persist compares them after rotation, process
+    # recreation and the upgrade, which a wiped data folder would have lost.
+    assert emulator_smoke.count("smoke --phase persist") >= 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
-    assert 'choices=("seed", "persist")' in runtime_smoke
-    assert "snapshot != seeded" in runtime_smoke
+    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render")' in runtime_smoke
+    assert "snapshot != expected" in runtime_smoke
+    # The same signed feed serving other APK bytes must be refused by the app before the installer.
+    assert 'printf \'x\' >> "$tampered"' in emulator_smoke and "--phase refuse-update" in emulator_smoke
+    # The synthetic feed key is made per run; its private half never leaves the job that signs.
+    assert android.count("android_update_feed.py keygen") == 2 and android.count("android_update_feed.py sign") == 2
+    assert android.count('Remove-Item -LiteralPath "$env:RUNNER_TEMP\\ci-update-key.txt"') == 2
+    assert "artifacts/android/update-feed/" in android
 
     assert "push:\n    branches: [main]" in android
     assert "pull_request:\n    branches: [main]" in android
@@ -683,7 +692,9 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert "Fresh/runtime smoke: API 24 and API 36 passed" in android
     assert f"AffiliateReport-v{APP_VERSION}-x86_64-release.apk" in android
     assert f"AffiliateReport-v{NEXT}-x86_64-release.apk" in android
-    assert 'adb install -r "$target"' in upgrade_smoke
+    # The installed N+1 is the very file the app downloaded and verified, and it is the built N+1.
+    assert 'test "$(sha256sum "$downloaded" | cut -d\' \' -f1)" = "$(sha256sum "$target" | cut -d\' \' -f1)"' in upgrade_smoke
+    assert 'adb install -r "$downloaded"' in upgrade_smoke
     assert f"--expected-version {NEXT}" in upgrade_smoke
     assert f"versionCode={NEXT_CODE}" in upgrade_smoke
     assert "storeType 'PKCS12'" in gradle
@@ -733,7 +744,7 @@ def test_local_android_emulator_scripts_cover_supported_api_levels_and_cleanup()
         'AffiliateReport-v$appVersion-x86_64-debug.apk',
         "apk_sha256 = $apkSha256",
         "--expected-version $appVersion",
-        '"tcp:0", "tcp:8765"',
+        "$env:ANDROID_SERIAL = $serial",
         '"Local\\AffiliateReport.AndroidEmulatorSmoke"',
         "Stop-Process -Id $emulatorProcess.Id -Force",
         '"-SkipBuild requires -ApkPath so the reused APK is explicit."',
@@ -862,20 +873,6 @@ def test_version_pins_stay_in_sync_with_app_version():
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-def test_ci_runs_the_python_suite_on_the_exact_android_pins():
-    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    gradle = Path("android/native/app/build.gradle").read_text(encoding="utf-8")
-    assert "\n  test-android-pins:\n" in workflow
-    job = workflow[workflow.index("  test-android-pins:"):workflow.index("  web:")]
-    chaquopy_python = re.search(r"version = '(\d+\.\d+)'", gradle).group(1)
-
-    assert f'python-version: "{chaquopy_python}"' in job
-    assert "python -m pip install -r requirements-android.txt " in job
-    assert "requirements-api.txt" not in job and "requirements.txt" not in job
-    assert "run: python -m pytest tests\n" in job
-    assert "--ignore" not in job and "--deselect" not in job and "continue-on-error" not in job
-
-
 LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt"
 PYINSTALLER_INSTALL = '-m pip install --disable-pip-version-check "pyinstaller==6.21.0"'
 
@@ -892,7 +889,7 @@ def test_every_windows_build_installs_python_from_the_hashed_lock():
         "release windows-installer": release[release.index("  windows-installer:"):],
         "candidate build": candidate[candidate.index("  candidate-build:"):candidate.index("  candidate-fresh-install:")],
         "BUILD_EXE.bat": Path("BUILD_EXE.bat").read_text(encoding="utf-8"),
-        "ci test": ci[ci.index("  test:"):ci.index("  test-android-pins:")],
+        "ci test": ci[ci.index("  test:"):ci.index("  web:")],
     }
     for name, text in paths.items():
         assert LOCK_INSTALL in text, name
@@ -915,7 +912,7 @@ def test_every_windows_build_installs_python_from_the_hashed_lock():
 
 def test_python_lock_check_runs_in_ci_and_passes():
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    test_job = ci[ci.index("  test:"):ci.index("  test-android-pins:")]
+    test_job = ci[ci.index("  test:"):ci.index("  web:")]
     assert "run: python -m scripts.lock_requirements --check" in test_job
     # The installer candidate's path filter requirements*.txt also matches the lock, so a
     # lock-only change still rebuilds the candidate.

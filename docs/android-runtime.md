@@ -1,22 +1,56 @@
-# Android local runtime
+# Android runtime
 
-Affiliate Report for Android is a cloud-only Capacitor 8.5 container. Chaquopy 17 starts
-CPython 3.12 and the shared FastAPI app on `127.0.0.1:8765`. The packaged Next.js export is
-copied into a versioned internal directory and served by FastAPI, so the UI and the local
-`/api` calls (meta, APK update) stay same-origin. Business data lives in Firestore under the
-signed-in account; the local server reads and writes none of it.
+Affiliate Report for Android is a cloud-only Capacitor 8.5 container with no local server and
+no Python. Capacitor serves the bundled Next.js static export (`web/out`, copied to
+`assets/public` by `npx cap sync android`) at the `https://localhost` origin. Business data lives
+in Firestore under the signed-in account. `MainActivity` adds what the export cannot do alone:
 
-A phone that still holds v2.x local data in internal app storage must install v3.1.0 and move
-it to the cloud first. Newer versions open that database read-only to report
-`legacy_unmigrated` and never modify, move or delete it; uninstalling the app still deletes it.
+- Routing: each route of the export is its own `index.html` (`trailingSlash: true`), so the
+  WebView client serves `public/<route>/index.html`, or `404.html` with status 404, instead of
+  Capacitor's single-page fallback to the root page.
+- Facts the page needs without a sign-in: `AffiliateReportAndroid.runtimeInfo()` returns the app
+  version and whether a v2.x database still waits to move. The web app reads it in place of the
+  desktop server's `/api/v1/meta` (`web/src/lib/android-native.ts`).
+- Google sign-in, saving an Excel file and installing a verified APK go through a message
+  listener that answers only the app origin's main frame.
+
+After 3.2 the app runs at `https://localhost` instead of the loopback server on port 8765. A WebView keeps
+storage per origin, so people sign in once more after that update and the page downloads its
+files again. Nothing they need is lost: their data is in Firestore.
+
+## Data from v2.x
+
+A phone that still holds v2.x local data in `files/data/affiliate_report.db` must install
+v3.1.0 and move it to the cloud first. Newer versions open that database read-only
+(`LegacyData.java`, the same rule as `affiliate_report/legacy_data.py`: any error counts as
+unmigrated) and never modify, move or delete it; the page then tells the user not to uninstall
+the app, because uninstalling deletes it. Updating from 3.2 or older removes only what the old
+Python runtime left in `files/` (`chaquopy`, `web`, the loopback token); `files/data` stays.
+
+## Updates
+
+The update page checks the signed feed itself (`web/src/lib/android-update.ts`): it reads
+`stable.json` and `stable.json.sig` from the same feeds as the desktop updater, verifies the
+Ed25519 signature with `@noble/ed25519` against the same trusted keys
+(`tests/test_android_update_contract.py` fails when they differ), and applies the desktop
+verifier's rules: newer version only, the expected APK name, size and SHA-256, an HTTPS URL on
+`github.com`. When the user installs, the app checks name and version again, accepts only this repository's
+release asset of that version (`/huuhungn/affiliate-report/releases/download/v<version>/`),
+downloads it over HTTPS to `cache/updates`, and hands it to the system package installer only if
+its size and SHA-256 match the signed feed and the file is a package of this app. Android itself still requires the same signing key and a
+higher `versionCode`, and the user confirms the installation.
 
 ## Supported build variants
 
 - `arm64Release`: production APK, `arm64-v8a`, requires the four signing environment
   variables below and fails before Gradle configuration if any is missing.
-- `ciRelease`: signed `x86_64` fixture used only by the exact-SHA synthetic upgrade gate;
-  it is never published as a release asset.
+- `ciRelease`: signed, debuggable `x86_64` fixture used only by the exact-SHA synthetic upgrade
+  gate; it is never published as a release asset.
 - `ciDebug`: emulator APK, `x86_64`, signed with the normal Android debug key.
+
+Only the `ci` flavor knows a synthetic feed: `AFFILIATE_REPORT_CI_UPDATE_KEY` is the public key
+of a throwaway key the CI job makes and signs that feed with (`scripts/ci/android_update_feed.py`).
+The emulator smokes serve it from the runner; the `arm64` flavor trusts only the production keys.
 
 Release signing variables:
 
@@ -27,7 +61,7 @@ ANDROID_KEY_ALIAS
 ANDROID_KEY_PASSWORD
 ```
 
-Build on a machine with JDK 21, Android SDK 36 and Python 3.12:
+Build on a machine with JDK 21 and Android SDK 36:
 
 ```powershell
 pwsh -File scripts/ci/build_android_candidate.ps1 -Variant ciDebug
@@ -40,29 +74,15 @@ falls back to a signing key.
 
 ## Storage and lifecycle
 
-- The manifest requests only `INTERNET`, for the in-process loopback server.
-- Cleartext traffic is denied except for `127.0.0.1`/`localhost`.
-- HTML file inputs use Android's system document picker; downloads from the trusted
-  loopback origin open `ACTION_CREATE_DOCUMENT` and are streamed to the selected URI.
-- A verified APK served by the trusted loopback API is copied only to `cache/updates`,
-  exposed through a read-only `FileProvider` URI and handed to Android's system package
-  installer. Android still requires the user to allow this source and confirm installation.
+- The manifest requests `INTERNET` and `REQUEST_INSTALL_PACKAGES`.
+- Cleartext traffic is denied; only the `ci` flavor may reach the runner at `127.0.0.1`.
+- HTML file inputs use Android's system document picker; Excel files are saved with
+  `ACTION_CREATE_DOCUMENT` to the URI the user picks.
+- A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
 - Android Back navigates WebView history, then backgrounds the app at the root.
-- The Python runtime starts once per process from `Application.onCreate`, so Activity
-  recreation does not create a second server.
-
-## Android dependency boundary
-
-Chaquopy's CPython 3.12 repository currently provides `cryptography 42.0.8`, so
-`requirements-android.txt` pins that version. Pydantic-core does not provide an Android wheel;
-Android therefore uses Pydantic 1.10; the server's request models use only the API both
-versions share. Desktop-only packages (`pystray` and `uvicorn[standard]`) and the data stack retired in
-v3.2 (pandas, openpyxl, SQLAlchemy) are intentionally excluded.
 
 ## Official references
 
-- [Chaquopy version matrix](https://chaquo.com/chaquopy/doc/current/versions.html)
-- [Chaquopy Gradle and Python configuration](https://chaquo.com/chaquopy/doc/current/android.html)
 - [Capacitor Android](https://capacitorjs.com/docs/android)
 - [Capacitor app lifecycle and Back behavior](https://capacitorjs.com/docs/apis/app)
 - [Android Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files)

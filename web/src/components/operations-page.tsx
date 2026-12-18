@@ -86,7 +86,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
       {route === "accounts" ? <AccountsPage onAccountsChanged={refreshAccountMetadata} /> : null}
       {route === "preferences" ? <ThemePreferences value={preferences.theme} onChange={(theme: Theme) => updatePreferences({ theme })} /> : null}
       {route === "update" ? metaData.runtime_platform === "android"
-        ? <AndroidUpdateSettings capability={metaData.capabilities.android_update} status={metaData.android_update} />
+        ? <AndroidUpdateSettings capability={metaData.capabilities.android_update} />
         : <UpdateSettingsPage checkCapability={metaData.capabilities.update_check} installCapability={metaData.capabilities.update_install} /> : null}
     </AppShell>
   );
