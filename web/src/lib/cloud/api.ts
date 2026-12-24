@@ -392,6 +392,12 @@ export async function uploadExport(account: string, file: File, chooseColumns?: 
 
 // ---- samples -------------------------------------------------------------------------------------
 
+/** The stored id of a listed sample: unlike its number, the same after every restart. */
+export async function sampleKeys() {
+  const s = await session();
+  return (id: number) => s.ids.uuidOf(id);
+}
+
 export async function loadSamples(): Promise<ListResponse<SampleTask>> {
   const s = await session();
   const items = commands.sampleList(s.ids, await s.store.samples());

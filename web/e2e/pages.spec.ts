@@ -619,3 +619,12 @@ test("a new workspace: every page names the next step and none counts accounts t
     await fresh.context().close();
   }
 });
+
+test("samples: the browser downloads the open deadlines as one calendar file", async () => {
+  await open("/samples/");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải lịch nhắc (.ics)" }).click();
+  expect((await downloading).suggestedFilename()).toBe("han-hang-mau.ics");
+  // The phone switch belongs to the Android app only.
+  await expect(page.getByRole("switch")).toHaveCount(0);
+});

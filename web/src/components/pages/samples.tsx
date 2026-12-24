@@ -45,6 +45,7 @@ import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DateTimePicker } from "./sample-date-picker";
+import { SampleReminders } from "./sample-reminders";
 import styles from "./samples.module.css";
 
 type Filter = "open" | SampleUrgency;
@@ -143,6 +144,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         </div>
         {writer ? addButton : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
+
+      <SampleReminders items={items} />
 
       {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
 

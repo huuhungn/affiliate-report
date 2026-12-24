@@ -867,6 +867,10 @@ export async function copyPreviousTargets(month: string) {
   return viaCloud((cloud) => cloud.copyPreviousTargets(month));
 }
 
+export async function sampleKeys() {
+  return viaCloud((cloud) => cloud.sampleKeys());
+}
+
 export async function loadSamples() {
   return viaCloud((cloud) => cloud.loadSamples());
 }

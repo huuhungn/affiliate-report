@@ -12,6 +12,9 @@
 .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .heading h2 { margin: 0 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
+.reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.reminders p:not([role="alert"]) { flex: 1 1 260px; }
+.reminders [role="alert"] { flex: 1 0 100%; }
 .readOnly { flex: 0 0 auto; padding: 6px 9px; border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
 
 /* Priority panel: the one place on the page that raises its voice, and only as loud as the worst sample. One tinted
