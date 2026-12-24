@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { importReceipt } from "./import-receipt.ts";
+
+const row = (order_id, estimated_commission, status = "pending", order_date = "2026-03-10T08:00:00", final_received = null) => ({ order_id, status, estimated_commission, final_received, order_date });
+/** history([key, [batch, row], ...]) with every version oldest first. */
+const history = (...lines) => new Map(lines.map(([key, ...versions]) => [key, versions.map(([batchId, value]) => ({ batchId, row: value }))]));
+const receipt = (lines, batches) => importReceipt(lines, new Set(batches), "2026-01-01", "2026-12-31");
+
+test("an upload that changed nothing has nothing to report", () => {
+  const result = receipt(history(["a|1|x", ["old", row("1", 100)]]), ["new"]);
+  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, recordDay: null, recordMonth: null });
+});
+
+test("new orders count orders, not lines, and a new line of a known order is not a new order", () => {
+  const result = receipt(
+    history(
+      ["a|1|x", ["new", row("1", 100)]],
+      ["a|1|y", ["new", row("1", 50)]],
+      ["a|2|x", ["old", row("2", 10)]],
+      ["a|2|y", ["new", row("2", 20)]],
+      // The same order number under another account is another order.
+      ["b|2|x", ["new", row("2", 5)]],
+    ),
+    ["new"],
+  );
+  assert.equal(result.newOrders, 2);
+  assert.equal(result.changedLines, 4);
+  assert.equal(result.commissionChange, 175);
+});
+
+test("settled and ineligible moves bring and lose the money of exactly those lines", () => {
+  const result = receipt(
+    history(
+      ["a|1|x", ["old", row("1", 100)], ["new", row("1", 90, "settled", undefined, 80)]],
+      ["a|1|y", ["old", row("1", 40)], ["new", row("1", 40, "settled", undefined, 35)]],
+      ["a|2|x", ["old", row("2", 70)], ["new", row("2", 70, "ineligible")]],
+      // Already settled before: an adjustment is not a new settlement.
+      ["a|3|x", ["old", row("3", 30, "settled", undefined, 30)], ["new", row("3", 30, "settled", undefined, 25)]],
+      // New and settled at once: a new order, not one that just settled.
+      ["a|4|x", ["new", row("4", 10, "settled", undefined, 10)]],
+    ),
+    ["new"],
+  );
+  assert.equal(result.settledOrders, 1);
+  assert.equal(result.settledMoney, 115);
+  assert.equal(result.ineligibleOrders, 1);
+  assert.equal(result.ineligibleMoney, 70);
+  assert.equal(result.commissionChange, -10 - 70 + 10);
+  assert.equal(result.newOrders, 1);
+});
+
+test("two files of one upload are measured from before the first to after the last", () => {
+  const result = receipt(
+    history(["a|1|x", ["f1", row("1", 100)], ["f2", row("1", 100, "settled", undefined, 90)]], ["a|2|x", ["old", row("2", 50)], ["f1", row("2", 60)], ["f2", row("2", 0, "ineligible")]]),
+    ["f1", "f2"],
+  );
+  assert.equal(result.newOrders, 1);
+  assert.equal(result.settledOrders, 0);
+  assert.equal(result.commissionChange, 50);
+  assert.equal(result.ineligibleMoney, 50);
+});
+
+const past = [
+  ["a|1|x", ["old", row("1", 100, "pending", "2026-02-01T00:00:00")]],
+  ["a|2|x", ["old", row("2", 80, "pending", "2026-02-02T00:00:00")]],
+];
+
+test("a record is one that beats every earlier day and month", () => {
+  const result = receipt(history(...past, ["a|3|x", ["new", row("3", 300, "pending", "2026-03-05T00:00:00")]]), ["new"]);
+  assert.deepEqual(result.recordDay, { period: "2026-03-05", value: 300 });
+  assert.deepEqual(result.recordMonth, { period: "2026-03", value: 300 });
+  // Equal to the best day is no record, and the record month growing is no new record month.
+  const same = receipt(history(...past, ["a|3|x", ["new", row("3", 100, "pending", "2026-02-03T00:00:00")]]), ["new"]);
+  assert.equal(same.recordDay, null);
+  assert.equal(same.recordMonth, null);
+});
+
+test("a first import claims no records, and days outside the span do not count", () => {
+  const first = receipt(history(["a|1|x", ["new", row("1", 100, "pending", "2026-02-01T00:00:00")]], ["a|2|x", ["new", row("2", 200, "pending", "2026-02-02T00:00:00")]]), ["new"]);
+  assert.equal(first.recordDay, null);
+  const old = receipt(history(...past, ["a|3|x", ["new", row("3", 999, "pending", "2025-12-31T00:00:00")]]), ["new"]);
+  assert.equal(old.recordDay, null);
+});

@@ -919,6 +919,11 @@ export async function loadImportChanges(batchId: number) {
   return viaCloud((cloud) => cloud.loadImportChanges(batchId));
 }
 
+/** What the new files of one upload changed together. */
+export async function loadImportReceipt(batchIds: number[]) {
+  return viaCloud((cloud) => cloud.loadImportReceipt(batchIds));
+}
+
 export async function undoImport(batchId: number, confirmation: string, identity: string) {
   return viaCloud((cloud) => cloud.undoImport(batchId, confirmation, identity));
 }

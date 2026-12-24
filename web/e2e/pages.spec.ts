@@ -194,6 +194,8 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await page.getByRole("button", { name: "Nhập lại 1 tệp vào Kênh mới" }).click();
   await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
+  // The receipt says what the new file changed for the creator, not only how many lines it had.
+  await expect(page.getByTestId("import-receipt")).toContainText("đơn mới");
   await expect(start).toHaveCount(0);
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
 

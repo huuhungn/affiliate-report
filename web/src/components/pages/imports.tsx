@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
-import { LoadedImportChanges } from "@/components/import-change-summary";
+import { LoadedImportChanges, LoadedImportReceipt } from "@/components/import-change-summary";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { ColumnMappingDialog } from "@/components/column-mapping-dialog";
@@ -205,7 +205,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   // Undo needs the operator/owner role; the API enforces it again in writable_batch.
   const noticeUndo = notice && canWrite(user) && notice.files === 1 && notice.batches.length === 1 ? notice.batches[0] : null;
   const noticeDetail = !notice ? null
-    : !notice.files ? "Số liệu không bị cộng hai lần."
+    : !notice.files ? "Không có gì thay đổi. Số liệu không bị cộng hai lần."
     : notice.files > 1 ? "Muốn gỡ một tệp, dùng nút hoàn tác ở mục Các lần nhập gần đây."
     : noticeUndo !== null ? "Nếu chọn nhầm tài khoản, bấm Hoàn tác: ứng dụng cho xem trước phần sẽ gỡ và hỏi xác nhận."
     : null;
@@ -547,6 +547,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                       <button type="button" className={styles.noticeClose} aria-label="Đóng thông báo" onClick={() => setNotice(null)}><X size={18} aria-hidden="true" /></button>
                     </div>
                   ) : null}
+                  {notice?.batches.length && !busy ? <LoadedImportReceipt batchIds={notice.batches} revision={importRevision} /> : null}
                 </div>
                 <ol className={`${styles.importResults} import-results`} aria-label="Kết quả nhập theo từng tệp">
                   {results.map((result, index) => (

@@ -144,6 +144,7 @@
 .changeSummary { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
 .changeSummary p { margin: 0; }
 .changeSummary strong { color: var(--ink); }
+.receipt { margin-block: 10px; }
 .changeLines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .changeNote { color: var(--warning-text); }
 .changeError,

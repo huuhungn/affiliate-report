@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ImportChanges, loadImportChanges } from "@/lib/api";
-import { formatMoney, integer, statusLabel } from "@/lib/format";
+import { ImportChanges, loadImportChanges, loadImportReceipt } from "@/lib/api";
+import { formatDay, formatMoney, integer, statusLabel } from "@/lib/format";
+import type { ImportReceipt } from "@/lib/import-receipt";
 import { useApi } from "@/lib/use-api";
 import styles from "@/components/pages/imports.module.css";
 
@@ -38,6 +39,38 @@ export function ImportChangeSummary({ changes }: { changes: ImportChanges }) {
       ) : null}
     </div>
   );
+}
+
+/** One upload's changes in the creator's terms: orders and money rather than lines. */
+export function ImportReceiptSummary({ receipt }: { receipt: ImportReceipt }) {
+  const { changedLines, newOrders, settledOrders, settledMoney, commissionChange, ineligibleOrders, ineligibleMoney, recordDay, recordMonth } = receipt;
+  const nothingElse = !newOrders && !settledOrders && !commissionChange && !ineligibleOrders && !recordDay && !recordMonth;
+  return (
+    <div className={`${styles.changeSummary} ${styles.receipt}`} data-testid="import-receipt">
+      {!changedLines ? <p><strong>Không có gì thay đổi</strong>: mọi dòng trong tệp đã có trong dữ liệu.</p> : (
+        <>
+          <p><strong>Lần nhập này thay đổi gì</strong></p>
+          <ul className={styles.changeLines}>
+            {newOrders ? <li><strong>{integer.format(newOrders)} đơn mới</strong></li> : null}
+            {settledOrders ? <li><strong>{integer.format(settledOrders)} đơn vừa quyết toán</strong> · tiền đã nhận {signedMoney(settledMoney)}</li> : null}
+            {commissionChange ? <li>Hoa hồng thực tế {signedMoney(commissionChange)}</li> : null}
+            {ineligibleOrders ? <li><strong>{integer.format(ineligibleOrders)} đơn chuyển sang không đủ điều kiện</strong> · mất {formatMoney(ineligibleMoney)} hoa hồng</li> : null}
+            {recordDay ? <li><strong>Kỷ lục ngày mới</strong> · {formatMoney(recordDay.value)} ({formatDay(recordDay.period)})</li> : null}
+            {recordMonth ? <li><strong>Kỷ lục tháng mới</strong> · {formatMoney(recordMonth.value)} (tháng {recordMonth.period.slice(5)}/{recordMonth.period.slice(0, 4)})</li> : null}
+            {nothingElse ? <li>{integer.format(changedLines)} dòng được cập nhật; số đơn và hoa hồng không đổi.</li> : null}
+          </ul>
+          {recordDay || recordMonth ? <p>Kỷ lục xét trong 12 tháng gần nhất, tính mọi tài khoản và trạng thái.</p> : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The receipt of the new batches of one upload; it sits in a live region, so it brings no status role of its own. */
+export function LoadedImportReceipt({ batchIds, revision }: { batchIds: number[]; revision: string | number }) {
+  const { data, error } = useApi(`import-receipt:${batchIds.join(",")}:${revision}`, () => loadImportReceipt(batchIds), "Không tổng hợp được thay đổi của lần nhập này.");
+  if (error) return <p className={styles.changeError}>{error}</p>;
+  return data ? <ImportReceiptSummary receipt={data} /> : null;
 }
 
 /**
