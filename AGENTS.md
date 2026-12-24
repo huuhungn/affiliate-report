@@ -163,15 +163,13 @@ python -m scripts.lock_requirements --check                  # offline; CI and t
 
 ## Giao diện
 
-Styling is split in two (measured 2026-12-02):
+Styling is split in two (measured 2026-12-25):
 
-- `web/src/app/globals.css` (~1,130 lines, ~90 global class names): design tokens, theme, base
+- `web/src/app/globals.css` (~1,110 lines, ~90 global class names): design tokens, theme, base
   element rules and the remaining shared global classes. These names are **unscoped**, and the
   element selectors (`button, input, select` and friends near the top of the file) still style
   every component, including the ones that use CSS modules.
-- 14 CSS modules (~3,600 lines) next to the pages and components: `app-shell`, `ui-system/styles`,
-  each `pages/*`, `commerce-intelligence-charts`, `row-link`, `saved-views`, `update-banner`, `data-range-hint`.
-  New UI goes into a module.
+- 26 CSS modules (~4,700 lines) next to the pages and components they style. New UI goes into a module.
 
 Risks that remain: a global class can still collide with another one (at v2.1.2 the update
 page's `.download-progress` matched the dashboard's `.target-track` rule and was clipped to 8 px,
@@ -184,7 +182,8 @@ drove the pages in local mode against the FastAPI data API, so they were removed
 `web/e2e` now covers what runs without a Firebase sign-in: static routes, server meta, the
 install-v3.1-first notice and the service worker. Signed-in pages are covered by `page-transitions.spec.ts`
 and `pages.spec.ts` (`pnpm test:e2e:cloud` after a `NEXT_PUBLIC_FIREBASE_EMULATOR=1` build; the emulators
-need Java 25). `e2e/seed.mjs empty|one|many` fills the emulator with made-up shops; it is also the quick way
+need Java 25). Both files skip every test when that variable is missing at run time too, so read the number of
+passed tests, not only the exit code. `e2e/seed.mjs empty|one|many` fills the emulator with made-up shops; it is also the quick way
 to look at a page by hand. `pages.spec.ts` checks every route for sideways scroll and axe violations: add a
 new route to its list.
 
