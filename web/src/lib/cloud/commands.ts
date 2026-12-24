@@ -391,8 +391,8 @@ async function reconcileSettings(store: CloudStore): Promise<void> {
   const snap = await getDocFromServer(store.refs.settings).catch(() => null);
   if (!snap) return; // offline again: try on the next start
   countDoc("settings", snap);
-  for (const entry of entries) {
-    if (!settingsMatch(snap.data(), entry)) {
+  for (const [index, entry] of entries.entries()) {
+    if (!settingsMatch(snap.data(), entry, entries.slice(index + 1))) {
       addNotice({
         id: `settings:${entry.id}`,
         tone: "danger",

@@ -360,3 +360,29 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await page.getByRole("button", { name: "Kích hoạt lại Tech Daily" }).click();
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
+
+test("chart: the first tap on a day shows its numbers, the second one opens its orders", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
+  try {
+    const tablet = await context.newPage();
+    await tablet.goto(new URL("/", page.url()).href);
+    const chart = tablet.locator(".recharts-wrapper").first();
+    await chart.scrollIntoViewIfNeeded();
+    const box = (await chart.boundingBox())!;
+    const tap = (across: number) => tablet.touchscreen.tap(box.x + box.width * across, box.y + box.height * 0.4);
+    const tooltip = chart.locator(".recharts-tooltip-wrapper");
+    await tap(0.5);
+    await expect(tooltip).toContainText("Bấm để xem đơn");
+    const first = await tooltip.innerText();
+    // Another day: its own numbers, not the orders of the day before.
+    await tap(0.7);
+    await expect(tooltip).not.toHaveText(first, { useInnerText: true });
+    await expect(tooltip).toContainText("Bấm để xem đơn");
+    const [, day, month] = (await tooltip.innerText()).match(/(\d{2})\/(\d{2})/)!;
+    await expect(tablet).toHaveURL(/\/(\?|$)/);
+    await tap(0.7);
+    await expect(tablet).toHaveURL(new RegExp(`/orders/?\\?.*start=\\d{4}-${month}-${day}`));
+  } finally {
+    await context.close();
+  }
+});

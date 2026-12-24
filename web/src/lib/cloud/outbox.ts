@@ -104,12 +104,33 @@ const canonical = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, canonical(v)])) : value;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-/** Whether the settings document already holds every field a journal entry wrote. Timestamps compare as written (ms). */
-export function settingsMatch(data: Record<string, unknown> | undefined, entry: SettingsEntry): boolean {
-  return entry.writes.every(([path, value]) => {
+/** What is left to expect of a written value once `later` entries of this device wrote the same path, a parent or a part of it. */
+function expected(path: string[], value: unknown, later: readonly SettingsEntry[]): { value: unknown } | null {
+  const result = structuredClone(value);
+  for (const [other, newer] of later.flatMap((entry) => entry.writes)) {
+    if (!other.every((segment, index) => index >= path.length || segment === path[index])) continue;
+    if (other.length <= path.length || !result || typeof result !== "object") return null;
+    const inner = other.slice(path.length);
+    const last = inner.pop()!;
+    let at = result as Record<string, unknown>;
+    for (const segment of inner) at = (at[segment] ??= {}) as Record<string, unknown>;
+    if (newer === DELETED) delete at[last];
+    else at[last] = newer;
+  }
+  return { value: result };
+}
+
+/**
+ * Whether the settings document already holds every field a journal entry wrote. Timestamps compare as written (ms).
+ * What a `later` entry of this device wrote again is expected in its newer form.
+ */
+export function settingsMatch(data: Record<string, unknown> | undefined, entry: SettingsEntry, later: readonly SettingsEntry[] = []): boolean {
+  return entry.writes.every(([path, written]) => {
+    const want = expected(path, written, later);
+    if (!want) return true;
     let at: unknown = data;
     for (const segment of path) at = at && typeof at === "object" ? (at as Record<string, unknown>)[segment] : undefined;
-    return value === DELETED ? at === undefined : sameJson(at, value);
+    return want.value === DELETED ? at === undefined : sameJson(at, want.value);
   });
 }
 
