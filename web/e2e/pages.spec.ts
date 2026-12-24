@@ -218,6 +218,18 @@ test("analytics: changing the date range keeps the open tab", async () => {
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
+  await open("/analytics/?tab=settlement&start=2020-01-01&end=2020-01-31");
+  const cash = page.getByRole("list", { name: "Tiền đã nhận theo tháng quyết toán" });
+  await expect(cash.getByRole("listitem").first()).toContainText(/Tháng \d{2}\/\d{4}.*[\d.]+\s₫\d+ dòng/);
+  const all = await cash.innerText();
+  await open("/analytics/?tab=settlement&account=TECH.DAILY");
+  await expect(cash.getByRole("listitem").first()).toBeVisible();
+  expect(await cash.innerText()).not.toBe(all);
+  const { violations } = await new AxeBuilder({ page }).include('[data-testid="cash-by-month"]').analyze();
+  expect(violations).toEqual([]);
+});
+
 test("dashboard: the first phone screen shows every headline number, and long account names stay whole", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open("/");

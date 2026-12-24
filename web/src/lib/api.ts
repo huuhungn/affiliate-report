@@ -1,6 +1,7 @@
 import { androidRuntime, type AndroidRuntime } from "./android-native.ts";
 import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
 import type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
+import type { Cashflow } from "./engine/cashflow.ts";
 import type { PayoutForecast } from "./engine/payout-forecast.ts";
 import type { SampleTask } from "./samples";
 
@@ -774,10 +775,14 @@ export type OrderHoursResponse = {
   actual_commission: number;
 };
 
-export type { PayoutForecast };
+export type { Cashflow, PayoutForecast };
 
 export async function loadPayoutForecast(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadPayoutForecast(accounts));
+}
+
+export async function loadCashflow(accounts: string[]) {
+  return viaCloud((cloud) => cloud.loadCashflow(accounts));
 }
 
 export async function loadOrderHours(filters: ReportFilters) {
