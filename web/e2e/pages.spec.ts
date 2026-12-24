@@ -241,6 +241,14 @@ test("analytics: products that changed since the range before are ranked, and an
   await expect(products).toHaveCount(0);
 });
 
+test("analytics: products and shops show the commission rate they really paid", async () => {
+  await open("/analytics/?tab=commerce");
+  const table = page.getByRole("region", { name: "Bảng sản phẩm dẫn đầu" });
+  await expect(table.getByRole("columnheader", { name: "Tỷ lệ hoa hồng" })).toBeVisible();
+  const [gmv, commission, rate] = await table.locator("tbody tr").first().locator("td").evaluateAll((cells) => cells.slice(4, 7).map((cell) => Number(cell.textContent!.replace(/[^\d,-]/g, "").replace(",", "."))));
+  expect(Math.abs((commission / gmv) * 100 - rate)).toBeLessThan(0.06);
+});
+
 test("analytics: days of the viewed range without a file are named next to the falls they cause", async ({ browser }) => {
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", timezoneId: "Asia/Ho_Chi_Minh" });
   try {
