@@ -303,6 +303,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   margin-top: 14px;
   padding: 0.65rem 1rem;
   border-radius: 12px;
+  font-weight: 700;
   text-decoration: none;
 }
 

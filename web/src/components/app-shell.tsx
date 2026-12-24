@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
@@ -48,7 +48,7 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
     title: "Hệ thống",
     items: [
       { href: "/settings/preferences", label: "Giao diện", desc: "Sáng, tối hoặc theo hệ thống", icon: Settings },
-      { href: "/settings/cloud", label: "Dữ liệu đám mây", desc: "Sao lưu, khôi phục hoặc xoá dữ liệu đám mây", icon: UploadCloud, roles: ["owner"] },
+      { href: "/settings/cloud", label: "Dữ liệu đám mây", desc: "Sao lưu, khôi phục hoặc xoá dữ liệu đám mây", icon: DatabaseBackup, roles: ["owner"] },
       { href: "/settings/update", label: "Cập nhật", desc: "Kiểm tra và cài bản mới", icon: FileSpreadsheet, roles: ["owner"] },
     ],
   },
