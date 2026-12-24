@@ -235,6 +235,8 @@ test("dashboard: the first phone screen shows every headline number, and long ac
   const shares = page.getByRole("list", { name: "Đóng góp hoa hồng theo tài khoản" });
   await expect(shares.getByRole("listitem")).toHaveCount(3);
   await expect(shares).toContainText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh");
+  // The seed has settled orders to learn from and pending ones to place.
+  await expect(page.getByTestId("payout-forecast")).toContainText(/ngày tới~[\d.]+ ₫|~[\d.]+/);
 });
 
 test("a quick range keeps the keyboard focus and the closed filter bar names the applied account", async () => {

@@ -1,0 +1,11 @@
+.panel { margin-top: 18px; }
+.panel h3 { margin: 0; font-size: 0.95rem; }
+.panel p { margin: 10px 0 0; color: var(--text-secondary); font-size: 0.85rem; line-height: 1.5; }
+
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; margin: 12px 0 0; }
+.slots > div { display: grid; align-content: start; gap: 4px; min-width: 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--chart-lime); }
+.slots > div[data-late] { border-inline-start-color: var(--chart-amber); }
+.slots dt { color: var(--text-secondary); font-size: 0.82rem; }
+.slots dd { display: grid; margin: 0; font-variant-numeric: tabular-nums; }
+.slots strong { font-size: 1.1rem; }
+.slots small { color: var(--text-secondary); }

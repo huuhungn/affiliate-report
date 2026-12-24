@@ -19,9 +19,10 @@ import type {
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
 import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
-import { analytics, orderHours } from "../engine/analytics.ts";
+import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
+import { payoutForecast } from "../engine/payout-forecast.ts";
 import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
-import { activeAccountCodes, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
+import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
 import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
@@ -208,6 +209,11 @@ export async function loadDashboard(filters: Filters) {
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
   return analytics(await model(), { ...request(filters), like_for_like: true }, Date.now()) as unknown as AnalyticsResponse;
+}
+
+export async function loadPayoutForecast(accounts: string[]) {
+  const m = await model();
+  return payoutForecast(m, resolveAccounts(m.settings, accounts.length ? accounts : null), bangkokToday(Date.now()));
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {
