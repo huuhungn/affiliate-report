@@ -282,5 +282,5 @@ export function productNamesFromText(text: string) {
 
 /** The content id in a full TikTok link, as the order export names it; null for a short link, which does not carry it. */
 export function videoContentId(url: string | null): string | null {
-  return url?.match(/^https?:\/\/(?:[\w-]+\.)*tiktok\.com\/.*\/(?:video|photo)\/(\d+)/i)?.[1] ?? null;
+  return url?.match(/^https?:\/\/(?:[\w-]+\.)*tiktok\.com\/[^?#]*\/(?:video|photo)\/(\d+)/i)?.[1] ?? null;
 }

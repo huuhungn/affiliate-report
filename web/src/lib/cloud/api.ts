@@ -223,8 +223,8 @@ export async function loadCashflow(accounts: string[]) {
   return cashflow(m, resolveAccounts(m.settings, accounts.length ? accounts : null));
 }
 
-export async function loadSampleEarnings(contentIds: string[]) {
-  return sampleEarnings(await model(), contentIds);
+export async function loadSampleEarnings(videos: string[]) {
+  return sampleEarnings(await model(), videos);
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

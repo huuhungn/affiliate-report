@@ -786,8 +786,8 @@ export async function loadCashflow(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadCashflow(accounts));
 }
 
-export async function loadSampleEarnings(contentIds: string[]) {
-  return viaCloud((cloud) => cloud.loadSampleEarnings(contentIds));
+export async function loadSampleEarnings(videos: string[]) {
+  return viaCloud((cloud) => cloud.loadSampleEarnings(videos));
 }
 
 export async function loadOrderHours(filters: ReportFilters) {
