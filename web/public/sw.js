@@ -59,7 +59,8 @@ self.addEventListener("fetch", (event) => {
         return response;
       })
       .catch(async () => {
-        const cached = await caches.match(event.request);
+        // Every page is one static file; its filters live in the query string and must not miss the cached copy.
+        const cached = await caches.match(event.request, { ignoreSearch: event.request.mode === "navigate" });
         if (cached) return cached;
         if (event.request.mode === "navigate") return (await caches.match("/offline.html")) || Response.error();
         return Response.error();

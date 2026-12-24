@@ -236,3 +236,47 @@ test("dashboard: the first phone screen shows every headline number, and long ac
   await expect(shares.getByRole("listitem")).toHaveCount(3);
   await expect(shares).toContainText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh");
 });
+
+test("a quick range keeps the keyboard focus and the closed filter bar names the applied account", async () => {
+  await open("/?account=TECH.DAILY");
+  const bar = page.getByRole("form", { name: "Phạm vi báo cáo" });
+  await expect(bar.getByRole("button", { name: /Phạm vi báo cáo/ })).toContainText("Tech Daily");
+  const week = bar.getByRole("button", { name: "7 ngày", exact: true });
+  await week.focus();
+  await page.keyboard.press("Enter");
+  await expect(week).toHaveAttribute("aria-pressed", "true");
+  await expect(week).toBeFocused();
+  // An open, unapplied choice changes nothing on the page, so the bar must not claim it.
+  await bar.getByRole("button", { name: /Phạm vi báo cáo/ }).click();
+  await bar.getByLabel(/^Sarah Reign/).check();
+  await expect(bar.getByRole("button", { name: /Phạm vi báo cáo/ })).toContainText("Tech Daily");
+});
+
+test("offline: the page says so, and a device without any data waits for the network instead of offering a new setup", async ({ browser }) => {
+  await open("/");
+  await page.context().setOffline(true);
+  try {
+    await expect(page.getByText("Đang ngoại tuyến")).toBeVisible();
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(page.getByText("Đang ngoại tuyến")).toHaveCount(0);
+
+  // Signed in on this device, but the data has never arrived: only the database is out of reach.
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block" });
+  try {
+    const fresh = await context.newPage();
+    await fresh.addInitScript(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name: string, version?: number) => open(name.startsWith("firestore") ? `${name}-fresh` : name, version);
+    });
+    await context.route(/:8088\//, (route) => route.abort());
+    await fresh.goto("/");
+    await expect(fresh.getByText(/Chưa tải được dữ liệu của bạn lần đầu/)).toBeVisible({ timeout: 30_000 });
+    await expect(fresh.getByText("Tạo tài khoản")).toHaveCount(0);
+    await context.unroute(/:8088\//);
+    await expect(fresh.getByTestId("commerce-dashboard")).toBeVisible({ timeout: 60_000 });
+  } finally {
+    await context.close();
+  }
+});

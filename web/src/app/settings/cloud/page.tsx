@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LegacyDataNotice } from "@/components/legacy-data-notice";
 import { ConfirmDialog } from "@/components/ui";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
+import { CloudError } from "@/lib/cloud/sample-model";
 import { parsePayload } from "@/lib/cloud/migrate-model";
 
 import styles from "./page.module.css";
@@ -32,7 +33,9 @@ export default function CloudDataPage() {
       router.replace("/login/");
       return null;
     }
-    if ((await auth.checkAccess(cloud, state.user.uid)) !== "ok") throw new Error(DENIED_MESSAGE);
+    const access = await auth.checkAccess(cloud, state.user.uid);
+    if (access === "denied") throw new Error(DENIED_MESSAGE);
+    if (access === "offline") throw new CloudError("Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.", 503);
     const store = new CloudStore(cloud.db, state.user.uid);
     store.signedIn = () => cloud.auth.currentUser?.uid === state.user.uid;
     started.current = { cloud, store, device: api.deviceIdentity() };

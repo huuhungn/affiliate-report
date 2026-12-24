@@ -30,6 +30,12 @@ export function refreshApi() {
   refreshers.forEach((refresh) => refresh());
 }
 
+/** For state kept outside useApi (the shell's accounts and preferences) that has to follow the same changes. */
+export function onApiRefresh(listener: () => void): () => void {
+  refreshers.add(listener);
+  return () => void refreshers.delete(listener);
+}
+
 /**
  * `keepScope`: while a new key loads with no cached data, keep returning the last loaded data (marked stale) when it
  * was loaded for the same scope, so the page does not unmount. A paged list passes its filters without page and sort:

@@ -141,7 +141,7 @@
 .timeField legend { margin-bottom: 6px; padding: 0; font-size: 0.82rem; font-weight: 750; }
 .timeSelects { display: flex; align-items: center; gap: 6px; }
 .timeSelects select { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 8px; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; text-align-last: center; }
-.timeSelects select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.timeSelects select:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .timeSelects > span { font-size: 1.3rem; font-weight: 800; }
 .pickerLegendList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink-soft); font-size: 0.76rem; }
 .pickerLegendList li { display: flex; align-items: center; gap: 6px; }

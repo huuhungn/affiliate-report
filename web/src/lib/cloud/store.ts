@@ -29,6 +29,7 @@ import { refsFor, type Refs } from "./refs.ts";
 
 /** How long the first answer of a listener may wait for the server before the cache is used (offline start). */
 export const FRESH_WAIT_MS = 4000;
+const FIRST_ANSWER_MESSAGE = "Chưa tải được dữ liệu của bạn lần đầu trên máy này. Hãy kiểm tra kết nối mạng; trang tự mở khi có phản hồi.";
 
 export interface IndexDoc {
   schema?: number;
@@ -105,6 +106,8 @@ export class CloudStore {
   private readonly unsubscribers: Unsubscribe[] = [];
   private index: IndexDoc | null = null;
   private settingsDoc: SettingsDoc | null = null;
+  /** A page was told that the first answer is missing, so it has to hear when that answer arrives. */
+  private awaitingFirstAnswer = false;
   private sampleRecords = new Map<string, SampleRecord>();
   private sampleListeners = new Set<(items: SampleRecord[]) => void>();
   private readonly decoded = new Map<string, ChunkRow[] | null>();
@@ -158,6 +161,10 @@ export class CloudStore {
     const before = this.signatures.get(kind);
     this.signatures.set(kind, signature);
     if (before === undefined || before === signature) return;
+    this.announceRevision();
+  }
+
+  private announceRevision() {
     clearTimeout(this.revisionTimer);
     this.revisionTimer = setTimeout(() => this.revisionListeners.forEach((listener) => listener()), 250);
   }
@@ -212,6 +219,10 @@ export class CloudStore {
               if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites && (fromCache || body !== last)) countRead(kind);
               if (!snap.metadata.fromCache) last = body;
               fromCache = snap.metadata.fromCache;
+              if (!snap.metadata.fromCache && kind === "settings" && this.awaitingFirstAnswer) {
+                this.awaitingFirstAnswer = false;
+                this.announceRevision();
+              }
               if (!snap.metadata.fromCache || snap.metadata.hasPendingWrites) finish();
             },
             (error) => {
@@ -337,7 +348,12 @@ export class CloudStore {
       return data ?? {};
     } catch (error) {
       if ((error as FirestoreError)?.code !== "unavailable") throw error;
-      return this.settingsDoc ?? {};
+      if (this.settingsDoc) return this.settingsDoc;
+      // The listener stopped on the quota error, so this answer cannot come by itself.
+      if (this.quotaSpent()) throw new CloudError(quotaMessage(Date.now()), 429);
+      // Neither the cache nor the server has said anything yet. "No accounts" would offer to set the app up from scratch.
+      this.awaitingFirstAnswer = true;
+      throw new CloudError(FIRST_ANSWER_MESSAGE, 503);
     }
   }
 
