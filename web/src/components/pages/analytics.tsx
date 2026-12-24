@@ -17,6 +17,7 @@ import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, perc
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
+import { MoversPanel } from "@/components/movers-panel";
 import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
@@ -133,6 +134,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </Tabs.Content>
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
+          <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={(data.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => directory.label(row.account))} /></section>
           <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={idHref("product_id")} />
           <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
           {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
@@ -205,14 +207,16 @@ function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, label
   // phần trăm đóng góp, và phần đầu bảng nói thẳng nhóm dẫn đầu chiếm bao nhiêu.
   const dan_dau = rows.slice(0, 3).reduce((con, row) => con + row.actual_commission, 0);
   const ty_trong = (giatri: number) => (total > 0 ? giatri / total : 0);
+  // The rate really earned (the summary tile's rule), not the rate the shop advertises.
+  const rate = (row: AnalyticsDimensionRow) => percent(row.actual_gmv > 0 ? row.actual_commission / row.actual_gmv : null);
   const label = (value: string) => (labelPrefix ? `${labelPrefix}${value}` : value);
   return (
     <section className={styles.surface}>
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>{eyebrow}</p><h2>{title}</h2></div><span>Top {rows.length}</span></div>
       {rows.length ? <>
         {total > 0 ? <p className={styles.dimensionConcentration}>3 dòng đầu chiếm <strong>{percent(ty_trong(dan_dau))}</strong> hoa hồng trong phạm vi</p> : null}
-        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></strong><small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
-        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th><th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={clsx(styles.dimensionCell, rowLinkHost)} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></td><td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
+        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></strong><small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm · Tỷ lệ hoa hồng {rate(row)}</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
+        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th><th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={clsx(styles.dimensionCell, rowLinkHost)} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></td><td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{rate(row)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
         {footnote ? <p className={styles.footnote}>{footnote}</p> : null}
       </> : <p className={styles.empty}>Chưa có dữ liệu trong phạm vi này.</p>}
     </section>
