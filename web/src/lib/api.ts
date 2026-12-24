@@ -288,26 +288,7 @@ export type AccountItem = {
   updated_at?: string | null;
 };
 
-export type AccountsResponse = ListResponse<AccountItem> & {
-  hard_delete_supported: boolean;
-};
-
-export type AccountDeletePreview = {
-  code: string;
-  exists: boolean;
-  dependency_counts: Record<string, number>;
-  can_hard_delete: boolean;
-  action: "hard_delete" | "archive";
-};
-
-export type AccountDeleteResponse = {
-  code: string;
-  archived: boolean;
-  hard_deleted: boolean;
-  backup_path?: string;
-  account?: AccountItem;
-  dependency_counts: Record<string, number>;
-};
+export type AccountsResponse = ListResponse<AccountItem>;
 
 export type AnalyticsSummary = {
   orders: number;
@@ -773,14 +754,6 @@ export async function createAccount(changes: { code: string; display_name: strin
 
 export async function updateAccount(code: string, changes: { display_name?: string; display_order?: number | null; active?: boolean }) {
   return viaCloud((cloud) => cloud.updateAccount(code, changes));
-}
-
-export async function previewDeleteAccount(code: string) {
-  return viaCloud((cloud) => cloud.previewDeleteAccount(code));
-}
-
-export async function deleteAccount(code: string) {
-  return viaCloud((cloud) => cloud.deleteAccount(code));
 }
 
 export async function loadDashboard(filters: ReportFilters) {

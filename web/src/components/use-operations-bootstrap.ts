@@ -67,10 +67,6 @@ export function useOperationsBootstrap() {
     setLoading(true);
     setReloadToken((token) => token + 1);
   }, []);
-  const refreshAccountMetadata = useCallback(async () => {
-    const refreshed = await loadMeta();
-    setMetaData(refreshed);
-  }, []);
   const updatePreferences = useCallback(async (changes: UiPreferenceChanges) => {
     const updated = await saveUiPreferences(changes);
     setPreferences(updated);
@@ -83,7 +79,6 @@ export function useOperationsBootstrap() {
     loading,
     metaData,
     preferences,
-    refreshAccountMetadata,
     retry,
     updatePreferences,
     user,

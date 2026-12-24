@@ -2,7 +2,7 @@
 // document edited field by field (`setMergedFields`), samples one document each with last-writer-wins on `clientUpdatedAt`.
 import { Timestamp, deleteField, getDocFromServer, serverTimestamp, waitForPendingWrites } from "firebase/firestore";
 import type { ColumnAlias } from "../engine/parser.ts";
-import type { AccountDeleteResponse, AccountDeletePreview, AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
+import type { AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
 import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
 import { accountPath, columnAliasPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
@@ -146,25 +146,6 @@ export async function updateAccount(store: CloudStore, rawCode: string, changes:
 }
 
 /** The cloud only archives: deleting an account's data is a separate "delete my data" action. */
-export async function previewDeleteAccount(store: CloudStore, rawCode: string): Promise<AccountDeletePreview> {
-  const settings = await store.settings();
-  const code = normalizeCode(rawCode);
-  const loaded = await store.loaded();
-  const dependency_counts = {
-    import_batches: loaded.model.batches.filter((b) => b.account === code).length,
-    monthly_targets: Object.keys(settings.targets?.[code] ?? {}).length,
-    sample_tasks: (await store.samples()).filter((s) => s.account === code).length,
-  };
-  return { code, exists: Boolean(settings.accounts?.[code]), dependency_counts, can_hard_delete: false, action: "archive" };
-}
-
-export async function deleteAccount(store: CloudStore, rawCode: string): Promise<AccountDeleteResponse> {
-  const code = normalizeCode(rawCode);
-  const { dependency_counts } = await previewDeleteAccount(store, code);
-  const account = await updateAccount(store, code, { active: false });
-  return { code, archived: true, hard_deleted: false, account, dependency_counts };
-}
-
 // ---- targets -------------------------------------------------------------------------------------
 
 export async function saveTarget(store: CloudStore, rawAccount: string, month: string, value: number): Promise<TargetRow> {

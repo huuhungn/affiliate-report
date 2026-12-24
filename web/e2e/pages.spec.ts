@@ -280,3 +280,77 @@ test("offline: the page says so, and a device without any data waits for the net
     await context.close();
   }
 });
+
+test("accounts: a new name reaches the other pages, and archiving moves the card without losing the keyboard", async () => {
+  await open("/accounts/");
+  await page.getByLabel("Mã tài khoản").fill("xấu mã");
+  await page.getByLabel("Mã tài khoản").press("Enter");
+  await expect(page.getByText(/^Mã tài khoản chỉ gồm/)).toBeVisible();
+  await page.getByLabel("Mã tài khoản").fill("e2e.shop");
+  await page.getByLabel("Mã tài khoản").press("Enter");
+  await expect(page.getByText("Đã tạo tài khoản E2E.SHOP.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sửa E2E.SHOP" }).click();
+  await expect(page.getByLabel("Tên hiển thị", { exact: true })).toBeFocused();
+  await page.getByLabel("Tên hiển thị", { exact: true }).fill("Shop thử");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Sửa Shop thử" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Lưu trữ Shop thử" }).click();
+  await expect(page.getByRole("region", { name: /^Đã lưu trữ/ })).toContainText("Shop thử");
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Shop thử" })).toBeFocused();
+  await page.getByRole("button", { name: "Kích hoạt lại Shop thử" }).click();
+
+  // In-app navigation: the shell's own account list has to know the new name without a reload.
+  await page.getByRole("link", { name: "Nhập tệp cho Shop thử" }).click();
+  await expect(page.getByLabel("Tài khoản TikTok").locator("option:checked")).toContainText("Shop thử");
+
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Lưu trữ Shop thử" }).click();
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Shop thử" })).toBeVisible();
+});
+
+test("samples: a pasted list survives Esc, asks for its account, and deleting takes a second, separate button", async () => {
+  await open("/samples/?new=1");
+  const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  const names = dialog.getByLabel("Tên sản phẩm");
+  await names.fill("Máy sấy e2e\nBàn chải e2e");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+  await expect(names).toHaveValue("Máy sấy e2e\nBàn chải e2e");
+
+  // The six-week grid also shows the first days of the next month.
+  const day = new Date(Date.now() + 2 * 86_400_000);
+  const key = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  await dialog.locator(`[data-day="${key}"]`).click();
+  const submit = dialog.getByRole("button", { name: "Thêm 2 sản phẩm" });
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
+  await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Máy sấy e2e")).toHaveCount(1);
+
+  await page.getByRole("button", { name: /^Sửa.*Máy sấy e2e/ }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByRole("button", { name: "Xoá", exact: true }).dblclick();
+  await edit.getByRole("button", { name: "Giữ lại" }).click();
+  await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+  await expect(edit.getByRole("button", { name: "Giữ lại" })).toBeFocused();
+  await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+  await expect(page.getByRole("button", { name: "Sửa Máy sấy e2e" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sửa Bàn chải e2e" })).toHaveCount(1);
+
+  // The sample of an archived account stays with that account when only its note changes.
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Lưu trữ Tech Daily" }).click();
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Tech Daily" })).toBeVisible();
+  await open("/samples/");
+  await page.getByRole("button", { name: "Sửa Bàn chải e2e" }).click();
+  await expect(edit.getByLabel("Tài khoản TikTok")).toHaveValue("TECH.DAILY");
+  await edit.getByRole("button", { name: "Huỷ" }).click();
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Kích hoạt lại Tech Daily" }).click();
+  await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
+});

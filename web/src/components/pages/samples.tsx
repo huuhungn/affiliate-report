@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
 import { useNow } from "@/lib/use-now";
-import { fetchSamples, publishSamples } from "@/lib/sample-store";
+import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, updateSample, type CurrentUser } from "@/lib/api";
@@ -12,6 +12,7 @@ import {
   URGENCY_LABELS,
   accountPriorities,
   byPriority,
+  stillPostable,
   countdownText,
   deadlineFromInputs,
   groupOpenSamples,
@@ -53,7 +54,8 @@ const isWebUrl = (value: string | null) => Boolean(value && /^https?:\/\//i.test
 export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory }) {
   const writer = canWrite(user);
   const now = useNow();
-  const [items, setItems] = useState<SampleTask[] | null>(null);
+  // The shared list, which another device's changes reach too; a private copy would keep showing, and publish back, the old one.
+  const items = useSampleList();
   const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
   const [filter, setFilter] = useState<Filter>("open");
@@ -74,6 +76,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     setAdding(false);
     if (askedToAdd) router.replace(pathname, { scroll: false });
   };
+  // Kept here, not in the dialog: Esc or a tap beside it must not cost a pasted list.
+  const [unsavedNames, setUnsavedNames] = useState("");
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
 
@@ -82,17 +86,11 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     let active = true;
     // Shared with the nav badge, which asks for the same list as this page opens.
     fetchSamples().then(
-      (list) => { if (active) { setItems([...list]); setLoadError(""); } },
+      () => { if (active) setLoadError(""); },
       (reason) => { if (active) setLoadError(errorMessage(reason, "Không thể tải danh sách hàng mẫu.")); },
     );
     return () => { active = false; };
   }, [loadAttempt]);
-
-  useEffect(() => {
-    if (items) publishSamples(items);
-  }, [items]);
-
-  const replace = (task: SampleTask) => setItems((current) => (current ?? []).map((item) => (item.id === task.id ? task : item)));
 
   const scoped = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("vi");
@@ -152,7 +150,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             pace={requiredDailyPace(open, now)}
             onTime={onTimeStats(scoped)}
             priorities={accountPriorities(scoped, now).map((entry) => ({ ...entry, atRisk: riskyAccounts.has(entry.account) }))}
-            counts={counts}
+            // The same videos as the nav badge and the dashboard alert: what can still be posted.
+            counts={urgencyCounts(scoped.filter((task) => stillPostable(task, now)), now)}
             selectedAccount={account}
             onAccount={(code) => { setAccount((current) => (current === code ? "" : code)); setFilter("open"); }}
             onPost={writer ? setPosting : undefined}
@@ -238,12 +237,14 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         <AddSamplesDialog
           accounts={accounts}
           directory={directory}
-          defaultAccount={account || accounts[0] || ""}
+          text={unsavedNames}
+          onText={setUnsavedNames}
+          defaultAccount={account || (accounts.length === 1 ? accounts[0] : "")}
           now={now}
           busyDays={busyDays}
           onClose={closeAdding}
           onCreated={(created) => {
-            setItems((current) => [...(current ?? []), ...created]);
+            upsertSamples(created);
             setFilter("open");
             setMessage({ tone: "success", text: `Đã thêm ${integer.format(created.length)} hàng mẫu.` });
             closeAdding();
@@ -257,7 +258,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           now={now}
           onClose={() => setPosting(null)}
           onSaved={(task) => {
-            replace(task);
+            upsertSamples([task]);
             setPosting(null);
             setMessage(task.status === "posted" && task.posted_at
               ? { tone: "success", text: `${task.product_name}: đã đăng. Giữ video đến ${timeOfDay(keepState(task.posted_at, now).until)} · ${shortDate(keepState(task.posted_at, now).until)}.` }
@@ -275,12 +276,12 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           busyDays={openCountByDay(items, editing.id)}
           onClose={() => setEditing(null)}
           onSaved={(task) => {
-            replace(task);
+            upsertSamples([task]);
             setMessage({ tone: "success", text: `Đã lưu ${task.product_name}.` });
             setEditing(null);
           }}
           onDeleted={(task) => {
-            setItems((current) => (current ?? []).filter((item) => item.id !== task.id));
+            dropSample(task.id);
             setMessage({ tone: "success", text: `Đã xoá ${task.product_name}.` });
             setEditing(null);
           }}
@@ -304,7 +305,8 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   directory: AccountDirectory;
 }) {
   const hot = counts.overdue + counts.urgent;
-  const next = open[0];
+  // Past the late-posting window a video saves nothing any more, so it is not the one to make first.
+  const next = open.find((task) => stillPostable(task, now));
   const nextUrgency = next ? sampleUrgency(next, now) : "done";
   const tone = counts.overdue ? "overdue" : hot ? "urgent" : counts.soon ? "soon" : "calm";
   const atRisk = priorities.filter((entry) => entry.atRisk);
@@ -474,6 +476,7 @@ function AccountSelect({ value, onChange, accounts, directory }: { value: string
     <Field label="Tài khoản TikTok">
       {({ id }) => (
         <NativeSelect id={id} required value={value} onChange={(event) => onChange(event.target.value)}>
+          {value ? null : <option value="" disabled>Chọn tài khoản…</option>}
           {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
         </NativeSelect>
       )}
@@ -481,7 +484,9 @@ function AccountSelect({ value, onChange, accounts, directory }: { value: string
   );
 }
 
-function AddSamplesDialog({ accounts, directory, defaultAccount, now, busyDays, onClose, onCreated }: {
+function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, now, busyDays, onClose, onCreated }: {
+  text: string;
+  onText: (text: string) => void;
   accounts: string[];
   directory: AccountDirectory;
   defaultAccount: string;
@@ -492,7 +497,6 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, now, busyDays, 
 }) {
   const formId = useId();
   const [account, setAccount] = useState(defaultAccount);
-  const [text, setText] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("23:59");
   const [note, setNote] = useState("");
@@ -505,13 +509,16 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, now, busyDays, 
     event.preventDefault();
     const deadline = deadlineFromInputs(date, time);
     setDateError(deadline ? "" : "Chọn ngày trên lịch và giờ hạn chót.");
+    if (!account) return setError("Hãy chọn tài khoản nhận hàng mẫu.");
     if (!names.length) return setError("Nhập ít nhất một tên sản phẩm.");
     if (names.length > MAX_NAMES) return setError(`Mỗi lần thêm tối đa ${MAX_NAMES} sản phẩm.`);
     if (!deadline) return setError("");
     setSaving(true);
     setError("");
     try {
-      onCreated((await createSamples({ account, product_names: names, deadline_at: deadline, note })).items);
+      const saved = (await createSamples({ account, product_names: names, deadline_at: deadline, note })).items;
+      onText("");
+      onCreated(saved);
     } catch (reason) {
       setError(errorMessage(reason, "Không thể thêm hàng mẫu."));
       setSaving(false);
@@ -521,19 +528,20 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, now, busyDays, 
   return (
     <AppDialog
       open
-      onOpenChange={(open) => { if (!open) onClose(); }}
+      // Closed during the save, the kept list could be sent a second time.
+      onOpenChange={(open) => { if (!open && !saving) onClose(); }}
       title="Thêm hàng mẫu"
       description="Dán cả danh sách, mỗi dòng một sản phẩm; tất cả dùng chung tài khoản và hạn chót."
       className={styles.wideDialog}
       footer={<>
-        <Button onClick={onClose}>Huỷ</Button>
+        <Button disabled={saving} onClick={() => { onText(""); onClose(); }}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>{names.length > 1 ? `Thêm ${integer.format(names.length)} sản phẩm` : "Thêm sản phẩm"}</Button>
       </>}
     >
       <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
         <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
         <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}`}>
-          {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => setText(event.target.value)} />}
+          {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => onText(event.target.value)} />}
         </Field>
         <DateTimePicker legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
         <Field label="Ghi chú" optional>
@@ -623,7 +631,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   const formId = useId();
   const initial = localInputs(new Date(task.deadline_at));
   const [name, setName] = useState(task.product_name);
-  const [account, setAccount] = useState(accounts.includes(task.account) ? task.account : accounts[0] ?? task.account);
+  const [account, setAccount] = useState(task.account);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [extended, setExtended] = useState(task.extended);
@@ -659,7 +667,6 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   }
 
   async function remove() {
-    if (!confirmDelete) return setConfirmDelete(true);
     setSaving(true);
     try {
       await deleteSample(task.id);
@@ -677,8 +684,13 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
       title="Sửa hàng mẫu"
       description={task.product_name}
       className={styles.wideDialog}
-      footer={<>
-        <Button tone="danger" className={styles.deleteButton} leading={<Trash2 size={16} aria-hidden="true" />} onClick={() => void remove()} disabled={saving}>{confirmDelete ? "Bấm lần nữa để xoá" : "Xoá"}</Button>
+      footer={confirmDelete ? <>
+        {/* Not on the button just pressed: a double click must not delete. */}
+        <strong className={styles.deleteButton} role="status">Xoá hẳn hàng mẫu này?</strong>
+        <Button key="keep" autoFocus onClick={() => setConfirmDelete(false)}>Giữ lại</Button>
+        <Button key="delete" tone="danger" leading={<Trash2 size={16} aria-hidden="true" />} loading={saving} onClick={() => void remove()}>Xoá hẳn</Button>
+      </> : <>
+        <Button tone="danger" className={styles.deleteButton} leading={<Trash2 size={16} aria-hidden="true" />} onClick={() => setConfirmDelete(true)} disabled={saving}>Xoá</Button>
         <Button onClick={onClose}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>Lưu</Button>
       </>}
@@ -687,7 +699,8 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
         <Field label="Tên sản phẩm">
           {({ id }) => <TextInput id={id} required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />}
         </Field>
-        <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
+        {/* An archived account is not in the list; without its own option the sample would move to another account. */}
+        <AccountSelect value={account} onChange={setAccount} accounts={accounts.includes(task.account) ? accounts : [task.account, ...accounts]} directory={directory} />
         <DateTimePicker key={pickerKey} legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={extend}>Gia hạn +{EXTENSION_DAYS} ngày</Button>
