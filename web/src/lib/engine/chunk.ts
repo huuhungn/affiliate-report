@@ -30,11 +30,12 @@ const KIND: Record<(typeof ORDER_COLUMNS)[number], "text" | "text?" | "number" |
   gmv: "number", units_sold: "number", units_refunded: "number", estimated_commission: "number", final_received: "number?",
 };
 
-function fits(name: (typeof ORDER_COLUMNS)[number], value: unknown): boolean {
-  const kind = KIND[name];
-  if (value === null) return kind.endsWith("?");
-  return kind.startsWith("text") ? typeof value === "string" : typeof value === "number" && Number.isFinite(value);
-}
+const CHECK: Record<(typeof KIND)[keyof typeof KIND], (value: unknown) => boolean> = {
+  text: (value) => typeof value === "string",
+  "text?": (value) => value === null || typeof value === "string",
+  number: (value) => Number.isFinite(value),
+  "number?": (value) => value === null || Number.isFinite(value),
+};
 
 // JSON.stringify escapes lone surrogates, so any surrogate left in its output is half of a valid pair.
 function utf8Length(text: string): number {
@@ -109,7 +110,7 @@ export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CH
     for (;;) {
       let cost = arrays;
       for (const name of ORDER_COLUMNS) {
-        if (!fits(name, row[name])) throw new TypeError(`row ${at}: column ${name} cannot hold ${String(row[name])}`);
+        if (!CHECK[KIND[name]](row[name])) throw new TypeError(`row ${at}: column ${name} cannot hold ${String(row[name])}`);
         cost += utf8Length(JSON.stringify(row[name]));
       }
       const fresh = new Map<string, number>();
@@ -153,7 +154,8 @@ export function decodeChunk(chunk: ChunkData): ChunkRow[] {
   const columns = ORDER_COLUMNS.map((name) => {
     const values = payload[name];
     if (!Array.isArray(values) || values.length !== chunk.rowCount) throw corrupt(name, `does not hold ${chunk.rowCount} rows`);
-    const bad = values.findIndex((value) => !fits(name, value));
+    const fits = CHECK[KIND[name]];
+    const bad = values.findIndex((value) => !fits(value));
     if (bad >= 0) throw corrupt(name, `has an invalid value at row ${bad}`);
     return values;
   });
@@ -174,8 +176,16 @@ export function decodeChunk(chunk: ChunkData): ChunkRow[] {
       if (!ok) throw corrupt("pos", `does not hold one file index per batch at row ${at}`);
     });
   }
+  const [bk, h, oid, sku, pid, pname, sid, sname, ctype, cid, otype, comm, cur, status, odate, sdate, gmv, sold, refunded, est, final] =
+    columns as never[][];
   return Array.from({ length: chunk.rowCount }, (_, at) => {
-    const row = Object.fromEntries(ORDER_COLUMNS.map((name, i) => [name, columns[i][at]])) as unknown as ChunkRow;
+    // A literal in ORDER_COLUMNS order: every row gets the same shape without a list of entries per row.
+    const row: ChunkRow = {
+      business_key: bk[at], h: h[at], order_id: oid[at], sku_id: sku[at], product_id: pid[at], product_name: pname[at],
+      shop_id: sid[at], shop_name: sname[at], content_type: ctype[at], content_id: cid[at], order_type: otype[at],
+      commission_type: comm[at], currency: cur[at], status: status[at], order_date: odate[at], settlement_date: sdate[at],
+      gmv: gmv[at], units_sold: sold[at], units_refunded: refunded[at], estimated_commission: est[at], final_received: final[at],
+    };
     if (seen) {
       row.seen = (seen[at] as number[]).map((slot) => table![slot] as string);
       row.pos = pos![at] as number[];

@@ -20,6 +20,7 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadPayoutForecast,
+  whenHistoryLoaded,
   type PayoutForecast,
   loadTargets,
   periodOrdersHref,
@@ -37,10 +38,11 @@ import { DataRangeHint } from "@/components/data-range-hint";
 import { AppTooltip, Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountContribution } from "@/components/account-contribution";
-import { PayoutForecastPanel, aboutMoney } from "@/components/payout-forecast";
+import { PayoutForecastPanel, PayoutForecastPending, aboutMoney } from "@/components/payout-forecast";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
+import { useNarrowViewport } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { useSampleList } from "@/lib/sample-store";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
@@ -68,12 +70,13 @@ type DashboardData = {
   overview: OverviewRow[];
   kpi: MonthlyKpiRow[];
   analytics: AnalyticsResponse;
-  streakDays: AnalyticsResponse["trend"];
   history: ImportHistoryRow[];
-  forecast: PayoutForecast;
   targets: TargetRow[];
   dataRange: DataRange | null;
 };
+
+/** What the period does not change: loaded after the headline, and only again for another scope or day. */
+type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast };
 
 type ActionAlert = {
   tone: "success" | "warning" | "danger" | "info";
@@ -108,27 +111,41 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const { data, error, loading, stale, retry } = useApi<DashboardData>(
     `dashboard-v2:${JSON.stringify([scope.accounts, filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
     async () => {
-      const [dashboard, monthly, analytics, year, forecast, imports, targets] = await Promise.all([
+      const [dashboard, monthly, analytics, imports, targets] = await Promise.all([
         loadDashboard(scope),
         loadMonthlyKpi(scope),
         loadAnalytics(scope),
-        // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
-        loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: vietnamToday() }),
-        loadPayoutForecast(filters.accounts),
         loadImportHistory(100, filters.accounts),
         loadTargets(onboardingMonth, filters.accounts.length ? filters.accounts : undefined),
       ]);
-      return { overview: dashboard.overview, kpi: monthly.items, analytics, streakDays: year.trend, forecast, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
+      return { overview: dashboard.overview, kpi: monthly.items, analytics, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
     },
     "Không thể tải trung tâm điều hành.",
   );
-  const compactDashboard = useCompactDashboard();
+  const today = vietnamToday();
+  const longRange = useApi<LongRangeData>(
+    `dashboard-long-range:${JSON.stringify([scope.accounts, filters.accounts, filters.statuses, today])}`,
+    async () => {
+      // This half is the heavy one: the headline renders and paints before it is computed.
+      await whenHistoryLoaded();
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      const [year, forecast] = await Promise.all([
+        // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
+        loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: today }),
+        loadPayoutForecast(filters.accounts),
+      ]);
+      return { streakDays: year.trend, forecast };
+    },
+    "Không thể tính chuỗi ngày và tiền sắp về.",
+  );
+  const compactDashboard = useNarrowViewport();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
-  const { overview, kpi, analytics, streakDays, forecast, history, targets, dataRange } = data;
+  const { overview, kpi, analytics, history, targets, dataRange } = data;
+  const forecast = longRange.data?.forecast;
   const summary = analytics.summary;
   // A partly imported previous range is no baseline: show which accounts are missing instead of a delta.
   const previousPartial = analytics.previous_period?.partial ?? false;
@@ -168,9 +185,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const notFullyImported = new Set((analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => row.account));
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   // The forecast covers every pending order, also those outside the viewed dates.
-  const settlementQuiet = analytics.settlement.pending_lines === 0 && forecast.pending_lines === 0
+  const settlementQuiet = analytics.settlement.pending_lines === 0 && !forecast?.pending_lines
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
-  const streaks = streakModel(streakDays);
+  const streaks = longRange.data ? streakModel(longRange.data.streakDays) : null;
   const layout = preferences.dashboard_layout;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
@@ -288,13 +305,13 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Chuỗi ngày và kỷ lục"
-        hint={streakHint(streaks)}
-        quiet={streaks.status === "empty"}
+        hint={streaks ? streakHint(streaks) : longRange.error ? "Không tính được chuỗi ngày" : "Đang tính chuỗi ngày"}
+        quiet={streaks?.status === "empty"}
         style={widgetStyle("streaks")}
         widgetId="streaks"
       >
         <section className={styles.secondaryGrid}>
-          <StreaksCard model={streaks} />
+          <StreaksCard model={streaks} error={longRange.error} onRetry={longRange.retry} />
         </section>
       </DashboardDisclosure>
       <DashboardDisclosure
@@ -316,7 +333,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Dòng tiền đối soát"
-        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : `${integer.format(forecast.pending_lines)} dòng đang chờ${forecast.windows[0].lines ? `, ${aboutMoney(forecast.windows[0].expected)} trong 7 ngày tới` : ""}`}
+        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : forecast ? `${integer.format(forecast.pending_lines)} dòng đang chờ${forecast.windows[0].lines ? `, ${aboutMoney(forecast.windows[0].expected)} trong 7 ngày tới` : ""}` : longRange.error ? "Chưa ước tính được tiền sắp về" : "Đang ước tính tiền sắp về"}
         quiet={settlementQuiet}
         style={widgetStyle("settlement")}
         widgetId="settlement"
@@ -329,7 +346,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <PulseMetric label="Đang chờ" value={integer.format(analytics.settlement.pending_lines)} delta={agingLabel(analytics.settlement.pending_aging)} tone={analytics.settlement.pending_lines ? "warning" : "success"} />
               <PulseMetric label="Hoàn/không hợp lệ" value={percent((summary.refund_rate ?? 0) + (summary.ineligible_rate ?? 0))} delta={`Riêng không hợp lệ mất ${formatMoney(activeKpi?.ineligible_commission)}`} tone="danger" />
             </div>
-            <PayoutForecastPanel forecast={forecast} />
+            {forecast ? <PayoutForecastPanel forecast={forecast} />
+              : longRange.error ? <LoadError inline message={longRange.error} onRetry={longRange.retry} />
+              : analytics.settlement.pending_lines ? <PayoutForecastPending /> : null}
           </article>
         </section>
       </DashboardDisclosure>
@@ -423,20 +442,6 @@ function DashboardCustomizer({ preferences, onPreferencesChange }: { preferences
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
     </details>
   );
-}
-
-function useCompactDashboard() {
-  const [compact, setCompact] = useState(false);
-
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
-    const sync = () => setCompact(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-
-  return compact;
 }
 
 /**

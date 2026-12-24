@@ -138,6 +138,8 @@ export interface FoldResult {
   changes: Map<string, ImportChange>;
   /** Per batch id, oldest batch first, the versions its file introduced in file order (report line ids follow it). */
   introduced: Map<string, Version[]>;
+  /** `expandBatches(input)`, oldest first: expanding again costs as much as the replay. */
+  expanded: ReturnType<typeof expandBatches>;
 }
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -270,7 +272,8 @@ export function fold(input: FoldInput): FoldResult {
   const replayed = new Map<string, Version[]>();
   const introducedBy = new Map<string, Version[]>();
   const unchangedBy = new Map<string, number>();
-  for (const batch of expandBatches(input)) {
+  const expanded = expandBatches(input);
+  for (const batch of expanded) {
     const introduced: Version[] = [];
     let unchanged = 0;
     for (const row of batch.rows) {
@@ -298,5 +301,5 @@ export function fold(input: FoldInput): FoldResult {
   }
   const changes = new Map<string, ImportChange>();
   for (const [id, introduced] of introducedBy) changes.set(id, importChange(introduced, history, unchangedBy.get(id)!));
-  return { current, history, changes, introduced: introducedBy };
+  return { current, history, changes, introduced: introducedBy, expanded };
 }

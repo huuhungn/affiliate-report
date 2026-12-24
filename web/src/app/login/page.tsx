@@ -13,7 +13,8 @@ type View =
   | { kind: "form" }
   | { kind: "unverified"; email: string }
   | { kind: "denied"; email: string }
-  | { kind: "offline" };
+  | { kind: "offline" }
+  | { kind: "failed" };
 type Tab = "signin" | "signup" | "reset";
 
 const CACHE_MESSAGE = "Dữ liệu đã lưu trên máy chưa xoá hết vì còn tab khác của ứng dụng đang mở. Hãy đóng các tab khác rồi tải lại trang này.";
@@ -45,12 +46,15 @@ export default function LoginPage() {
   useEffect(() => {
     let stop = () => {};
     let active = true;
-    void load().then(async ([{ openCloud }, auth]) => {
-      // A sign-out another tab blocked left the old cache behind; say so until it can be wiped.
-      if (!(await auth.retryCacheClear())) setError(CACHE_MESSAGE);
-      if (!active) return;
-      stop = auth.watchAuth(openCloud(), (state) => void route(state));
-    });
+    void load()
+      .then(async ([{ openCloud }, auth]) => {
+        // A sign-out another tab blocked left the old cache behind; say so until it can be wiped.
+        if (!(await auth.retryCacheClear())) setError(CACHE_MESSAGE);
+        if (!active) return;
+        stop = auth.watchAuth(openCloud(), (state) => void route(state));
+      })
+      // The Firebase chunk did not load (network, or a new release replaced it): a reload is the only sure retry.
+      .catch(() => { if (active) setView({ kind: "failed" }); });
     return () => {
       active = false;
       stop();
@@ -114,6 +118,12 @@ export default function LoginPage() {
         <h1 id="login-title">Affiliate Report</h1>
         <LegacyDataNotice />
         {view.kind === "loading" ? <p role="status">Đang kiểm tra phiên đăng nhập…</p> : null}
+        {view.kind === "failed" ? (
+          <>
+            <Alert tone="danger" title="Không tải được phần đăng nhập. Hãy kiểm tra mạng rồi thử lại." />
+            <Button onClick={() => window.location.reload()}>Thử lại</Button>
+          </>
+        ) : null}
 
         {view.kind === "form" ? (
           <form onSubmit={submit} noValidate>

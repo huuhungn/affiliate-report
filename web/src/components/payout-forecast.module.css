@@ -1,4 +1,6 @@
 .panel { margin-top: 18px; }
+.pending { min-height: 142px; border-radius: 12px; background: var(--surface-secondary); }
+@media (max-width: 1280px) { .pending { min-height: 162px; } }
 .panel h3 { margin: 0; font-size: 0.95rem; }
 .panel p { margin: 10px 0 0; color: var(--text-secondary); font-size: 0.85rem; line-height: 1.5; }
 

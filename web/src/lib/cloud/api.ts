@@ -204,6 +204,7 @@ const request = (f: Filters = {}) => ({
 });
 
 const model = async () => (await (await store()).loaded()).model;
+export const whenHistoryLoaded = async () => void (await model());
 
 export async function loadDashboard(filters: Filters) {
   const result = overview(await model(), request(filters));

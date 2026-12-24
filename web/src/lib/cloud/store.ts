@@ -111,7 +111,7 @@ export class CloudStore {
   private sampleRecords = new Map<string, SampleRecord>();
   private sampleListeners = new Set<(items: SampleRecord[]) => void>();
   private readonly decoded = new Map<string, ChunkRow[] | null>();
-  private cache: { key: string; loaded: Promise<Loaded> } | null = null;
+  private cache: { shards: string; settings: string; folded: Promise<Loaded>; loaded: Promise<Loaded> } | null = null;
   private failure: CloudError | null = null;
   readonly ready: Promise<void>;
   private readyPieces: Promise<void>[] = [];
@@ -443,15 +443,21 @@ export class CloudStore {
 
   // ---- the model ---------------------------------------------------------------------------------
 
-  /** The report model of the current index and settings; computed once per revision of either. */
+  /**
+   * The report model of the current index and settings. The history is folded once per revision of the shards; accounts
+   * and targets change no line, so a new revision of them is only attached to the folded model.
+   */
   async loaded(): Promise<Loaded> {
     await this.ready.catch(() => undefined);
     this.assertAllowed();
     const settings = this.settingsDoc ?? {};
-    const key = JSON.stringify([this.index?.shards ?? {}, settings.accounts ?? {}, settings.targets ?? {}]);
-    if (this.cache?.key !== key) {
-      const loaded = this.build(this.index, settings);
-      this.cache = { key, loaded };
+    const shards = JSON.stringify(this.index?.shards ?? {});
+    const reportSettings = { accounts: settings.accounts ?? {}, targets: settings.targets ?? {} } as ReportSettings;
+    const key = JSON.stringify(reportSettings);
+    if (this.cache?.shards !== shards || this.cache.settings !== key) {
+      const folded = this.cache?.shards === shards ? this.cache.folded : this.build(this.index);
+      const loaded = folded.then((built) => ({ ...built, model: { ...built.model, settings: reportSettings } }));
+      this.cache = { shards, settings: key, folded, loaded };
       loaded.catch(() => {
         if (this.cache?.loaded === loaded) this.cache = null; // a failed load must not stick
       });
@@ -459,7 +465,8 @@ export class CloudStore {
     return this.cache.loaded;
   }
 
-  private async build(index: IndexDoc | null, settings: SettingsDoc): Promise<Loaded> {
+  /** Everything that comes from the shards; `model.settings` is left empty for `loaded` to fill. */
+  private async build(index: IndexDoc | null): Promise<Loaded> {
     const shards = await this.readShards(index);
     const live = liveEntries(shards, (id, shardIds) =>
       addNotice({ id: `duplicate:${id}`, tone: "warning", text: `Một lần nhập được ghi ở nhiều nơi (${shardIds.join(", ")}); số liệu chỉ tính bản mới nhất.` }),
@@ -471,9 +478,8 @@ export class CloudStore {
       addNotice({ id: `reimport:${item.id}`, tone: "warning", text: `Lần nhập "${item.entry.filename}" cần được nhập lại: thiếu dữ liệu trên đám mây nên chưa tính vào số liệu.` });
     }
     live.filter((item) => !missing.includes(item)).forEach((item) => removeNotice(`reimport:${item.id}`));
-    const reportSettings = { accounts: settings.accounts ?? {}, targets: settings.targets ?? {} } as ReportSettings;
     const folded = fold(input);
-    const model = buildReportModel(input, metas, reportSettings, folded);
+    const model = buildReportModel(input, metas, { accounts: {}, targets: {} }, folded);
     const publicIds = publicBatchIds(model.batches);
     return {
       input,

@@ -1,7 +1,7 @@
 // The input of every report: the fold's current lines plus the batch list and the settings, all plain data, and the
 // shared filters and date helpers of affiliate_report/reports.py. Nothing here reads the machine clock or time zone:
 // order dates are naive "YYYY-MM-DD HH:MM:SS" strings (as the export wrote them) and "today" is a parameter.
-import { expandBatches, fold, type FoldInput, type FoldResult, type OrderRow } from "./fold.ts";
+import { fold, type FoldInput, type FoldResult, type OrderRow } from "./fold.ts";
 import { pyStrip } from "./parser.ts";
 
 /** A request the legacy API answered with an HTTP error; the same status and `detail` (the text, or FastAPI's list of errors). */
@@ -135,7 +135,7 @@ export function buildReportModel(
       if (!spans) {
         const dayOf = new Map(lines.map((line) => [line.business_key, day(line.order_date)]));
         const found: BatchSpan[] = [];
-        for (const batch of expandBatches(input)) {
+        for (const batch of result.expanded) {
           let first: string | null = null;
           let last: string | null = null;
           for (const { business_key } of batch.rows) {

@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import type { PayoutForecast } from "@/lib/api";
 import { formatMoney, integer } from "@/lib/format";
 import styles from "./payout-forecast.module.css";
@@ -5,6 +6,11 @@ import styles from "./payout-forecast.module.css";
 const windowLabel = ({ from, to }: PayoutForecast["windows"][number]) => (from === 0 ? `${to} ngày tới` : to === null ? `Sau ${from - 1} ngày` : `${from}–${to} ngày nữa`);
 /** An estimate to the đồng would claim a precision it does not have. */
 export const aboutMoney = (value: number) => (value >= 1_000 ? `~${formatMoney(Math.round(value / 1_000) * 1_000)}` : formatMoney(Math.round(value)));
+
+/** Holds the panel's place while the forecast is computed. */
+export function PayoutForecastPending() {
+  return <div className={clsx(styles.panel, styles.pending)} role="status" aria-busy="true" aria-label="Đang ước tính tiền sắp về" />;
+}
 
 /** When the commission that is still pending should arrive, from how fast and how fully past orders were paid. */
 export function PayoutForecastPanel({ forecast }: { forecast: PayoutForecast }) {

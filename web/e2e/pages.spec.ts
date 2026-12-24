@@ -86,6 +86,19 @@ test("orders: a long account name stays in its column and the money needs no sid
   expect(commission.x + commission.width).toBeLessThanOrEqual(region.x + region.width);
 });
 
+test("orders: only the list this width shows is in the page", async () => {
+  await open("/orders/");
+  const table = page.locator(".orders-table");
+  const cards = page.locator(".orders-card-list");
+  await expect(table).toHaveCount(1);
+  await expect(cards).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cards.locator(".order-card").first()).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(table).toHaveCount(1);
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {
@@ -218,6 +231,9 @@ test("dashboard: the running month is compared with the same days of the month b
 test("analytics: changing the date range keeps the open tab", async () => {
   await open("/analytics/");
   await page.getByRole("tab", { name: "Giờ đặt" }).click();
+  // The content follows the press by one render; the focus stays on the tab.
+  await expect(page.getByRole("tab", { name: "Giờ đặt" })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: "Giờ đặt" })).not.toBeEmpty();
   await page.getByRole("button", { name: "7 ngày", exact: true }).click();
   await expect(page).toHaveURL(/start=/);
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
@@ -288,6 +304,11 @@ test("dashboard: the first phone screen shows every headline number, and long ac
   // The seed has settled orders to learn from and pending ones to place.
   const forecast = page.getByTestId("payout-forecast");
   await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
+  // Neither the streaks nor the forecast depends on the period: a period change shows them without loading again.
+  await page.locator("form.command-bar .segmented button", { hasText: "7 ngày" }).click();
+  await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
+  await expect(page.getByTestId("dashboard-streaks")).toContainText("Chuỗi hiện tại");
+  await expect(page.getByRole("status", { name: /Đang tính chuỗi ngày|Đang ước tính tiền sắp về/ })).toHaveCount(0);
   // Old dates without a pending order must not hide the money that is still coming.
   await page.goto("/?start=2020-01-01&end=2020-01-31");
   await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);

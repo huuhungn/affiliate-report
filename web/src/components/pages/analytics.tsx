@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
 import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, loadOrderHours, periodOrdersHref, rowOrdersHref, type KpiDefinition, type OrderHoursCell, type OrderHoursResponse } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
@@ -12,6 +12,7 @@ import { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
+import { useNarrowViewport } from "@/lib/use-media-query";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
@@ -37,10 +38,12 @@ const StatusMixChart = dynamic(
 const TABS = ["finance", "accounts", "commerce", "hours", "settlement", "quality"];
 
 export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
-  const compact = useCompactAnalytics();
+  const compact = useNarrowViewport();
   // Held here and not in the tabs: changing a filter shows the skeleton, which unmounts them.
   const linkedTab = useSearchParams().get("tab") ?? "";
   const [tab, setTab] = useState(TABS.includes(linkedTab) ? linkedTab : TABS[0]);
+  // The tab answers the press at once; its charts mount in the render after that.
+  const panel = useDeferredValue(tab);
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
   const { data, error, loading, retry } = useApi<AnalyticsResponse>(
     `analytics-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
@@ -98,71 +101,83 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </Tabs.List>
 
         <Tabs.Content value="finance" className={styles.tabPanel}>
-          <section className={styles.surface}>
-            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đà tài chính</p><h2>Hoa hồng và dòng tiền theo thời gian</h2></div><span className={styles.cadence}>{data.filters.group_by === "day" ? "Theo ngày" : data.filters.group_by === "week" ? "Theo tuần" : "Theo tháng"}</span></div>
-            <p className={styles.interpretation}>{trendInterpretation(data.trend)}</p>
-            {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
-            {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
-            <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
-              {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} seriesKey={trendSeries} onSeriesChange={setTrendSeries} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
-              <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
-            </ChartEvidence>
-          </section>
-          <div className={styles.split}>
+          {panel === "finance" ? <>
             <section className={styles.surface}>
-              <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Phễu đơn hàng</p><h2>Quy mô theo trạng thái</h2></div></div>
-              <p className={styles.interpretation}>{breakdownInterpretation(data.status_breakdown, "status", directory)}</p>
-              <ChartEvidence compact={compact} summary="Mở biểu đồ quy mô theo trạng thái">
-                {data.status_breakdown.length ? <StatusMixChart rows={data.status_breakdown} /> : <p className={styles.empty}>Chưa có dữ liệu trạng thái.</p>}
+              <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đà tài chính</p><h2>Hoa hồng và dòng tiền theo thời gian</h2></div><span className={styles.cadence}>{data.filters.group_by === "day" ? "Theo ngày" : data.filters.group_by === "week" ? "Theo tuần" : "Theo tháng"}</span></div>
+              <p className={styles.interpretation}>{trendInterpretation(data.trend)}</p>
+              {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
+              {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
+              <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
+                {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} seriesKey={trendSeries} onSeriesChange={setTrendSeries} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
+                <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
               </ChartEvidence>
             </section>
-            <BreakdownList rows={data.status_breakdown} mode="status" filters={filters} />
-          </div>
+            <div className={styles.split}>
+              <section className={styles.surface}>
+                <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Phễu đơn hàng</p><h2>Quy mô theo trạng thái</h2></div></div>
+                <p className={styles.interpretation}>{breakdownInterpretation(data.status_breakdown, "status", directory)}</p>
+                <ChartEvidence compact={compact} summary="Mở biểu đồ quy mô theo trạng thái">
+                  {data.status_breakdown.length ? <StatusMixChart rows={data.status_breakdown} /> : <p className={styles.empty}>Chưa có dữ liệu trạng thái.</p>}
+                </ChartEvidence>
+              </section>
+              <BreakdownList rows={data.status_breakdown} mode="status" filters={filters} />
+            </div>
+          </> : null}
         </Tabs.Content>
 
         <Tabs.Content value="accounts" className={styles.tabPanel}>
-          <div className={styles.split}>
-            <section className={styles.surface}>
-              <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đóng góp</p><h2>Tài khoản tạo ra hoa hồng</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
-              <p className={styles.interpretation}>{breakdownInterpretation(data.account_breakdown, "account", directory)}</p>
-              <ChartEvidence compact={compact} summary="Mở biểu đồ đóng góp theo tài khoản">
-                {data.account_breakdown.length ? <AccountContribution rows={data.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
-              </ChartEvidence>
-            </section>
-            <BreakdownList rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
-          </div>
-          <BreakdownTable rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
+          {panel === "accounts" ? <>
+            <div className={styles.split}>
+              <section className={styles.surface}>
+                <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đóng góp</p><h2>Tài khoản tạo ra hoa hồng</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
+                <p className={styles.interpretation}>{breakdownInterpretation(data.account_breakdown, "account", directory)}</p>
+                <ChartEvidence compact={compact} summary="Mở biểu đồ đóng góp theo tài khoản">
+                  {data.account_breakdown.length ? <AccountContribution rows={data.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
+                </ChartEvidence>
+              </section>
+              <BreakdownList rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
+            </div>
+            <BreakdownTable rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />
+          </> : null}
         </Tabs.Content>
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
-          <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={(data.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => directory.label(row.account))} /></section>
-          <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={idHref("product_id")} />
-          <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
-          {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
-              được; title cho phép xem đủ khi ô bị cắt; labelPrefix + footnote nói rõ đó là MÃ,
-              không phải chọn nhầm hiển thị lỗi, và chỉ người dùng tra được ở đâu. */}
-          <DimensionLeaderboard
-            title="Nội dung chuyển đổi"
-            eyebrow="Hiệu suất nội dung"
-            rows={data.content}
-            total={data.summary.actual_commission}
-            mono
-            labelPrefix="Mã nội dung: "
-            footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã — bạn có thể tra mã này trong Trung tâm nhà bán TikTok để biết đó là video nào."
-          />
+          {panel === "commerce" ? <>
+            <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={(data.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => directory.label(row.account))} /></section>
+            <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={idHref("product_id")} />
+            <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
+            {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
+                được; title cho phép xem đủ khi ô bị cắt; labelPrefix + footnote nói rõ đó là MÃ,
+                không phải chọn nhầm hiển thị lỗi, và chỉ người dùng tra được ở đâu. */}
+            <DimensionLeaderboard
+              title="Nội dung chuyển đổi"
+              eyebrow="Hiệu suất nội dung"
+              rows={data.content}
+              total={data.summary.actual_commission}
+              mono
+              labelPrefix="Mã nội dung: "
+              footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã — bạn có thể tra mã này trong Trung tâm nhà bán TikTok để biết đó là video nào."
+            />
+          </> : null}
         </Tabs.Content>
 
         {/* Radix mounts only the open tab, so the hour grid is fetched when this tab is shown. */}
         <Tabs.Content value="hours" className={styles.tabPanel}>
-          <OrderHoursStudio filters={filters} compact={compact} />
+          {panel === "hours" ? <>
+            <OrderHoursStudio filters={filters} compact={compact} />
+          </> : null}
         </Tabs.Content>
 
         <Tabs.Content value="settlement" className={styles.tabPanel}>
-          <SettlementStudio data={data} accounts={filters.accounts} />
+          {panel === "settlement" ? <>
+            <SettlementStudio data={data} accounts={filters.accounts} />
+          </> : null}
         </Tabs.Content>
 
         <Tabs.Content value="quality" className={styles.tabPanel}>
-          <QualityStudio data={data} />
+          {panel === "quality" ? <>
+            <QualityStudio data={data} />
+          </> : null}
         </Tabs.Content>
       </Tabs.Root>
     </div>
@@ -367,22 +382,6 @@ function ChartEvidence({ children, compact, summary }: { children: ReactNode; co
       {expanded ? <div className={styles.chartBody}>{children}</div> : null}
     </details>
   );
-}
-
-function useCompactAnalytics() {
-  const [compact, setCompact] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches,
-  );
-
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
-    const sync = () => setCompact(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-
-  return compact;
 }
 
 function trendInterpretation(rows: AnalyticsResponse["trend"]) {

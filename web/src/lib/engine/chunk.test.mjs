@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { CHUNK_PAYLOAD_CAP, CHUNK_SCHEMA, decodeChunk, encodeChunks } from "./chunk.ts";
 import { GOLDEN, prng, row, shuffle } from "./engine-testkit.mjs";
-import { toOrderRow } from "./fold.ts";
+import { ORDER_COLUMNS, toOrderRow } from "./fold.ts";
 import { readXlsx } from "./parser.ts";
 
 const bytes = (chunk) => Buffer.byteLength(chunk.payload, "utf8");
@@ -72,6 +72,7 @@ test("rows stay in order, nulls and numbers survive, an empty list gives no chun
   const [chunk] = encodeChunks(rows);
   assert.deepStrictEqual(Object.keys(JSON.parse(chunk.payload)).slice(0, 2), ["business_key", "h"]);
   assert.deepStrictEqual(decodeChunk(chunk), rows);
+  assert.deepStrictEqual(Object.keys(decodeChunk(chunk)[0]), [...ORDER_COLUMNS]);
   assert.ok(!("seen" in decodeChunk(chunk)[0]));
   assert.ok(!chunk.payload.includes("_raw"));
 });
