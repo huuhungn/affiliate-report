@@ -72,6 +72,13 @@ export function dataRange(model: ReportModel, query: Query): DataRange {
   return { first_order_date: first, last_order_date: last };
 }
 
+/** Months (YYYY-MM) with at least one order for the accounts, oldest first. Not part of the Python oracle. */
+export function orderMonths(model: ReportModel, accounts: readonly string[]): string[] {
+  const months = new Set<string>();
+  for (const line of filterLines(model.lines, { accounts })) if (line.day !== null) months.add(line.day.slice(0, 7));
+  return [...months].sort();
+}
+
 // ---- Overview and daily report -------------------------------------------------------------------
 
 export interface OverviewRow {

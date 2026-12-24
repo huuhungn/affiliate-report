@@ -127,7 +127,7 @@ function scopeLines(accountLabels: readonly string[], filters: SummaryInput["ana
 }
 
 /** Numbers accounts in the order they are first asked for, starting with the scope's own order. */
-function maskedAccountLabel(scope: readonly string[]) {
+export function maskedAccountLabel(scope: readonly string[]) {
   const order = [...scope];
   return (account: string) => {
     if (!order.includes(account)) order.push(account);
