@@ -42,10 +42,6 @@ export function StateCard({ text }: { text: string }) {
   return <section data-slot="empty-state" className="section panel"><p className="empty">{text}</p></section>;
 }
 
-export function Metric({ title, value, hint, tone }: { title: string; value: string; hint: string; tone?: "good" | "warning" | "critical" }) {
-  return <article data-slot="metric" className="metric panel"><span>{title}</span><strong data-tone={tone}>{value}</strong><small>{hint}</small></article>;
-}
-
 export function StatusBadge({ status }: { status: string | null | undefined }) {
   const normalized = status?.toLowerCase() ?? "unknown";
   const tone = normalized === "settled" ? "success" : normalized === "pending" ? "warning" : normalized === "ineligible" ? "danger" : "neutral";

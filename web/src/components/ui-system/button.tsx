@@ -50,32 +50,3 @@ export function Button({
     </Component>
   );
 }
-
-export function IconButton({
-  label,
-  tone = "quiet",
-  size = "md",
-  className,
-  children,
-  ...props
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
-  label: string;
-  tone?: ButtonTone;
-  size?: ButtonSize;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      data-slot="icon-button"
-      data-tone={tone}
-      data-size={size}
-      className={cn(styles.button, styles.iconButton, className)}
-      aria-label={label}
-      title={label}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}

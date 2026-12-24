@@ -35,8 +35,6 @@ export interface SettingsDoc {
   views?: Record<string, StoredView>;
 }
 
-export const EMPTY_SETTINGS = { schema: 1, accounts: {}, targets: {}, prefs: {}, views: {} };
-
 const iso = (ms: number | undefined) => (ms === undefined ? null : `${new Date(ms).toISOString().slice(0, 19)}Z`);
 
 // ---- accounts ------------------------------------------------------------------------------------

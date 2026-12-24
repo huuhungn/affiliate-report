@@ -493,7 +493,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   font-weight: 800;
 }
 
-.subtle, .hint, .section-heading p, .metric small {
+.subtle, .hint, .section-heading p {
   margin: 6px 0 0;
   color: var(--ink-soft);
   line-height: 1.55;
@@ -679,35 +679,6 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   padding: 0;
 }
 
-.metric {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 13px 15px;
-}
-
-.metric span {
-  display: block;
-  color: var(--ink-soft);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.metric strong {
-  display: block;
-  font-size: 1.5rem;
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
-.metric strong[data-tone="good"] { color: var(--teal); }
-.metric strong[data-tone="warning"] { color: var(--warning); }
-.metric strong[data-tone="critical"] { color: var(--danger); }
-
 .section {
   min-width: 0;
   padding: 20px;
@@ -727,11 +698,6 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   margin: 0;
   font-size: 1.22rem;
   letter-spacing: -0.02em;
-}
-
-.upload-form {
-  display: grid;
-  gap: 12px;
 }
 
 .row-actions {
@@ -790,21 +756,6 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 
 .field-label { color: var(--ink); font-size: 0.78rem; font-weight: 800; }
 
-.file-picker {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.file-picker > span { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-.file-picker:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
-.file-picker:has(input:disabled) { opacity: 0.62; }
-
 .dropzone span {
   color: var(--ink-soft);
   font-size: 0.9rem;
@@ -840,17 +791,6 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   border-color: var(--line);
   background: var(--surface);
   color: var(--teal);
-}
-
-.table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  border-radius: 10px;
-}
-
-.table-wrap:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 table {
@@ -958,7 +898,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .status-badge[data-outcome="skipped"] { border-color: var(--warning-line); background: var(--warning-soft); color: var(--warning-text); }
 .status-badge[data-outcome="failed"] { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
 
-td, th, .metric strong {
+td, th {
   font-variant-numeric: tabular-nums;
 }
 
@@ -1166,7 +1106,6 @@ td, th, .metric strong {
 @media (max-width: 620px) {
   .cockpit-header { align-items: center; }
   .page-heading h1 { font-size: 1.35rem; }
-  .file-picker { align-items: stretch; flex-direction: column; }
   /* The role alone says nothing; the address is in the "more" sheet. */
   .cockpit-header .user-menu { display: none; }
   .command-palette { top: 10px; max-height: calc(100svh - 20px); overflow: auto; }
