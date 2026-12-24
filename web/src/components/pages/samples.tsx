@@ -6,7 +6,9 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, updateSample, type CurrentUser } from "@/lib/api";
+import { createSamples, deleteSample, loadSampleEarnings, updateSample, type CurrentUser, type VideoEarnings } from "@/lib/api";
+import { videoKey } from "@/lib/engine/sample-earnings";
+import { useApi } from "@/lib/use-api";
 import {
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
@@ -28,6 +30,7 @@ import {
   productNamesFromText,
   requiredDailyPace,
   sampleUrgency,
+  videoContentId,
   shortDate,
   spanText,
   timeOfDay,
@@ -36,7 +39,7 @@ import {
   type SampleTask,
   type SampleUrgency,
 } from "@/lib/samples";
-import { errorMessage, integer } from "@/lib/format";
+import { errorMessage, formatMoney, integer } from "@/lib/format";
 import { canWrite, isOwner } from "@/components/ui";
 import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
@@ -82,6 +85,15 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
 
+  // Only videos with a full link can be matched; without one the order data is not read at all.
+  const videos = [...new Set((items ?? []).flatMap((task) => videoOf(task) ?? []))].sort();
+  const { data: earnings, error: earningsError, stale: earningsStale, retry: retryEarnings } = useApi<Record<string, VideoEarnings>>(
+    `sample-earnings:${videos.join()}`,
+    () => (videos.length ? loadSampleEarnings(videos) : Promise.resolve({})),
+    "Không thể tải hoa hồng của video.",
+    { keepScope: "sample-earnings" },
+  );
+
   const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     let active = true;
@@ -120,7 +132,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const addButton = writer && accounts.length ? (
     <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)}>Thêm hàng mẫu</Button>
   ) : null;
-  const rowProps = { now, directory, writer, onPost: setPosting, onEdit: setEditing };
+  const rowProps = { earnings, earningsStale, now, directory, writer, onPost: setPosting, onEdit: setEditing };
 
   return (
     <section className={styles.page} aria-labelledby="samples-heading">
@@ -133,6 +145,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
       </div>
 
       {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
+
+      {earningsError ? <p className={styles.message} role="status">{earningsError} <Button tone="quiet" onClick={retryEarnings}>Thử lại</Button></p> : null}
 
       {items.length === 0 ? (
         <EmptyState
@@ -401,8 +415,22 @@ function accountSummary(entry: AccountPriority) {
   return parts.length ? parts.join(" · ") : `${entry.open} chưa gấp`;
 }
 
-function SampleRow({ task, now, directory, writer, onPost, onEdit }: {
+const videoOf = (task: SampleTask) => {
+  const contentId = videoContentId(task.video_url);
+  return contentId && videoKey(task.account, contentId);
+};
+
+function earnedText(video: VideoEarnings | undefined) {
+  if (!video) return "Chưa thấy đơn của video này trong các tệp đã nhập";
+  if (!video.orders) return "Chỉ có đơn không đủ điều kiện";
+  return `${integer.format(video.orders)} đơn · hoa hồng đã quyết toán ${formatMoney(video.settled_commission)}, đang chờ ${formatMoney(video.pending_commission)}${video.unknown_lines ? `, ${integer.format(video.unknown_lines)} dòng chưa rõ trạng thái` : ""}`;
+}
+
+function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPost, onEdit }: {
   task: SampleTask;
+  earnings: Record<string, VideoEarnings> | null;
+  /** Loading for a changed list: a video that is missing so far is not yet known to be without orders. */
+  earningsStale: boolean;
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
@@ -413,6 +441,7 @@ function SampleRow({ task, now, directory, writer, onPost, onEdit }: {
   const deadline = new Date(task.deadline_at);
   const keep = task.posted_at ? keepState(task.posted_at, now) : null;
   const late = lateByMs(task);
+  const video = videoOf(task);
   const keepHours = keep ? Math.round(keep.progress * KEEP_LIVE_DAYS * 24) : 0;
   return (
     <li className={styles.item} data-urgency={keep?.keeping ? "keeping" : urgency}>
@@ -445,6 +474,7 @@ function SampleRow({ task, now, directory, writer, onPost, onEdit }: {
               </div>
             ) : <span className={styles.postedAt}><ShieldCheck size={14} aria-hidden="true" />Đã giữ đủ {KEEP_LIVE_DAYS} ngày</span>}
             {isWebUrl(task.video_url) ? <a className={styles.videoLink} href={task.video_url ?? undefined} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
+            {video && earnings && (earnings[video] || !earningsStale) ? <span className={styles.earned}>{earnedText(earnings[video])}</span> : null}
           </>
         ) : urgency === "done" ? (
           <span className={styles.flag} data-urgency="done">Đã đăng</span>

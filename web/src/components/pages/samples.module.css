@@ -94,6 +94,7 @@
 .keepTrack span { position: absolute; inset: 0; background: var(--status-info-border); transform-origin: left; transition: transform var(--motion-slow) var(--ease-standard); }
 .keepText { color: var(--status-info-text); font-size: 0.78rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .videoLink { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: var(--teal); font-size: 0.84rem; font-weight: 700; }
+.earned { color: var(--ink-soft); font-size: 0.82rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .actions { display: flex; align-items: center; gap: 4px; }
 .postButton { white-space: nowrap; }
 .item[data-urgency="overdue"] .postButton, .item[data-urgency="urgent"] .postButton { border-color: var(--urgency); color: var(--urgency-text); }

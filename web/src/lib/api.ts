@@ -3,6 +3,7 @@ import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
 import type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 import type { Cashflow } from "./engine/cashflow.ts";
 import type { PayoutForecast } from "./engine/payout-forecast.ts";
+import type { VideoEarnings } from "./engine/sample-earnings.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -775,7 +776,7 @@ export type OrderHoursResponse = {
   actual_commission: number;
 };
 
-export type { Cashflow, PayoutForecast };
+export type { Cashflow, PayoutForecast, VideoEarnings };
 
 export async function loadPayoutForecast(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadPayoutForecast(accounts));
@@ -783,6 +784,10 @@ export async function loadPayoutForecast(accounts: string[]) {
 
 export async function loadCashflow(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadCashflow(accounts));
+}
+
+export async function loadSampleEarnings(videos: string[]) {
+  return viaCloud((cloud) => cloud.loadSampleEarnings(videos));
 }
 
 export async function loadOrderHours(filters: ReportFilters) {
