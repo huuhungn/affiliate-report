@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { importReceipt } from "./import-receipt.ts";
+import { confirmRecordMonth, importReceipt } from "./import-receipt.ts";
 
 const row = (order_id, estimated_commission, status = "pending", order_date = "2026-03-10T08:00:00", final_received = null) => ({ order_id, status, estimated_commission, final_received, order_date });
 /** history([key, [batch, row], ...]) with every version oldest first. */
@@ -82,4 +82,12 @@ test("a first import claims no records, and days outside the span do not count",
   assert.equal(first.recordDay, null);
   const old = receipt(history(...past, ["a|3|x", ["new", row("3", 999, "pending", "2025-12-31T00:00:00")]]), ["new"]);
   assert.equal(old.recordDay, null);
+});
+
+test("a month record needs every earlier month imported in full, as on the dashboard", () => {
+  const month = (period, from, length, each) => Array.from({ length }, (_, day) => ({ period: `${period}-${String(day + from).padStart(2, "0")}`, orders: 1, actual_commission: each, coverage: "covered" }));
+  const claimed = { recordMonth: { period: "2026-04", value: 194 } };
+  const april = month("2026-04", 1, 2, 97);
+  assert.equal(confirmRecordMonth(claimed, [...month("2026-03", 30, 2, 95), ...april]).recordMonth, null);
+  assert.deepEqual(confirmRecordMonth(claimed, [...month("2026-03", 1, 31, 5), ...april]).recordMonth, claimed.recordMonth);
 });

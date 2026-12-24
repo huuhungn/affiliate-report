@@ -32,11 +32,11 @@ export function formatMoney(value: number | null | undefined) {
   return value == null || Number.isNaN(Number(value)) ? "—" : amountsHidden() ? `${HIDDEN_AMOUNT} ₫` : money.format(Number(value));
 }
 
-/** "Received minus actual commission" in words, so a bare minus sign does not have to say what it compares. */
+/** "Received minus actual commission" in words. A shortfall is not all money still to come: settled orders pay less too. */
 export function receivedGapText(variance: number | null | undefined) {
   if (variance == null) return "Chưa có số để so với hoa hồng";
   if (!variance) return "Khớp với hoa hồng thực tế";
-  return variance < 0 ? `Chênh: còn ${formatMoney(-variance)} chưa nhận` : `Chênh: nhận thêm ${formatMoney(variance)}`;
+  return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}`;
 }
 
 export function percent(value: number | null | undefined) {

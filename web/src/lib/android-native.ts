@@ -181,6 +181,8 @@ export type LocalNotificationsPlugin = {
   getPending: () => Promise<{ notifications: Array<{ id: number }> }>;
   cancel: (options: { notifications: Array<{ id: number }> }) => Promise<void>;
   schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
+  getDeliveredNotifications: () => Promise<{ notifications: Array<{ id: number; tag?: string; title?: string; body?: string }> }>;
+  removeDeliveredNotifications: (options: { notifications: Array<{ id: number; tag?: string }> }) => Promise<void>;
   removeAllDeliveredNotifications: () => Promise<void>;
   addListener: (event: "localNotificationActionPerformed", listener: () => void) => { remove: () => unknown };
 };

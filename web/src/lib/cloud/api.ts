@@ -38,7 +38,7 @@ import { CloudError } from "./sample-model.ts";
 import { accountItems, preferences, STATUSES } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
 import { monthsBack, vietnamToday } from "../format.ts";
-import { importReceipt, type ImportReceipt } from "../import-receipt.ts";
+import { confirmRecordMonth, importReceipt, type ImportReceipt } from "../import-receipt.ts";
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
@@ -333,7 +333,9 @@ export async function loadImportReceipt(ranks: number[]): Promise<ImportReceipt>
   const ids = new Set(ranks.map((rank) => batchOfRank.get(rank)).filter((id): id is string => id !== undefined));
   // A missing batch must not read as "nothing changed".
   if (ids.size !== ranks.length) throw new CloudError("Không tìm thấy lần nhập.", 404);
-  return importReceipt(fold.history, ids, `${monthsBack(11)}-01`, vietnamToday());
+  const span = { start: `${monthsBack(11)}-01`, end: vietnamToday() };
+  const receipt = importReceipt(fold.history, ids, span.start, span.end);
+  return receipt.recordMonth ? confirmRecordMonth(receipt, (await loadAnalytics({ accounts: [], statuses: [], ...span })).trend) : receipt;
 }
 
 export async function loadOrderVersions(businessKey: string): Promise<ListResponse<OrderVersionRow>> {
