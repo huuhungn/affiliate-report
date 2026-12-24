@@ -349,6 +349,8 @@ export class CloudStore {
     } catch (error) {
       if ((error as FirestoreError)?.code !== "unavailable") throw error;
       if (this.settingsDoc) return this.settingsDoc;
+      // The listener stopped on the quota error, so this answer cannot come by itself.
+      if (this.quotaSpent()) throw new CloudError(quotaMessage(Date.now()), 429);
       // Neither the cache nor the server has said anything yet. "No accounts" would offer to set the app up from scratch.
       this.awaitingFirstAnswer = true;
       throw new CloudError(FIRST_ANSWER_MESSAGE, 503);

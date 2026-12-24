@@ -93,6 +93,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
     setError("");
     try {
       await deleteSavedView(current.id);
+      setMessage(`Đã xóa chế độ xem "${current.name}".`);
       setViews((items) => items.filter((item) => item.id !== current.id));
       setSelected("");
     } catch (reason) {

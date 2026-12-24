@@ -73,14 +73,16 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   const pathname = usePathname();
   const filterBodyId = useId();
   const [draft, setDraft] = useState(applied);
+  const [error, setError] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   // Another scope arrived: start over from it, but keep the form mounted so the button just pressed keeps the focus.
   const [draftKey, setDraftKey] = useState(filterKey);
   if (draftKey !== filterKey) {
     setDraftKey(filterKey);
     setDraft(applied);
+    setError("");
+    setFiltersOpen(false);
   }
-  const [error, setError] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const monthStart = draft.month ? firstDayOfMonth(draft.month) : "";
   const monthEnd = draft.month ? lastDayOfMonth(draft.month) : "";
   // Cross-month ranges ("30 ngày", the jump to the imported range) must stay submittable, so the

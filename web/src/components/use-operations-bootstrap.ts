@@ -34,9 +34,12 @@ export function useOperationsBootstrap() {
   const loaded = useRef(false);
 
   useEffect(() => {
+    // A slower, older load must not put its accounts and layout back over a newer one.
+    let active = true;
     async function load() {
       try {
         const [currentUser, meta, uiPreferences] = await Promise.all([loadCurrentUser(), loadMeta(), loadUiPreferences()]);
+        if (!active) return;
         loaded.current = true;
         setUser(keepSame<CurrentUser>(currentUser));
         setMetaData(keepSame<MetaResponse>(meta));
@@ -45,14 +48,16 @@ export function useOperationsBootstrap() {
         setConnectionError("");
         setAuthError("");
       } catch (reason) {
+        if (!active) return;
         if (reason instanceof ApiError && reason.status === 401) setAuthError(reason.message || "Phiên đăng nhập đã hết hạn.");
         // A failed background refresh keeps the page that is already up.
         else if (!loaded.current) setConnectionError(errorMessage(reason, "Không thể tải cấu hình ứng dụng."));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     void load();
+    return () => { active = false; };
   }, [reloadToken]);
 
   // Another device changed the accounts or settings, or the first answer came after the page had given up on it.
