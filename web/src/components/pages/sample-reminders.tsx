@@ -1,19 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { CalendarArrowDown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BellRing, CalendarArrowDown } from "lucide-react";
 import { Button } from "@/components/ui-system";
-import { androidRuntime } from "@/lib/android-native";
+import { androidNotifications, androidRuntime } from "@/lib/android-native";
 import { sampleKeys } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
+import { remindersOn, setRemindersOn, syncReminders } from "@/lib/reminders";
 import { sampleCalendar } from "@/lib/sample-calendar";
 import { stillPostable, type SampleTask } from "@/lib/samples";
 import { downloadPng as downloadBlob } from "@/lib/summary-image";
 import styles from "./samples.module.css";
 
-/** Reminders outside the app: a calendar file of the open deadlines. */
+const DENIED = "Điện thoại đang chặn thông báo của ứng dụng. Mở Cài đặt > Ứng dụng > Affiliate Report > Thông báo, bật cho phép, rồi quay lại bật công tắc này.";
+
+/** Reminders outside the app: phone notifications in the Android app, a calendar file everywhere else. */
 export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
+  // Only rendered once the list is in, which never happens during the static export: `window` is there.
+  const plugin = androidNotifications();
+  const [on, setOn] = useState(remindersOn);
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+
+  // The permission can be taken back in Android's settings while the switch is still on.
+  useEffect(() => {
+    if (!plugin || !on) return;
+    const check = () => {
+      plugin.checkPermissions().then(({ display }) => setProblem(display === "granted" ? "" : DENIED)).catch(() => undefined);
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [plugin, on]);
+
+  async function toggle(next: boolean) {
+    setBusy(true);
+    setProblem("");
+    try {
+      const result = await setRemindersOn(next);
+      setOn(result === "on");
+      if (result === "denied") setProblem(DENIED);
+      await syncReminders(items, new Date());
+    } catch (reason) {
+      setProblem(errorMessage(reason, "Chưa đặt được thông báo nhắc."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function download() {
     setProblem("");
@@ -27,13 +60,26 @@ export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
     }
   }
 
-  // A WebView cannot save the file this way, so the Android app does not offer it.
-  if (androidRuntime() || !items.some((task) => stillPostable(task, new Date()))) return null;
+  // An Android app without the plugin has neither: a WebView cannot save the file this way.
+  if (!plugin && androidRuntime()) return null;
+  if (!plugin && !items.some((task) => stillPostable(task, new Date()))) return null;
 
   return (
     <div className={styles.reminders} role="group" aria-label="Nhắc hạn ngoài ứng dụng">
-      <Button leading={<CalendarArrowDown size={16} aria-hidden="true" />} onClick={() => void download()}>Tải lịch nhắc (.ics)</Button>
-      <p className={styles.subtle}>Mở tệp bằng Lịch của máy hoặc Google Calendar để được nhắc trước hạn 1 ngày và 3 giờ. Nhập lại tệp mới để cập nhật; mẫu đã đăng hoặc đã xoá không tự rời khỏi lịch.</p>
+      {plugin ? (
+        <label className={styles.reminderSwitch}>
+          <input type="checkbox" role="switch" checked={on} disabled={busy} onChange={(event) => void toggle(event.target.checked)} />
+          <BellRing size={16} aria-hidden="true" />
+          <span>Nhắc trên điện thoại</span>
+        </label>
+      ) : (
+        <Button leading={<CalendarArrowDown size={16} aria-hidden="true" />} onClick={() => void download()}>Tải lịch nhắc (.ics)</Button>
+      )}
+      <p className={styles.subtle}>
+        {plugin
+          ? "Tối đa 1 thông báo mỗi ngày lúc 09:00 (giờ Việt Nam) khi có mẫu sắp đến hạn hoặc còn đăng bù được. Chỉ tính cho 14 ngày tới, hãy mở ứng dụng để làm mới."
+          : "Mở tệp bằng Lịch của máy hoặc Google Calendar để được nhắc trước hạn 1 ngày và 3 giờ. Nhập lại tệp mới để cập nhật; mẫu đã đăng hoặc đã xoá không tự rời khỏi lịch."}
+      </p>
       {problem ? <p className={styles.message} data-tone="danger" role="alert">{problem}</p> : null}
     </div>
   );
