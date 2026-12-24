@@ -26,7 +26,7 @@ export function CashByMonth({ accounts }: { accounts: string[] }) {
             </li>
           ))}
         </ol>
-      ) : <p className={styles.note}>Chưa có dòng nào đã quyết toán trong các tệp đã nhập.</p>}
+      ) : <p className={styles.note}>Chưa có dòng đã quyết toán nào kèm ngày trong các tệp đã nhập.</p>}
       <p className={styles.note}>
         Tính theo ngày quyết toán, không phải ngày đặt đơn, nên không đổi theo khoảng ngày hay trạng thái đang lọc. Chỉ gồm đơn có trong tệp đã nhập{data.months.length > SHOWN ? `, ${SHOWN} tháng gần nhất có tiền về` : ""}.
         {data.undated.lines ? ` Ngoài ra ${integer.format(data.undated.lines)} dòng đã quyết toán nhưng thiếu ngày: ${formatMoney(data.undated.received)}.` : ""}
