@@ -97,3 +97,10 @@
 .main:focus {
   outline: none;
 }
+
+.signedInAs {
+  margin: 8px 4px;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}

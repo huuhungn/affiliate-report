@@ -33,6 +33,7 @@ import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
 import { AppTooltip, Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
+import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
@@ -54,10 +55,6 @@ import styles from "./dashboard.module.css";
 
 const CommissionTrendChart = dynamic(
   () => import("@/components/commerce-intelligence-charts").then((module) => module.CommissionTrendChart),
-  { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
-);
-const AccountContributionChart = dynamic(
-  () => import("@/components/commerce-intelligence-charts").then((module) => module.AccountContributionChart),
   { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
 );
 
@@ -169,12 +166,25 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const layout = preferences.dashboard_layout;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
+  // On a phone the numbers come before the buttons, or the first screen shows none of them.
+  const aside = (
+    <div className={styles.headingAside}>
+      <span className={styles.freshness}>
+        <span className={styles.freshnessDot} aria-hidden="true" />
+        <span>Dữ liệu cập nhật</span>
+        <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
+        <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
+      </span>
+      <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
+      <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} />
+    </div>
+  );
+
   return (
     <div className={styles.page} data-testid="commerce-dashboard">
       {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
-      <DashboardCustomizer compact={compactDashboard} preferences={preferences} onPreferencesChange={onPreferencesChange} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
         <div className={styles.heading}>
           <div className={styles.headingStack}>
@@ -193,16 +203,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
             </div>
           </div>
-          <div className={styles.headingAside}>
-            <span className={styles.freshness}>
-              <span className={styles.freshnessDot} aria-hidden="true" />
-              <span>Dữ liệu cập nhật</span>
-              <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
-              <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
-            </span>
-            <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
-            <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} />
-          </div>
+          {compactDashboard ? null : aside}
         </div>
         <div className={styles.metricRail}>
           <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
@@ -210,6 +211,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={`Chênh ${formatMoney(summary.final_received_variance)}`} />
         </div>
+        {compactDashboard ? aside : null}
       </section>
 
       <section className={clsx(styles.surface, styles.targetPanel)} style={widgetStyle("target_progress")} data-widget-id="target_progress" aria-labelledby="target-progress-title">
@@ -298,7 +300,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
             <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Cơ cấu tài khoản</p><h2>Đóng góp theo tài khoản</h2></div></div>
-            {analytics.account_breakdown.length ? <AccountContributionChart rows={analytics.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
+            {analytics.account_breakdown.length ? <AccountContribution rows={analytics.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
           </article>
         </section>
       </DashboardDisclosure>
@@ -342,6 +344,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure compact={compactDashboard} label="Lần nhập gần đây" hint={`${integer.format(Math.min(history.length, RECENT_IMPORTS))} lần gần nhất`} style={widgetStyle("recent_imports")} widgetId="recent_imports">
         <RecentImports rows={history.slice(0, RECENT_IMPORTS)} directory={directory} />
       </DashboardDisclosure>
+      <DashboardCustomizer preferences={preferences} onPreferencesChange={onPreferencesChange} />
       <div className={styles.fixedFooter}>
         <DashboardDisclosure compact={compactDashboard} label="Hiệu suất chi tiết" hint={`${integer.format(overview.filter((row) => row.account !== "ALL").length)} tài khoản`}>
           <AccountComparison rows={overview.filter((row) => row.account !== "ALL")} kpi={kpi} filters={filters} directory={directory} />
@@ -363,7 +366,7 @@ const WIDGET_LABELS: Record<DashboardWidget, string> = {
   recent_imports: "Lần nhập gần đây",
 };
 
-function DashboardCustomizer({ compact, preferences, onPreferencesChange }: { compact: boolean; preferences: UiPreferences; onPreferencesChange: (changes: Partial<Pick<UiPreferences, "dashboard_layout">>) => Promise<void> }) {
+function DashboardCustomizer({ preferences, onPreferencesChange }: { preferences: UiPreferences; onPreferencesChange: (changes: Partial<Pick<UiPreferences, "dashboard_layout">>) => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const layout = preferences.dashboard_layout;
@@ -394,7 +397,7 @@ function DashboardCustomizer({ compact, preferences, onPreferencesChange }: { co
   }
 
   return (
-    <details className={styles.customizer} data-testid="dashboard-customizer" style={compact ? { order: 98 } : undefined}>
+    <details className={styles.customizer} data-testid="dashboard-customizer" style={{ order: 98 }}>
       <summary><span><SlidersHorizontal size={17} aria-hidden="true" /><strong>Tùy chỉnh Tổng quan</strong></span><small>Ẩn, hiện hoặc đổi thứ tự các khối</small></summary>
       <div className={styles.widgetList} aria-busy={saving}>
         {layout.order.map((id, index) => (
@@ -819,7 +822,7 @@ function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRo
 
 function deltaMoney(value: number) { return `${value >= 0 ? "+" : "−"}${formatMoney(Math.abs(value))} so kỳ trước`; }
 function deltaCount(value: number) { return `${value >= 0 ? "+" : "−"}${integer.format(Math.abs(value))} đơn so kỳ trước`; }
-function agingLabel(rows: AnalyticsResponse["settlement"]["pending_aging"]) { return rows.length ? rows.map((row) => `${agingBucketLabel(row.bucket)}: ${integer.format(row.count)}`).join(" · ") : "Không có tồn đọng"; }
+function agingLabel(rows: AnalyticsResponse["settlement"]["pending_aging"]) { const open = rows.filter((row) => row.count > 0); return open.length ? open.map((row) => `${agingBucketLabel(row.bucket)}: ${integer.format(row.count)}`).join(" · ") : "Không có tồn đọng"; }
 function qualitySummary(analytics: AnalyticsResponse, importAttention: number) {
   const issues = qualityIssueCount(analytics.data_quality);
   const parts = [

@@ -1,0 +1,39 @@
+.list {
+  display: grid;
+  gap: 16px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px 16px;
+}
+
+.value {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.value small {
+  color: var(--text-secondary);
+}
+
+.track {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+}
+
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-cyan);
+}
