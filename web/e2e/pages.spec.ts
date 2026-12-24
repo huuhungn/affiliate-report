@@ -254,6 +254,7 @@ test("analytics: hidden tab panels take no room, and each status has its share o
 
 test("saved views open from the scope bar and keep the keyboard, with no entrance under reduced motion", async () => {
   await open("/analytics/");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const trigger = page.getByRole("form", { name: "Phạm vi báo cáo" }).getByRole("button", { name: "Chế độ xem", exact: true });
   await trigger.press("Enter");
   const views = page.getByRole("dialog", { name: "Chế độ xem đã lưu" });
@@ -266,7 +267,6 @@ test("saved views open from the scope bar and keep the keyboard, with no entranc
   await trigger.press("Enter");
   await expect(views).toHaveCSS("animation-name", "none");
   await page.keyboard.press("Escape");
-  await page.emulateMedia({ reducedMotion: null });
 });
 
 test("phone: at 320 px every period preset and navigation label is shown whole", async () => {
