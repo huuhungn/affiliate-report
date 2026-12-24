@@ -82,8 +82,11 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
     let caret = caretAfterGrouping(input.value, input.selectionStart ?? input.value.length, grouped);
     // Delete in front of a separator removes only the separator, which comes right back: step over it.
     if (grouped === shown && (event.nativeEvent as InputEvent).inputType === "deleteContentForward") caret += 1;
-    setDraft(account, input.value);
-    requestAnimationFrame(() => { if (document.activeElement === input) input.setSelectionRange(caret, caret); });
+    // Written here and not left to the render, which would put the caret at the end until a later frame moves it back:
+    // the next key of a fast typist would land there.
+    input.value = grouped;
+    input.setSelectionRange(caret, caret);
+    setDraft(account, grouped);
   }
 
   async function save(event: FormEvent, account: string, value: number | null, dirty: boolean) {
