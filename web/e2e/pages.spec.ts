@@ -54,7 +54,12 @@ for (const path of ROUTES) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       // Reduced motion shortens colour transitions but keeps them; axe must not read a colour halfway between themes.
-      await expect.poll(() => page.evaluate(() => document.getAnimations().filter((item) => item instanceof CSSTransition).length)).toBe(0);
+      // Finished by hand: a headless page that draws no frame leaves them pending for good.
+      await expect.poll(() => page.evaluate(() => {
+        const running = document.getAnimations().filter((item) => item instanceof CSSTransition);
+        running.forEach((item) => item.finish());
+        return running.length;
+      })).toBe(0);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`), colorScheme).toEqual([]);
     }
