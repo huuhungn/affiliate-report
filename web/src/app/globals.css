@@ -1108,7 +1108,7 @@ td, th, .metric strong {
 @media (max-width: 620px) {
   .cockpit-main { padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
   .cockpit-header { align-items: center; }
-  .page-heading { flex-basis: calc(100% - 56px); }
+  .cockpit-header .page-heading { flex: 1 1 0; }
   .page-heading .subtle { display: none; }
 }
 
@@ -1139,6 +1139,7 @@ td, th, .metric strong {
   .cockpit-header { align-items: center; }
   .page-heading h1 { font-size: 1.35rem; }
   .file-picker { align-items: stretch; flex-direction: column; }
-  .user-menu .user-email { display: none; }
+  /* The role alone says nothing; the address is in the "more" sheet. */
+  .cockpit-header .user-menu { display: none; }
   .command-palette { top: 10px; max-height: calc(100svh - 20px); overflow: auto; }
 }

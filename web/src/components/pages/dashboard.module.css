@@ -1031,6 +1031,10 @@
     display: grid;
   }
 
+  .pulse > .headingAside {
+    margin-top: 14px;
+  }
+
   .freshness {
     width: fit-content;
   }

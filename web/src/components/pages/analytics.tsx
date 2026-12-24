@@ -16,6 +16,7 @@ import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-qu
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
+import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -23,10 +24,6 @@ import styles from "./analytics.module.css";
 
 const CommissionTrendChart = dynamic(
   () => import("@/components/commerce-intelligence-charts").then((module) => module.CommissionTrendChart),
-  { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
-);
-const AccountContributionChart = dynamic(
-  () => import("@/components/commerce-intelligence-charts").then((module) => module.AccountContributionChart),
   { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
 );
 const StatusMixChart = dynamic(
@@ -126,7 +123,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
               <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đóng góp</p><h2>Tài khoản tạo ra hoa hồng</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
               <p className={styles.interpretation}>{breakdownInterpretation(data.account_breakdown, "account", directory)}</p>
               <ChartEvidence compact={compact} summary="Mở biểu đồ đóng góp theo tài khoản">
-                {data.account_breakdown.length ? <AccountContributionChart rows={data.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
+                {data.account_breakdown.length ? <AccountContribution rows={data.account_breakdown} directory={directory} /> : <p className={styles.empty}>Chưa có dữ liệu tài khoản.</p>}
               </ChartEvidence>
             </section>
             <BreakdownList rows={data.account_breakdown} mode="account" filters={filters} directory={directory} />

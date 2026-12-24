@@ -20,7 +20,6 @@ import {
 } from "recharts";
 import type { AnalyticsBreakdownRow, AnalyticsSummary, AnalyticsTrendRow } from "@/lib/api";
 import { formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
-import type { AccountDirectory } from "@/lib/account-directory";
 import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
 import styles from "./commerce-intelligence-charts.module.css";
 
@@ -180,30 +179,6 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
       {/* Not a tab stop of its own: the chart inside is the next one. */}
       <Tabs.Content ref={panel} value={series.key} tabIndex={-1}>{chart}</Tabs.Content>
     </Tabs.Root>
-  );
-}
-
-export function AccountContributionChart({ rows, directory }: { rows: AnalyticsBreakdownRow[]; directory: AccountDirectory }) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const data = rows
-    .filter((row) => row.account)
-    .slice(0, 8)
-    .map((row) => ({ ...row, label: directory.label(row.account) }));
-  return (
-    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId}>
-      <figcaption id={titleId} className="sr-only">Đóng góp hoa hồng theo tài khoản</figcaption>
-      <p id={descriptionId} className="sr-only">Biểu đồ thanh ngang so sánh tối đa tám tài khoản có đóng góp cao nhất.</p>
-      <ResponsiveContainer width="100%" height={Math.max(220, data.length * 46)}>
-        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }} accessibilityLayer>
-          <CartesianGrid stroke="var(--chart-grid)" horizontal={false} />
-          <XAxis type="number" tickFormatter={(value) => compactMoneyTick(Number(value))} tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
-          <YAxis dataKey="label" type="category" width={96} tickLine={false} axisLine={false} tick={{ fill: "var(--text-secondary)", fontSize: 12 }} />
-          <Tooltip contentStyle={tooltipStyle} formatter={(value) => [formatMoney(Number(value)), "Hoa hồng thực tế"]} />
-          <Bar dataKey="actual_commission" fill="var(--chart-cyan)" radius={[0, 7, 7, 0]} isAnimationActive={false} />
-        </BarChart>
-      </ResponsiveContainer>
-    </figure>
   );
 }
 

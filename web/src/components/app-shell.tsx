@@ -324,6 +324,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
           {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
+          <p className={styles.signedInAs}>Đang đăng nhập: <strong>{user.email}</strong> ({roleLabel(user.role)})</p>
           <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button>
         </div>
       </BottomSheet>

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Browser, type Page } from "@playwright/test";
 
 // Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
 test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
@@ -216,4 +216,23 @@ test("analytics: changing the date range keeps the open tab", async () => {
   await page.getByRole("button", { name: "7 ngày", exact: true }).click();
   await expect(page).toHaveURL(/start=/);
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("dashboard: the first phone screen shows every headline number, and long account names stay whole", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const top = async (locator: Locator) => (await locator.boundingBox())!;
+  const nav = await top(page.locator(".mobile-bottom-nav"));
+  for (const label of ["Hoa hồng thực tế", "GMV thực tế", "Đơn hàng", "Đã nhận cuối cùng"]) {
+    const box = await top(page.locator('[data-widget-id="today_pulse"]').getByText(label, { exact: true }).first());
+    expect(box.y + box.height, label).toBeLessThan(nav.y);
+  }
+  const heading = await top(page.getByRole("heading", { level: 1 }));
+  const search = await top(page.getByRole("button", { name: "Tìm nhanh" }));
+  expect(search.y).toBeLessThan(heading.y + heading.height);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const shares = page.getByRole("list", { name: "Đóng góp hoa hồng theo tài khoản" });
+  await expect(shares.getByRole("listitem")).toHaveCount(3);
+  await expect(shares).toContainText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh");
 });
