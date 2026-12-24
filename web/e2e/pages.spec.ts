@@ -53,6 +53,8 @@ for (const path of ROUTES) {
     for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      // Reduced motion shortens colour transitions but keeps them; axe must not read a colour halfway between themes.
+      await expect.poll(() => page.evaluate(() => document.getAnimations().filter((item) => item instanceof CSSTransition).length)).toBe(0);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`), colorScheme).toEqual([]);
     }
@@ -60,7 +62,9 @@ for (const path of ROUTES) {
 }
 
 test("orders: a long account name stays in its column and the money needs no sideways scroll", async () => {
-  await open("/orders/");
+  // Not the default "this month", which holds few orders in its first hours.
+  const day = (offset: number) => new Date(Date.now() + 7 * 3_600_000 - offset * 86_400_000).toISOString().slice(0, 10);
+  await open(`/orders/?start=${day(7)}&end=${day(0)}`);
   const table = page.getByRole("region", { name: /^Danh sách đơn hàng/ });
   await expect(table.getByText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh").first()).toBeVisible();
   const spill = await table.locator("tbody td").evaluateAll((cells) => cells.filter((cell) => {
