@@ -4,23 +4,25 @@
 
 **A year at a glance, reminders outside the app, and pages that say what to do next.**
 
-- Dashboard: a calendar shows the commission of every day since the first import (up to twelve months), with
-  your record day marked. The target card says about how many orders a day the target still needs, and the
-  action center names a product whose orders are refused far more often than the rest.
+- Dashboard: a calendar shows the commission of every day since the first import (up to twelve months; a narrow
+  screen shows the latest weeks), with your record day marked. The target card says about how many orders a day
+  the target still needs, the action center names a product whose orders are refused far more often than the
+  rest, and pending commission gets an estimated arrival.
 - Dashboard: a month recap tells a finished month in six short panels (commission, target, best day, product,
   longest run, money received) and saves it as a portrait image, with amounts or account names left out if you
   want. The first week of a month invites you to it.
 - Analytics: a new section shows which videos still earn, how long a video keeps earning and which weekdays
   and hours did better. A product of the ranking opens with its figures, days, videos and samples.
 - Samples: a full TikTok video link fills in the posting time.
-- Samples: the Android app can remind you once a morning about samples that are due soon (off until you turn
-  it on), and the Windows app and the browser can save the open deadlines as a calendar file with alarms. A
-  posted sample shows what its video earned.
-- Analytics: products and shops that rose or fell are ranked, each with the commission rate it really paid;
-  money received is listed by settlement month; pending commission gets an estimated arrival.
+- Samples: the Android app can remind you once a morning about samples that are due soon or late but can still
+  be posted (off until you turn it on; it plans 14 days ahead, so open the app now and then). The Windows app and
+  the browser can save the open deadlines as a calendar file with alarms. A posted sample shows what its video
+  earned.
+- Analytics: products and shops that rose or fell are ranked, the product and shop tables show the commission
+  rate each one really paid, and money received is listed by settlement month.
 - One switch hides every amount on screen, for recordings and screenshots.
-- Imports ask for the account, accept dropped files, let a failed file be sent again and say what each file
-  changed: new orders, status changes and the commission they moved.
+- Imports ask for the account, accept dropped files and let a failed file be sent again. Each file lists its new
+  and updated lines, status changes and the commission they moved; the whole upload sums them up in orders.
 - Orders: long names no longer push the money out of view, the toolbar takes one row and the first order fits
   on a phone screen.
 - KPI editing keeps typed values, groups digits, saves on Enter and can remove a KPI. A single account's own
