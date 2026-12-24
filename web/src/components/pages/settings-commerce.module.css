@@ -6,19 +6,6 @@
   --font-sans: var(--font-app);
 }
 
-.syncWarning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px;
-  border: 1px solid var(--warning-line);
-  border-radius: 14px;
-  background: var(--warning-soft);
-  color: var(--warning-text);
-}
-.syncWarning button { flex: 0 0 auto; }
-
 .updateSettingsPage { display: grid; gap: 18px; width: 100%; max-width: 1240px; }
 .updateLayout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(290px, .75fr); min-width: 0; }
 .updatePrimaryPanel, .updateSupportPanel { min-width: 0; padding: 26px; }

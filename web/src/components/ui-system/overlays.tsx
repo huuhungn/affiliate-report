@@ -1,8 +1,8 @@
 "use client";
 
-import { Dialog, DropdownMenu, Popover, Toast, Tooltip } from "radix-ui";
+import { Dialog, Popover, Tooltip } from "radix-ui";
 import { Info, X } from "lucide-react";
-import { useId, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useId, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import styles from "./styles.module.css";
 
@@ -74,32 +74,5 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  );
-}
-
-export const MenuRoot = DropdownMenu.Root;
-export const MenuTrigger = DropdownMenu.Trigger;
-
-export function MenuContent({ className, children, ...props }: ComponentProps<typeof DropdownMenu.Content>) {
-  return <DropdownMenu.Portal><DropdownMenu.Content className={cn(styles.menu, className)} data-motion="pop" sideOffset={7} {...props}>{children}</DropdownMenu.Content></DropdownMenu.Portal>;
-}
-
-export function MenuItem({ className, ...props }: ComponentProps<typeof DropdownMenu.Item>) {
-  return <DropdownMenu.Item className={cn(styles.menuItem, className)} {...props} />;
-}
-
-export const ToastProvider = Toast.Provider;
-
-export function ToastViewport() {
-  return <Toast.Viewport className={styles.toastViewport} aria-label="Thông báo" />;
-}
-
-export function ToastMessage({ open, onOpenChange, title, description, action }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; action?: ReactNode }) {
-  return (
-    <Toast.Root className={styles.toast} open={open} onOpenChange={onOpenChange}>
-      <div><Toast.Title className={styles.toastTitle}>{title}</Toast.Title>{description ? <Toast.Description className={styles.toastDescription}>{description}</Toast.Description> : null}</div>
-      {action}
-      <Toast.Close className={styles.closeButton} aria-label="Đóng thông báo"><X size={17} aria-hidden="true" /></Toast.Close>
-    </Toast.Root>
   );
 }

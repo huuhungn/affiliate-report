@@ -24,7 +24,7 @@ import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
-import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
+import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
 import { type Cloud, openCloud } from "./app.ts";
@@ -257,10 +257,6 @@ export async function ordersExport(filters: Filters) {
 
 export async function dailyExport(filters: Filters) {
   return sheetToXlsx(dailySheet(await model(), request(filters)));
-}
-
-export async function dailyReport(filters: Filters) {
-  return daily(await model(), request(filters));
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]): Promise<ListResponse<ImportHistoryRow> & { limit: number }> {
