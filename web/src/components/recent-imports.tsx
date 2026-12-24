@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ImportHistoryRow } from "@/lib/api";
 import { ChevronDown, FileClock, RotateCcw } from "lucide-react";
 import { formatDateTime, integer } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
+import { LoadError, Skeleton } from "@/components/ui";
 import { LoadedImportChanges } from "@/components/import-change-summary";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "@/components/pages/imports.module.css";
@@ -20,7 +21,9 @@ function HistoryChanges({ batchId, filename, revision }: { batchId: number; file
   );
 }
 
-export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistoryRow[]; directory: AccountDirectory; onUndo?: (row: ImportHistoryRow) => void }) {
+/** `rows` is null until the first load; an error keeps the rows already shown. */
+export function RecentImports({ rows: loaded, error = "", onRetry, directory, onUndo }: { rows: ImportHistoryRow[] | null; error?: string; onRetry?: () => void; directory: AccountDirectory; onUndo?: (row: ImportHistoryRow) => void }) {
+  const rows = useMemo(() => loaded ?? [], [loaded]);
   const listRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [scrollable, setScrollable] = useState(false);
@@ -45,8 +48,9 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
     <section className={styles.historyPanel} id="recent-imports" aria-labelledby="recent-imports-title">
       <div className={styles.sectionHeading}>
         <div><p className="section-label">Lịch sử nhập dữ liệu</p><h2 id="recent-imports-title" ref={headingRef} tabIndex={-1}>Các lần nhập gần đây</h2></div>
-        <span className={styles.historyCount}>{integer.format(rows.length)} lần</span>
+        {loaded ? <span className={styles.historyCount}>{integer.format(rows.length)} lần</span> : null}
       </div>
+      {error && onRetry ? <LoadError inline message={error} onRetry={onRetry} /> : null}
       {/* Only a list that actually scrolls needs its own tab stop, so keyboard users can scroll it (#69). */}
       <div
         ref={listRef}
@@ -74,7 +78,7 @@ export function RecentImports({ rows, directory, onUndo }: { rows: ImportHistory
             </div>
             {onUndo ? <button type="button" className={styles.undoButton} onClick={() => onUndo(item)}><RotateCcw size={16} aria-hidden="true" /> Hoàn tác lần nhập này</button> : null}
           </article>
-        )) : <div className={styles.historyEmpty}><FileClock size={22} aria-hidden="true" /><p>Chưa có lịch sử. Hãy nhập tệp TikTok đầu tiên để bắt đầu.</p></div>}
+        )) : !loaded ? (error ? null : <Skeleton rows={1} tall label="Đang tải lịch sử nhập" />) : <div className={styles.historyEmpty}><FileClock size={22} aria-hidden="true" /><p>Chưa có lịch sử. Hãy nhập tệp TikTok đầu tiên để bắt đầu.</p></div>}
       </div>
     </section>
   );

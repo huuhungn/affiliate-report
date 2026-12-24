@@ -147,3 +147,52 @@ test("targets: Enter saves one KPI, keeps what was typed for another account, an
   await expect(sarah).toHaveValue("");
   await expect(page.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
 });
+
+const fixture = (name: string) => join(__dirname, "..", "..", "tests", "fixtures", name);
+
+test("imports: no account is assumed, a failed file can be sent again, and new files start clean", async () => {
+  await open("/imports/");
+  const account = page.getByLabel("Tài khoản TikTok");
+  await expect(account).toHaveValue("");
+  await expect(account.getByRole("option", { name: "Kênh mới — KENH.MOI (chưa nhập)" })).toBeAttached();
+  const files = page.getByLabel("File Excel đã xuất từ TikTok");
+  await files.setInputFiles(fixture("affiliate_orders_e2e-sample.xlsx"));
+  const start = page.getByRole("button", { name: "Nhập dữ liệu", exact: true });
+  await start.click();
+  await expect(account).toBeFocused();
+  await expect(page.getByText("Hãy chọn tài khoản nhận dữ liệu ở bước 1.")).toBeVisible();
+
+  await account.selectOption("KENH.MOI");
+  const results = page.getByRole("list", { name: "Kết quả nhập theo từng tệp" });
+  await page.context().setOffline(true);
+  try {
+    await start.click();
+    await expect(results.getByText("Lỗi", { exact: true })).toBeVisible({ timeout: 45_000 });
+  } finally {
+    await page.context().setOffline(false);
+  }
+  // The retry belongs to the run that failed, not to whatever the box says now.
+  await account.selectOption("TECH.DAILY");
+  await page.getByRole("button", { name: "Nhập lại 1 tệp vào Kênh mới" }).click();
+  await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
+  await expect(start).toHaveCount(0);
+  await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
+
+  await files.setInputFiles(fixture("affiliate_orders_e2e-hours.xlsx"));
+  await expect(results).toHaveCount(0);
+  await expect(page.locator(".import-queue li")).toHaveAttribute("data-state", "pending");
+});
+
+test("imports: a dropped file joins the queue instead of leaving the app", async () => {
+  await open("/imports/?account=TECH.DAILY");
+  await expect(page.getByLabel("Tài khoản TikTok")).toHaveValue("TECH.DAILY");
+  const data = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["x"], "affiliate_orders_dropped.xlsx"));
+    return transfer;
+  });
+  // On the page heading, outside the import page altogether.
+  await page.getByRole("heading", { level: 1 }).dispatchEvent("drop", { dataTransfer: data });
+  await expect(page.locator(".import-queue li")).toContainText("affiliate_orders_dropped.xlsx");
+});

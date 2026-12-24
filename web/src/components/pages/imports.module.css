@@ -77,14 +77,18 @@
 .lastImport time { color: var(--ink); font-weight: 700; }
 .lastImport[data-state="never"] { font-style: italic; }
 
-.sourceGrid { display: grid; gap: 12px; }
-.localSource { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.sourceKicker { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--accent-strong); font-size: 0.72rem; font-weight: 850; text-transform: uppercase; letter-spacing: 0.08em; }
-.dropzone { gap: 9px; }
-.filePicker { display: grid; grid-template-columns: 1fr; gap: 8px; }
-.filePickerButton { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--teal-soft); color: var(--accent-strong); cursor: pointer; font-weight: 800; }
-.filePicker > span { color: var(--ink-soft); font-size: 0.8rem; text-align: center; }
-.filenameHint { margin: 10px 0 0; color: var(--ink-soft); font-size: 0.76rem; line-height: 1.5; }
+.dropzone { display: grid; gap: 10px; padding: 16px; transition: border-color 180ms ease-out, background-color 180ms ease-out; }
+.dropzone[data-dragging] { border-style: solid; border-color: var(--teal); background: var(--teal-soft); }
+.filePicker { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-radius: 10px; }
+.filePicker:has(input:focus-visible) .filePickerButton { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.filePicker:has(input:disabled) { opacity: 0.62; }
+.filePickerButton { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--surface); color: var(--accent-strong); cursor: pointer; font-weight: 800; }
+.filePickerButton:hover { border-color: var(--teal); }
+.filenameHint { margin: 0; color: var(--ink-soft); font-size: 0.8rem; line-height: 1.5; }
+.offline { margin: 0 22px 18px; }
+.retryFailed { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+/* Touch devices have no file drag. */
+@media (hover: none) { .filePicker > span { display: none; } }
 
 .exportGuide { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .exportGuide summary { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; border-radius: 11px; cursor: pointer; font-size: 0.86rem; font-weight: 750; list-style: none; }
@@ -215,7 +219,6 @@
 }
 
 @media (max-width: 980px) {
-  .sourceGrid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
@@ -225,8 +228,6 @@
   .stage { grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 16px; }
   .stageIndex { width: 30px; height: 30px; }
   .stageHeading { align-items: stretch; flex-direction: column; }
-  .sourceGrid { gap: 10px; }
-  .localSource { padding: 13px; }
   .historyList { grid-template-columns: 1fr; }
   .historyItem:nth-child(2) { border-top: 1px solid var(--line); }
   .historyItem:nth-child(even) { border-left: 0; }
