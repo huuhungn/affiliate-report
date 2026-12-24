@@ -38,7 +38,7 @@ const routeMeta: Record<RouteKind, { label: string; title: string; copy: string;
   imports: { label: "Nhập dữ liệu", title: "Nhập tệp TikTok", copy: "Chọn tài khoản TikTok và nhập nhiều tệp Excel tuần tự; hệ thống báo kết quả từng tệp.", needsWrite: true },
   targets: { label: "Mục tiêu", title: "Mục tiêu theo tài khoản", copy: "Điều chỉnh KPI mỗi ngày theo tháng; mục tiêu tháng được hệ thống tự tính.", filters: true },
   samples: { label: "Hàng mẫu", title: "Hạn lên video hàng mẫu", copy: "Sắp hàng mẫu theo hạn chót đăng video và đếm ngược theo giờ thực trên máy." },
-  accounts: { label: "Tài khoản", title: "Quản lý tài khoản TikTok", copy: "Thêm, sửa, lưu trữ và xóa tài khoản TikTok dùng để nhập dữ liệu.", needsOwner: true },
+  accounts: { label: "Tài khoản", title: "Quản lý tài khoản TikTok", copy: "Thêm, sửa và lưu trữ tài khoản TikTok dùng để nhập dữ liệu.", needsOwner: true },
   preferences: { label: "Giao diện", title: "Giao diện ứng dụng", copy: "Cá nhân hóa chế độ màu và cách hiển thị báo cáo." },
   update: { label: "Cập nhật", title: "Cập nhật ứng dụng", copy: "Kiểm tra nguồn phát hành công khai đã ký và cài đúng gói dành cho thiết bị này.", needsOwner: true },
 };

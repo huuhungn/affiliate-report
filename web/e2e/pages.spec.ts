@@ -309,3 +309,36 @@ test("accounts: a new name reaches the other pages, and archiving moves the card
   await page.getByRole("button", { name: "Lưu trữ Shop thử" }).click();
   await expect(page.getByRole("button", { name: "Kích hoạt lại Shop thử" })).toBeVisible();
 });
+
+test("samples: a pasted list survives Esc, asks for its account, and deleting takes a second, separate button", async () => {
+  await open("/samples/?new=1");
+  const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  const names = dialog.getByLabel("Tên sản phẩm");
+  await names.fill("Máy sấy e2e\nBàn chải e2e");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+  await expect(names).toHaveValue("Máy sấy e2e\nBàn chải e2e");
+
+  // The six-week grid also shows the first days of the next month.
+  const day = new Date(Date.now() + 2 * 86_400_000);
+  const key = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  await dialog.locator(`[data-day="${key}"]`).click();
+  const submit = dialog.getByRole("button", { name: "Thêm 2 sản phẩm" });
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
+  await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Máy sấy e2e")).toHaveCount(1);
+
+  await page.getByRole("button", { name: /^Sửa.*Máy sấy e2e/ }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByRole("button", { name: "Xoá", exact: true }).dblclick();
+  await edit.getByRole("button", { name: "Giữ lại" }).click();
+  await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+  await expect(edit.getByRole("button", { name: "Giữ lại" })).toBeFocused();
+  await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+  await expect(page.getByRole("button", { name: "Sửa Máy sấy e2e" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sửa Bàn chải e2e" })).toHaveCount(1);
+});

@@ -26,6 +26,17 @@ export function publishSamples(next: readonly SampleTask[]) {
   listeners.forEach((listener) => listener());
 }
 
+/** Puts saved samples into the list at once; the cloud listener may already have brought them, so by id and never twice. */
+export function upsertSamples(saved: readonly SampleTask[]) {
+  const byId = new Map((items ?? []).map((item) => [item.id, item]));
+  for (const task of saved) byId.set(task.id, task);
+  publishSamples([...byId.values()]);
+}
+
+export function dropSample(id: SampleTask["id"]) {
+  publishSamples((items ?? []).filter((item) => item.id !== id));
+}
+
 /** Asks the server for the list, joining a request already on its way or reusing an answer just in. */
 export function fetchSamples(): Promise<readonly SampleTask[]> {
   if (inflight) return inflight;
