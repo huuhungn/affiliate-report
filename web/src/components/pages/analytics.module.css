@@ -158,7 +158,7 @@
   z-index: 4;
   top: 88px;
   display: flex;
-  gap: 22px;
+  gap: 6px;
   overflow-x: auto;
   padding-inline: 2px;
   border-bottom: 1px solid var(--border-subtle);
@@ -170,12 +170,17 @@
   position: relative;
   flex: 0 0 auto;
   min-height: 48px;
-  padding: 0 1px;
+  padding: 0 8px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+/* Inside the button: the scrolling list would cut a ring drawn outside it down to two vertical bars. */
+.tabList button:focus-visible {
+  outline-offset: -3px;
 }
 
 .tabList button::after {
@@ -203,6 +208,11 @@
 /* The one frame before a tab's content mounts: hold the page open so the scroll position stays. */
 .tabPanel[data-state="active"]:empty {
   min-height: 70vh;
+}
+
+/* The grid display above would otherwise keep the empty, hidden panels in the flow, each adding its own margin. */
+.tabPanel[hidden] {
+  display: none;
 }
 
 .cadence {

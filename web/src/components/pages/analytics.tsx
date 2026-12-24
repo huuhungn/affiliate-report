@@ -120,7 +120,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
                   {data.status_breakdown.length ? <StatusMixChart rows={data.status_breakdown} /> : <p className={styles.empty}>Chưa có dữ liệu trạng thái.</p>}
                 </ChartEvidence>
               </section>
-              <BreakdownList rows={data.status_breakdown} mode="status" filters={filters} />
+              <BreakdownList rows={data.status_breakdown} mode="status" filters={filters} totalOrders={data.summary.orders} />
             </div>
           </> : null}
         </Tabs.Content>
@@ -197,16 +197,17 @@ function breakdownLinkLabel(mode: "status" | "account", label: string) {
   return mode === "status" ? `Xem đơn ${label.toLowerCase()}` : `Xem đơn của ${label}`;
 }
 
-function BreakdownList({ rows, mode, filters, directory }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; filters: UrlFilters; directory?: AccountDirectory }) {
+// Statuses are compared by orders: an ineligible order has no actual commission, so a commission share would call it 0 %.
+function BreakdownList({ rows, mode, filters, directory, totalOrders = 0 }: { rows: AnalyticsBreakdownRow[]; mode: "status" | "account"; filters: UrlFilters; directory?: AccountDirectory; totalOrders?: number }) {
   return (
     <section className={styles.surface}>
-      <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Phân bổ</p><h2>{mode === "status" ? "Tín hiệu cần chú ý" : "Tỷ trọng tài khoản"}</h2></div></div>
+      <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Phân bổ</p><h2>{mode === "status" ? "Tín hiệu cần chú ý" : "Tỷ trọng tài khoản"}</h2></div><span className={styles.cadence}>{mode === "status" ? "% trên số đơn" : "% trên hoa hồng"}</span></div>
       <ol className={styles.rankList}>
         {rows.slice(0, 6).map((row, index) => {
           const label = mode === "status" ? statusLabel(row.status) : directory?.label(row.account) ?? row.account ?? "Chưa xác định";
-          const share = row.commission_share ?? 0;
+          const share = mode === "status" ? (totalOrders ? row.orders / totalOrders : 0) : row.commission_share ?? 0;
           const sharePercent = Math.max(0, Math.min(share * 100, 100));
-          return <li key={`${mode}-${label}`} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong><RowLink href={breakdownOrdersHref(filters, row, mode)} label={breakdownLinkLabel(mode, label)}>{label}</RowLink></strong><small>{integer.format(row.orders)} đơn · {formatMoney(mode === "status" ? row.initial_commission : row.actual_commission)}</small><div className={styles.shareTrack} role="progressbar" aria-label={`${label}: tỷ trọng hoa hồng`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(sharePercent.toFixed(1))}><span style={{ width: `${sharePercent}%` }} /></div></div><b>{percent(share)}</b></li>;
+          return <li key={`${mode}-${label}`} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong><RowLink href={breakdownOrdersHref(filters, row, mode)} label={breakdownLinkLabel(mode, label)}>{label}</RowLink></strong><small>{integer.format(row.orders)} đơn · {formatMoney(mode === "status" ? row.initial_commission : row.actual_commission)}</small><div className={styles.shareTrack} role="progressbar" aria-label={`${label}: ${mode === "status" ? "tỷ lệ trên số đơn" : "tỷ trọng hoa hồng"}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(sharePercent.toFixed(1))}><span style={{ width: `${sharePercent}%` }} /></div></div><b>{percent(share)}</b></li>;
         })}
       </ol>
     </section>
