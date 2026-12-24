@@ -100,3 +100,10 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     recordMonth,
   };
 }
+
+/** `rows` is every day of the twelve months with its import coverage: a month imported in part cannot be beaten. */
+export function confirmRecordMonth(receipt: ImportReceipt, rows: readonly StreakRow[]): ImportReceipt {
+  const model = streakModel(rows);
+  const best = model.status === "ready" ? model.bestCommissionMonth : null;
+  return best?.isNew && best.period === receipt.recordMonth?.period ? receipt : { ...receipt, recordMonth: null };
+}
