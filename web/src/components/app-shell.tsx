@@ -291,7 +291,12 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
               <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
               </button>
-              <button className={cn("command-trigger", styles.amountsToggle)} type="button" aria-pressed={amountsAreHidden} aria-label="Ẩn số tiền" title={amountsAreHidden ? "Đang ẩn số tiền. Bấm để hiện lại." : "Ẩn số tiền khi quay hoặc chia sẻ màn hình"} onClick={() => setAmountsHidden(!amountsAreHidden)}>
+              <button className={cn("command-trigger", styles.amountsToggle)} type="button" aria-pressed={amountsAreHidden} aria-label="Ẩn số tiền" title={amountsAreHidden ? "Đang ẩn số tiền. Bấm để hiện lại." : "Ẩn số tiền khi quay hoặc chia sẻ màn hình"} onClick={(event) => {
+                setAmountsHidden(!amountsAreHidden);
+                // On a phone the pressed button leaves once the amounts are back; keep the focus beside it.
+                const button = event.currentTarget;
+                requestAnimationFrame(() => { if (!button.getClientRects().length) commandTriggerRef.current?.focus(); });
+              }}>
                 {amountsAreHidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
               <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">

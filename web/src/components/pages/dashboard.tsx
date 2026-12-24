@@ -30,6 +30,7 @@ import {
   type UiPreferences,
 } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
+import { amountsHidden } from "@/lib/hide-amounts";
 import { nameOnlyAccount, UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
@@ -182,7 +183,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
         <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
       </span>
-      <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
+      <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
       <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} />
     </div>
   );

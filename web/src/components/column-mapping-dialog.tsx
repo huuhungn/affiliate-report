@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import type { ColumnAlias, ColumnPlan } from "@/lib/api";
 import { aliasesFromChoice, suggestColumns, validateMapping, type MappingChoice } from "@/lib/column-mapping";
 import { AppDialog, Alert, Button, Field, NativeSelect } from "@/components/ui-system";
+import { amountsHidden, HIDDEN_AMOUNT } from "@/lib/hide-amounts";
 import styles from "./column-mapping-dialog.module.css";
 
 const SAMPLE_CHARS = 40;
@@ -70,7 +71,7 @@ export function ColumnMappingDialog({ fileName, plan, onConfirm, onCancel }: {
               <small id={previewId} className={styles.preview} aria-live="polite">
                 {chosen
                   ? <>
-                    {values.length ? <>3 giá trị đầu: <span className={styles.values}>{values.map(clip).join(" · ")}</span></> : "Cột này chưa có giá trị nào."}
+                    {values.length ? <>3 giá trị đầu: <span className={styles.values}>{amountsHidden() ? HIDDEN_AMOUNT : values.map(clip).join(" · ")}</span></> : "Cột này chưa có giá trị nào."}
                     {picked && !picked.stable ? " Cột này không có tên cố định, chỉ dùng cho tệp này và không được nhớ." : ""}
                   </>
                   : descriptive

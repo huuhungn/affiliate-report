@@ -18,6 +18,7 @@ import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
 import { MoversPanel } from "@/components/movers-panel";
+import { amountsHidden } from "@/lib/hide-amounts";
 import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
@@ -334,7 +335,7 @@ function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: 
         </div>
         <div className={styles.heatLegend}>
           <span aria-hidden="true">Ít</span>{Array.from({ length: HEAT_STEPS }, (_, index) => <i key={index} data-level={index + 1} aria-hidden="true" />)}<span aria-hidden="true">Nhiều</span>
-          {metric === "actual_commission" ? <span className={styles.heatUnit}>{`Số trong ô: ${unit.label}`}</span> : null}
+          {metric === "actual_commission" && !amountsHidden() ? <span className={styles.heatUnit}>{`Số trong ô: ${unit.label}`}</span> : null}
         </div>
       </> : <p className={styles.empty}>Chưa có đơn nào trong phạm vi này.</p>}
     </section>

@@ -31,6 +31,16 @@ export function setAmountsHidden(value: boolean) {
 }
 
 export const onAmountsHiddenChange = (listener: () => void) => {
+  // Another open window switched: read the choice again.
+  const reread = (event: StorageEvent) => {
+    if (event.key !== KEY && event.key !== null) return;
+    hidden = null;
+    listener();
+  };
   listeners.add(listener);
-  return () => void listeners.delete(listener);
+  window.addEventListener("storage", reread);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", reread);
+  };
 };

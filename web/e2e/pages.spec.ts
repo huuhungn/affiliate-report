@@ -442,7 +442,10 @@ test("hidden amounts: no page shows, names or labels one, and the switch brings 
       await open(path);
       expect(await leaks(), path).toEqual([]);
     }
-    await page.getByText("Hoa hồng thực tế", { exact: true }).first().waitFor();
+    // Nobody saves or removes a KPI that cannot be read.
+    await open("/targets/");
+    await expect(page.getByLabel(/^KPI ngày Mẹ và Bé/)).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Dùng tổng/ })).toHaveCount(0);
   } finally {
     await open("/");
     await hide.click();

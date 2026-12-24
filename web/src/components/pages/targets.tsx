@@ -52,6 +52,8 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
   if (loading || !data) return <Skeleton rows={1} tall label="Đang tải mục tiêu" />;
 
   const writable = canWrite(user);
+  // An amount nobody can read is not edited, saved or removed either.
+  const editable = writable && !amountsAreHidden;
   const scopedAccounts = filters.accounts.length ? accounts.filter((account) => filters.accounts.includes(account)) : accounts;
   const allowedAccounts = user.role === "owner" ? ["ALL", ...scopedAccounts] : scopedAccounts;
   const previousMonth = previousMonthOf(month);
@@ -93,7 +95,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
 
   async function save(event: FormEvent, account: string, value: number | null, dirty: boolean) {
     event.preventDefault();
-    if (!dirty || saving || !writable) return;
+    if (!dirty || saving || !editable) return;
     const key = draftKey(account);
     setSaving(account);
     let message: Message;
@@ -214,24 +216,24 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                       value={amountsAreHidden ? "" : draft}
                       placeholder={amountsAreHidden ? "Đang ẩn" : "Chưa đặt"}
                       onChange={(event) => type(account, draft, event)}
-                      disabled={!writable || amountsAreHidden}
+                      disabled={!editable}
                       readOnly={busy}
                       aria-label={`KPI ngày ${directory.get(account).accessibleName}`}
                       aria-describedby={`target-hint-${account}`}
                     />
                   </label>
                   {/* aria-disabled, not disabled: saving must not throw keyboard focus back to the top of the page. */}
-                  <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !writable || undefined}>
+                  <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !editable || undefined}>
                     {removing ? <Trash2 size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? "Đang lưu…" : removing ? "Xoá KPI" : "Lưu"}
                   </button>
                 </form>
                 <small id={`target-hint-${account}`}>{value ? `${formatMoney(value * monthDays)} cho ${monthDays} ngày` : removing ? "Lưu ô trống sẽ xoá KPI tháng này." : ""}</small>
-                {suggestTotal ? (
+                {suggestTotal && editable ? (
                   <button className={styles.suggest} type="button" onClick={() => { setDraft(account, String(accountsTotal)); document.getElementById(`target-${account}`)?.focus(); }}>
                     <Sigma size={14} aria-hidden="true" /> Dùng tổng {integer.format(accountsWithKpi.length)} tài khoản: {formatMoney(accountsTotal)}
                   </button>
                 ) : null}
-                <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{amountsAreHidden ? "" : message?.text ?? ""}</small>
+                <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{message?.text ?? ""}</small>
               </div>
             </article>
           );
