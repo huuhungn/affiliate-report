@@ -387,7 +387,35 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
   }
 });
 
-// Last: it wipes the emulator the tests above share.
+// The two tests from here on seed the emulator again, so they stay last.
+test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });
+  const fresh = await signedIn(browser);
+  try {
+    await fresh.goto(new URL("/", fresh.url()).href);
+    await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
+    await expect(fresh.getByText("Mục tiêu ngày", { exact: true }).first()).toBeVisible();
+    // An overall KPI alone still counts, and the setup steps do not ask for a KPI again.
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    const own = fresh.getByLabel(/^KPI ngày Sarah Reign/);
+    await expect(own).toHaveValue("1.000.000");
+    await own.fill("");
+    await own.press("Enter");
+    await expect(fresh.getByText(/^Đã xoá KPI\/ngày của Sarah Reign/)).toBeVisible();
+    const overall = fresh.getByLabel(/^KPI ngày Tất cả tài khoản/);
+    await overall.fill("700000");
+    await overall.press("Enter");
+    await expect(fresh.getByText(/^Đã lưu KPI\/ngày cho Tất cả tài khoản/)).toBeVisible();
+    await fresh.goto(new URL("/", fresh.url()).href);
+    await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
+    await expect(fresh.locator("main")).not.toContainText("Đặt mục tiêu tháng");
+  } finally {
+    await fresh.context().close();
+  }
+});
+
 test("a new workspace: every page names the next step and none counts accounts that do not exist", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "empty"], { stdio: "inherit" });
   const fresh = await signedIn(browser);

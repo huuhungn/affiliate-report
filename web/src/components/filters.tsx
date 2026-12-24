@@ -33,6 +33,11 @@ export type UrlFilters = {
   direction: "asc" | "desc";
 };
 
+/** "Every account" reads the overall KPI. With a single account that is the same scope, so name it: its own KPI counts. */
+export function nameOnlyAccount(filters: UrlFilters, accounts: string[]): UrlFilters {
+  return accounts.length === 1 && !filters.accounts.length ? { ...filters, accounts } : filters;
+}
+
 export function useUrlFilters() {
   const params = useSearchParams();
   const narrowViewport = useNarrowViewport();
