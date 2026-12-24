@@ -288,6 +288,11 @@ test("dashboard: the first phone screen shows every headline number, and long ac
   // The seed has settled orders to learn from and pending ones to place.
   const forecast = page.getByTestId("payout-forecast");
   await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
+  // Neither the streaks nor the forecast depends on the period: a period change shows them without loading again.
+  await page.locator("form.command-bar .segmented button", { hasText: "7 ngày" }).click();
+  await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
+  await expect(page.getByTestId("dashboard-streaks")).toContainText("Chuỗi hiện tại");
+  await expect(page.getByRole("status", { name: /Đang tính chuỗi ngày|Đang ước tính tiền sắp về/ })).toHaveCount(0);
   // Old dates without a pending order must not hide the money that is still coming.
   await page.goto("/?start=2020-01-01&end=2020-01-31");
   await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);

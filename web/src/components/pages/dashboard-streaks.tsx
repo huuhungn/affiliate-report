@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { LoadError } from "@/components/ui";
 import { Badge } from "@/components/ui-system";
 import { formatDay, formatMoney, integer } from "@/lib/format";
 import type { StreakModel, StreakRecord, StreakRun } from "@/lib/streaks";
@@ -43,11 +44,14 @@ function RunRow({ label, run, fallback }: { label: string; run: StreakRun | null
   );
 }
 
-export function StreaksCard({ model }: { model: StreakModel }) {
+/** `model` is null while the last twelve months are still being read. */
+export function StreaksCard({ model, error, onRetry }: { model: StreakModel | null; error: string; onRetry: () => void }) {
   return (
     <article className={clsx(styles.surface, styles.secondaryPanel)} aria-labelledby="streaks-title" data-testid="dashboard-streaks">
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Nhịp bán hàng</p><h2 id="streaks-title">Chuỗi ngày và kỷ lục</h2></div></div>
-      {model.status === "empty" ? (
+      {!model ? (
+        error ? <LoadError inline message={error} onRetry={onRetry} /> : <div className={styles.streakPending} role="status" aria-busy="true" aria-label="Đang tính chuỗi ngày và kỷ lục" />
+      ) : model.status === "empty" ? (
         <p className={styles.empty} data-testid="streaks-empty">
           Cần ít nhất 2 ngày có đơn trong 12 tháng gần nhất để tính chuỗi ngày và kỷ lục; hiện có {integer.format(model.activeDays)} ngày có đơn.
         </p>

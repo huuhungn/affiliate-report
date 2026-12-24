@@ -914,6 +914,18 @@
   line-height: 1.55;
 }
 
+/* The height of the loaded card, so nothing below moves when the streaks arrive. */
+.streakPending {
+  min-height: 264px;
+  margin-top: 14px;
+  border-radius: 12px;
+  background: var(--surface-secondary);
+}
+
+@media (max-width: 1280px) {
+  .streakPending { min-height: 285px; }
+}
+
 .streakBody {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

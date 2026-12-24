@@ -779,6 +779,11 @@ export type OrderHoursResponse = {
 
 export type { Cashflow, Mover, Movers, PayoutForecast, VideoEarnings };
 
+/** Resolves once the cloud history is folded: a report asked for after this does not pay for that. */
+export async function whenHistoryLoaded() {
+  return viaCloud((cloud) => cloud.whenHistoryLoaded());
+}
+
 export async function loadPayoutForecast(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadPayoutForecast(accounts));
 }
