@@ -3,8 +3,8 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, ImageDown, Share2, SlidersHorizontal } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import {
   AccountFreshness,
   AnalyticsResponse,
@@ -51,14 +51,14 @@ import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCou
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
-import { androidImageShare } from "@/lib/android-native";
-import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCardModel } from "@/lib/summary";
-import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
+import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
+import { renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
+import { SummaryImage } from "./summary-image";
 import styles from "./dashboard.module.css";
 
 const CommissionTrendChart = dynamic(
@@ -205,7 +205,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
       </span>
       <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
-      <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} />
+      <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
     </div>
   );
 
@@ -530,131 +530,6 @@ function CopySummary({ text }: { text: () => string }) {
       ) : null}
     </div>
   );
-}
-
-type ShareRoute = "android" | "web" | null;
-
-/** A PNG of the summary to post in chat groups: downloaded, or handed to the share sheet where there is one. */
-function SummaryImage({ scope, model }: { scope: string; model: (hideAccountNames: boolean) => SummaryCardModel }) {
-  const [hideNames, setHideNames] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [share, setShare] = useState<ShareRoute>(null);
-  // A message belongs to the scope it was made for, so another filter never shows it.
-  const [result, setResult] = useState<{ scope: string; failed: boolean; text: string } | null>(null);
-  const shown = result?.scope === scope ? result : null;
-
-  useEffect(() => {
-    // Browser and app features are only known on the client.
-    const detect = () => setShare(androidImageShare() ? "android" : canShareImage() ? "web" : null);
-    detect();
-  }, []);
-
-  async function run(action: "download" | "share") {
-    if (busy) return;
-    setBusy(true);
-    // Cleared first so a repeated result is announced again.
-    setResult(null);
-    try {
-      const card = model(hideNames);
-      const canvas = await renderSummaryCard(card);
-      const text = action === "download" ? await download(canvas, card.filename) : await shareCard(canvas, card.filename);
-      if (text) setResult({ scope, failed: false, text });
-    } catch (reason) {
-      setResult({ scope, failed: true, text: failureText(reason) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function download(canvas: HTMLCanvasElement, filename: string) {
-    downloadPng(await canvasToPng(canvas), filename);
-    return `Đã tải ảnh ${filename}.`;
-  }
-
-  async function shareCard(canvas: HTMLCanvasElement, filename: string) {
-    const android = androidImageShare();
-    if (android) {
-      await shareThroughAndroid(android, canvas.toDataURL("image/png").split(",")[1] ?? "", filename);
-      return "Đã mở bảng chia sẻ của Android.";
-    }
-    try {
-      await navigator.share({ files: [new File([await canvasToPng(canvas)], filename, { type: "image/png" })] });
-      return "Đã chia sẻ ảnh tóm tắt.";
-    } catch (reason) {
-      // Closing the share sheet is a choice, not an error.
-      if (reason instanceof DOMException && reason.name === "AbortError") return "";
-      throw reason;
-    }
-  }
-
-  return (
-    <div className={styles.summaryImage}>
-      {share !== "android" ? (
-        <Button type="button" loading={busy} leading={<ImageDown size={17} aria-hidden="true" />} onClick={() => void run("download")}>Lưu ảnh tóm tắt</Button>
-      ) : null}
-      {share ? (
-        <Button type="button" loading={busy} leading={<Share2 size={17} aria-hidden="true" />} onClick={() => void run("share")}>{share === "android" ? "Chia sẻ ảnh tóm tắt" : "Chia sẻ ảnh"}</Button>
-      ) : null}
-      <label className={styles.hideNames}>
-        <input type="checkbox" checked={hideNames} onChange={(event) => setHideNames(event.target.checked)} />
-        Ẩn tên tài khoản trong ảnh
-      </label>
-      <span className={styles.copyStatus} role="status" data-tone={shown?.failed ? "danger" : "success"}>{shown?.text ?? ""}</span>
-    </div>
-  );
-}
-
-const SUMMARY_IMAGE_SOURCE = "summary-image";
-
-class AndroidShareError extends Error {}
-
-function failureText(reason: unknown) {
-  if (reason instanceof AndroidShareError) return reason.message;
-  // The share sheet needs a recent tap, and drawing the card (fonts, PNG) can outlast it.
-  if (reason instanceof DOMException && reason.name === "NotAllowedError") return "Trình duyệt chưa cho mở bảng chia sẻ. Hãy bấm Chia sẻ ảnh lần nữa hoặc dùng Lưu ảnh tóm tắt.";
-  return "Không tạo được ảnh tóm tắt. Hãy thử lại.";
-}
-
-/**
- * Hands the PNG to the app, which writes it before it opens its share sheet. It answers through the
- * same events as its downloads: ready once the sheet is open, error with the reason it could not.
- */
-function shareThroughAndroid(share: (pngBase64: string, filename: string) => void, pngBase64: string, filename: string) {
-  return new Promise<void>((resolve, reject) => {
-    let timer = 0;
-    const cleanup = () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("affiliate-report-download-ready", settle);
-      window.removeEventListener("affiliate-report-download-error", settle);
-    };
-    const settle = (event: Event) => {
-      const detail = (event as CustomEvent<{ source?: string; message?: string }>).detail;
-      if (detail?.source !== SUMMARY_IMAGE_SOURCE) return;
-      cleanup();
-      if (event.type === "affiliate-report-download-ready") resolve();
-      else reject(new AndroidShareError(detail.message || "Android không mở được bảng chia sẻ."));
-    };
-    window.addEventListener("affiliate-report-download-ready", settle);
-    window.addEventListener("affiliate-report-download-error", settle);
-    timer = window.setTimeout(() => {
-      cleanup();
-      reject(new AndroidShareError("Android chưa mở được bảng chia sẻ. Hãy thử lại."));
-    }, 30_000);
-    try {
-      share(pngBase64, filename);
-    } catch (reason) {
-      cleanup();
-      reject(reason);
-    }
-  });
-}
-
-function canShareImage() {
-  try {
-    return Boolean(navigator.canShare?.({ files: [new File([new Uint8Array(8)], "tom-tat.png", { type: "image/png" })] }));
-  } catch {
-    return false;
-  }
 }
 
 function PulseMetric({ label, value, delta, tone = "neutral", primary = false, help }: { label: string; value: string; delta: string; tone?: "neutral" | "success" | "warning" | "danger"; primary?: boolean; help?: KpiDefinition }) {
