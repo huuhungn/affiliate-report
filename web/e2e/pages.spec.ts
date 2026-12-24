@@ -239,6 +239,19 @@ test("analytics: changing the date range keeps the open tab", async () => {
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("analytics: hidden tab panels take no room, and each status has its share of orders", async () => {
+  await open("/analytics/");
+  const gap = async () => {
+    const list = (await page.getByRole("tablist", { name: "Nhóm phân tích" }).boundingBox())!;
+    const panel = (await page.getByRole("tabpanel").boundingBox())!;
+    return Math.round(panel.y - list.y - list.height);
+  };
+  await expect(page.getByRole("progressbar", { name: /tỷ lệ trên số đơn/ }).first()).toBeVisible();
+  const first = await gap();
+  await page.getByRole("tab", { name: "Chất lượng dữ liệu" }).click();
+  expect(await gap()).toBe(first);
+});
+
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
   await open("/analytics/?tab=settlement&start=2020-01-01&end=2020-01-31");
   const cash = page.getByRole("list", { name: "Tiền đã nhận theo tháng quyết toán" });
@@ -524,6 +537,19 @@ test("a single account: its own KPI drives the dashboard without a separate over
     await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
     await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
     await expect(fresh.locator("main")).not.toContainText("Đặt mục tiêu tháng");
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu chung");
+    // The other way round: only the account has a KPI. It still drives the ring, never "no target".
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    await overall.fill("");
+    await overall.press("Enter");
+    await expect(fresh.getByText(/^Đã xoá KPI\/ngày của Tất cả tài khoản/)).toBeVisible();
+    await own.fill("700000");
+    await own.press("Enter");
+    await expect(fresh.getByText(/^Đã lưu KPI\/ngày cho Sarah Reign/)).toBeVisible();
+    await expect(fresh.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
+    await fresh.goto(new URL("/", fresh.url()).href);
+    await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
   } finally {
     await fresh.context().close();
   }

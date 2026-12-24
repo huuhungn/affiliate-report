@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -20,6 +20,18 @@ test("the caret stays behind the digit just typed", () => {
   assert.equal(caretAfterGrouping("19.500", 2, groupDigits("19.500")), 2);
   // Typing at the end adds a separator before the caret.
   assert.equal(caretAfterGrouping("1500", 4, "1.500"), 5);
+});
+
+test("counts the accounts with their own KPI and sums them, leaving the shared row out", () => {
+  const rows = [
+    { account: "ALL", monthly_target: 9 },
+    { account: "A", monthly_target: 31_000_000 },
+    { account: "B", monthly_target: null },
+    { account: "C", monthly_target: 0 },
+    { account: "D", monthly_target: 15_500_000 },
+  ];
+  assert.deepEqual(ownAccountTargets(rows), { count: 2, total: 46_500_000 });
+  assert.deepEqual(ownAccountTargets([]), { count: 0, total: 0 });
 });
 
 test("pace: running, finished and future ranges", () => {
