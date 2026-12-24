@@ -21,6 +21,7 @@ import type { SampleTask } from "../samples.ts";
 import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
+import { cashflow } from "../engine/cashflow.ts";
 import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
@@ -214,6 +215,11 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
 export async function loadPayoutForecast(accounts: string[]) {
   const m = await model();
   return payoutForecast(m, resolveAccounts(m.settings, accounts.length ? accounts : null), bangkokToday(Date.now()));
+}
+
+export async function loadCashflow(accounts: string[]) {
+  const m = await model();
+  return cashflow(m, resolveAccounts(m.settings, accounts.length ? accounts : null));
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

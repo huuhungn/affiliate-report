@@ -16,6 +16,7 @@ import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-qu
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
+import { CashByMonth } from "@/components/cash-by-month";
 import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
@@ -154,7 +155,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </Tabs.Content>
 
         <Tabs.Content value="settlement" className={styles.tabPanel}>
-          <SettlementStudio data={data} />
+          <SettlementStudio data={data} accounts={filters.accounts} />
         </Tabs.Content>
 
         <Tabs.Content value="quality" className={styles.tabPanel}>
@@ -218,13 +219,14 @@ function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, label
   );
 }
 
-function SettlementStudio({ data }: { data: AnalyticsResponse }) {
+function SettlementStudio({ data, accounts }: { data: AnalyticsResponse; accounts: string[] }) {
   return (
     <div className={styles.settlementStudio}>
       <section className={clsx(styles.surface, styles.settlementHero)}>
         <div><p className={styles.sectionLabel}>Dòng tiền nhận về</p><h2>{formatMoney(data.summary.final_received)}</h2><p>Tiền đã nhận cuối cùng trong phạm vi đang xem.</p></div>
         <div className={styles.settlementMetrics}><InsightMetric label="Đã quyết toán" value={integer.format(data.settlement.settled_lines)} note={`Thường mất ${data.settlement.median_lag_days ?? "—"} ngày`} /><InsightMetric label="Đang chờ" value={integer.format(data.settlement.pending_lines)} note="Xem chi tiết bên dưới" tone={data.settlement.pending_lines ? "warning" : "success"} /><InsightMetric label="Chênh tiền về" value={formatMoney(data.summary.final_received_variance)} note="So với hoa hồng thực tế" tone={data.summary.final_received_variance < 0 ? "danger" : "neutral"} /></div>
       </section>
+      <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đối chiếu sao kê</p><h2>Tiền đã nhận theo tháng</h2></div></div><CashByMonth accounts={accounts} /></section>
       <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Tuổi khoản chờ</p><h2>Khoản chưa quyết toán theo thời gian</h2></div></div>{data.settlement.pending_aging.length ? <div className={styles.agingGrid}>{data.settlement.pending_aging.map((row) => <article key={row.bucket}><span>{agingBucketLabel(row.bucket)}</span><strong>{integer.format(row.count)}</strong><small>dòng đang chờ</small></article>)}</div> : <p className={styles.empty}>Không có khoản đang chờ trong phạm vi này.</p>}</section>
     </div>
   );
