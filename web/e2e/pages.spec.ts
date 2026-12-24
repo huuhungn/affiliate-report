@@ -1,0 +1,92 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+
+// Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
+test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
+
+const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/targets/", "/accounts/", "/samples/", "/settings/preferences/", "/settings/cloud/", "/settings/update/"];
+
+let page: Page;
+
+async function signedIn(browser: Browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
+  const opened = await context.newPage();
+  // Fail closed: this suite must never reach the production project.
+  await opened.route(/https:\/\/.*(?:googleapis\.com|firebaseapp\.com|githubusercontent\.com)/, (route) => route.abort());
+  await opened.goto("/login/");
+  await opened.getByRole("textbox", { name: "Email", exact: true }).fill("owner@example.test");
+  await opened.getByLabel("Mật khẩu", { exact: true }).fill("correct-horse-1");
+  await opened.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(opened.locator(".workspace-frame")).toBeVisible();
+  return opened;
+}
+
+async function open(path: string) {
+  await page.goto(path);
+  // The cloud data page works without the app shell.
+  await expect(path === "/settings/cloud/" ? page.getByRole("button", { name: "Tải bản sao lưu" }) : page.locator(".workspace-frame")).toBeVisible();
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
+}
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "many", "0.3"], { stdio: "inherit" });
+  page = await signedIn(browser);
+});
+
+test.afterAll(async () => { await page?.context().close(); });
+
+test.beforeEach(async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+});
+
+for (const path of ROUTES) {
+  test(`${path} fits every width and has no accessibility violation in either theme`, async () => {
+    await open(path);
+    for (const width of [1440, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `sideways scroll at ${width}px`, timeout: 3000 }).toBeLessThanOrEqual(0);
+    }
+    for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`), colorScheme).toEqual([]);
+    }
+  });
+}
+
+test("orders: a long account name stays in its column and the money needs no sideways scroll", async () => {
+  await open("/orders/");
+  const table = page.getByRole("region", { name: /^Danh sách đơn hàng/ });
+  await expect(table.getByText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh").first()).toBeVisible();
+  const spill = await table.locator("tbody td").evaluateAll((cells) => cells.filter((cell) => {
+    const box = cell.getBoundingClientRect();
+    return [...cell.querySelectorAll(".account-identity > span")].some((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return range.getBoundingClientRect().right > box.right + 1;
+    });
+  }).length);
+  expect(spill).toBe(0);
+  const region = (await table.boundingBox())!;
+  const commission = (await table.getByRole("columnheader", { name: /Hoa hồng ước tính/ }).boundingBox())!;
+  expect(commission.x + commission.width).toBeLessThanOrEqual(region.x + region.width);
+});
+
+test("orders: hidden columns stay hidden after a reload", async () => {
+  await open("/orders/");
+  const toggle = async () => {
+    await page.locator("summary", { hasText: "Cột hiển thị" }).click();
+    await page.getByRole("checkbox", { name: "SKU" }).click();
+  };
+  await toggle();
+  await open("/orders/");
+  await expect(page.getByRole("columnheader", { name: /Mã đơn/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /SKU/ })).toHaveCount(0);
+  await toggle();
+  await expect(page.getByRole("columnheader", { name: /SKU/ })).toBeVisible();
+});

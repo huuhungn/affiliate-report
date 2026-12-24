@@ -227,6 +227,9 @@ input, select, textarea {
   border-color: var(--control-border);
 }
 
+/* Zero specificity: every class that sets its own padding still wins. */
+:where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea) { padding-inline: 12px; }
+
 button {
   cursor: pointer;
   padding: 0.65rem 1rem;
@@ -257,6 +260,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 
 .auth-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 100vh;
   place-items: center;
   padding: 24px;

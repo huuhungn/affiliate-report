@@ -11,7 +11,7 @@
     "test:engine": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/engine/*.test.mjs",
     "test:rules": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore --project demo-affiliate-report \"node --test rules-tests/*.test.mjs\"",
     "test:e2e": "playwright test",
-    "test:e2e:cloud": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore,auth --project demo-affiliate-report \"playwright test e2e/page-transitions.spec.ts --workers=1\"",
+    "test:e2e:cloud": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore,auth --project demo-affiliate-report \"playwright test e2e/page-transitions.spec.ts e2e/pages.spec.ts --workers=1\"",
     "test:bundle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/cloud/bundle.check.mjs",
     "test:cloud": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore,auth --project demo-affiliate-report \"node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-concurrency=1 cloud-tests/*.test.mjs\""
   },

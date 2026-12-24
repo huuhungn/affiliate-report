@@ -52,23 +52,35 @@ type OrderColumn = {
   key: OrderColumnKey;
   label: string;
   sort?: string;
-  defaultVisible?: boolean;
+  className?: string;
 };
 
+// Money sits before the ids, so a laptop shows it without scrolling the table sideways.
 const ORDER_COLUMNS: OrderColumn[] = [
-  { key: "account", label: "Tài khoản", sort: "account", defaultVisible: true },
-  { key: "order_id", label: "Mã đơn", sort: "order_id", defaultVisible: true },
-  { key: "sku_id", label: "SKU", sort: "sku_id", defaultVisible: true },
-  { key: "product_name", label: "Sản phẩm", sort: "product_name", defaultVisible: true },
-  { key: "status", label: "Trạng thái", sort: "status", defaultVisible: true },
-  { key: "order_date", label: "Ngày", sort: "order_date", defaultVisible: true },
-  { key: "units_sold", label: "SL bán", sort: "units_sold", defaultVisible: true },
-  { key: "gmv", label: "GMV", sort: "gmv", defaultVisible: true },
-  { key: "estimated_commission", label: "Hoa hồng ước tính", sort: "estimated_commission", defaultVisible: true },
-  { key: "details", label: "Chi tiết", defaultVisible: true },
+  { key: "order_date", label: "Ngày", sort: "order_date" },
+  { key: "account", label: "Tài khoản", sort: "account", className: styles.accountColumn },
+  { key: "product_name", label: "Sản phẩm", sort: "product_name" },
+  { key: "status", label: "Trạng thái", sort: "status" },
+  { key: "units_sold", label: "SL bán", sort: "units_sold", className: styles.numericColumn },
+  { key: "gmv", label: "GMV", sort: "gmv", className: styles.numericColumn },
+  { key: "estimated_commission", label: "Hoa hồng ước tính", sort: "estimated_commission", className: styles.numericColumn },
+  { key: "order_id", label: "Mã đơn", sort: "order_id", className: styles.idColumn },
+  { key: "sku_id", label: "SKU", sort: "sku_id", className: styles.idColumn },
+  { key: "details", label: "Chi tiết" },
 ];
 
-const DEFAULT_VISIBLE_COLUMNS = ORDER_COLUMNS.filter((column) => column.defaultVisible).map((column) => column.key);
+const HIDDEN_COLUMNS_KEY = "ar.orders.hiddenColumns";
+
+/** Column choice of this device; hidden keys are stored, so a column added later still shows up. */
+function storedColumns(): OrderColumnKey[] {
+  const all = ORDER_COLUMNS.map((column) => column.key);
+  try {
+    const hidden: unknown = JSON.parse(window.localStorage.getItem(HIDDEN_COLUMNS_KEY) ?? "[]");
+    return Array.isArray(hidden) ? all.filter((key) => !hidden.includes(key)) : all;
+  } catch {
+    return all;
+  }
+}
 
 function filterSummary(filters: UrlFilters) {
   const parts = [
@@ -88,9 +100,9 @@ function orderCell(column: OrderColumnKey, row: OrderRow, index: number, directo
     case "product_name": return <span className={`${styles.productCell} product-cell`} title={row.product_name ?? undefined}>{row.product_name ?? "—"}</span>;
     case "status": return <StatusBadge status={row.status} />;
     case "order_date": return formatDateTime(row.order_date);
-    case "units_sold": return <span className={styles.numeric}>{row.units_sold == null ? "—" : integer.format(row.units_sold)}</span>;
-    case "gmv": return <span className={styles.numeric}>{formatMoney(row.gmv)}</span>;
-    case "estimated_commission": return <span className={styles.numeric} title="Hoa hồng ước tính theo file gốc, chưa trừ đơn Không đủ điều kiện">{formatMoney(row.estimated_commission)}</span>;
+    case "units_sold": return row.units_sold == null ? "—" : integer.format(row.units_sold);
+    case "gmv": return formatMoney(row.gmv);
+    case "estimated_commission": return <span title="Hoa hồng ước tính theo file gốc, chưa trừ đơn Không đủ điều kiện">{formatMoney(row.estimated_commission)}</span>;
     case "details": return <OrderDetails row={row} index={index} />;
   }
 }
@@ -99,7 +111,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
+  const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(storedColumns);
   const { data, error, loading, stale, retry } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
     () => loadOrders({
@@ -142,7 +154,13 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   }
 
   function toggleColumn(column: OrderColumnKey) {
-    setVisibleColumns((current) => current.includes(column) ? current.filter((item) => item !== column) : [...current, column]);
+    const next = visibleColumns.includes(column) ? visibleColumns.filter((item) => item !== column) : [...visibleColumns, column];
+    setVisibleColumns(next);
+    try {
+      window.localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify(ORDER_COLUMNS.map((item) => item.key).filter((key) => !next.includes(key))));
+    } catch {
+      // Storage blocked: the choice lasts until the page is left, as before.
+    }
   }
 
   const activeColumns = useMemo(
@@ -263,7 +281,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
             <tr>{activeColumns.map((header) => {
               const active = header.sort && filters.sort === header.sort;
               return (
-                <th key={header.key} aria-sort={active ? (filters.direction === "asc" ? "ascending" : "descending") : undefined}>
+                <th key={header.key} className={header.className} aria-sort={active ? (filters.direction === "asc" ? "ascending" : "descending") : undefined}>
                   {header.sort
                     ? <button type="button" className={`${styles.sortButton} sort-button`} onClick={() => toggleSort(header.sort as string)} aria-label={`Sắp xếp theo ${header.label}`}>{header.label}<span aria-hidden="true">{active ? (filters.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
                     : header.label}
@@ -274,7 +292,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <tbody>
             {orders.map((row, index) => (
               <tr key={`${row.account}-${row.order_id}-${row.sku_id}-${index}`}>
-                {activeColumns.map((column) => <td key={column.key}>{orderCell(column.key, row, index, directory)}</td>)}
+                {activeColumns.map((column) => <td key={column.key} className={column.className}>{orderCell(column.key, row, index, directory)}</td>)}
               </tr>
             ))}
           </tbody>
@@ -297,7 +315,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
             <p className={`${styles.mobileProduct} product-cell`}>{row.product_name ?? "Chưa có tên sản phẩm"}</p>
             <dl className={styles.mobileMetrics}>
               <div><dt>GMV</dt><dd>{formatMoney(row.gmv)}</dd></div>
-              <div><dt>Hoa hồng</dt><dd>{formatMoney(row.estimated_commission)}</dd></div>
+              <div><dt>Hoa hồng ước tính</dt><dd>{formatMoney(row.estimated_commission)}</dd></div>
               <div><dt>Tài khoản</dt><dd><AccountIdentity directory={directory} code={row.account} /></dd></div>
               <div><dt>Ngày</dt><dd>{formatDateTime(row.order_date)}</dd></div>
             </dl>
