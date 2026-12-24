@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, FileCheck2, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
-import { ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { Check, CheckCircle2, ChevronDown, FileCheck2, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
+import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { LoadedImportChanges } from "@/components/import-change-summary";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { ColumnMappingDialog } from "@/components/column-mapping-dialog";
-import { Button } from "@/components/ui-system";
+import { Alert, Button } from "@/components/ui-system";
 import { invalidateApiCache, useApi } from "@/lib/use-api";
 import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays } from "@/lib/format";
+import { useOnline } from "@/lib/use-online";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./imports.module.css";
 
@@ -29,6 +30,8 @@ type FileResult = {
   columnMatches?: NonNullable<UploadResponse["column_matches"]>;
   // Set only for a new batch: a duplicate maps to an older import whose changes are not this upload's.
   batchId?: number;
+  // Kept for a failed file only, so it can be sent again without picking it again.
+  retry?: File;
 };
 
 // `batches` holds only new batches: a duplicate file maps to the older batch, and undoing that
@@ -70,52 +73,68 @@ function fileSizeText(size: number) {
   return `${integer.format(Math.round((size / 1024 / 1024) * 10) / 10)} MB`;
 }
 
-function LastImportLine({ account, revision }: { account: string; revision: number }) {
-  const { data: row, error } = useApi(
-    `import-freshness:${account}:${revision}`,
+/** Last import of every account: the select names it, so the account that still needs a file stands out. */
+function useAccountFreshness(accounts: string[], revision: number) {
+  return useApi(
+    `import-freshness:${accounts.join(",")}:${revision}`,
     async () => {
       // Freshness is all-time on the server; a one-day range only keeps the rest of the analytics payload small.
       const today = lastDays(1);
-      const analytics = await loadAnalytics({ accounts: [account], start: today.start, end: today.end });
-      return analytics.data_quality.account_freshness.find((item) => item.account === account) ?? null;
+      const analytics = await loadAnalytics({ accounts, start: today.start, end: today.end });
+      return new Map(analytics.data_quality.account_freshness.map((item) => [item.account, item]));
     },
     "Không tải được lần nhập cuối.",
   );
+}
+
+function LastImportLine({ row, loaded, error }: { row?: AccountFreshness; loaded: boolean; error: string }) {
+  const never = loaded && !row?.last_import_at;
   // The region stays mounted so screen readers hear the line that arrives after an account change.
   return (
-    <p className={styles.lastImport} data-testid="import-account-freshness" data-state={error ? "error" : row ? (row.last_import_at ? "imported" : "never") : undefined} aria-live="polite">
-      {error ? error : !row ? null : row.last_import_at ? (
+    <p className={styles.lastImport} data-testid="import-account-freshness" data-state={error ? "error" : loaded ? (never ? "never" : "imported") : undefined} aria-live="polite">
+      {error ? error : never ? "Tài khoản này chưa nhập lần nào" : row?.last_import_at ? (
         <>Lần nhập cuối <time dateTime={row.last_import_at} title={formatDateTime(row.last_import_at)}>{formatRelativeTime(row.last_import_at)}</time> · đơn mới nhất {formatDay(row.latest_order_date)}</>
-      ) : "Tài khoản này chưa nhập lần nào"}
+      ) : null}
     </p>
   );
 }
 
 export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory; maxUploadMb: number }) {
-  const [account, setAccount] = useState(accounts[0] ?? "");
-  const [files, setFiles] = useState<FileList | null>(null);
-  const [history, setHistory] = useState<ImportHistoryRow[]>([]);
+  const searchParams = useSearchParams();
+  const [account, setAccount] = useState(searchParams.get("account") ?? "");
+  const [fileQueue, setFileQueue] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [history, setHistory] = useState<ImportHistoryRow[] | null>(null);
+  const [historyError, setHistoryError] = useState("");
   const [message, setMessage] = useState("");
   const [results, setResults] = useState<FileResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [currentFile, setCurrentFile] = useState("");
   const [processedFiles, setProcessedFiles] = useState(0);
   const [undo, setUndo] = useState<UndoImportPreview | null>(null);
+  const [undoError, setUndoError] = useState("");
   const [notice, setNotice] = useState<ImportNotice | null>(null);
   const [mapping, setMapping] = useState<{ fileName: string; plan: ColumnPlan; settle: (aliases: ColumnAlias[] | null) => void } | null>(null);
   const [guidePref, setGuidePref] = useState<"open" | "closed" | null>(null);
   // Snapshot taken once on load, so a fresh import does not collapse the guide and shift the page.
   const [importedAccounts, setImportedAccounts] = useState<Set<string> | null>(null);
   const resultTitleRef = useRef<HTMLHeadingElement>(null);
-  const fileQueue = useMemo(() => Array.from(files ?? []), [files]);
-  const selectedAccount = accounts.includes(account) ? account : accounts[0] ?? "";
+  // With several accounts nothing is picked for the user: a wrong default sends a file into another account's report.
+  const selectedAccount = accounts.includes(account) ? account : accounts.length === 1 ? accounts[0] : "";
+  const online = useOnline();
   // Bumped after every import, undo or phone upload so the last-import line refetches even when
   // the change did not touch the newest history row (e.g. undoing an older import of this account).
   const [importRevision, setImportRevision] = useState(0);
   const refreshHistory = useCallback(async () => {
-    const data = await loadImportHistory(20);
-    setHistory(data.items);
-    return data.items;
+    try {
+      const data = await loadImportHistory(20);
+      setHistory(data.items);
+      setHistoryError("");
+      return data.items;
+    } catch (reason) {
+      setHistoryError(errorMessage(reason, "Không thể tải lịch sử nhập."));
+      throw reason;
+    }
   }, []);
   const refreshAfterImportChange = useCallback(async () => {
     setImportRevision((value) => value + 1);
@@ -125,17 +144,18 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     async function load() {
       let items: ImportHistoryRow[] = [];
       try { items = await refreshHistory(); }
-      catch (reason) { setMessage(errorMessage(reason, "Không thể tải lịch sử nhập.")); }
+      catch { /* The history panel shows the error and a retry. */ }
       // shortcut: only the 20 latest batches are checked, so an account imported long ago may see the guide open once.
       setImportedAccounts(new Set(items.map((item) => item.account)));
       setGuidePref(readGuidePref());
     }
     void load();
   }, [refreshHistory]);
-  const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && !importedAccounts.has(selectedAccount);
+  const freshness = useAccountFreshness(accounts, importRevision);
+  const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && (selectedAccount ? !importedAccounts.has(selectedAccount) : !importedAccounts.size);
   // The palette's import action opens /imports?pick=file: focus the file picker so Enter or Space
   // opens it (the account step stays a separate choice), then drop the flag so the action works again here.
-  const pickFile = useSearchParams().get("pick") === "file";
+  const pickFile = searchParams.get("pick") === "file";
   const router = useRouter();
   const pathname = usePathname();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +170,20 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     // dialog's own close effect, since child effects run first.
     if (!notice && document.activeElement === document.body) resultTitleRef.current?.focus();
   }, [notice]);
+  // A reload or a closed window in the middle of an upload loses the files still waiting in the queue.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
+  // The finished queue goes away together with the button that started it: continue at the results.
+  const finishedRun = useRef(false);
+  useEffect(() => {
+    if (busy || !finishedRun.current) return;
+    finishedRun.current = false;
+    resultTitleRef.current?.focus();
+  }, [busy]);
   // Set by an undo: the history refresh removes its row, and with it the button the dialog returned focus to.
   const undoneRow = useRef(false);
   useEffect(() => {
@@ -161,7 +195,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const completedWithWarnings = results.some((result) => result.warnings.length || result.rejectedTotal || result.outcome === "failed" || result.outcome === "skipped");
   const importSteps = [
     { label: "Tài khoản", state: selectedAccount ? "done" : "active" },
-    { label: "Nguồn tệp", state: fileQueue.length ? "done" : selectedAccount ? "active" : "pending" },
+    { label: "Nguồn tệp", state: fileQueue.length || results.length ? "done" : selectedAccount ? "active" : "pending" },
     { label: "Kiểm tra", state: busy || results.length ? "done" : fileQueue.length ? "active" : "pending" },
     { label: "Nhập", state: results.length ? "done" : busy ? "active" : "pending" },
     { label: "Kết quả", state: results.length ? "active" : "pending" },
@@ -214,23 +248,56 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     }
   }
 
-  async function submit() {
+  function chooseFiles(list: FileList | null) {
+    if (busy || !list?.length) return;
+    // Results of the previous run would mark the new files as done.
+    setResults([]);
+    setNotice(null);
+    setProcessedFiles(0);
+    setMessage("");
+    setFileQueue(Array.from(list));
+  }
+
+  // The whole page takes the drop: a file that misses the box would otherwise make the browser leave the app.
+  const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  function dragOver(event: DragEvent) {
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    if (busy || !accounts.length) event.dataTransfer.dropEffect = "none";
+    else setDragging(true);
+  }
+  function dragLeave(event: DragEvent) {
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+  }
+  function drop(event: DragEvent) {
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    setDragging(false);
+    if (accounts.length) chooseFiles(event.dataTransfer.files);
+  }
+
+  async function submit(queued = fileQueue) {
+    if (!canWrite(user)) return setMessage("Tài khoản chỉ xem không có quyền nhập dữ liệu.");
+    if (!selectedAccount) {
+      setMessage("Hãy chọn tài khoản nhận dữ liệu ở bước 1.");
+      document.getElementById("import-account")?.focus();
+      return;
+    }
+    if (!queued.length) return setMessage("Hãy chọn ít nhất một tệp .xlsx.");
+    setFileQueue(queued);
     setResults([]);
     setNotice(null);
     setProcessedFiles(0);
     setCurrentFile("");
-    if (!canWrite(user)) return setMessage("Tài khoản chỉ xem không có quyền nhập dữ liệu.");
-    if (!selectedAccount || !files?.length) return setMessage("Hãy chọn tài khoản và ít nhất một file .xlsx.");
     setBusy(true);
-    setMessage("Đang chuẩn bị hàng đợi import…");
-    const queued = Array.from(files);
+    setMessage("Đang chuẩn bị nhập…");
     const collected: FileResult[] = [];
     const newBatches: number[] = [];
     let newFiles = 0;
     let newRows = 0;
     for (const [index, file] of queued.entries()) {
       setCurrentFile(file.name);
-      setMessage(`Đang xử lý file ${integer.format(index + 1)}/${integer.format(queued.length)}: ${file.name}`);
+      setMessage(`Đang xử lý tệp ${integer.format(index + 1)}/${integer.format(queued.length)}: ${file.name}`);
       if (!EXPORT_FILENAME_RE.test(file.name)) {
         collected.push({ file: file.name, outcome: "skipped", detail: EXPORT_FILENAME_HINT, rejectedTotal: 0, rejectedRows: [], warnings: [] });
         setProcessedFiles(index + 1);
@@ -264,7 +331,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           file: file.name,
           outcome: result.duplicate ? "duplicate" : "imported",
           detail: result.duplicate
-            ? "File này đã được nhập trước đó, dữ liệu không bị nhân đôi"
+            ? "Tệp này đã được nhập trước đó, dữ liệu không bị nhân đôi"
             : `${integer.format(result.inserted)} dòng mới · ${integer.format(result.updated)} cập nhật · ${integer.format(result.unchanged)} trùng · tổng ${integer.format(imported)} dòng`,
           rejectedTotal: result.rejected,
           rejectedRows: visibleRejectedRows(result.rejected_rows ?? []),
@@ -273,7 +340,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           batchId: !result.duplicate && typeof result.batch_id === "number" ? result.batch_id : undefined,
         });
       } catch (reason) {
-        collected.push({ file: file.name, outcome: "failed", detail: errorMessage(reason, "Nhập dữ liệu thất bại."), rejectedTotal: 0, rejectedRows: [], warnings: [] });
+        collected.push({ file: file.name, outcome: "failed", detail: errorMessage(reason, "Nhập dữ liệu thất bại."), rejectedTotal: 0, rejectedRows: [], warnings: [], retry: file });
       }
       setProcessedFiles(index + 1);
       setResults([...collected]);
@@ -281,19 +348,25 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     invalidateApiCache();
     try {
       await refreshAfterImportChange();
-      setMessage(`Hoàn tất ${integer.format(collected.length)}/${integer.format(queued.length)} file trong hàng đợi.`);
-    } catch (reason) {
-      setMessage(errorMessage(reason, "Không thể tải lịch sử nhập."));
+      setMessage(`Đã xử lý xong ${integer.format(collected.length)} tệp.`);
+    } catch {
+      // The import itself is done; the history panel shows its own error.
+      setMessage(`Đã xử lý xong ${integer.format(collected.length)} tệp, chưa tải lại được lịch sử.`);
     }
     if (collected.some((result) => result.outcome === "imported" || result.outcome === "duplicate")) {
       setNotice({ account: selectedAccount, rows: newRows, files: newFiles, batches: newBatches });
     }
     setBusy(false);
     setCurrentFile("");
+    setFileQueue([]);
+    finishedRun.current = true;
   }
+
+  const failedFiles = results.flatMap((result) => (result.retry ? [result.retry] : []));
 
   async function startUndo(batchId: number) {
     setMessage("");
+    setUndoError("");
     try {
       setUndo(await previewUndoImport(batchId));
     } catch (reason) {
@@ -315,15 +388,19 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       undoneRow.current = true;
     }
     setBusy(true);
+    setUndoError("");
     try {
       const result = await undoImport(batchId, undo.confirmation, undo.identity);
       forgetBatch();
       setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
-      await refreshAfterImportChange();
+      await refreshAfterImportChange().catch(() => { undoneRow.current = false; });
     } catch (reason) {
-      setMessage(errorMessage(reason, "Hoàn tác thất bại."));
+      const text = errorMessage(reason, "Hoàn tác thất bại.");
+      // The modal hides the page, so an error it stays open for is shown inside it.
+      setUndoError(text);
       // 409: the id now holds another import; 404: the previewed one is gone.
       if (reason instanceof ApiError && (reason.status === 409 || reason.status === 404)) {
+        setMessage(text);
         forgetBatch();
         await refreshAfterImportChange().catch(() => { undoneRow.current = false; });
       }
@@ -333,13 +410,13 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   }
 
   return (
-    <div className={`${styles.pageGrid} imports-workflow-page`}>
+    <div className={`${styles.pageGrid} imports-workflow-page`} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
       <section className={styles.workflow}>
         <div className={styles.sectionHeading}>
           <div>
             <p className="section-label">Nhập dữ liệu</p>
             <h2>Đưa file TikTok vào đúng tài khoản</h2>
-            <p>Từng bước rõ ràng, chống nhập trùng và cảnh báo khi mã đơn và SKU có vẻ thuộc nhầm tài khoản.</p>
+            <p>Nhập lại tệp cũ không làm số liệu bị cộng hai lần.</p>
           </div>
         </div>
 
@@ -356,19 +433,25 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           <section className={styles.stage} aria-labelledby="import-account-title">
             <div className={styles.stageIndex}>1</div>
             <div className={styles.stageBody}>
-              <div className={styles.stageHeading}><div><h3 id="import-account-title">Chọn tài khoản nhận dữ liệu</h3><p>Đây là phạm vi dùng để chống trùng và tổng hợp báo cáo.</p></div></div>
+              <div className={styles.stageHeading}><div><h3 id="import-account-title">Chọn tài khoản nhận dữ liệu</h3><p>Mọi đơn trong tệp sẽ được tính cho tài khoản này.</p></div></div>
               <div className={`${styles.accountField} field`}>
                 <label htmlFor="import-account">Tài khoản TikTok</label>
-                <select id="import-account" value={selectedAccount} onChange={(event) => setAccount(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item} value={item}>{directory.label(item)}</option>)}</select>
+                <select id="import-account" value={selectedAccount} onChange={(event) => setAccount(event.target.value)} disabled={busy}>
+                  {selectedAccount ? null : <option value="">Chọn tài khoản…</option>}
+                  {accounts.map((item) => {
+                    const last = freshness.data?.get(item)?.last_import_at;
+                    return <option key={item} value={item}>{directory.label(item)}{accounts.length < 2 || !freshness.data ? "" : last ? ` (nhập ${formatRelativeTime(last)})` : " (chưa nhập)"}</option>;
+                  })}
+                </select>
               </div>
-              {selectedAccount ? <LastImportLine account={selectedAccount} revision={importRevision} /> : null}
+              {selectedAccount ? <LastImportLine row={freshness.data?.get(selectedAccount)} loaded={freshness.data !== null} error={freshness.data ? "" : freshness.error} /> : null}
             </div>
           </section>
 
           <section className={styles.stage} aria-labelledby="import-source-title">
             <div className={styles.stageIndex}>2</div>
             <div className={styles.stageBody}>
-              <div className={styles.stageHeading}><div><h3 id="import-source-title">Chọn nguồn tệp</h3><p>Dùng tệp có sẵn trên máy này, hoặc gửi thẳng từ điện thoại.</p></div></div>
+              <div className={styles.stageHeading}><div><h3 id="import-source-title">Chọn tệp Excel</h3><p>Tệp đã tải từ TikTok. Có thể chọn nhiều tệp cùng lúc.</p></div></div>
               <details className={`${styles.exportGuide} export-guide`} open={guideOpen} onToggle={(event) => toggleGuide(event.currentTarget.open)}>
                 <summary>Cách lấy tệp Excel từ TikTok<ChevronDown className={styles.guideChevron} size={18} aria-hidden="true" /></summary>
                 <div className={styles.guideBody}>
@@ -381,20 +464,13 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   <p>Tên tệp có dạng <code translate="no">affiliate_orders_….xlsx</code>, có thể kèm một đoạn mã ở đầu. Không cần đổi tên.</p>
                 </div>
               </details>
-              <div className={styles.sourceGrid}>
-                <div className={styles.localSource}>
-                  <span className={styles.sourceKicker}><FileSpreadsheet size={15} aria-hidden="true" /> Trên thiết bị này</span>
-                  <div className={`${styles.dropzone} field dropzone`}>
-                    <span className="field-label">Tệp Excel đã xuất từ TikTok</span>
-                    <div className={`${styles.filePicker} file-picker`}>
-                      <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" type="file" multiple accept=".xlsx" onChange={(event) => setFiles(event.target.files)} disabled={busy} />
-                      <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> Chọn tệp Excel</label>
-                      <span>{fileQueue.length ? `${integer.format(fileQueue.length)} tệp đã chọn` : "Chưa chọn tệp"}</span>
-                    </div>
-                    <span>Tối đa {integer.format(maxUploadMb)} MB/tệp. Có thể chọn nhiều file để nhập tuần tự.</span>
-                  </div>
-                  <p className={styles.filenameHint}>{EXPORT_FILENAME_HINT}</p>
+              <div className={`${styles.dropzone} dropzone`} data-dragging={dragging || undefined}>
+                <div className={styles.filePicker}>
+                  <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" aria-describedby="import-files-hint" type="file" multiple accept=".xlsx" onChange={(event) => { chooseFiles(event.target.files); event.target.value = ""; }} disabled={busy} />
+                  <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> {fileQueue.length ? "Chọn tệp khác" : "Chọn tệp Excel"}</label>
+                  <span aria-hidden="true">{dragging ? "Thả tệp để thêm vào danh sách" : "hoặc kéo tệp vào trang này"}</span>
                 </div>
+                <p className={styles.filenameHint} id="import-files-hint">{EXPORT_FILENAME_HINT} Tối đa {integer.format(maxUploadMb)} MB mỗi tệp.</p>
               </div>
             </div>
           </section>
@@ -404,14 +480,14 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
               <div className={styles.stageIndex}>3</div>
               <div className={styles.stageBody}>
                 <div className={styles.stageHeading}>
-                  <div><h3 id="import-review-title">Kiểm tra hàng đợi</h3><p>Xác nhận tên và kích thước trước khi nhập vào {directory.label(selectedAccount)}.</p></div>
+                  <div><h3 id="import-review-title">Kiểm tra rồi nhập</h3><p>Các tệp được nhập lần lượt theo danh sách dưới đây.</p></div>
                   <span className={styles.queueCount}>{busy ? `${integer.format(processedFiles)}/${integer.format(fileQueue.length)} đã xử lý` : `${integer.format(fileQueue.length)} tệp`}</span>
                 </div>
                 {invalidFiles ? <p className={styles.queueWarning} role="alert"><ShieldAlert size={17} aria-hidden="true" /> {integer.format(invalidFiles)} tệp không đúng tên export và sẽ được bỏ qua.</p> : null}
                 <div className={`${styles.importQueue} import-queue`} aria-live="polite">
                   <ol>
                     {fileQueue.map((file, index) => (
-                      <li key={`${file.name}-${file.lastModified}`} data-state={index < processedFiles ? "done" : file.name === currentFile ? "active" : "pending"}>
+                      <li key={`${index}-${file.name}`} data-state={index < processedFiles ? "done" : file.name === currentFile ? "active" : "pending"}>
                         <span className={styles.fileStateIcon}>{index < processedFiles ? <Check size={14} aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />}</span>
                         <span>{file.name}</span>
                         <small>{fileSizeText(file.size)} · {EXPORT_FILENAME_RE.test(file.name) ? "Sẵn sàng" : "Sẽ bỏ qua"}</small>
@@ -421,19 +497,22 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                 </div>
                 <p className={styles.safetyNote}><ShieldAlert size={17} aria-hidden="true" /> Sau khi đọc tệp, hệ thống so mã đơn và SKU với các tài khoản khác và cảnh báo nếu trùng bất thường. Tệp vẫn được lưu để không mất dữ liệu.</p>
                 <div className={styles.importActionBar}>
-                  <div><strong>Sẵn sàng nhập vào {directory.label(selectedAccount)}</strong><span>Kiểm tra lại tài khoản trước khi tiếp tục.</span></div>
-                  <button className="primary" type="button" onClick={() => void submit()} disabled={busy || !selectedAccount || !fileQueue.length}>{busy ? `Đang nhập ${integer.format(processedFiles + 1)}/${integer.format(fileQueue.length)}…` : "Nhập dữ liệu"}</button>
+                  <div><strong>{selectedAccount ? <>Nhập vào {directory.label(selectedAccount)}</> : "Chưa chọn tài khoản"}</strong><span>{selectedAccount ? "Kiểm tra lại tài khoản trước khi tiếp tục." : "Chọn tài khoản ở bước 1 để nhập."}</span></div>
+                  <button className="primary" type="button" onClick={() => void submit()} disabled={busy}>{busy ? `Đang nhập ${integer.format(processedFiles + 1)}/${integer.format(fileQueue.length)}…` : "Nhập dữ liệu"}</button>
                 </div>
               </div>
             </section>
           ) : null}
 
+          {busy && !online ? <div className={styles.offline}><Alert tone="warning" title="Mất kết nối mạng">Đang chờ mạng để gửi nốt dữ liệu. Giữ ứng dụng mở, việc nhập tự chạy tiếp khi có mạng lại.</Alert></div> : null}
           {message ? <p className={`${styles.uploadResult} upload-result`} role="status">{message}</p> : null}
           {results.length ? (
             <section className={styles.stage} aria-labelledby="import-result-title">
               <div className={styles.stageIndex}>4</div>
               <div className={styles.stageBody}>
-                <div className={styles.stageHeading}><div><h3 id="import-result-title" ref={resultTitleRef} tabIndex={-1}>Kết quả nhập</h3><p>{completedWithWarnings ? "Đã hoàn tất, có mục cần kiểm tra." : "Tất cả tệp đã được xử lý thành công."}</p></div></div>
+                <div className={styles.stageHeading}><div><h3 id="import-result-title" ref={resultTitleRef} tabIndex={-1}>Kết quả nhập</h3><p>{completedWithWarnings ? "Có tệp cần kiểm tra lại bên dưới." : "Tất cả tệp đã được xử lý thành công."}</p></div>
+                  {failedFiles.length && !busy ? <button type="button" className={styles.retryFailed} onClick={() => void submit(failedFiles)}><RotateCcw size={16} aria-hidden="true" /> Thử lại {integer.format(failedFiles.length)} tệp lỗi</button> : null}
+                </div>
                 {/* This live region renders with the first file result; submit() fills it only after an awaited history refresh, so the notice is announced. */}
                 <div role="status">
                   {notice ? (
@@ -451,9 +530,9 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                     </div>
                   ) : null}
                 </div>
-                <ol className={`${styles.importResults} import-results`} aria-label="Kết quả nhập theo từng file">
-                  {results.map((result) => (
-                    <li key={result.file} className={`${styles.importResult} import-result`} data-outcome={result.outcome}>
+                <ol className={`${styles.importResults} import-results`} aria-label="Kết quả nhập theo từng tệp">
+                  {results.map((result, index) => (
+                    <li key={`${index}-${result.file}`} className={`${styles.importResult} import-result`} data-outcome={result.outcome}>
                       <div className={styles.resultHeading}><strong>{result.file}</strong><span className="status-badge" data-outcome={result.outcome}>{OUTCOME_LABELS[result.outcome]}</span></div>
                       <span>{result.detail}</span>
                       {/* Fetched once the whole queue is done, so later files cannot change an earlier summary mid-run. */}
@@ -485,7 +564,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
         </div>}
       </section>
       {mapping ? <ColumnMappingDialog fileName={mapping.fileName} plan={mapping.plan} onConfirm={mapping.settle} onCancel={() => mapping.settle(null)} /> : null}
-      <RecentImports rows={history} directory={directory} onUndo={(row) => void startUndo(row.id)} />
+      <RecentImports rows={history} error={historyError} onRetry={() => void refreshHistory().catch(() => undefined)} directory={directory} onUndo={(row) => void startUndo(row.id)} />
 
       <ConfirmDialog
         open={undo !== null}
@@ -498,6 +577,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       >
         <p>Hệ thống sẽ gỡ {integer.format(undo?.removed_lines ?? 0)} dòng vừa nhập, và đưa {integer.format(undo?.restored_lines ?? 0)} dòng bị ghi đè về đúng số liệu trước lần nhập này. Các đơn hàng khác không bị ảnh hưởng.</p>
         {undo?.warning ? <p className="hint">{undo.warning}</p> : null}
+        {undoError ? <Alert tone="danger" title={undoError} /> : null}
       </ConfirmDialog>
     </div>
   );
