@@ -10,6 +10,7 @@ import { SavedViews } from "@/components/saved-views";
 import { UpdateBanner } from "@/components/update-banner";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { dailyReportExportUrl } from "@/lib/api";
+import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 
 // The dashboard body, update banner and saved views are not lazy: React.lazy suspends on its first render, so each lazy
@@ -18,6 +19,7 @@ import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 // shell, or 600 ms when the banner revealed first.
 export function DashboardOperationsPage() {
   const filters = useUrlFilters();
+  useAmountsHidden(); // prints the page again when the amounts are hidden or shown
   const { authError, connectionError, loading, metaData, preferences, retry, updatePreferences, user } = useOperationsBootstrap();
   const accountDirectory = useMemo(
     () => createAccountDirectory(metaData?.account_items, metaData?.accounts),

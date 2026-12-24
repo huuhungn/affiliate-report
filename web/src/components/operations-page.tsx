@@ -12,6 +12,7 @@ import { ThemePreferences, type Theme } from "@/components/theme-toggle";
 import { SavedViews } from "@/components/saved-views";
 import { createAccountDirectory } from "@/lib/account-directory";
 import { LoadingState, PageHeader } from "@/components/ui-system";
+import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { useOperationsBootstrap } from "@/components/use-operations-bootstrap";
 import { StandaloneUpdate } from "@/components/standalone-update";
 
@@ -45,6 +46,7 @@ const routeMeta: Record<RouteKind, { label: string; title: string; copy: string;
 
 export function OperationsPage({ route }: { route: RouteKind }) {
   const filters = useUrlFilters();
+  useAmountsHidden(); // prints the page again when the amounts are hidden or shown
   const { authError, connectionError, loading, metaData, preferences, retry, updatePreferences, user } = useOperationsBootstrap();
   const accountDirectory = useMemo(
     () => createAccountDirectory(metaData?.account_items, metaData?.accounts),

@@ -4,7 +4,9 @@ import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Download, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
+import { setAmountsHidden } from "@/lib/hide-amounts";
+import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
@@ -123,6 +125,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const [exitError, setExitError] = useState("");
   const [askExit, setAskExit] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const amountsAreHidden = useAmountsHidden();
   const [commandQuery, setCommandQuery] = useState("");
   const [savingSidebar, setSavingSidebar] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -157,6 +160,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
     }
   }
   if (canWrite(user)) actions.push({ key: "sample", label: "Thêm hàng mẫu", desc: "Mở Hàng mẫu, sẵn sàng nhập sản phẩm và hạn chót", icon: Clapperboard, href: "/samples?new=1" });
+  actions.push({ key: "amounts", label: amountsAreHidden ? "Hiện số tiền" : "Ẩn số tiền", desc: "Che mọi số tiền trên màn hình khi quay video hoặc chia sẻ màn hình", icon: amountsAreHidden ? Eye : EyeOff, afterClose: () => setAmountsHidden(!amountsAreHidden) });
   if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));
@@ -286,6 +290,14 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
             <div className="header-actions">
               <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
                 <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
+              </button>
+              <button className={cn("command-trigger", styles.amountsToggle)} type="button" aria-pressed={amountsAreHidden} aria-label="Ẩn số tiền" title={amountsAreHidden ? "Đang ẩn số tiền. Bấm để hiện lại." : "Ẩn số tiền khi quay hoặc chia sẻ màn hình"} onClick={(event) => {
+                setAmountsHidden(!amountsAreHidden);
+                // On a phone the pressed button leaves once the amounts are back; keep the focus beside it.
+                const button = event.currentTarget;
+                requestAnimationFrame(() => { if (!button.getClientRects().length) commandTriggerRef.current?.focus(); });
+              }}>
+                {amountsAreHidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
               <div className="user-menu" role="group" aria-label="Tài khoản hiện tại">
                 <Shield size={16} aria-hidden="true" />

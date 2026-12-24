@@ -13,6 +13,8 @@
 .sidebarCollapse { display: inline-grid; place-items: center; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border-color: transparent; background: transparent; }
 .commandTrigger { display: inline-flex; align-items: center; gap: 7px; min-height: var(--touch-target); margin-left: auto; padding: 6px 8px 6px 10px; color: var(--text-secondary); }
 .commandTrigger kbd { padding: 3px 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-secondary); color: var(--text-secondary); font: 700 .7rem var(--font-mono); }
+.amountsToggle { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; color: var(--text-secondary); }
+.amountsToggle[aria-pressed="true"] { border-color: var(--status-warning-border); background: var(--status-warning-bg); color: var(--status-warning-text); }
 .commandPalette { position: fixed; z-index: var(--z-modal); top: min(18vh, 150px); left: 50%; width: min(620px, calc(100vw - 28px)); transform: translateX(-50%); padding: 18px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-raised); color: var(--text-primary); }
 .commandPalette > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; }
 .commandPalette > p { margin: 4px 34px 14px 26px; color: var(--text-secondary); font-size: .86rem; }
@@ -50,6 +52,8 @@
   .shell, .shell:global(.sidebar-collapsed) { display: block; }
   .commandTrigger span, .commandTrigger kbd { display: none; }
   .commandTrigger { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  /* A long page title needs the room; quick search turns it on, and once on it stays in reach to turn off. */
+  .amountsToggle[aria-pressed="false"] { display: none; }
 }
 
 @media (max-width: 620px) {

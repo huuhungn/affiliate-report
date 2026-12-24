@@ -21,6 +21,7 @@ import {
 import type { AnalyticsBreakdownRow, AnalyticsSummary, AnalyticsTrendRow } from "@/lib/api";
 import { formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
 import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
+import { amountsHidden, HIDDEN_AMOUNT } from "@/lib/hide-amounts";
 import styles from "./commerce-intelligence-charts.module.css";
 
 // Intl.NumberFormat({notation: "compact"}) tự rút "tỷ" xuống còn đúng một chữ "T" — cách chữ
@@ -28,6 +29,7 @@ import styles from "./commerce-intelligence-charts.module.css";
 // tỷ (sai 1000 lần) trên đúng dữ liệu tiền hoa hồng thật. Viết tay để giữ "Tỷ" đủ chữ, phân biệt
 // rõ với "Tr".
 function compactMoneyTick(value: number): string {
+  if (amountsHidden()) return HIDDEN_AMOUNT;
   const abs = Math.abs(value);
   const scaled = (divisor: number) => (value / divisor).toLocaleString("vi-VN", { maximumFractionDigits: 1 });
   if (abs >= 1_000_000_000) return `${scaled(1_000_000_000)} Tỷ`;

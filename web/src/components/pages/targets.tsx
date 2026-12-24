@@ -7,6 +7,7 @@ import { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { refreshApi, useApi } from "@/lib/use-api";
 import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, percent, vietnamToday } from "@/lib/format";
+import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "@/lib/target-draft";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -33,6 +34,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
   // Only what the user typed and has not saved yet, per month: a reload or another row's save never touches it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState("");
+  const amountsAreHidden = useAmountsHidden();
   const [copying, setCopying] = useState(false);
   const [rowMessages, setRowMessages] = useState<Record<string, Message>>({});
   const [copyMessage, setCopyMessage] = useState<Message | null>(null);
@@ -50,6 +52,8 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
   if (loading || !data) return <Skeleton rows={1} tall label="Đang tải mục tiêu" />;
 
   const writable = canWrite(user);
+  // An amount nobody can read is not edited, saved or removed either.
+  const editable = writable && !amountsAreHidden;
   const scopedAccounts = filters.accounts.length ? accounts.filter((account) => filters.accounts.includes(account)) : accounts;
   const allowedAccounts = user.role === "owner" ? ["ALL", ...scopedAccounts] : scopedAccounts;
   const previousMonth = previousMonthOf(month);
@@ -91,7 +95,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
 
   async function save(event: FormEvent, account: string, value: number | null, dirty: boolean) {
     event.preventDefault();
-    if (!dirty || saving || !writable) return;
+    if (!dirty || saving || !editable) return;
     const key = draftKey(account);
     setSaving(account);
     let message: Message;
@@ -209,22 +213,22 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={17}
-                      value={draft}
-                      placeholder="Chưa đặt"
+                      value={amountsAreHidden ? "" : draft}
+                      placeholder={amountsAreHidden ? "Đang ẩn" : "Chưa đặt"}
                       onChange={(event) => type(account, draft, event)}
-                      disabled={!writable}
+                      disabled={!editable}
                       readOnly={busy}
                       aria-label={`KPI ngày ${directory.get(account).accessibleName}`}
                       aria-describedby={`target-hint-${account}`}
                     />
                   </label>
                   {/* aria-disabled, not disabled: saving must not throw keyboard focus back to the top of the page. */}
-                  <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !writable || undefined}>
+                  <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !editable || undefined}>
                     {removing ? <Trash2 size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? "Đang lưu…" : removing ? "Xoá KPI" : "Lưu"}
                   </button>
                 </form>
                 <small id={`target-hint-${account}`}>{value ? `${formatMoney(value * monthDays)} cho ${monthDays} ngày` : removing ? "Lưu ô trống sẽ xoá KPI tháng này." : ""}</small>
-                {suggestTotal ? (
+                {suggestTotal && editable ? (
                   <button className={styles.suggest} type="button" onClick={() => { setDraft(account, String(accountsTotal)); document.getElementById(`target-${account}`)?.focus(); }}>
                     <Sigma size={14} aria-hidden="true" /> Dùng tổng {integer.format(accountsWithKpi.length)} tài khoản: {formatMoney(accountsTotal)}
                   </button>

@@ -1,4 +1,6 @@
-export const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
+import { amountsHidden, HIDDEN_AMOUNT } from "./hide-amounts.ts";
+
+const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 export const integer = new Intl.NumberFormat("vi-VN");
 const ratioPercent = new Intl.NumberFormat("vi-VN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const dateTime = new Intl.DateTimeFormat("vi-VN", {
@@ -27,7 +29,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export function formatMoney(value: number | null | undefined) {
-  return value == null || Number.isNaN(Number(value)) ? "—" : money.format(Number(value));
+  return value == null || Number.isNaN(Number(value)) ? "—" : amountsHidden() ? `${HIDDEN_AMOUNT} ₫` : money.format(Number(value));
 }
 
 export function percent(value: number | null | undefined) {

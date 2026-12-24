@@ -416,6 +416,43 @@ test("samples: a posted video with a full link shows what it earned", async () =
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
 });
 
+test("hidden amounts: no page shows, names or labels one, and the switch brings them back", async () => {
+  // A digit before the currency sign, or a chart tick such as "1,4 Tr".
+  const AMOUNT = /\d\s?₫|\d\s(?:Tr|N|Tỷ)(?![\p{L}])/u;
+  const leaks = async () => {
+    const texts = await page.locator("body").evaluate((body) => {
+      const attributes = [...body.querySelectorAll("*")].flatMap((element) => ["aria-label", "aria-valuetext", "title", "placeholder"].map((name) => element.getAttribute(name) ?? ""));
+      const inputs = [...body.querySelectorAll<HTMLInputElement>("input[inputmode=numeric]")].map((input) => (input.value ? `${input.value} ₫` : ""));
+      const words = [...body.querySelectorAll("*")].filter((element) => !["SCRIPT", "STYLE"].includes(element.tagName) && !element.children.length).map((element) => element.textContent ?? "");
+      return [...attributes, ...inputs, ...words, document.body.innerText];
+    });
+    return texts.filter((text) => AMOUNT.test(text)).map((text) => text.slice(0, 200));
+  };
+  await open("/");
+  expect(await leaks()).not.toEqual([]);
+  const hide = page.getByRole("button", { name: "Ẩn số tiền" });
+  await hide.click();
+  await expect(hide).toHaveAttribute("aria-pressed", "true");
+  try {
+    expect(await leaks()).toEqual([]);
+    await page.locator(".recharts-wrapper").first().hover();
+    await expect(page.locator(".recharts-tooltip-wrapper").first()).toContainText("••• ₫");
+    expect(await leaks()).toEqual([]);
+    for (const path of ["/orders/", "/imports/", "/targets/", "/samples/", ...["finance", "accounts", "commerce", "hours", "settlement", "quality"].map((tab) => `/analytics/?tab=${tab}`)]) {
+      await open(path);
+      expect(await leaks(), path).toEqual([]);
+    }
+    // Nobody saves or removes a KPI that cannot be read.
+    await open("/targets/");
+    await expect(page.getByLabel(/^KPI ngày Mẹ và Bé/)).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Dùng tổng/ })).toHaveCount(0);
+  } finally {
+    await open("/");
+    await hide.click();
+  }
+  expect(await leaks()).not.toEqual([]);
+});
+
 test("chart: the first tap on a day shows its numbers, the second one opens its orders", async ({ browser }) => {
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
   try {
