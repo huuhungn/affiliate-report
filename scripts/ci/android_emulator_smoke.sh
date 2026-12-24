@@ -20,6 +20,7 @@ sleep 2
 smoke --phase persist
 restart_app
 smoke --phase persist
+smoke --phase reminder
 
 # A v2.x database left in the app's files: detected, the notice shows, and the file is never changed.
 adb shell am force-stop "$PACKAGE"

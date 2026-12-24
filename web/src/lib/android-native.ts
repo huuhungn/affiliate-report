@@ -172,3 +172,22 @@ export function androidApkInstall() {
     }
   };
 }
+
+/** The part of @capacitor/local-notifications the page uses, as Capacitor injects it: the package is never imported. */
+export type LocalNotificationsPlugin = {
+  checkPermissions: () => Promise<{ display: string }>;
+  requestPermissions: () => Promise<{ display: string }>;
+  createChannel: (channel: { id: string; name: string; importance: number }) => Promise<void>;
+  getPending: () => Promise<{ notifications: Array<{ id: number }> }>;
+  cancel: (options: { notifications: Array<{ id: number }> }) => Promise<void>;
+  schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
+  removeAllDeliveredNotifications: () => Promise<void>;
+  addListener: (event: "localNotificationActionPerformed", listener: () => void) => { remove: () => unknown };
+};
+
+/** Phone notifications, or null outside the Android app. */
+export function androidNotifications(): LocalNotificationsPlugin | null {
+  if (!androidBridge()) return null;
+  const { Capacitor } = window as { Capacitor?: { Plugins?: { LocalNotifications?: LocalNotificationsPlugin } } };
+  return Capacitor?.Plugins?.LocalNotifications ?? null;
+}

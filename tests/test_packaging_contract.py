@@ -653,7 +653,7 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert emulator_smoke.count("smoke --phase persist") >= 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
-    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render")' in runtime_smoke
+    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder")' in runtime_smoke
     assert "snapshot != expected" in runtime_smoke
     # The same signed feed serving other APK bytes must be refused by the app before the installer.
     assert 'printf \'x\' >> "$tampered"' in emulator_smoke and "--phase refuse-update" in emulator_smoke

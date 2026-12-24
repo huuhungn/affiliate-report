@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
@@ -10,6 +10,7 @@ import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
+import { onReminderTap, syncReminders } from "@/lib/reminders";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
@@ -109,9 +110,21 @@ function useUrgentSampleCount() {
   return counts.overdue + counts.urgent;
 }
 
+/** Android: keeps the phone's reminders in step with the samples and opens them when one is tapped. */
+function useSampleReminders() {
+  const samples = useSampleList();
+  const now = useNow(60_000);
+  const router = useRouter();
+  useEffect(() => {
+    if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
+  }, [samples, now]);
+  useEffect(() => onReminderTap(() => router.push("/samples")), [router]);
+}
+
 export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
   const pathname = usePathname();
   const groups = useMemo(() => allowedItems(user), [user]);
+  useSampleReminders();
   const allItems = groups.flatMap((group) => group.items);
   const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));

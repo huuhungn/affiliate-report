@@ -74,7 +74,10 @@ falls back to a signing key.
 
 ## Storage and lifecycle
 
-- The manifest requests `INTERNET` and `REQUEST_INSTALL_PACKAGES`.
+- The manifest requests `INTERNET` and `REQUEST_INSTALL_PACKAGES`. `@capacitor/local-notifications` adds
+  `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`; its `SCHEDULE_EXACT_ALARM` is removed on
+  purpose, because the sample reminder is one inexact alarm a morning (`web/src/lib/reminders.ts`, at most 14
+  days ahead, rebuilt when the app opens or the samples change).
 - Cleartext traffic is denied; only the `ci` flavor may reach the runner at `127.0.0.1`.
 - HTML file inputs use Android's system document picker; Excel files are saved with
   `ACTION_CREATE_DOCUMENT` to the URI the user picks.

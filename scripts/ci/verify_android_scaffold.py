@@ -49,7 +49,10 @@ require(
     'android:networkSecurityConfig="@xml/network_security_config"',
     "android.permission.REQUEST_INSTALL_PACKAGES",
     "androidx.core.content.FileProvider",
+    # Sample reminders are inexact: the plugin's exact-alarm permission stays out of the APK.
+    'android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"',
 )
+require("android/native/app/capacitor.build.gradle", "implementation project(':capacitor-local-notifications')")
 require(
     "android/native/app/src/main/res/xml/file_paths.xml",
     '<cache-path name="verified_updates" path="updates/"',

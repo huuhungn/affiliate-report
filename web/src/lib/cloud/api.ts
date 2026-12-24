@@ -43,6 +43,7 @@ import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
 import { removeNotice } from "./notices.ts";
+import { cancelReminders, resumeReminders } from "../reminders.ts";
 
 export { CloudError };
 
@@ -86,8 +87,12 @@ export function session(): Promise<Session> {
     await retryCacheClear();
     const cloud = openCloud();
     const state = await currentUser(cloud);
-    if (state.status === "signed-out") throw new CloudError("Chưa đăng nhập đám mây.", 401);
+    if (state.status === "signed-out") {
+      void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
+      throw new CloudError("Chưa đăng nhập đám mây.", 401);
+    }
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);
+    resumeReminders();
     const uid = state.user.uid;
     const store = new CloudStore(cloud.db, uid);
     store.signedIn = () => cloud.auth.currentUser?.uid === uid;
@@ -391,6 +396,12 @@ export async function uploadExport(account: string, file: File, chooseColumns?: 
 }
 
 // ---- samples -------------------------------------------------------------------------------------
+
+/** The stored id of a listed sample: unlike its number, the same after every restart. */
+export async function sampleKeys() {
+  const s = await session();
+  return (id: number) => s.ids.uuidOf(id);
+}
 
 export async function loadSamples(): Promise<ListResponse<SampleTask>> {
   const s = await session();

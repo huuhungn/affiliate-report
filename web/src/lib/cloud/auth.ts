@@ -17,6 +17,7 @@ import {
 } from "firebase/auth";
 import { getDocFromServer, waitForPendingWrites } from "firebase/firestore";
 import { androidGoogleSignIn } from "../android-native.ts";
+import { cancelReminders } from "../reminders.ts";
 import { closeCloud, openCloud, type Cloud } from "./app.ts";
 import type { KeyValue } from "./outbox.ts";
 import { refsFor } from "./refs.ts";
@@ -170,6 +171,7 @@ export async function signOutCloud(cloud: Cloud, store: CloudStore | null, optio
   if (!flushed && !force) return { signedOut: false, pending, cacheCleared: true };
   const uid = cloud.auth.currentUser?.uid ?? store?.uid;
   store?.dispose();
+  await cancelReminders();
   if (uid) clearLocalFor(storage, uid);
   await signOut(cloud.auth);
   const cacheCleared = await closeCloud(cloud);
