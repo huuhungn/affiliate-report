@@ -45,7 +45,7 @@ const routeMeta: Record<RouteKind, { label: string; title: string; copy: string;
 
 export function OperationsPage({ route }: { route: RouteKind }) {
   const filters = useUrlFilters();
-  const { authError, connectionError, loading, metaData, preferences, refreshAccountMetadata, retry, updatePreferences, user } = useOperationsBootstrap();
+  const { authError, connectionError, loading, metaData, preferences, retry, updatePreferences, user } = useOperationsBootstrap();
   const accountDirectory = useMemo(
     () => createAccountDirectory(metaData?.account_items, metaData?.accounts),
     [metaData],
@@ -83,7 +83,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
       {route === "imports" ? <ImportsPage user={user} accounts={metaData.accounts} directory={accountDirectory} maxUploadMb={metaData.max_upload_mb} /> : null}
       {route === "targets" ? <TargetsPage user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} /> : null}
       {route === "samples" ? <SamplesPage user={user} accounts={metaData.accounts} directory={accountDirectory} /> : null}
-      {route === "accounts" ? <AccountsPage onAccountsChanged={refreshAccountMetadata} /> : null}
+      {route === "accounts" ? <AccountsPage /> : null}
       {route === "preferences" ? <ThemePreferences value={preferences.theme} onChange={(theme: Theme) => updatePreferences({ theme })} /> : null}
       {route === "update" ? metaData.runtime_platform === "android"
         ? <AndroidUpdateSettings capability={metaData.capabilities.android_update} />

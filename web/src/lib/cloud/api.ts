@@ -163,12 +163,10 @@ export const deleteSavedView = async (id: number) => commands.deleteView(await s
 
 export async function loadAccounts(): Promise<AccountsResponse> {
   const items = accountItems((await (await store()).settings()).accounts);
-  return { items, count: items.length, hard_delete_supported: false };
+  return { items, count: items.length };
 }
 export const createAccount = async (changes: Parameters<typeof commands.createAccount>[1]) => commands.createAccount(await store(), changes);
 export const updateAccount = async (code: string, changes: Parameters<typeof commands.updateAccount>[2]) => commands.updateAccount(await store(), code, changes);
-export const previewDeleteAccount = async (code: string) => commands.previewDeleteAccount(await store(), code);
-export const deleteAccount = async (code: string) => commands.deleteAccount(await store(), code);
 export const loadTargets = async (month: string, accounts?: string[]) => commands.listTargets(await store(), month, accounts);
 export const saveTarget = async (account: string, month: string, value: number) => commands.saveTarget(await store(), account, month, value);
 export const deleteTarget = async (account: string, month: string) => commands.deleteTarget(await store(), account, month);

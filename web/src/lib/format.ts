@@ -154,27 +154,6 @@ export function fullyImportedAccounts(scope: readonly string[], missing: readonl
   return scope.filter((account) => !gaps.has(account));
 }
 
-// Keys are real SQL table names (accounts._dependency_counts): a missing key makes
-// countsText() print the raw table name (e.g. "raw_import_rows: 15000") right when the user reads a delete preview.
-const COUNT_LABELS: Record<string, string> = {
-  accounts: "Tài khoản",
-  targets: "Mục tiêu",
-  monthly_targets: "Mục tiêu",
-  import_batches: "Lượt nhập",
-  imports: "Lượt nhập",
-  raw_rows: "Dòng dữ liệu gốc",
-  raw_import_rows: "Dòng dữ liệu gốc",
-  rows: "Dòng dữ liệu",
-  tombstones: "Bản ghi đã xóa",
-  sync_tombstones: "Bản ghi đã xóa",
-  order_line_versions: "Phiên bản đơn hàng",
-  user_account_access: "Phân quyền tài khoản",
-  user_ui_preferences: "Tùy chọn giao diện",
-  saved_report_views: "Bộ lọc đã lưu",
-  sample_tasks: "Hàng mẫu",
-  samples: "Hàng mẫu",
-};
-
 // Khoá "aging bucket" thô từ reports.py — chưa dịch thì lộ nguyên "0-7"/"31+"/"unknown" ra UI.
 const AGING_BUCKET_LABELS: Record<string, string> = {
   "0-7": "0–7 ngày",
@@ -186,11 +165,6 @@ const AGING_BUCKET_LABELS: Record<string, string> = {
 
 export function agingBucketLabel(bucket: string) {
   return AGING_BUCKET_LABELS[bucket] ?? bucket;
-}
-
-export function countsText(counts: Record<string, number> | undefined) {
-  const entries = Object.entries(counts ?? {});
-  return entries.length ? entries.map(([name, count]) => `${COUNT_LABELS[name] ?? name}: ${integer.format(Number(count))}`).join(" · ") : "Không có bảng";
 }
 
 // Chỉ tin message khi lỗi có field "status" (chữ ký riêng của ApiError ở api.ts — network error

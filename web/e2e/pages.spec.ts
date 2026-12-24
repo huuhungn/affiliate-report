@@ -280,3 +280,32 @@ test("offline: the page says so, and a device without any data waits for the net
     await context.close();
   }
 });
+
+test("accounts: a new name reaches the other pages, and archiving moves the card without losing the keyboard", async () => {
+  await open("/accounts/");
+  await page.getByLabel("Mã tài khoản").fill("xấu mã");
+  await page.getByLabel("Mã tài khoản").press("Enter");
+  await expect(page.getByText(/^Mã tài khoản chỉ gồm/)).toBeVisible();
+  await page.getByLabel("Mã tài khoản").fill("e2e.shop");
+  await page.getByLabel("Mã tài khoản").press("Enter");
+  await expect(page.getByText("Đã tạo tài khoản E2E.SHOP.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sửa E2E.SHOP" }).click();
+  await expect(page.getByLabel("Tên hiển thị", { exact: true })).toBeFocused();
+  await page.getByLabel("Tên hiển thị", { exact: true }).fill("Shop thử");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Sửa Shop thử" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Lưu trữ Shop thử" }).click();
+  await expect(page.getByRole("region", { name: /^Đã lưu trữ/ })).toContainText("Shop thử");
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Shop thử" })).toBeFocused();
+  await page.getByRole("button", { name: "Kích hoạt lại Shop thử" }).click();
+
+  // In-app navigation: the shell's own account list has to know the new name without a reload.
+  await page.getByRole("link", { name: "Nhập tệp cho Shop thử" }).click();
+  await expect(page.getByLabel("Tài khoản TikTok").locator("option:checked")).toContainText("Shop thử");
+
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Lưu trữ Shop thử" }).click();
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Shop thử" })).toBeVisible();
+});
