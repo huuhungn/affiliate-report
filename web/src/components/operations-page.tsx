@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import { dailyReportExportUrl } from "@/lib/api";
 import { AppShell, ConnectionErrorCard, SignInCard } from "@/components/app-shell";
-import { FilterBar, useUrlFilters } from "@/components/filters";
+import { FilterBar, nameOnlyAccount, useUrlFilters } from "@/components/filters";
 import { Notice, canWrite, isOwner } from "@/components/ui";
 import { UpdateBanner } from "@/components/update-banner";
 import { DashboardFirstRun } from "@/components/pages/dashboard-first-run";
@@ -78,7 +78,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
         ? <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
         : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />
         : null}
-      {route === "analytics" ? <AnalyticsPage filters={filters} directory={accountDirectory} kpiDefinitions={metaData.kpi_definitions} /> : null}
+      {route === "analytics" ? <AnalyticsPage filters={nameOnlyAccount(filters, metaData.accounts)} directory={accountDirectory} kpiDefinitions={metaData.kpi_definitions} /> : null}
       {route === "orders" ? <OrdersPage filters={filters} directory={accountDirectory} /> : null}
       {route === "imports" ? <ImportsPage user={user} accounts={metaData.accounts} directory={accountDirectory} maxUploadMb={metaData.max_upload_mb} /> : null}
       {route === "targets" ? <TargetsPage user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} /> : null}

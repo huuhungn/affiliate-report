@@ -387,7 +387,20 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
   }
 });
 
-// Last: it wipes the emulator the tests above share.
+// The two tests from here on seed the emulator again, so they stay last.
+test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });
+  const fresh = await signedIn(browser);
+  try {
+    await fresh.goto(new URL("/", fresh.url()).href);
+    await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
+    await expect(fresh.getByText("Mục tiêu ngày", { exact: true }).first()).toBeVisible();
+  } finally {
+    await fresh.context().close();
+  }
+});
+
 test("a new workspace: every page names the next step and none counts accounts that do not exist", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "empty"], { stdio: "inherit" });
   const fresh = await signedIn(browser);
