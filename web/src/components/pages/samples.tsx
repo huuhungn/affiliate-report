@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
+import Link from "next/link";
 import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -36,7 +37,7 @@ import {
   type SampleUrgency,
 } from "@/lib/samples";
 import { errorMessage, integer } from "@/lib/format";
-import { canWrite } from "@/components/ui";
+import { canWrite, isOwner } from "@/components/ui";
 import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -116,8 +117,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   }
   if (items === null) return <LoadingState label="Đang tải hàng mẫu…" />;
 
-  const addButton = writer ? (
-    <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)} disabled={!accounts.length}>Thêm hàng mẫu</Button>
+  const addButton = writer && accounts.length ? (
+    <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)}>Thêm hàng mẫu</Button>
   ) : null;
   const rowProps = { now, directory, writer, onPost: setPosting, onEdit: setEditing };
 
@@ -128,7 +129,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           <h2 id="samples-heading">Hàng mẫu cần lên video</h2>
           <p className={styles.subtle}>Tự xếp theo hạn gần nhất · đỏ: còn ≤ 3 ngày · vàng: còn 4–5 ngày · tính theo ngày trên lịch.</p>
         </div>
-        {addButton ?? <span className={styles.readOnly}>Chỉ xem</span>}
+        {writer ? addButton : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
 
       {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
@@ -139,8 +140,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           title="Chưa có hàng mẫu nào"
           description={accounts.length
             ? "Thêm sản phẩm mẫu và hạn chót lên video. Dán cả danh sách, mỗi dòng một sản phẩm."
-            : "Tạo tài khoản TikTok trước, rồi thêm hàng mẫu cho từng tài khoản."}
-          action={addButton}
+            : isOwner(user) ? "Tạo tài khoản TikTok trước, rồi thêm hàng mẫu cho từng tài khoản." : "Liên hệ chủ sở hữu để được cấp tài khoản, rồi thêm hàng mẫu."}
+          action={!accounts.length && isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : addButton}
         />
       ) : (
         <>

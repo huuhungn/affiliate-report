@@ -172,6 +172,8 @@
 
 .empty div { display: grid; gap: 2px; }
 .empty strong { color: var(--ink); }
+.mobileEmpty svg { flex-shrink: 0; }
+.emptyLink { color: var(--interactive-primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .mobileList { display: none; }
 
 /* Rows of the previous page stay readable while the next one loads. */
