@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, ReactNode, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
-import { firstDayOfMonth, lastDayOfMonth, currentMonth, lastDays, previousMonth, statusLabel, wholeMonth } from "@/lib/format";
+import { formatDay, firstDayOfMonth, lastDayOfMonth, currentMonth, lastDays, previousMonth, statusLabel, wholeMonth } from "@/lib/format";
 import { buildFilterHref, NARROW_VIEWPORT_QUERY, orderPageSize } from "@/lib/filter-query";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -63,16 +63,22 @@ export function FilterBar({ accounts, directory, statuses, showSearch = false, a
     accounts: filters.accounts.length ? filters.accounts : accounts,
     statuses: statuses.length ? (filters.statuses.length ? filters.statuses : statuses) : [],
   };
-  // The default page size follows the viewport; crossing the breakpoint must not remount the form and drop an open draft.
+  // The default page size follows the viewport; crossing the breakpoint must not drop an open draft.
   const filterKey = JSON.stringify({ filters: { ...filters, size: null }, accounts, statuses });
-  return <FilterForm key={filterKey} accounts={accounts} directory={directory} statuses={statuses} showSearch={showSearch} actions={actions} initialFilters={initialFilters} />;
+  return <FilterForm filterKey={filterKey} accounts={accounts} directory={directory} statuses={statuses} showSearch={showSearch} actions={actions} initialFilters={initialFilters} />;
 }
 
-function FilterForm({ accounts, directory, statuses, showSearch = false, actions, initialFilters }: { accounts: string[]; directory: AccountDirectory; statuses: string[]; showSearch?: boolean; actions?: ReactNode; initialFilters: UrlFilters }) {
+function FilterForm({ accounts, directory, statuses, showSearch = false, actions, initialFilters: applied, filterKey }: { filterKey: string; accounts: string[]; directory: AccountDirectory; statuses: string[]; showSearch?: boolean; actions?: ReactNode; initialFilters: UrlFilters }) {
   const router = useRouter();
   const pathname = usePathname();
   const filterBodyId = useId();
-  const [draft, setDraft] = useState(initialFilters);
+  const [draft, setDraft] = useState(applied);
+  // Another scope arrived: start over from it, but keep the form mounted so the button just pressed keeps the focus.
+  const [draftKey, setDraftKey] = useState(filterKey);
+  if (draftKey !== filterKey) {
+    setDraftKey(filterKey);
+    setDraft(applied);
+  }
   const [error, setError] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const monthStart = draft.month ? firstDayOfMonth(draft.month) : "";
@@ -82,12 +88,15 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   const monthBounds = Boolean(draft.month) && draft.start >= monthStart && draft.end <= monthEnd;
   const allAccountsSelected = accounts.length > 0 && draft.accounts.length === accounts.length;
   const allStatusesSelected = statuses.length > 0 && draft.statuses.length === statuses.length;
-  const narrowedScopes = Number(!allAccountsSelected) + Number(Boolean(statuses.length) && !allStatusesSelected) + Number(Boolean(draft.search))
-    + Number(draft.productIds.length > 0) + Number(draft.shopIds.length > 0);
+  // The closed bar says what the numbers below are filtered by, so it reads the applied scope and never the open draft.
+  const everyAccount = accounts.length > 0 && applied.accounts.length === accounts.length;
+  const everyStatus = statuses.length > 0 && applied.statuses.length === statuses.length;
+  const narrowedScopes = Number(!everyAccount) + Number(Boolean(statuses.length) && !everyStatus) + Number(Boolean(applied.search))
+    + Number(applied.productIds.length > 0) + Number(applied.shopIds.length > 0);
   const compactSummary = [
-    `${draft.start.split("-").reverse().join("/")} – ${draft.end.split("-").reverse().join("/")}`,
-    allAccountsSelected ? "Tất cả tài khoản" : `${draft.accounts.length}/${accounts.length} tài khoản`,
-    statuses.length ? (allStatusesSelected ? "Tất cả trạng thái" : `${draft.statuses.length}/${statuses.length} trạng thái`) : null,
+    `${formatDay(applied.start)} – ${formatDay(applied.end)}`,
+    everyAccount ? "Tất cả tài khoản" : applied.accounts.length === 1 ? directory.label(applied.accounts[0]) : `${applied.accounts.length}/${accounts.length} tài khoản`,
+    statuses.length ? (everyStatus ? "Tất cả trạng thái" : `${applied.statuses.length}/${statuses.length} trạng thái`) : null,
   ].filter(Boolean).join(" · ");
 
   // Khoảng hay dùng nhất, để không phải bấm tay ba ô ngày mỗi lần. Nằm ngoài phần thu gọn vì
@@ -148,7 +157,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
         </button>
         <div className="segmented" role="group" aria-label="Khoảng thời gian nhanh">
           {quickRanges.map((quick) => {
-            const active = quick.range.start === draft.start && quick.range.end === draft.end;
+            const active = quick.range.start === applied.start && quick.range.end === applied.end;
             return <button key={quick.label} type="button" aria-pressed={active} onClick={() => applyQuickRange(quick.range)}>{quick.label}</button>;
           })}
         </div>

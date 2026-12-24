@@ -30,3 +30,14 @@
   .savedViewCreate { justify-content: stretch; }
   .savedViewCreate > * { flex: 1 1 auto; }
 }
+
+.savedViewsStatus {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.savedViewsStatus:empty {
+  display: none;
+}

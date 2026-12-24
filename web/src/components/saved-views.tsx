@@ -23,9 +23,12 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [message, setMessage] = useState("");
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const current = views.find((view) => String(view.id) === selected);
   const currentFilters = captureFilters(searchParams, route);
+  // The default view is preselected, not applied: only call the page by a view's name when it shows that view.
+  const showing = current && sameFilters(current.filters, currentFilters) ? current : undefined;
 
   useEffect(() => {
     let active = true;
@@ -59,6 +62,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
       const created = await createSavedView({ route, name: name.trim(), filters: currentFilters, is_default: makeDefault });
       setViews((items) => [created, ...items.map((item) => makeDefault ? { ...item, is_default: false } : item)]);
       setSelected(String(created.id));
+      setMessage(`Đã lưu chế độ xem "${created.name}".`);
       setName("");
       setMakeDefault(false);
     } catch (reason) {
@@ -75,6 +79,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
     try {
       const updated = await updateSavedView(current.id, { filters: currentFilters });
       setViews((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setMessage(`Đã cập nhật "${updated.name}" theo bộ lọc đang xem.`);
     } catch (reason) {
       setError(errorMessage(reason, "Không thể cập nhật chế độ xem."));
     } finally {
@@ -107,7 +112,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
         aria-controls={`saved-views-content-${route}`}
         onClick={() => setMobileOpen((value) => !value)}
       >
-        <span><Bookmark size={17} aria-hidden="true" /><strong>Chế độ xem</strong><small>{current?.name ?? "Phạm vi hiện tại"}</small></span>
+        <span><Bookmark size={17} aria-hidden="true" /><strong>Chế độ xem</strong><small>{showing?.name ?? "Phạm vi hiện tại"}</small></span>
         <ChevronDown size={18} aria-hidden="true" />
       </button>
       <div className={`${styles.savedViewsContent} ${mobileOpen ? styles.isOpen : ""}`} id={`saved-views-content-${route}`}>
@@ -115,6 +120,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
         <div className={`${styles.savedViewCreate}`}><input aria-label="Tên chế độ xem mới" value={name} onChange={(event) => setName(event.target.value)} maxLength={64} placeholder="Lưu phạm vi hiện tại…" /><label><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />Mặc định</label><button className="primary" type="button" onClick={() => void saveNew()} disabled={!name.trim() || busy}><Save size={16} aria-hidden="true" />Lưu mới</button>{current ? <><button type="button" onClick={() => void overwrite()} disabled={busy}>Ghi đè</button><button type="button" onClick={() => setConfirmingRemove(true)} disabled={busy} aria-label="Xóa chế độ xem"><Trash2 size={16} aria-hidden="true" /></button></> : null}</div>
       </div>
       {error ? <p className="filter-error" role="alert">{error}</p> : null}
+      <p className={styles.savedViewsStatus} role="status">{error ? "" : message}</p>
       <ConfirmDialog
         open={confirmingRemove}
         title={`Xóa chế độ xem "${current?.name ?? ""}"?`}
@@ -127,6 +133,11 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
       </ConfirmDialog>
     </section>
   );
+}
+
+function sameFilters(saved: Record<string, unknown>, shown: Record<string, unknown>) {
+  const text = (filters: Record<string, unknown>) => JSON.stringify(Object.keys(filters).sort().map((key) => [key, filters[key]]));
+  return text(saved) === text(shown);
 }
 
 function captureFilters(params: URLSearchParams, route: SavedViewRoute): Record<string, unknown> {
