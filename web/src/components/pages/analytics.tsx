@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
@@ -12,7 +13,7 @@ import { LoadError, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
-import { agingBucketLabel, formatDateTime, formatMoney, integer, percent, statusLabel } from "@/lib/format";
+import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { AccountIdentity } from "@/components/account-identity";
@@ -33,8 +34,13 @@ const StatusMixChart = dynamic(
   { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
 );
 
+const TABS = ["finance", "accounts", "commerce", "hours", "settlement", "quality"];
+
 export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useCompactAnalytics();
+  // Held here and not in the tabs: changing a filter shows the skeleton, which unmounts them.
+  const linkedTab = useSearchParams().get("tab") ?? "";
+  const [tab, setTab] = useState(TABS.includes(linkedTab) ? linkedTab : TABS[0]);
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
   const { data, error, loading, retry } = useApi<AnalyticsResponse>(
     `analytics-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
@@ -81,7 +87,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </div>
       </section>
 
-      <Tabs.Root className={styles.tabs} defaultValue="finance">
+      <Tabs.Root className={styles.tabs} value={tab} onValueChange={setTab}>
         <Tabs.List className={styles.tabList} aria-label="Nhóm phân tích">
           <Tabs.Trigger value="finance">Tài chính</Tabs.Trigger>
           <Tabs.Trigger value="accounts">Tài khoản</Tabs.Trigger>
@@ -345,7 +351,7 @@ function orderHoursInterpretation(peaks: OrderHoursCell[], metric: OrderHoursMet
 function ChartDataTable({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
   const target = hasDailyTarget(rows);
   // A not-imported day shows "—" and no link: it has no orders to open, and 0 would be a claim.
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${row.period}`}>{row.period}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{row.target_met === false ? <span className={styles.missedGlyph} aria-hidden="true">▼ </span> : null}{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? formatDay(row.period) : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${formatDay(row.period)}`}>{formatDay(row.period)}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{row.target_met === false ? <span className={styles.missedGlyph} aria-hidden="true">▼ </span> : null}{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {
@@ -380,14 +386,16 @@ function trendInterpretation(rows: AnalyticsResponse["trend"]) {
   // A reverse loop, not findLastIndex: Android WebViews before 97 do not have it (minWebViewVersion 80 still allows them).
   let index = rows.length - 1;
   while (index >= 0 && rows[index].actual_commission == null) index -= 1;
+  // Today is still running: next to a full yesterday it would always read as a drop.
+  if (index > 0 && rows[index].period === vietnamToday() && rows[index - 1].actual_commission != null) index -= 1;
   if (index < 0) return "Chưa có mốc thời gian đủ để đọc xu hướng trong phạm vi này.";
   const latest = rows[index];
   const value = latest.actual_commission ?? 0;
   const previous = rows[index - 1]?.actual_commission;
-  if (previous == null) return `Kỳ ${latest.period} ghi nhận ${formatMoney(value)} hoa hồng thực tế.`;
+  if (previous == null) return `Kỳ ${formatDay(latest.period)} ghi nhận ${formatMoney(value)} hoa hồng thực tế.`;
   const delta = value - previous;
-  if (delta === 0) return `Kỳ ${latest.period} giữ nguyên hoa hồng so với mốc liền trước, ở mức ${formatMoney(value)}.`;
-  return `Kỳ ${latest.period} ${delta > 0 ? "tăng" : "giảm"} ${formatMoney(Math.abs(delta))} hoa hồng so với mốc liền trước.`;
+  if (delta === 0) return `Kỳ ${formatDay(latest.period)} giữ nguyên hoa hồng so với mốc liền trước, ở mức ${formatMoney(value)}.`;
+  return `Kỳ ${formatDay(latest.period)} ${delta > 0 ? "tăng" : "giảm"} ${formatMoney(Math.abs(delta))} hoa hồng so với mốc liền trước.`;
 }
 
 function breakdownInterpretation(rows: AnalyticsBreakdownRow[], mode: "status" | "account", directory: AccountDirectory) {

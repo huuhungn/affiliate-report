@@ -41,7 +41,7 @@ import { useSampleList } from "@/lib/sample-store";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsInRange, percent, statusLabel } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { androidImageShare } from "@/lib/android-native";
 import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCardModel } from "@/lib/summary";
 import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
@@ -61,10 +61,13 @@ const AccountContributionChart = dynamic(
   { ssr: false, loading: () => <div className={styles.chartLoading} role="status" aria-label="Đang dựng biểu đồ" /> },
 );
 
+const RECENT_IMPORTS = 5;
+
 type DashboardData = {
   overview: OverviewRow[];
   kpi: MonthlyKpiRow[];
   analytics: AnalyticsResponse;
+  streakDays: AnalyticsResponse["trend"];
   history: ImportHistoryRow[];
   targets: TargetRow[];
   dataRange: DataRange | null;
@@ -102,14 +105,16 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const { data, error, loading, stale, retry } = useApi<DashboardData>(
     `dashboard-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
     async () => {
-      const [dashboard, monthly, analytics, imports, targets] = await Promise.all([
+      const [dashboard, monthly, analytics, year, imports, targets] = await Promise.all([
         loadDashboard(scope),
         loadMonthlyKpi(scope),
         loadAnalytics(scope),
-        loadImportHistory(5, filters.accounts),
+        // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
+        loadAnalytics({ accounts: filters.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: vietnamToday() }),
+        loadImportHistory(100, filters.accounts),
         loadTargets(onboardingMonth, filters.accounts.length ? filters.accounts : undefined),
       ]);
-      return { overview: dashboard.overview, kpi: monthly.items, analytics, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
+      return { overview: dashboard.overview, kpi: monthly.items, analytics, streakDays: year.trend, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
     },
     "Không thể tải trung tâm điều hành.",
   );
@@ -119,14 +124,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
-  const { overview, kpi, analytics, history, targets, dataRange } = data;
+  const { overview, kpi, analytics, streakDays, history, targets, dataRange } = data;
   const summary = analytics.summary;
   // A partly imported previous range is no baseline: show which accounts are missing instead of a delta.
   const previousPartial = analytics.previous_period?.partial ?? false;
   const previous = previousPartial ? undefined : analytics.previous_period?.summary;
   const missingPrevious = [...new Set(analytics.previous_period?.missing.map((gap) => directory.label(gap.account)))].join(", ");
   // One click to a like-for-like comparison: the API's scope minus the accounts with a previous-range gap.
-  const comparableAccounts = previousPartial ? fullyImportedAccounts(analytics.filters.accounts, analytics.previous_period?.missing ?? []) : [];
+  const comparableAccounts = previousPartial ? fullyImportedAccounts(analytics.filters.accounts, analytics.previous_period?.missing ?? []).filter((account) => !analytics.coverage?.never_imported.includes(account)) : [];
   const comparableHref = `/${queryString({ month: filters.month, start: filters.start, end: filters.end, account: comparableAccounts, status: filters.statuses })}`;
   const periodHref = (period: string) => periodOrdersHref(period, analytics.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses }, analytics.filters);
   const total = filters.accounts.length === 1
@@ -160,7 +165,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   const settlementQuiet = analytics.settlement.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
-  const streaks = streakModel(analytics.trend);
+  const streaks = streakModel(streakDays);
   const layout = preferences.dashboard_layout;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
@@ -185,7 +190,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                   </AppTooltip>
                   {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
                 </>
-              ) : <span>So với kỳ trước cùng độ dài</span>}
+              ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
             </div>
           </div>
           <div className={styles.headingAside}>
@@ -210,7 +215,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <section className={clsx(styles.surface, styles.targetPanel)} style={widgetStyle("target_progress")} data-widget-id="target_progress" aria-labelledby="target-progress-title">
           <div className={styles.panelHeading}>
             <div><p className={styles.sectionLabel}>Mục tiêu và dự báo</p><h2 id="target-progress-title">{crossMonth ? "Tiến độ mục tiêu cả phạm vi" : "Khả năng cán đích tháng này"}</h2></div>
-            {hasTarget ? <Link className={styles.link} href="/targets">Điều chỉnh mục tiêu</Link> : null}
+            {hasTarget ? <Link className={styles.link} href={scopedHref("/targets", filters)}>Điều chỉnh mục tiêu</Link> : null}
           </div>
           <div className={styles.targetBody}>
             {hasTarget ? (
@@ -253,7 +258,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter analytics={analytics} filters={filters} achievement={targetAchievement} directory={directory} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} achievement={targetAchievement} directory={directory} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -265,8 +270,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       >
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
-            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href="/analytics">Phân tích sâu</Link></div>
-            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} series={trendSeries} onSeriesChange={setTrendSeries} analyticsHref={`/analytics${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses })}`} />
+            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Xu hướng</p><h2>Hoa hồng và tiền đã nhận</h2></div><Link className={styles.link} href={scopedHref("/analytics", filters)}>Phân tích sâu</Link></div>
+            <TrendBody analytics={analytics} periodHref={periodHref} directory={directory} series={trendSeries} onSeriesChange={setTrendSeries} analyticsHref={scopedHref("/analytics", filters)} />
           </article>
         </section>
       </DashboardDisclosure>
@@ -308,7 +313,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       >
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
-            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đối soát</p><h2>Dòng tiền đối soát</h2></div><Link className={styles.link} href="/analytics">Mở đối soát</Link></div>
+            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Đối soát</p><h2>Dòng tiền đối soát</h2></div><Link className={styles.link} href={scopedHref("/analytics", filters, "settlement")}>Mở đối soát</Link></div>
             <div className={styles.settlementMetrics}>
               <PulseMetric label="Đã quyết toán" value={integer.format(analytics.settlement.settled_lines)} delta={`Thường mất ${analytics.settlement.median_lag_days ?? "—"} ngày`} />
               <PulseMetric label="Đang chờ" value={integer.format(analytics.settlement.pending_lines)} delta={agingLabel(analytics.settlement.pending_aging)} tone={analytics.settlement.pending_lines ? "warning" : "success"} />
@@ -334,8 +339,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         </section>
       </DashboardDisclosure>
 
-      <DashboardDisclosure compact={compactDashboard} label="Lần nhập gần đây" hint={`${integer.format(history.length)} lần gần nhất`} style={widgetStyle("recent_imports")} widgetId="recent_imports">
-        <RecentImports rows={history} directory={directory} />
+      <DashboardDisclosure compact={compactDashboard} label="Lần nhập gần đây" hint={`${integer.format(Math.min(history.length, RECENT_IMPORTS))} lần gần nhất`} style={widgetStyle("recent_imports")} widgetId="recent_imports">
+        <RecentImports rows={history.slice(0, RECENT_IMPORTS)} directory={directory} />
       </DashboardDisclosure>
       <div className={styles.fixedFooter}>
         <DashboardDisclosure compact={compactDashboard} label="Hiệu suất chi tiết" hint={`${integer.format(overview.filter((row) => row.account !== "ALL").length)} tài khoản`}>
@@ -653,10 +658,10 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, filters, achievement, directory, style }: { analytics: AnalyticsResponse; filters: UrlFilters; achievement: number | null; directory: AccountDirectory; style: CSSProperties }) {
+function ActionCenter({ analytics, history, filters, achievement, directory, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; achievement: number | null; directory: AccountDirectory; style: CSSProperties }) {
   const samples = useSampleList();
   const now = useNow(60_000);
-  const alerts = buildAlerts(analytics, filters, achievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
+  const alerts = buildAlerts(analytics, history, filters, achievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
   return (
     <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
@@ -700,18 +705,31 @@ function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date,
   };
 }
 
-function buildAlerts(analytics: AnalyticsResponse, filters: UrlFilters, achievement: number | null, samples: ActionAlert | null = null): ActionAlert[] {
+/** Rejected rows on the newest import day of each account: clean files on a later day settle an older rejection. */
+function freshRejections(history: ImportHistoryRow[]): number {
+  const newestDay = new Map<string, string>();
+  const day = (row: ImportHistoryRow) => vietnamToday(Date.parse(row.created_at));
+  for (const row of history) if (day(row) > (newestDay.get(row.account) ?? "")) newestDay.set(row.account, day(row));
+  return history.reduce((total, row) => total + (day(row) === newestDay.get(row.account) ? row.rejected : 0), 0);
+}
+
+const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
+  `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
+
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, achievement: number | null, samples: ActionAlert | null = null): ActionAlert[] {
   const alerts: ActionAlert[] = samples ? [samples] : [];
   const quality = analytics.data_quality;
   const target = analytics.target;
   const unknownHref = `/orders${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: "unknown" })}`;
-  if (target && achievement != null && achievement < target.elapsed_days / Math.max(target.scope_days, 1)) {
-    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(target.required_per_remaining_day)} mỗi ngày trong ${target.remaining_days} ngày còn lại.`, href: "/targets", action: "Mở trang Mục tiêu" });
+  const rejected = freshRejections(history);
+  // Only finished days count against the pace, and a month that is over has no pace left to keep.
+  if (target && target.remaining_days > 0 && achievement != null && achievement < (target.elapsed_days - 1) / Math.max(target.scope_days, 1)) {
+    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(target.required_per_remaining_day)} mỗi ngày trong ${target.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
   }
   if (quality.unknown_status_rows > 0) alerts.push({ tone: "danger", title: "Có trạng thái chưa xác định", copy: `${integer.format(quality.unknown_status_rows)} dòng cần kiểm tra vì hệ thống chưa nhận diện được trạng thái đơn này.`, href: unknownHref, action: "Xem đơn" });
-  if (quality.import_rejected > 0) alerts.push({ tone: "danger", title: "Import có dòng bị từ chối", copy: `${integer.format(quality.import_rejected)} dòng chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
-  if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: "/analytics", action: "Mở đối soát" });
-  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại sạch và nhịp mục tiêu chưa phát sinh rủi ro cần xử lý.", href: "/analytics", action: "Xem phân tích" });
+  if (rejected > 0) alerts.push({ tone: "danger", title: "Import có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
+  if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
+  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại sạch và nhịp mục tiêu chưa phát sinh rủi ro cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
 }
 
@@ -721,8 +739,8 @@ function QualityList({ analytics, filters }: { analytics: AnalyticsResponse; fil
   const rows = [
     { label: "Trạng thái chưa xác định", value: quality.unknown_status_rows, href: unknownHref },
     { label: "Tiền tệ khác VND", value: quality.non_vnd_rows },
-    { label: "Thiếu ngày quyết toán", value: quality.missing_settlement_date_rows },
-    { label: "Dòng import bị từ chối", value: quality.import_rejected, href: "/imports" },
+    { label: "Đã quyết toán nhưng thiếu ngày", value: quality.settled_missing_settlement_rows },
+    { label: "Dòng bị từ chối từ trước đến nay", value: quality.import_rejected, href: "/imports" },
   ];
   return <ul className={styles.qualityList}>{rows.map((row) => <li key={row.label}><span>{row.label}</span>{row.href ? <Link href={row.href}>{integer.format(row.value)}</Link> : <strong>{integer.format(row.value)}</strong>}</li>)}</ul>;
 }
@@ -782,7 +800,7 @@ function TrendFallback({ rows, periodHref, label }: { rows: AnalyticsResponse["t
   const target = hasDailyTarget(rows);
   // tabIndex -1: the table is visually clipped, so its links must not become invisible tab stops.
   // A not-imported day has no orders to open, so it gets no link.
-  return <div className={styles.srTable}><table><caption>{`Dữ liệu xu hướng bảy kỳ gần nhất; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? row.period : <Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${row.period}`}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
+  return <div className={styles.srTable}><table><caption>{`Dữ liệu xu hướng bảy kỳ gần nhất; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? formatDay(row.period) : <Link href={periodHref(row.period)} tabIndex={-1}>{`Xem đơn của kỳ ${formatDay(row.period)}`}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div>;
 }
 
 function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRow[]; kpi: MonthlyKpiRow[]; filters: UrlFilters; directory: AccountDirectory }) {

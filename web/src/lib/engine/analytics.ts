@@ -496,6 +496,8 @@ function targetSnapshot(model: ReportModel, query: Query, explicit: boolean, act
 export interface AnalyticsRequest extends Request {
   group_by?: string;
   top?: number;
+  /** Compare with a range that is as far along (see likeForLikeRange). Off = the Python endpoint's rule: as many days, right before. */
+  like_for_like?: boolean;
 }
 
 const inDays = (lines: readonly Line[], start: string, end: string) =>
@@ -503,6 +505,23 @@ const inDays = (lines: readonly Line[], start: string, end: string) =>
     const when = line.day;
     return when !== null && when >= start && when <= end;
   });
+
+/**
+ * The range a period is fairly compared with. A period still running counts only the days that have orders so far, or
+ * day 10 of a month would always look like a collapse next to 30 full days. A calendar month is set against the month
+ * before (its same first days while running); any other range against as many days right before it.
+ */
+export function likeForLikeRange(start: string, end: string, today: string, latestDay: string | null): Span {
+  const running = start <= today && today <= end;
+  const reached = !running ? end : latestDay !== null && latestDay >= start ? min(latestDay, today) : today;
+  const days = daysBetween(start, reached) + 1;
+  const monthEnd = addDays(start, -1);
+  if (start.endsWith("-01") && start.slice(0, 7) === end.slice(0, 7) && (running || addDays(end, 1).endsWith("-01"))) {
+    const monthStart = `${monthEnd.slice(0, 7)}-01`;
+    return [monthStart, running ? min(addDays(monthStart, days - 1), monthEnd) : monthEnd];
+  }
+  return [addDays(start, -days), monthEnd];
+}
 
 /** GET /api/v1/analytics; `nowMs` is the request time, whose Bangkok date is "today" (as the endpoint read it). */
 export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: number) {
@@ -518,16 +537,26 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   let previousPeriod = null;
   let scopeAccounts: string[] = [];
   let current: Line[];
+  // The lines of the range whatever their status: they tell which days have data.
+  let dated: Line[] = [];
   if (start && end) {
-    const duration = daysBetween(start, end) + 1;
-    const previousEnd = addDays(start, -1);
-    const previousStart = addDays(previousEnd, -(duration - 1));
     // One filter pass covers this period and the one before, then each is cut by day.
-    const rows = filterLines(model.lines, { ...query, start: previousStart });
+    // (31: a whole February is compared with all of January.)
+    const duration = daysBetween(start, end) + 1;
+    const rows = filterLines(model.lines, { ...query, start: addDays(start, -Math.max(duration, 31)) });
     current = inDays(rows, start, end);
+    // A day's real rows prove it was imported whatever their status, and a pending line stays pending under a status filter.
+    dated = statuses?.length ? filterLines(model.lines, { accounts, start, end }) : current;
+    const latestDay = dated.reduce<string | null>((day, line) => (line.day !== null && (day === null || line.day > day) ? line.day : day), null);
+    const [previousStart, previousEnd] = request.like_for_like
+      ? likeForLikeRange(start, end, today, latestDay)
+      : [addDays(start, -duration), addDays(start, -1)];
     scopeAccounts = [...(accounts ?? activeAccountCodes(model.settings))];
     // A previous range that was never imported is "no comparison", not zero, and one only partly imported says which days are missing.
-    const coverage = importCoverage(model, scopeAccounts, previousStart, previousEnd);
+    // An account that never imported a file adds nothing to either side, so it must not take the comparison from the others.
+    const imported = new Set(model.spans().map((span) => span.account));
+    const compared = request.like_for_like ? scopeAccounts.filter((account) => imported.has(account)) : scopeAccounts;
+    const coverage = importCoverage(model, compared, previousStart, previousEnd);
     if ([...coverage.values()].some((spans) => spans.length)) {
       const missing = [...coverage].flatMap(([account, spans]) => coverageGaps(spans, previousStart, previousEnd).map(([lo, hi]) => ({ account, start: lo, end: hi })));
       previousPeriod = {
@@ -546,8 +575,6 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   let trendCoverage = null;
   let rangeCover: RangeCoverage[] | null = null;
   if (start && end) {
-    // A day's real rows prove it was imported whatever their status, and a pending line stays pending under a status filter.
-    const dated = statuses?.length ? filterLines(model.lines, { accounts, start, end }) : current;
     const { counted, spans, covered } = scopeCoverage(model, dated, scopeAccounts, start, min(end, addDays(today, -1)));
     rangeCover = rangeCoverage(dated, counted, covered, start, end, today);
     // Past a year a dense row per day costs too much, and an empty scope has nothing that could be "not imported".

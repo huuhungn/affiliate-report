@@ -196,3 +196,24 @@ test("imports: a dropped file joins the queue instead of leaving the app", async
   await page.getByRole("heading", { level: 1 }).dispatchEvent("drop", { dataTransfer: data });
   await expect(page.locator(".import-queue li")).toContainText("affiliate_orders_dropped.xlsx");
 });
+
+test("dashboard: the running month is compared with the same days of the month before, and links keep the scope", async () => {
+  await open("/?account=MEVABE.REVIEW");
+  const day = String(new Date(Date.now() + 7 * 3_600_000).getUTCDate()).padStart(2, "0");
+  const compared = await page.getByTestId("previous-range").innerText();
+  const [from, to] = compared.match(/\d{2}\/\d{2}\/\d{4}/g)!;
+  expect(from.slice(0, 2)).toBe("01");
+  // Through the newest order day, never the whole month before (the seed has orders up to yesterday or today).
+  expect(Number(to.slice(0, 2))).toBeLessThanOrEqual(Number(day));
+  await expect(page.getByRole("link", { name: "Điều chỉnh mục tiêu" })).toHaveAttribute("href", /account=MEVABE\.REVIEW/);
+  await page.getByRole("link", { name: "Mở đối soát" }).first().click();
+  await expect(page.getByRole("tab", { name: "Đối soát" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("analytics: changing the date range keeps the open tab", async () => {
+  await open("/analytics/");
+  await page.getByRole("tab", { name: "Giờ đặt" }).click();
+  await page.getByRole("button", { name: "7 ngày", exact: true }).click();
+  await expect(page).toHaveURL(/start=/);
+  await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
+});

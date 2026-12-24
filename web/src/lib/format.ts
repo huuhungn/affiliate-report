@@ -104,8 +104,7 @@ export function vietnamToday(now: number = Date.now()) {
 }
 
 export function currentMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return vietnamToday().slice(0, 7);
 }
 
 export function firstDayOfMonth(month: string) {
@@ -118,21 +117,19 @@ export function lastDayOfMonth(month: string) {
   return `${month}-${String(lastDay).padStart(2, "0")}`;
 }
 
-function isoDay(value: Date) {
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+/** The month (YYYY-MM) `count` months before the current one. */
+export function monthsBack(count: number) {
+  const [year, month] = currentMonth().split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 - count, 1)).toISOString().slice(0, 7);
 }
 
 export function previousMonth() {
-  const now = new Date();
-  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}`;
+  return monthsBack(1);
 }
 
 /** Khoảng nhanh: n ngày gần nhất tính cả hôm nay. Tháng báo cáo bám theo ngày cuối khoảng. */
 export function lastDays(days: number) {
-  const end = new Date();
-  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days - 1));
-  return { start: isoDay(start), end: isoDay(end), month: currentMonth() };
+  return { start: vietnamToday(Date.now() - (days - 1) * 86_400_000), end: vietnamToday(), month: currentMonth() };
 }
 
 export function wholeMonth(month: string) {

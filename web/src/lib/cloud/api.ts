@@ -209,7 +209,7 @@ export async function loadDashboard(filters: Filters) {
 }
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
-  return analytics(await model(), request(filters), Date.now()) as unknown as AnalyticsResponse;
+  return analytics(await model(), { ...request(filters), like_for_like: true }, Date.now()) as unknown as AnalyticsResponse;
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

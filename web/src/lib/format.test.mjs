@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, monthsInRange, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, countsText, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -95,4 +95,12 @@ test("formatShortDay shortens a day to dd/MM for chart axes and leaves other per
   assert.equal(formatShortDay("2026-03"), "2026-03");
   assert.equal(formatShortDay(""), "—");
   assert.equal(formatShortDay(null), "—");
+});
+
+test("quick ranges follow the Vietnamese calendar, whatever zone the device is set to", (t) => {
+  // 18:30 UTC on Dec 31 is already Jan 1 in Vietnam.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 31, 18, 30) });
+  assert.deepEqual(lastDays(7), { start: "2026-12-26", end: "2027-01-01", month: "2027-01" });
+  assert.equal(previousMonth(), "2026-12");
+  assert.equal(monthsBack(11), "2026-02");
 });
