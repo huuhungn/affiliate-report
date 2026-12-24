@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Columns3, Copy, Download, FileDown, PackageSearch, X } from "lucide-react";
@@ -297,7 +298,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
             ))}
           </tbody>
         </table>
-        {!orders.length ? <div className={styles.empty}><PackageSearch size={24} aria-hidden="true" /><div><strong>Không có đơn phù hợp</strong><span>Hãy đổi bộ lọc hoặc nhập thêm tệp TikTok.</span></div></div> : null}
+        {!orders.length ? <div className={styles.empty}><PackageSearch size={24} aria-hidden="true" /><div><strong>Không có đơn phù hợp</strong><span>Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div></div> : null}
       </div>
 
       <div
@@ -322,7 +323,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
             <OrderDetails row={row} index={index} />
           </article>
         ))}
-        {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp với phạm vi hiện tại.</span></div> : null}
+        {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
       </div>
 
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">

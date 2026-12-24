@@ -386,3 +386,21 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
     await context.close();
   }
 });
+
+// Last: it wipes the emulator the tests above share.
+test("a new workspace: every page names the next step and none counts accounts that do not exist", async ({ browser }) => {
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "empty"], { stdio: "inherit" });
+  const fresh = await signedIn(browser);
+  try {
+    await fresh.goto(new URL("/orders/", fresh.url()).href);
+    await expect(fresh.getByText("Chưa có tài khoản", { exact: false }).first()).toBeVisible();
+    await expect(fresh.locator("body")).not.toContainText("0/0 tài khoản");
+    await expect(fresh.getByRole("link", { name: "nhập thêm tệp TikTok" })).toBeVisible();
+    await fresh.goto(new URL("/samples/", fresh.url()).href);
+    await expect(fresh.getByRole("button", { name: "Thêm hàng mẫu" })).toHaveCount(0);
+    await fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" }).click();
+    await expect(fresh).toHaveURL(/\/accounts\/?$/);
+  } finally {
+    await fresh.context().close();
+  }
+});

@@ -93,11 +93,11 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   // The closed bar says what the numbers below are filtered by, so it reads the applied scope and never the open draft.
   const everyAccount = accounts.length > 0 && applied.accounts.length === accounts.length;
   const everyStatus = statuses.length > 0 && applied.statuses.length === statuses.length;
-  const narrowedScopes = Number(!everyAccount) + Number(Boolean(statuses.length) && !everyStatus) + Number(Boolean(applied.search))
+  const narrowedScopes = Number(accounts.length > 0 && !everyAccount) + Number(Boolean(statuses.length) && !everyStatus) + Number(Boolean(applied.search))
     + Number(applied.productIds.length > 0) + Number(applied.shopIds.length > 0);
   const compactSummary = [
     `${formatDay(applied.start)} – ${formatDay(applied.end)}`,
-    everyAccount ? "Tất cả tài khoản" : applied.accounts.length === 1 ? directory.label(applied.accounts[0]) : `${applied.accounts.length}/${accounts.length} tài khoản`,
+    !accounts.length ? "Chưa có tài khoản" : everyAccount ? "Tất cả tài khoản" : applied.accounts.length === 1 ? directory.label(applied.accounts[0]) : `${applied.accounts.length}/${accounts.length} tài khoản`,
     statuses.length ? (everyStatus ? "Tất cả trạng thái" : `${applied.statuses.length}/${statuses.length} trạng thái`) : null,
   ].filter(Boolean).join(" · ");
 
