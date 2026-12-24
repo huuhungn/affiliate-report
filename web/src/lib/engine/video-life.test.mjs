@@ -48,16 +48,40 @@ test("commission falls into days 1-7, 8-30 and after day 30 by Vietnam calendar 
   assert.deepEqual({ ...top[0], shares: top[0].shares.map((share) => Math.round(share * 10_000)) }, { account: "A", content_id: id, posted_at: "2026-10-01T23:30:00", age_days: 91, orders: 1, actual_commission: 8889, shares: [11, 1100, 8889], gap: false });
   assert.deepEqual(life.shares.map((share) => Math.round(share * 10_000)), [11, 1100, 8889]);
   assert.equal(life.videos, 1);
-  assert.equal(life.median_order_age_days, (7 + 29) / 2, "orders on ages 0, 6, 7, 29, 30 and 65");
+  assert.equal(life.median_order_age_days, 7, "orders on ages 0, 6, 7, 29 and 30; the one on age 65 is past the 60 days");
   assert.equal(period.late_share, 1);
-  assert.deepEqual(left_out, { under_7_days: 0, under_30_days: 0, gap: 0, undated: 0 });
+  assert.deepEqual(left_out, { young: 0, gap: 0, undated: 0 });
+});
+
+test("the life of a video does not depend on how old it is, once it is 60 days old", () => {
+  const steady = (posted) => {
+    const id = idAt(`${posted}T00:00:00`);
+    const first = Date.parse(`${posted}T00:00:00Z`);
+    const days = Math.min(150, (Date.parse("2026-12-30T00:00:00Z") - first) / 86_400_000 + 1);
+    const sales = Array.from({ length: days }, (_, n) => sale("A", id, `${new Date(first + n * 86_400_000).toISOString().slice(0, 10)}T09:00:00`, 10));
+    return videoLife(modelOf(["A", [...cover("A", "2026-07-01", "2026-12-30"), ...sales]]), {}, NOW).life;
+  };
+  assert.deepEqual(steady("2026-07-10"), steady("2026-11-01"));
+  assert.deepEqual(steady("2026-11-01"), { videos: 1, shares: [7 / 60, 23 / 60, 30 / 60], median_order_age_days: 29.5 });
+  assert.equal(steady("2026-11-02").videos, 0, "59 days old today");
+});
+
+test("a window after the last imported day is unknown, not zero", () => {
+  const id = idAt("2026-12-05T09:00:00");
+  const model = modelOf(["A", [...cover("A", "2026-12-01", "2026-12-10"), sale("A", id, "2026-12-06T10:00:00", 100)]]);
+  assert.deepEqual(videoLife(model, {}, NOW).top[0].shares, [1, null, null]);
+  const month = idAt("2026-11-01T09:00:00");
+  const november = modelOf(["A", [...cover("A", "2026-11-01", "2026-11-30"), sale("A", month, "2026-11-03T10:00:00", 100)]]);
+  const { top, life, left_out } = videoLife(november, {}, NOW);
+  assert.deepEqual([top[0].shares, life.videos, left_out.gap], [[1, 0, null], 0, 1]);
 });
 
 test("young videos, unimported first days and unreadable ids stay out of the sums and are counted", () => {
   const day = (n) => new Date(Date.parse("2026-12-31T00:00:00Z") - n * 86_400_000).toISOString().slice(0, 10);
   const model = modelOf(
     ["A", [...cover("A", "2026-10-10", "2026-12-30"),
-      sale("A", idAt(`${day(30)}T09:00:00`), `${day(30)}T10:00:00`, 100), // its 30 days ended yesterday
+      sale("A", idAt(`${day(60)}T09:00:00`), `${day(60)}T10:00:00`, 100), // its 60 days ended yesterday
+      sale("A", idAt(`${day(59)}T09:00:00`), `${day(58)}T10:00:00`, 50),
       sale("A", idAt(`${day(29)}T09:00:00`), `${day(20)}T10:00:00`, 200),
       sale("A", idAt(`${day(7)}T09:00:00`), `${day(6)}T10:00:00`, 300),
       sale("A", idAt(`${day(6)}T09:00:00`), `${day(5)}T10:00:00`, 400),
@@ -70,13 +94,13 @@ test("young videos, unimported first days and unreadable ids stay out of the sum
   const { life, left_out, top, period } = videoLife(model, {}, NOW, 20);
   assert.equal(life.videos, 1);
   assert.deepEqual(life.shares, [1, 0, 0]);
-  assert.deepEqual(left_out, { under_7_days: 1, under_30_days: 2, gap: 1, undated: 2 });
+  assert.deepEqual(left_out, { young: 4, gap: 1, undated: 2 });
   assert.deepEqual(top.map((row) => [row.actual_commission, row.age_days, row.gap, row.shares]), [
     [700, null, false, null], [600, null, false, null], [500, 83, true, null],
-    [400, 6, false, [1, null, null]], [300, 7, false, [1, 0, null]], [200, 29, false, [0, 1, null]], [100, 30, false, [1, 0, 0]],
+    [400, 6, false, [1, null, null]], [300, 7, false, [1, null, null]], [200, 29, false, [0, 1, null]], [100, 60, false, [1, 0, 0]], [50, 59, false, [1, 0, 0]],
   ]);
-  assert.equal(period.videos, 7);
-  assert.equal(period.late_share, 500 / 1500, "a video of a known day counts even when its first days are unknown");
+  assert.equal(period.videos, 8);
+  assert.equal(period.late_share, 500 / 1550, "a video of a known day counts even when its first days are unknown");
 });
 
 test("a month without a file inside the first 30 days is a gap, and so are first days later than the latest file", () => {
@@ -84,7 +108,7 @@ test("a month without a file inside the first 30 days is a gap, and so are first
   const late = idAt("2026-12-01T09:00:00");
   const model = modelOf(["A", [sale("A", early, "2026-10-05T10:00:00", 50), ...cover("A", "2026-10-01", "2026-10-20")]], ["A", [sale("A", late, "2026-12-02T10:00:00", 70), ...cover("A", "2026-11-20", "2026-12-20")]]);
   const { life, left_out, top } = videoLife(model, {}, NOW);
-  assert.deepEqual([life.videos, life.shares, left_out.gap], [0, null, 2]);
+  assert.deepEqual([life.videos, life.shares, left_out], [0, null, { young: 1, gap: 1, undated: 0 }]);
   assert.deepEqual(top.map((row) => row.gap), [true, true]);
 });
 
@@ -98,10 +122,11 @@ test("posting slots use the Vietnam weekday and hour, and say too few under thre
   // After day 30: not part of the comparison, older videos had longer to earn.
   sales.push(sale("A", sales[0].content_id, "2026-12-20T09:00:00", 99_999));
   const { weekdays, dayparts, life } = videoLife(modelOf(["A", [...cover("A", "2026-11-01", "2026-12-30"), ...sales]]), {}, NOW);
-  assert.equal(life.videos, 10);
-  assert.deepEqual(dayparts, [{ videos: 3, actual_commission: 30 }, { videos: 2, actual_commission: null }, { videos: 3, actual_commission: 300 }, { videos: 2, actual_commission: null }]);
+  assert.equal(life.videos, 0, "a slot needs 30 days, the life of a video 60");
+  // The median: one lucky video does not make an hour.
+  assert.deepEqual(dayparts, [{ videos: 3, actual_commission: 20 }, { videos: 2, actual_commission: null }, { videos: 3, actual_commission: 300 }, { videos: 2, actual_commission: null }]);
   assert.deepEqual(weekdays.map((slot) => slot.videos), [3, 1, 1, 1, 1, 1, 2]);
-  assert.deepEqual(weekdays.map((slot) => slot.actual_commission), [30, null, null, null, null, null, null]);
+  assert.deepEqual(weekdays.map((slot) => slot.actual_commission), [20, null, null, null, null, null, null]);
 });
 
 test("the range and status narrow the list, not the life of its videos, and an account is part of a video", () => {

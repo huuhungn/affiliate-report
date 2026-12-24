@@ -38,7 +38,7 @@ function DailyTrend({ trend, daily }: { trend: AnalyticsResponse["trend"]; daily
       <h3 id="product-trend">{columns[0].start === columns[0].end ? "Hoa hồng mỗi ngày" : "Hoa hồng theo cụm ngày"}</h3>
       <ol className={styles.trend}>
         {columns.map((column) => {
-          const text = `${periodText(column)}: ${column.value === null ? "chưa nhập tệp" : formatMoney(column.value)}`;
+          const text = `${periodText(column)}: ${column.value === null ? "chưa nhập tệp" : `${formatMoney(column.value)}${column.partial ? " (chưa nhập đủ tệp)" : ""}`}`;
           return <li key={column.start} title={text} data-missing={column.value === null || undefined}><span className="sr-only">{text}</span><i aria-hidden="true" style={{ height: `${column.value && best ? Math.max((column.value / best) * 100, 3) : 0}%` }} /></li>;
         })}
       </ol>
@@ -73,7 +73,7 @@ function Videos({ detail, accountOf }: { detail: ProductDetail; accountOf: (code
 }
 
 /** Samples are matched by name, so a product without a sample of exactly that name says nothing. */
-function Samples({ name, accounts, accountOf }: { name: string; accounts: string[]; accountOf: (code: string) => string }) {
+function Samples({ name, accounts, accountOf }: { name: string; accounts: readonly string[]; accountOf: (code: string) => string }) {
   const now = useNow(60_000);
   const samples = samplesNamed(useSampleList() ?? [], name, accounts);
   if (!samples.length) return null;
@@ -132,11 +132,11 @@ export function ProductSheet({ product, filters, data, incomplete, directory, or
               <Figure label="Tỷ lệ hoa hồng" value={percent(detail.now.effective_commission_rate)} />
               <Figure label="Dòng không hợp lệ" value={percent(detail.now.ineligible_rate)} />
             </dl>
-            <p className={styles.note}>{previous ? `Thay đổi so với ${periodText(previous)}.` : `${data.previous_period ? "Kỳ trước chưa nhập đủ" : "Kỳ trước chưa nhập"} nên chưa so sánh được.`}{previous && incomplete.length ? ` Kỳ này chưa nhập đủ ngày của ${incomplete.join(", ")}: mức giảm có thể chỉ do thiếu tệp.` : ""}</p>
+            <p className={styles.note}>{previous ? `Thay đổi so với ${periodText(previous)}.` : `${data.previous_period ? "Kỳ trước chưa nhập đủ" : "Kỳ trước chưa nhập"} nên chưa so sánh được.`}{incomplete.length ? ` Kỳ này chưa nhập đủ ngày của ${incomplete.join(", ")}${previous ? ": mức giảm có thể chỉ do thiếu tệp" : ""}.` : ""}{detail.renamed ? " Gồm cả đơn ghi tên khác của cùng mã sản phẩm." : ""}</p>
           </div>
           <DailyTrend trend={data.trend} daily={detail.daily} />
           <Videos detail={detail} accountOf={accountOf} />
-          <Samples name={product.label} accounts={filters.accounts} accountOf={accountOf} />
+          <Samples name={product.label} accounts={filters.accounts.length ? filters.accounts : directory.accounts} accountOf={accountOf} />
         </div>
       )}
     </AppDialog>

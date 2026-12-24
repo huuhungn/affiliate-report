@@ -32,6 +32,14 @@ test("a product's detail adds up to its row of the ranking and names the videos 
     { account: "A", content_id: FIRST, orders: 3, actual_commission: 150, posted_at: "2026-11-20T21:00:00" },
   ]);
   assert.deepEqual([detail.more_videos, detail.other_commission], [{ videos: 0, actual_commission: 0 }, 50]);
+  assert.equal(detail.renamed, false);
+});
+
+test("a renamed product is one product, and says so", () => {
+  const renamed = buildReportModel({ batches: [{ id: "b", order: 1, rows: [line(1, "2026-12-01", 300), line(2, "2026-12-02", 200, { product_name: "Old lamp" })] }] }, [{ id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" }],
+    { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
+  const detail = productDetail(renamed, december, "p", null);
+  assert.deepEqual([detail.now.actual_commission, detail.renamed], [500, true]);
 });
 
 test("videos past the listed ones are summed, and a range before that was not imported is not compared", () => {

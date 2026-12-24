@@ -26,7 +26,7 @@ export function visibleTrend<T>(rows: T[]): T[] {
   return rows.slice(-TREND_WINDOW);
 }
 
-/** The columns of a small day chart: the days of `rows`, equally many per column so no more than `limit` fit; null = none of them was imported. */
+/** The columns of a small day chart: the days of `rows`, equally many per column so no more than `limit` fit; null = none of them was imported, `partial` = a file is missing for some of it. */
 export function dayColumns(rows: readonly (CoveredRow & { period: string })[], values: Readonly<Record<string, number>>, limit = 62) {
   const size = Math.max(1, Math.ceil(rows.length / limit));
   return Array.from({ length: Math.ceil(rows.length / size) }, (_, index) => {
@@ -35,6 +35,7 @@ export function dayColumns(rows: readonly (CoveredRow & { period: string })[], v
       start: days[0].period,
       end: days[days.length - 1].period,
       value: days.every((row) => row.coverage === "not_imported") ? null : days.reduce((sum, row) => sum + (values[row.period] ?? 0), 0),
+      partial: days.some((row) => row.coverage === "partial" || row.coverage === "not_imported"),
     };
   });
 }

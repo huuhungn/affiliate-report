@@ -46,7 +46,10 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
   const [tab, setTab] = useState(TABS.includes(linkedTab) ? linkedTab : TABS[0]);
   // The tab answers the press at once; its charts mount in the render after that.
   const panel = useDeferredValue(tab);
-  const [product, setProduct] = useState<AnalyticsDimensionRow | null>(null);
+  const scopeKey = JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end]);
+  const [product, setProduct] = useState<{ row: AnalyticsDimensionRow; scopeKey: string } | null>(null);
+  // Back or Forward changes the report under an open product: its row may be gone.
+  if (product && product.scopeKey !== scopeKey) setProduct(null);
   const productLink = useRef<HTMLElement>(null);
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
   const { data, error, loading, retry } = useApi<AnalyticsResponse>(
@@ -151,8 +154,8 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         <Tabs.Content value="commerce" className={styles.tabPanel}>
           {panel === "commerce" ? <>
             <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={incomplete} /></section>
-            <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={productHref} onOpen={(row, link) => { productLink.current = link; setProduct(row); }} />
-            {product ? <ProductSheet product={product} filters={filters} data={data} incomplete={incomplete} directory={directory} ordersHref={productHref(product)!} restoreFocusRef={productLink} onClose={() => setProduct(null)} /> : null}
+            <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={productHref} onOpen={(row, link) => { productLink.current = link; setProduct({ row, scopeKey }); }} />
+            {product ? <ProductSheet product={product.row} filters={filters} data={data} incomplete={incomplete} directory={directory} ordersHref={productHref(product.row)!} restoreFocusRef={productLink} onClose={() => setProduct(null)} /> : null}
             <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
             {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu
                 được; title cho phép xem đủ khi ô bị cắt; labelPrefix + footnote nói rõ đó là MÃ,

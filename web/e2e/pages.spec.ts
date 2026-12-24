@@ -358,7 +358,7 @@ test("analytics: videos show when they were posted, how long they earned, and to
   const shares = (await videos.getByText(/^Sau 30 ngày \d/).first().locator("xpath=..").getByRole("listitem").allInnerTexts()).map((text) => Number(text.match(/([\d,]+)%$/)![1].replace(",", ".")));
   expect(shares).toHaveLength(3);
   expect(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100)).toBeLessThan(0.2);
-  await expect(videos.getByText("Sau 30 ngày chưa tới").first()).toBeVisible();
+  await expect(videos.getByText("Sau 30 ngày chưa có dữ liệu").first()).toBeVisible();
   // The demo posts one video 130 days ago and starts its files 95 days ago.
   await expect(page.getByText(/^Chưa tính: 4 video chưa đủ 30 ngày \(2 chưa đủ 7 ngày\), 1 video thiếu tệp của những ngày đầu\.$/)).toBeVisible();
   await expect(page.getByText("Ngày đăng được đọc từ mã video", { exact: false })).toHaveCount(1);
@@ -367,7 +367,7 @@ test("analytics: videos show when they were posted, how long they earned, and to
   await expect(page.getByRole("list", { name: "Theo thứ" })).toHaveCount(0);
   // Every account posted at the same times, so together a weekday has three videos, or six.
   await open("/analytics/?tab=commerce");
-  await expect(page.getByRole("list", { name: "Theo thứ" }).getByText(/^[36] video · cao nhất$/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Theo thứ" }).getByText(/^[36] video$/).first()).toBeVisible();
 });
 
 test("analytics: a product opens its own sheet, gives the focus back and keeps the link to its orders", async () => {

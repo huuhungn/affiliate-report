@@ -651,7 +651,7 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
             <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>
             <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))} · giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span>
-            {linked !== null && !picked ? <span>Giờ đăng lấy từ link video. Chưa đúng thì sửa ở trên.</span> : null}
+            {linked !== null && !picked ? <span>Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên. Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
         <Field label="Link video" optional>
