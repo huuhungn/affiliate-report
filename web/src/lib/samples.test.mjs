@@ -9,6 +9,7 @@ import {
   deadlineFromInputs,
   deadlineUrgency,
   groupOpenSamples,
+  videoContentId,
   keepLiveUntil,
   keepState,
   lateByMs,
@@ -182,4 +183,10 @@ test("a sample stops needing a reminder once posted or 28 days past its deadline
   assert.equal(stillPostable(task("2026-11-20T00:00:00Z"), now), true);
   assert.equal(stillPostable(task("2026-11-17T00:00:00Z"), now), false);
   assert.equal(stillPostable(task("2026-12-20T00:00:00Z", "posted"), now), false);
+});
+
+test("only a full TikTok link names its content id", () => {
+  assert.equal(videoContentId("https://www.tiktok.com/@shop.vn/video/7551234567890123456?lang=vi"), "7551234567890123456");
+  assert.equal(videoContentId("https://m.tiktok.com/@shop/photo/755123"), "755123");
+  for (const url of [null, "", "https://vt.tiktok.com/ZSabc123/", "https://example.test/@shop/video/755123", "https://eviltiktok.com/@shop/video/755123"]) assert.equal(videoContentId(url), null, String(url));
 });

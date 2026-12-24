@@ -373,6 +373,11 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
 
+test("samples: a posted video with a full link shows what it earned", async () => {
+  await open("/samples/");
+  await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
+});
+
 test("chart: the first tap on a day shows its numbers, the second one opens its orders", async ({ browser }) => {
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
   try {

@@ -80,7 +80,7 @@ if (scenario !== "empty") {
     const tasks = await createSamples(c.store, c.ids, { account: code, product_names: ["Kem chống nắng SPF50+", "Tai nghe bluetooth chống ồn"], deadline_at: at(index ? 40 : -30), note: "Quay cảnh mở hộp" });
     await createSamples(c.store, c.ids, { account: code, product_names: ["Nồi chiên không dầu 6L"], deadline_at: at(100) });
     await createSamples(c.store, c.ids, { account: code, product_names: ["Đèn ngủ cảm ứng", "Sách tô màu cho bé"], deadline_at: at(260) });
-    await updateSample(c.store, c.ids, tasks[1].id, { status: "posted" });
+    await updateSample(c.store, c.ids, tasks[1].id, { status: "posted", video_url: `https://www.tiktok.com/@shop/video/75${576 + index}00000001` });
   }
 }
 await stop(c);
