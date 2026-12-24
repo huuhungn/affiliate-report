@@ -37,6 +37,8 @@ import { importFile, MAX_UPLOAD_BYTES, undoBatch, type Device } from "./importer
 import { CloudError } from "./sample-model.ts";
 import { accountItems, preferences, STATUSES } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
+import { monthsBack, vietnamToday } from "../format.ts";
+import { importReceipt, type ImportReceipt } from "../import-receipt.ts";
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
@@ -322,6 +324,15 @@ export async function loadImportChanges(rank: number): Promise<ImportChanges> {
   const { loaded, id, batch } = await batchOf(rank);
   const change = loaded.fold.changes.get(id)!;
   return { batch_id: rank, account: batch.account, filename: batch.filename, created_at: utcIsoformat(batch.order), ...change };
+}
+
+/** From the fold already in memory: no extra Firestore reads. Records look at the same twelve months as the dashboard card. */
+export async function loadImportReceipt(ranks: number[]): Promise<ImportReceipt> {
+  const { fold, batchOfRank } = await (await store()).loaded();
+  const ids = new Set(ranks.map((rank) => batchOfRank.get(rank)).filter((id): id is string => id !== undefined));
+  // A missing batch must not read as "nothing changed".
+  if (ids.size !== ranks.length) throw new CloudError("Không tìm thấy lần nhập.", 404);
+  return importReceipt(fold.history, ids, `${monthsBack(11)}-01`, vietnamToday());
 }
 
 export async function loadOrderVersions(businessKey: string): Promise<ListResponse<OrderVersionRow>> {

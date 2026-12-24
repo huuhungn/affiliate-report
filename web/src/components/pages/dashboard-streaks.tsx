@@ -1,8 +1,10 @@
 import clsx from "clsx";
+import { CommissionCalendar } from "@/components/commission-calendar";
 import { LoadError } from "@/components/ui";
 import { Badge } from "@/components/ui-system";
+import { periodOrdersHref } from "@/lib/api";
 import { formatDay, formatMoney, integer } from "@/lib/format";
-import type { StreakModel, StreakRecord, StreakRun } from "@/lib/streaks";
+import type { StreakModel, StreakRecord, StreakRow, StreakRun } from "@/lib/streaks";
 import { formatCount } from "@/lib/trend";
 import styles from "./dashboard.module.css";
 
@@ -45,7 +47,7 @@ function RunRow({ label, run, fallback }: { label: string; run: StreakRun | null
 }
 
 /** `model` is null while the last twelve months are still being read. */
-export function StreaksCard({ model, error, onRetry }: { model: StreakModel | null; error: string; onRetry: () => void }) {
+export function StreaksCard({ model, days: rows, filters, error, onRetry }: { model: StreakModel | null; days: readonly StreakRow[]; filters: { accounts: string[]; statuses: string[] }; error: string; onRetry: () => void }) {
   return (
     <article className={clsx(styles.surface, styles.secondaryPanel)} aria-labelledby="streaks-title" data-testid="dashboard-streaks">
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Nhịp bán hàng</p><h2 id="streaks-title">Chuỗi ngày và kỷ lục</h2></div></div>
@@ -77,6 +79,7 @@ export function StreaksCard({ model, error, onRetry }: { model: StreakModel | nu
           <p className={styles.trendNote}>
             Một ngày tính vào chuỗi khi có ít nhất 1 đơn; ngày không có đơn hoặc chưa nhập dữ liệu làm đứt chuỗi. Tính đến ngày có dữ liệu gần nhất ({formatDay(model.latestDay)}), theo tài khoản và trạng thái đang lọc. Kỷ lục xét trong 12 tháng gần nhất, không phụ thuộc khoảng ngày đang xem.
           </p>
+          <CommissionCalendar rows={rows} recordDay={model.bestCommissionDay?.period} dayHref={(date) => periodOrdersHref(date, "day", { accounts: filters.accounts, statuses: filters.statuses })} />
         </>
       )}
     </article>

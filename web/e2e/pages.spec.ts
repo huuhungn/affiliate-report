@@ -194,6 +194,8 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await page.getByRole("button", { name: "Nhập lại 1 tệp vào Kênh mới" }).click();
   await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
+  // The receipt says what the new file changed for the creator, not only how many lines it had.
+  await expect(page.getByTestId("import-receipt")).toContainText("đơn mới");
   await expect(start).toHaveCount(0);
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
 
@@ -226,6 +228,23 @@ test("dashboard: the running month is compared with the same days of the month b
   await expect(page.getByRole("link", { name: "Điều chỉnh mục tiêu" })).toHaveAttribute("href", /account=MEVABE\.REVIEW/);
   await page.getByRole("link", { name: "Mở đối soát" }).first().click();
   await expect(page.getByRole("tab", { name: "Đối soát" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
+  await open("/?account=MEVABE.REVIEW");
+  const calendar = page.getByTestId("commission-calendar");
+  await expect(calendar.locator('[data-day][tabindex="0"]')).toHaveCount(1);
+  // A day without a file says so instead of showing a zero.
+  await expect(calendar.locator('[data-day][data-level="none"]').first()).toHaveAttribute("aria-label", /chưa (nhập|có) dữ liệu$/);
+  const day = calendar.locator("a[data-day]").last();
+  const date = (await day.getAttribute("data-day"))!;
+  await day.focus();
+  await expect(page.getByTestId("calendar-readout")).toContainText("hoa hồng");
+  await page.keyboard.press("ArrowUp");
+  await expect(day).not.toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/orders/?\\?.*start=${date}&end=${date}&account=MEVABE\\.REVIEW`));
 });
 
 test("analytics: changing the date range keeps the open tab", async () => {

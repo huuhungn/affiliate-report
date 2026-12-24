@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { adminList, client, device, fixture, mod, resetEmulators, stop } from "./harness.mjs";
+import { importReceipt } from "../src/lib/import-receipt.ts";
 
 const { importFile, undoBatch } = mod.importer;
 const { createAccount, saveTarget, listTargets, updateAccount } = mod.commands;
@@ -54,6 +55,18 @@ test("the same file twice is one batch and one set of chunks", async () => {
   const entry = await batchEntry(a, again.batchId);
   assert.equal(entry.state, "committed");
   assert.deepEqual((await adminList(`users/${a.uid}/chunks`)).sort(), chunkIds(again.batchId, entry.attemptId, entry.chunkCount).sort());
+});
+
+test("the upload receipt of a real import counts its orders and commission from the loaded fold", async () => {
+  const a = clients[0];
+  const { fold } = await a.store.loaded();
+  const [batchId] = fold.introduced.keys();
+  const rows = await engineRows("affiliate_orders_e2e-sample.xlsx", "SARAH.REIGN");
+  const receipt = importReceipt(fold.history, new Set([batchId]), "0000-01-01", "9999-12-31");
+  assert.equal(receipt.changedLines, rows.length);
+  assert.equal(receipt.newOrders, new Set(rows.map((row) => row.order_id)).size);
+  assert.equal(receipt.commissionChange, fold.changes.get(batchId).inserted.actual_commission);
+  assert.equal(receipt.recordDay, null);
 });
 
 test("two clients importing the same file at once leave exactly the committed attempt's chunks", async () => {

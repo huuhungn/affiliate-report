@@ -1,0 +1,102 @@
+// Zero-dependency apart from streaks.ts: runs under `node --test`. What the files of one upload changed for the
+// creator, from the version history the per-import change view is computed from, so nothing extra is read.
+import { streakModel, type StreakRecord, type StreakRow } from "./streaks.ts";
+
+type ReceiptRow = { order_id: string | null; status: string; estimated_commission: number; final_received: number | null; order_date: string | null };
+type ReceiptVersion = { batchId: string; row: ReceiptRow };
+
+export type ImportReceipt = {
+  changedLines: number;
+  newOrders: number;
+  settledOrders: number;
+  /** Money received that the newly settled lines added. */
+  settledMoney: number;
+  /** Net change of actual commission (ineligible lines count as nothing), so it can be negative. */
+  commissionChange: number;
+  ineligibleOrders: number;
+  /** Actual commission those lines had before this upload. */
+  ineligibleMoney: number;
+  /** A best day or month that beats every one there was before this upload; null when it made none. */
+  recordDay: Pick<StreakRecord, "period" | "value"> | null;
+  recordMonth: Pick<StreakRecord, "period" | "value"> | null;
+};
+
+const actual = (row: ReceiptRow) => (row.status === "ineligible" ? 0 : row.estimated_commission);
+// Sums of the same numbers in another order may differ in the last bits.
+const EPSILON = 0.005;
+
+function addDay(days: Map<string, StreakRow>, row: ReceiptRow, from: string, to: string) {
+  const period = row.order_date?.slice(0, 10);
+  if (!period || period < from || period > to) return;
+  const day = days.get(period) ?? { period, orders: 0, actual_commission: 0 };
+  days.set(period, { period, orders: day.orders! + 1, actual_commission: day.actual_commission! + actual(row) });
+}
+
+/** `history` is every line's versions oldest first; from..to is the span the dashboard's records look at. */
+export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersion[]>, batchIds: ReadonlySet<string>, from: string, to: string): ImportReceipt {
+  const touched = new Set<string>();
+  const existed = new Set<string>();
+  const settled = new Set<string>();
+  const ineligible = new Set<string>();
+  const daysBefore = new Map<string, StreakRow>();
+  const daysAfter = new Map<string, StreakRow>();
+  let changedLines = 0;
+  let settledMoney = 0;
+  let commissionChange = 0;
+  let ineligibleMoney = 0;
+  for (const [key, versions] of history) {
+    const first = versions.findIndex((version) => batchIds.has(version.batchId));
+    const order = `${key.split("|")[0]}|${versions[0].row.order_id}`;
+    if (first !== 0) existed.add(order);
+    let after = versions[versions.length - 1].row;
+    let before: ReceiptRow | undefined = after;
+    if (first >= 0) {
+      for (let at = versions.length - 1; at >= first; at--) {
+        if (batchIds.has(versions[at].batchId)) {
+          after = versions[at].row;
+          break;
+        }
+      }
+      before = versions[first - 1]?.row;
+      changedLines += 1;
+      touched.add(order);
+      commissionChange += actual(after) - (before ? actual(before) : 0);
+      if (before && before.status !== "settled" && after.status === "settled") {
+        settled.add(order);
+        settledMoney += (after.final_received ?? 0) - (before.final_received ?? 0);
+      }
+      if (before && before.status !== "ineligible" && after.status === "ineligible") {
+        ineligible.add(order);
+        ineligibleMoney += actual(before);
+      }
+    }
+    addDay(daysAfter, after, from, to);
+    if (before) addDay(daysBefore, before, from, to);
+  }
+
+  const before = streakModel([...daysBefore.values()]);
+  const after = streakModel([...daysAfter.values()]);
+  let recordDay: ImportReceipt["recordDay"] = null;
+  let recordMonth: ImportReceipt["recordMonth"] = null;
+  // With no records before (a first import) everything would be one, so none is claimed.
+  if (before.status === "ready" && after.status === "ready") {
+    const beats = (now: StreakRecord | null, then: StreakRecord | null) => Boolean(now && then && now.value > then.value + EPSILON);
+    if (beats(after.bestCommissionDay, before.bestCommissionDay)) recordDay = { period: after.bestCommissionDay!.period, value: after.bestCommissionDay!.value };
+    // The month already holding the record only grows with every daily import: that is not a new record month.
+    if (beats(after.bestCommissionMonth, before.bestCommissionMonth) && after.bestCommissionMonth!.period !== before.bestCommissionMonth!.period) {
+      recordMonth = { period: after.bestCommissionMonth!.period, value: after.bestCommissionMonth!.value };
+    }
+  }
+
+  return {
+    changedLines,
+    newOrders: [...touched].filter((order) => !existed.has(order)).length,
+    settledOrders: settled.size,
+    settledMoney,
+    commissionChange,
+    ineligibleOrders: ineligible.size,
+    ineligibleMoney,
+    recordDay,
+    recordMonth,
+  };
+}
