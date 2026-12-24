@@ -433,7 +433,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
         <div className={styles.sectionHeading}>
           <div>
             <p className="section-label">Nhập dữ liệu</p>
-            <h2>Đưa file TikTok vào đúng tài khoản</h2>
+            <h2>Đưa tệp TikTok vào đúng tài khoản</h2>
             <p>Nhập lại tệp cũ không làm số liệu bị cộng hai lần.</p>
           </div>
         </div>
@@ -484,7 +484,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
               </details>
               <div className={`${styles.dropzone} dropzone`} data-dragging={dragging || undefined}>
                 <div className={styles.filePicker}>
-                  <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" aria-describedby="import-files-hint" type="file" multiple accept=".xlsx" onChange={(event) => { chooseFiles(event.target.files); event.target.value = ""; }} disabled={busy} />
+                  <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="Tệp Excel đã xuất từ TikTok" aria-describedby="import-files-hint" type="file" multiple accept=".xlsx" onChange={(event) => { chooseFiles(event.target.files); event.target.value = ""; }} disabled={busy} />
                   <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> {fileQueue.length ? "Chọn tệp khác" : "Chọn tệp Excel"}</label>
                   <span aria-hidden="true">{dragging ? "Thả tệp để nhập" : "hoặc kéo tệp vào trang này"}</span>
                 </div>

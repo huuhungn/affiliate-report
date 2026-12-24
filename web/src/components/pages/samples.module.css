@@ -14,8 +14,9 @@
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
 .readOnly { flex: 0 0 auto; padding: 6px 9px; border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
 
-/* Priority panel: the one place on the page that raises its voice, and only as loud as the worst sample. */
-.focus { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 16px 18px; border: 1px solid var(--focus-line, var(--line)); border-radius: 14px; background: var(--focus-bg, var(--surface-soft)); }
+/* Priority panel: the one place on the page that raises its voice, and only as loud as the worst sample. One tinted
+   band with hairlines inside, not cards in a card. */
+.focus { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 16px 18px; border-top: 2px solid var(--focus-line, var(--line)); border-radius: 0 0 10px 10px; background: var(--focus-bg, var(--surface-soft)); }
 .focus[data-tone="overdue"] { --focus-line: var(--danger); --focus-bg: var(--danger-wash); --focus-ink: var(--danger-strong); }
 .focus[data-tone="urgent"] { --focus-line: var(--danger-line); --focus-bg: var(--danger-wash); --focus-ink: var(--danger-strong); }
 .focus[data-tone="soon"] { --focus-line: var(--warning-line); --focus-bg: var(--warning-soft); --focus-ink: var(--warning-text); }
@@ -25,7 +26,7 @@
 .focusBreakdown { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .focusBreakdown span { padding: 2px 9px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .focusBreakdown span[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
-.nextUp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--urgency); border-radius: 10px; background: var(--surface); }
+.nextUp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--urgency); }
 .nextText { display: grid; gap: 2px; min-width: 0; }
 .nextLabel { color: var(--ink-soft); font-size: 0.72rem; font-weight: 800; }
 .nextText strong { overflow-wrap: anywhere; line-height: 1.35; }
@@ -37,10 +38,12 @@
 
 .accountsPanel { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .accountsTitle { margin: 0; color: var(--ink-soft); font-size: 0.78rem; font-weight: 800; }
-.accountList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.accountRow { display: grid; gap: 6px; width: 100%; min-height: var(--touch-target); padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; transition: border-color var(--motion-fast) var(--ease-standard); }
-.accountRow:hover { border-color: var(--line-strong); }
-.accountRow[aria-pressed="true"] { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
+.accountsToggle { display: none; }
+.accountList { display: grid; margin: 0; padding: 0; list-style: none; }
+.accountList li + li { border-top: 1px solid var(--line); }
+.accountRow { display: grid; gap: 6px; width: 100%; min-height: var(--touch-target); padding: 9px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.accountRow:hover { background: var(--surface); }
+.accountRow[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--teal); }
 .accountTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .accountTop strong { font-variant-numeric: tabular-nums; }
 .stack { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-soft); }
@@ -105,7 +108,10 @@
 .posted > .list { margin-top: 6px; }
 
 .form { display: grid; gap: 14px; }
-.wideDialog { width: min(720px, calc(100vw - 28px)); }
+/* Phones keep the full-width bottom sheet of the shared dialog. */
+@media (min-width: 621px) {
+  .wideDialog { width: min(720px, calc(100vw - 28px)); }
+}
 .extendRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: -4px; }
 .extendRow .subtle { font-size: 0.8rem; }
 .deleteButton { margin-right: auto; }
@@ -125,12 +131,13 @@
 .calendarNav:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarNav:disabled { opacity: 0.4; cursor: not-allowed; }
 .calendarGrid { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
-.calendarGrid th { padding: 4px 0; color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; }
+.calendarGrid th { padding: 4px 0; color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; text-align: center; }
 .calendarGrid td { padding: 0; }
 .calendarGrid button { position: relative; display: grid; place-items: center; width: 100%; min-height: var(--touch-target); padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 650; font-variant-numeric: tabular-nums; transition: background-color var(--motion-fast) var(--ease-standard); }
 .calendarGrid button:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarGrid button[data-tint] { background: var(--urgency-soft); color: var(--urgency-text); }
-.calendarGrid button[data-outside] { color: var(--ink-soft); opacity: 0.55; }
+/* Quieter by weight, not by opacity: a faded day in another month could not be read. */
+.calendarGrid button[data-outside] { color: var(--ink-soft); font-weight: 500; }
 .calendarGrid button[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--ink); }
 .calendarGrid button[aria-pressed="true"] { background: var(--interactive-primary); color: var(--text-on-accent); opacity: 1; }
 .calendarGrid button:disabled { color: var(--ink-soft); opacity: 0.35; cursor: not-allowed; }
@@ -152,7 +159,7 @@
 .fieldError { margin: 0; color: var(--danger-strong); font-size: 0.82rem; font-weight: 650; }
 
 @media (prefers-reduced-motion: reduce) {
-  .keepTrack span, .calendarGrid button, .accountRow { transition: none; }
+  .keepTrack span, .calendarGrid button { transition: none; }
 }
 
 @media (max-width: 900px) {
@@ -167,6 +174,13 @@
 }
 
 @media (max-width: 620px) {
+  /* The ranking by account waits behind a tap, so the list of samples starts on the first screen or close to it. */
+  .accountsPanel { gap: 4px; border-top: 1px solid var(--line); }
+  .accountsTitle { display: none; }
+  .accountsToggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: var(--touch-target); padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 0.86rem; font-weight: 750; text-align: left; }
+  .accountsToggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+  .accountsToggle[aria-expanded="false"] + .accountList { display: none; }
+  .insights { justify-content: space-between; gap: 6px 10px; }
   .pickerBody { grid-template-columns: 1fr; }
   .pickerSide { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .pickerLegendList { grid-column: 1 / -1; grid-row: 2; }
@@ -180,7 +194,7 @@
   .keep { justify-items: start; }
   .chip { flex: 1 1 auto; justify-content: space-between; }
   .nextUp { flex-direction: column; align-items: stretch; }
-  .focus { padding: 14px; }
+  .focus { gap: 10px; padding: 12px; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
 }

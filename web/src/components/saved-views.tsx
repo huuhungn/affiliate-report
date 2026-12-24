@@ -1,6 +1,7 @@
 "use client";
 
 import { Bookmark, ChevronDown, Save, Trash2 } from "lucide-react";
+import { Popover } from "radix-ui";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createSavedView, deleteSavedView, loadSavedViews, type SavedReportView, type SavedViewRoute, updateSavedView } from "@/lib/api";
@@ -22,7 +23,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
   const [makeDefault, setMakeDefault] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const current = views.find((view) => String(view.id) === selected);
@@ -101,38 +102,45 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
     } finally {
       setBusy(false);
       setConfirmingRemove(false);
+      setOpen(true);
     }
   }
 
+  // A button in the scope bar, not a card of its own: the numbers come first and the views stay one tap away.
   return (
-    <section className={`${styles.savedViewsBar} panel`} aria-label="Chế độ xem đã lưu" aria-busy={busy}>
-      <button
-        className={`${styles.savedViewsMobileToggle}`}
-        type="button"
-        aria-expanded={mobileOpen}
-        aria-controls={`saved-views-content-${route}`}
-        onClick={() => setMobileOpen((value) => !value)}
-      >
-        <span><Bookmark size={17} aria-hidden="true" /><strong>Chế độ xem</strong><small>{showing?.name ?? "Phạm vi hiện tại"}</small></span>
-        <ChevronDown size={18} aria-hidden="true" />
-      </button>
-      <div className={`${styles.savedViewsContent} ${mobileOpen ? styles.isOpen : ""}`} id={`saved-views-content-${route}`}>
-        <div className={`${styles.savedViewPicker}`}><Bookmark size={17} aria-hidden="true" /><label htmlFor={`saved-view-${route}`}>Chế độ xem</label><select id={`saved-view-${route}`} value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Chọn chế độ xem…</option>{views.map((view) => <option key={view.id} value={view.id}>{view.is_default ? "★ " : ""}{view.name}</option>)}</select><button type="button" onClick={() => apply(current)} disabled={!current || busy}>Áp dụng</button></div>
-        <div className={`${styles.savedViewCreate}`}><input aria-label="Tên chế độ xem mới" value={name} onChange={(event) => setName(event.target.value)} maxLength={64} placeholder="Lưu phạm vi hiện tại…" /><label><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />Mặc định</label><button className="primary" type="button" onClick={() => void saveNew()} disabled={!name.trim() || busy}><Save size={16} aria-hidden="true" />Lưu mới</button>{current ? <><button type="button" onClick={() => void overwrite()} disabled={busy}>Ghi đè</button><button type="button" onClick={() => setConfirmingRemove(true)} disabled={busy} aria-label="Xóa chế độ xem"><Trash2 size={16} aria-hidden="true" /></button></> : null}</div>
-      </div>
-      {error ? <p className="filter-error" role="alert">{error}</p> : null}
-      <p className={styles.savedViewsStatus} role="status">{error ? "" : message}</p>
+    <>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger type="button" className={styles.trigger}>
+          <Bookmark size={17} aria-hidden="true" />
+          <span>{showing?.name ?? "Chế độ xem"}</span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className={styles.popover} data-motion="pop" aria-label="Chế độ xem đã lưu" aria-busy={busy} align="end" sideOffset={6} collisionPadding={12}>
+            <div className={styles.picker}><label htmlFor={`saved-view-${route}`}>Chế độ xem đã lưu</label><select id={`saved-view-${route}`} value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Chọn…</option>{views.map((view) => <option key={view.id} value={view.id}>{view.is_default ? "★ " : ""}{view.name}</option>)}</select><button type="button" onClick={() => apply(current)} disabled={!current || busy}>Áp dụng</button></div>
+            {current ? <div className={styles.row}><button type="button" onClick={() => void overwrite()} disabled={busy}>Ghi đè</button><button type="button" onClick={() => { setOpen(false); setConfirmingRemove(true); }} disabled={busy} aria-label="Xóa chế độ xem"><Trash2 size={16} aria-hidden="true" />Xóa</button></div> : null}
+            <form className={styles.create} onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); void saveNew(); }}>
+              <input aria-label="Tên chế độ xem mới" value={name} onChange={(event) => setName(event.target.value)} maxLength={64} placeholder="Lưu phạm vi hiện tại…" />
+              <label><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />Mặc định</label>
+              <button className="primary" type="submit" disabled={!name.trim() || busy}><Save size={16} aria-hidden="true" />Lưu mới</button>
+            </form>
+            {error ? <p className="filter-error" role="alert">{error}</p> : null}
+            <p className={styles.status} role="status">{error ? "" : message}</p>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {error && !open ? <p className="filter-error" role="alert">{error}</p> : null}
       <ConfirmDialog
         open={confirmingRemove}
         title={`Xóa chế độ xem "${current?.name ?? ""}"?`}
         confirmLabel="Xóa chế độ xem"
         busy={busy}
-        onCancel={() => setConfirmingRemove(false)}
+        onCancel={() => { setConfirmingRemove(false); setOpen(true); }}
         onConfirm={() => void remove()}
       >
         <p>Bộ lọc đã lưu này sẽ bị xóa. Dữ liệu báo cáo không bị ảnh hưởng.</p>
       </ConfirmDialog>
-    </section>
+    </>
   );
 }
 

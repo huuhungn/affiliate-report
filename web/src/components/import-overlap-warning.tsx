@@ -5,7 +5,7 @@ import styles from "@/components/pages/imports.module.css";
 
 export function ImportOverlapWarning({
   warnings,
-  footer = "File vẫn được nhập để không làm mất dữ liệu. Hãy kiểm tra lại account trước khi dùng báo cáo tổng.",
+  footer = "Tệp vẫn được nhập để không làm mất dữ liệu. Hãy kiểm tra lại account trước khi dùng báo cáo tổng.",
 }: {
   warnings: ImportWarning[];
   footer?: string;

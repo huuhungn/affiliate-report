@@ -96,7 +96,9 @@ test("a newer signed release is available but manual-only when automatic install
 });
 
 test("checking and offline states remain distinct", () => {
-  assert.equal(derive({ status: null, progress: null, busy: true }).state, "checking");
+  const checking = derive({ status: null, progress: null, busy: true });
+  assert.equal(checking.state, "checking");
+  assert.equal(checking.availabilityText, "Đang kiểm tra…");
   assert.equal(derive({ status: null, progress: null, issueKind: "offline", hasIssue: true }).state, "offline");
 });
 

@@ -168,7 +168,7 @@ export function AndroidUpdateSettings({ capability }: { capability?: CapabilityS
             <p className={`section-label ${styles.sectionLabel}`}>Ứng dụng Android</p>
             <h2>{unsupported ? "Cập nhật chưa được hỗ trợ" : checking ? "Đang kiểm tra bản cập nhật" : failed ? "Chưa kiểm tra được bản cập nhật" : hasNewerRelease ? `Có bản cập nhật ${latest} sẵn sàng` : "Bạn đang dùng bản mới nhất"}</h2>
             <p>{unsupported ? reason : checking ? "Ứng dụng đang kiểm tra nguồn cập nhật có chữ ký trong nền." : failed ? checkError
-              : "Ứng dụng luôn kiểm tra kỹ để chắc chắn file cài đặt còn nguyên vẹn trước khi đưa vào trình cài đặt của Android."}</p>
+              : "Ứng dụng luôn kiểm tra kỹ để chắc chắn tệp cài đặt còn nguyên vẹn trước khi đưa vào trình cài đặt của Android."}</p>
           </div>
         </div>
       </div>
@@ -179,7 +179,7 @@ export function AndroidUpdateSettings({ capability }: { capability?: CapabilityS
         <div><span>Cài đặt</span><strong>Android xác nhận</strong></div>
       </section>
       <div className={`update-safeguards ${styles.updateSafeguards}`}><ShieldCheck size={18} aria-hidden="true" /><p><strong>Không tự ý cài phần mềm trên máy tính</strong><span>Ứng dụng chỉ tải bản cập nhật dành cho Android; bước cài đặt cuối luôn cần bạn xác nhận trên điện thoại.</span></p></div>
-      {preparing ? <div className={`android-update-progress ${styles.androidUpdateProgress}`} role="status" aria-live="polite"><progress aria-label="Đang tải và kiểm tra bản cập nhật" /><span>Đang tải và kiểm tra file cài đặt…</span></div> : null}
+      {preparing ? <div className={`android-update-progress ${styles.androidUpdateProgress}`} role="status" aria-live="polite"><progress aria-label="Đang tải và kiểm tra bản cập nhật" /><span>Đang tải và kiểm tra tệp cài đặt…</span></div> : null}
       {prepared ? <div className={`android-update-result ${styles.androidUpdateResult}`} role="status"><CheckCircle2 size={18} aria-hidden="true" /><span>APK {prepared.version} đã được xác minh và chuyển sang trình cài đặt Android. Hãy xác nhận cài đặt trong màn hình hệ thống.</span></div> : null}
       {prepareError ? <div className={`android-update-error ${styles.androidUpdateError}`} role="alert">{prepareError}</div> : null}
       <div className={`row-actions ${styles.rowActions} update-actions`}>

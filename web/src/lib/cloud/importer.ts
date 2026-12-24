@@ -137,7 +137,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const { account, filename, bytes, device } = input;
   const now = input.now ?? Date.now;
   if (!isValidExportFilename(filename)) throw new CloudError(FILENAME_REJECT_MESSAGE);
-  if (bytes.length > MAX_UPLOAD_BYTES) throw new CloudError(`File vượt quá ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, 413);
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new CloudError(`Tệp vượt quá ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, 413);
   const settings = await store.settings();
   if (!settings.accounts?.[account]) throw new CloudError("Không tìm thấy account.", 404);
   if (!settings.accounts[account].active) throw new CloudError("Account này đang ẩn, hãy bật lại trước khi nhập.");
@@ -185,14 +185,14 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     if (row._rejected) rejectedRows.push(row._rejected as { row_number: number; reason: string });
     else accepted.push(toOrderRow(row));
   }
-  if (!accepted.length) throw new CloudError("File không có dòng hợp lệ nào để nhập.");
+  if (!accepted.length) throw new CloudError("Tệp không có dòng hợp lệ nào để nhập.");
   try {
     assertNoCollisions(accepted);
   } catch (error) {
     throw error instanceof ValueError ? new CloudError(error.message) : error;
   }
   const chunks = encodeChunks(accepted);
-  if (chunks.length > MAX_CHUNKS) throw new CloudError("File quá lớn để lưu thành các phần dữ liệu.", 413);
+  if (chunks.length > MAX_CHUNKS) throw new CloudError("Tệp quá lớn để lưu thành các phần dữ liệu.", 413);
 
   // What the import changes, measured against the batches the fold already holds; the new batch is the newest.
   const loaded = await store.loaded();

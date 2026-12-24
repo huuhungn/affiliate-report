@@ -21,6 +21,12 @@ export function caretAfterGrouping(before: string, caret: number, grouped: strin
   return position;
 }
 
+/** The accounts that have a KPI of their own over the viewed range, and what those add up to. */
+export function ownAccountTargets(rows: ReadonlyArray<{ account: string; monthly_target: number | null }>) {
+  const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
+  return { count: own.length, total: own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0) };
+}
+
 export interface TargetPace {
   /** Share of the range that has passed; 1 once it is over, 0 before it starts. Today counts as passed. */
   elapsed: number;

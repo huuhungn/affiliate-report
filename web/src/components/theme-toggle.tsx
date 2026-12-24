@@ -1,7 +1,7 @@
 "use client";
 
 import { RadioGroup } from "radix-ui";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import type { UiPreferences } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
@@ -64,7 +64,7 @@ export function ThemePreferences({ value, onChange }: { value: Theme; onChange: 
           <RadioGroup.Item className={`theme-preference-card ${styles.themePreferenceCard}`} value={item} key={item} disabled={saving}>
             <span className={`theme-preference-icon ${styles.themePreferenceIcon}`}><ThemeIcon theme={item} /></span>
             <span><strong>{LABELS[item].title}</strong><small>{LABELS[item].description}</small></span>
-            <span className={`theme-radio-dot ${styles.themeRadioDot}`} aria-hidden="true" />
+            <span className={styles.themeCheck} aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
           </RadioGroup.Item>
         ))}
       </RadioGroup.Root>

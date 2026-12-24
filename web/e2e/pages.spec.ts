@@ -173,7 +173,7 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   const account = page.getByLabel("Tài khoản TikTok");
   await expect(account).toHaveValue("");
   await expect(account.getByRole("option", { name: "Kênh mới — KENH.MOI (chưa nhập)" })).toBeAttached();
-  const files = page.getByLabel("File Excel đã xuất từ TikTok");
+  const files = page.getByLabel("Tệp Excel đã xuất từ TikTok");
   await files.setInputFiles(fixture("affiliate_orders_e2e-sample.xlsx"));
   const start = page.getByRole("button", { name: "Nhập dữ liệu", exact: true });
   await start.click();
@@ -237,6 +237,46 @@ test("analytics: changing the date range keeps the open tab", async () => {
   await page.getByRole("button", { name: "7 ngày", exact: true }).click();
   await expect(page).toHaveURL(/start=/);
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("analytics: hidden tab panels take no room, and each status has its share of orders", async () => {
+  await open("/analytics/");
+  const gap = async () => {
+    const list = (await page.getByRole("tablist", { name: "Nhóm phân tích" }).boundingBox())!;
+    const panel = (await page.getByRole("tabpanel", { name: /^(Tài chính|Chất lượng dữ liệu)$/ }).boundingBox())!;
+    return Math.round(panel.y - list.y - list.height);
+  };
+  await expect(page.getByRole("progressbar", { name: /tỷ lệ trên số đơn/ }).first()).toBeVisible();
+  const first = await gap();
+  await page.getByRole("tab", { name: "Chất lượng dữ liệu" }).click();
+  expect(await gap()).toBe(first);
+});
+
+test("saved views open from the scope bar and keep the keyboard, with no entrance under reduced motion", async () => {
+  await open("/analytics/");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const trigger = page.getByRole("form", { name: "Phạm vi báo cáo" }).getByRole("button", { name: "Chế độ xem", exact: true });
+  await trigger.press("Enter");
+  const views = page.getByRole("dialog", { name: "Chế độ xem đã lưu" });
+  await expect(views).toHaveCSS("animation-name", "surface-in");
+  await expect(views.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(views).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await trigger.press("Enter");
+  await expect(views).toHaveCSS("animation-name", "none");
+  await page.keyboard.press("Escape");
+});
+
+test("phone: at 320 px every period preset and navigation label is shown whole", async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open("/");
+  await expect(page.getByRole("button", { name: "Tháng trước", exact: true })).toBeInViewport({ ratio: 1 });
+  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
+  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)).toBe(0);
+  await page.setViewportSize(size);
 });
 
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
@@ -402,6 +442,8 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   const key = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
   await dialog.locator(`[data-day="${key}"]`).click();
   const submit = dialog.getByRole("button", { name: "Thêm 2 sản phẩm" });
+  // The actions stay on screen under the long form.
+  await expect(submit).toBeInViewport({ ratio: 1 });
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
   await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
@@ -524,6 +566,19 @@ test("a single account: its own KPI drives the dashboard without a separate over
     await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
     await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
     await expect(fresh.locator("main")).not.toContainText("Đặt mục tiêu tháng");
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu chung");
+    // The other way round: only the account has a KPI. It still drives the ring, never "no target".
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    await overall.fill("");
+    await overall.press("Enter");
+    await expect(fresh.getByText(/^Đã xoá KPI\/ngày của Tất cả tài khoản/)).toBeVisible();
+    await own.fill("700000");
+    await own.press("Enter");
+    await expect(fresh.getByText(/^Đã lưu KPI\/ngày cho Sarah Reign/)).toBeVisible();
+    await expect(fresh.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
+    await fresh.goto(new URL("/", fresh.url()).href);
+    await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
+    await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
   } finally {
     await fresh.context().close();
   }

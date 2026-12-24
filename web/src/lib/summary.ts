@@ -23,7 +23,7 @@ export type SummaryInput = {
 };
 
 const TITLE = "Báo cáo TikTok Affiliate";
-const NO_DATA = "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.";
+const NO_DATA = "Chưa có số liệu vì chưa nhập tệp TikTok nào cho phạm vi này.";
 const NO_IMPORT_AS_OF = "Dữ liệu cập nhật: chưa có lần nhập nào";
 
 export function dashboardSummaryText({ accountLabels, accountLabel, analytics, cancelledCommission, kpi }: SummaryInput, format: SummaryFormat) {
@@ -163,7 +163,7 @@ function coverageCaveats(quality: SummaryInput["analytics"]["data_quality"], acc
   // The API calls a range final when a later import should not change it, so an old last import is no caveat for it.
   const final = new Set(coverage.filter((row) => row.final).map((row) => row.account));
   const stale = quality.account_freshness.filter((row) => format.freshnessState(row) === "stale" && !final.has(row.account));
-  if (never.length) lines.push(`Chưa nhập file TikTok: ${never.map((row) => accountLabel(row.account)).join(", ")}`);
+  if (never.length) lines.push(`Chưa nhập tệp TikTok: ${never.map((row) => accountLabel(row.account)).join(", ")}`);
   if (partly.length) lines.push(`Chưa nhập đủ kỳ này (ước tính): ${partly.map((row) => `${accountLabel(row.account)} (chưa nhập ${importGapsText(row.not_imported)})`).join(", ")}`);
   if (stale.length) lines.push(`Lâu chưa nhập: ${stale.map((row) => `${accountLabel(row.account)} (lần cuối ${format.formatDateTime(row.last_import_at)})`).join(", ")}`);
   return lines;

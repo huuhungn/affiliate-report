@@ -42,12 +42,11 @@ export function DashboardOperationsPage() {
     >
       {metaData.runtime_platform !== "android" ? <UpdateBanner capability={metaData.capabilities.update_check} onUpdatePage={false} /> : null}
       {metaData.accounts.length ? <>
-        <SavedViews route="dashboard" />
         <FilterBar
           accounts={metaData.accounts}
           directory={accountDirectory}
           statuses={metaData.statuses}
-          actions={<a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: nameOnlyAccount(filters, metaData.accounts).accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a>}
+          actions={<><SavedViews route="dashboard" /><a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: nameOnlyAccount(filters, metaData.accounts).accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a></>}
         />
         <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
       </> : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />}

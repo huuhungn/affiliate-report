@@ -110,7 +110,8 @@ export function deriveUpdatePresentation({
     feedVersion,
     availableVersion,
     targetVersion: workflowActive || freshCompletion ? progress?.target_version ?? availableVersion : availableVersion,
-    availabilityText: availableVersion ?? "Không có bản mới hơn",
+    // Without a status nothing is known yet: saying there is no newer version would be a guess.
+    availabilityText: availableVersion ?? (status ? "Không có bản mới hơn" : state === "checking" ? "Đang kiểm tra…" : "—"),
     feedBehindCurrent,
     showWorkflow: workflowActive || freshCompletion,
     showDownloadProgress: workflowActive && phase === "downloading" && Boolean(progress?.bytes_total || progress?.percent != null),
