@@ -665,6 +665,44 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
   }
 });
 
+test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {
+  await open("/");
+  // The first week of a month words the same button as an invitation.
+  const entry = page.getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
+  await entry.click();
+  const dialog = page.getByRole("dialog", { name: "Tổng kết tháng" });
+  const progress = dialog.getByRole("status").filter({ hasText: /^\d\/\d / });
+  await expect(progress).toHaveText(/^1\/[2-6] Hoa hồng thực tế: .*\d\s₫$/);
+  const { violations } = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(progress).toHaveText(/^2\//);
+  await expect(dialog.getByTestId("recap-commission")).toHaveAttribute("inert", "");
+  await page.keyboard.press("ArrowLeft");
+  await expect(progress).toHaveText(/^1\//);
+
+  const month = (await dialog.getByRole("heading", { level: 3 }).innerText()).match(/(\d{2})\/(\d{4})/)!;
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Lưu ảnh", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe(`tong-ket-thang-${month[2]}-${month[1]}.png`);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /tổng kết tháng/i }).first()).toBeFocused();
+
+  const hide = page.getByRole("button", { name: "Ẩn số tiền" });
+  await hide.click();
+  try {
+    await entry.click();
+    await expect(progress).toHaveText(/^1\//);
+    // Counts and percentages stay; no panel, seen or still to come, holds an amount.
+    expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);
+    await page.keyboard.press("Escape");
+  } finally {
+    await hide.click();
+  }
+});
+
 // The two tests from here on seed the emulator again, so they stay last.
 test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });
