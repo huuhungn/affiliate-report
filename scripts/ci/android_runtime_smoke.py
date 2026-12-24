@@ -114,8 +114,16 @@ class Page:
         raise RuntimeError(f"Timed out waiting for {expression!r} (last: {last!r})")
 
     def open(self, path: str) -> None:
-        self.evaluate(f"location.assign({json.dumps(path)}), true")
-        self.wait_for(f"location.pathname === {json.dumps(path)} && document.readyState === 'complete'")
+        # The app's own first redirect (to the sign-in page) can cancel this navigation: ask again, not so often that it
+        # cancels itself on a slow emulator.
+        for timeout in (20, 20, 60):
+            try:
+                self.evaluate(f"location.assign({json.dumps(path)}), true")
+                self.wait_for(f"location.pathname === {json.dumps(path)} && document.readyState === 'complete'", timeout)
+                return
+            except RuntimeError as exc:
+                failure = exc
+        raise failure
 
     def runtime(self) -> dict:
         return json.loads(self.evaluate("AffiliateReportAndroid.runtimeInfo()"))
