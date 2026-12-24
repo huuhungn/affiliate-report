@@ -126,14 +126,19 @@ export function lastDayOfMonth(month: string) {
   return `${month}-${String(lastDay).padStart(2, "0")}`;
 }
 
-/** The month (YYYY-MM) `count` months before the current one. */
-export function monthsBack(count: number) {
-  const [year, month] = currentMonth().split("-").map(Number);
+/** The month (YYYY-MM) `count` months before `from`, the current one by default. */
+export function monthsBack(count: number, from = currentMonth()) {
+  const [year, month] = from.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1 - count, 1)).toISOString().slice(0, 7);
 }
 
 export function previousMonth() {
   return monthsBack(1);
+}
+
+/** The month that has just ended, during the first seven days of the next one; null on any later day. */
+export function justFinishedMonth(today = vietnamToday()) {
+  return Number(today.slice(8)) <= 7 ? monthsBack(1, today.slice(0, 7)) : null;
 }
 
 /** Khoảng nhanh: n ngày gần nhất tính cả hôm nay. Tháng báo cáo bám theo ngày cuối khoảng. */

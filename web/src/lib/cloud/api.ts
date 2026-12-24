@@ -26,7 +26,7 @@ import { movers } from "../engine/movers.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { contentDates, videoLife } from "../engine/video-life.ts";
-import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
+import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
 import { type Cloud, openCloud } from "./app.ts";
@@ -218,6 +218,11 @@ export const whenHistoryLoaded = async () => void (await model());
 export async function loadDashboard(filters: Filters) {
   const result = overview(await model(), request(filters));
   return { overview: result.items, dataRange: result.data_range as DataRange | null };
+}
+
+export async function loadOrderMonths(accounts: string[]) {
+  const m = await model();
+  return orderMonths(m, resolveAccounts(m.settings, accounts.length ? accounts : null));
 }
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {

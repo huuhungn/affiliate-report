@@ -769,6 +769,11 @@ export async function loadDashboard(filters: ReportFilters) {
   return viaCloud((cloud) => cloud.loadDashboard(filters));
 }
 
+/** Months (YYYY-MM) with at least one order for the accounts, oldest first. */
+export async function loadOrderMonths(accounts: string[]) {
+  return viaCloud((cloud) => cloud.loadOrderMonths(accounts));
+}
+
 export async function loadAnalytics(filters: ReportFilters) {
   return viaCloud((cloud) => cloud.loadAnalytics(filters));
 }
