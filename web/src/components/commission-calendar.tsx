@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { commissionCalendar, moveDay, weeksThatFit, type CalendarDay, type CalendarRow } from "@/lib/calendar";
+import { calendarStart, commissionCalendar, moveDay, weeksThatFit, type CalendarDay, type CalendarRow } from "@/lib/calendar";
 import { formatDay, formatMoney, integer, monthsBack, vietnamToday } from "@/lib/format";
 import { formatCount } from "@/lib/trend";
 import styles from "./commission-calendar.module.css";
@@ -14,8 +14,8 @@ const WEEKDAYS = ["T2", "", "T4", "", "T6", "", "CN"];
 
 export function CommissionCalendar({ rows, recordDay, dayHref }: { rows: readonly CalendarRow[]; recordDay?: string; dayHref: (date: string) => string }) {
   const today = vietnamToday();
-  // The same twelve months the card's rows are loaded for.
-  const start = `${monthsBack(11)}-01`;
+  // The card's rows cover twelve months; at least six are drawn, so the grid keeps its shape.
+  const start = calendarStart(rows, `${monthsBack(11)}-01`, `${monthsBack(5)}-01`);
   const { weeks, totals } = useMemo(() => commissionCalendar(rows, start, today), [rows, start, today]);
   const [fit, setFit] = useState(weeks.length);
   const [shown, setShown] = useState<string | null>(null);
@@ -84,11 +84,11 @@ export function CommissionCalendar({ rows, recordDay, dayHref }: { rows: readonl
       : <Link {...props} href={dayHref(day.date)} prefetch={false} onClick={onClick(day.date)} />;
   };
 
-  const columns = { gridTemplateColumns: `${LABEL}px repeat(${visible.length}, minmax(0, 1fr))` };
+  const columns = { gridTemplateColumns: `${LABEL}px repeat(${visible.length}, minmax(0, 20px))` };
 
   return (
     <section className={styles.calendar} aria-labelledby={`${summaryId}-title`} data-testid="commission-calendar">
-      <h3 id={`${summaryId}-title`}>Lịch hoa hồng 12 tháng</h3>
+      <h3 id={`${summaryId}-title`}>Lịch hoa hồng</h3>
       <p id={summaryId} className={styles.totals}>
         {`Từ ${formatDay(start)}: ${formatMoney(totals.commission)} hoa hồng · ${formatCount(totals.orders)} · ${integer.format(totals.orderDays)} ngày có đơn · ${integer.format(totals.notImported)} ngày chưa nhập`}
         {visible.length < weeks.length ? ` · lịch hiện ${integer.format(visible.length)} tuần gần nhất` : ""}

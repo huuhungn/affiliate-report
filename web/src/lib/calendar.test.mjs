@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { addDays, commissionCalendar, moveDay, quantileLevel, weekdayIndex, weeksThatFit } from "./calendar.ts";
+import { addDays, calendarStart, commissionCalendar, moveDay, quantileLevel, weekdayIndex, weeksThatFit } from "./calendar.ts";
 
 const row = (period, actual_commission, orders = actual_commission == null ? null : actual_commission ? 1 : 0, coverage = "covered") => ({ period, actual_commission, orders, coverage });
 const days = (calendar) => calendar.weeks.flat().filter(Boolean);
@@ -78,4 +78,12 @@ test("only as many week columns as fit, at least one", () => {
   assert.equal(weeksThatFit(1000, 53, 14, 3), 53);
   assert.equal(weeksThatFit(235, 53, 14, 3), 14);
   assert.equal(weeksThatFit(5, 53, 14, 3), 1);
+});
+
+test("the calendar starts at the first imported month, never later than half a year nor earlier than the loaded year", () => {
+  const row = (period, actual_commission) => ({ period, orders: 1, actual_commission });
+  assert.equal(calendarStart([row("2026-02-10", null), row("2026-04-15", 5)], "2026-01-01", "2026-07-01"), "2026-04-01");
+  assert.equal(calendarStart([row("2026-11-03", 5)], "2026-01-01", "2026-07-01"), "2026-07-01");
+  assert.equal(calendarStart([row("2025-12-31", 5)], "2026-01-01", "2026-07-01"), "2026-01-01");
+  assert.equal(calendarStart([], "2026-01-01", "2026-07-01"), "2026-07-01");
 });

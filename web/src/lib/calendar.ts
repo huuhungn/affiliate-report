@@ -38,6 +38,13 @@ export function quantileLevel(values: readonly number[]) {
   };
 }
 
+/** The first of the month the data starts in, so a young workspace is not mostly empty squares; `earliest`..`latest` bound it. */
+export function calendarStart(rows: readonly CalendarRow[], earliest: string, latest: string) {
+  const first = rows.reduce((min, row) => (row.actual_commission !== null && row.period < min ? row.period : min), latest);
+  const month = `${first.slice(0, 7)}-01`;
+  return month < earliest ? earliest : month;
+}
+
 /** Every day of start..today in Monday-first week columns; slots outside the range are null. */
 export function commissionCalendar(rows: readonly CalendarRow[], start: string, today: string) {
   const byDay = new Map(rows.map((row) => [row.period, row]));
