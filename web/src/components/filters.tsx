@@ -159,7 +159,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
             return <button key={quick.label} type="button" aria-pressed={active} onClick={() => applyQuickRange(quick.range)}>{quick.label}</button>;
           })}
         </div>
-        {actions}
+        {actions ? <div className="filter-head-actions">{actions}</div> : null}
       </div>
       {filtersOpen ? <button className="mobile-filter-overlay" type="button" aria-label="Đóng bộ lọc" onClick={() => setFiltersOpen(false)} /> : null}
       <div id={filterBodyId} className={`filter-body${filtersOpen ? " is-open" : ""}`}>

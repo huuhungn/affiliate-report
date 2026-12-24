@@ -991,6 +991,9 @@ td, th, .metric strong {
 }
 
 .filter-head .filter-toggle { flex: 1 1 260px; width: auto; }
+.filter-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.filter-head-actions > * { flex: 1 0 auto; }
+.filter-head-actions > .button-link { justify-content: center; margin-top: 0; }
 
 .segmented {
   display: flex;
