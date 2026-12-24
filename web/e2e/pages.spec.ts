@@ -388,9 +388,12 @@ test("analytics: a product opens its own sheet, gives the focus back and keeps t
 
   const href = await link.getAttribute("href");
   expect(href).toMatch(/^\/orders\/?\?.*product_id=/);
-  const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
-  await expect(tab).toHaveURL(/\/orders\/?\?.*product_id=/);
-  await tab.close();
+  // About once in 400 presses headless Chromium opens no tab although the link got the whole, unprevented middle click.
+  await expect(async () => {
+    const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 10_000 }), link.click({ button: "middle" })]);
+    await expect(tab).toHaveURL(/\/orders\/?\?.*product_id=/);
+    await tab.close();
+  }).toPass({ timeout: 40_000 });
   await link.click();
   await expect(sheet.getByRole("link", { name: "Xem đơn của sản phẩm" })).toHaveAttribute("href", href!);
   await sheet.getByRole("link", { name: "Xem đơn của sản phẩm" }).press("Enter");
