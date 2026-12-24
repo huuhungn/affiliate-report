@@ -264,3 +264,8 @@ function snapshotOf(result) {
     }
   });
 }
+
+test("fold keeps the batches it expanded, so the report model does not expand them again", () => {
+  const input = { batches: [{ id: "b2", order: 2, rows: [row(K, "B")] }, { id: "b1", order: 1 }], snapshot: [{ ...row(K, "A"), seen: ["b1"], pos: [0] }] };
+  assert.deepStrictEqual(fold(input).expanded, expandBatches(input));
+});
