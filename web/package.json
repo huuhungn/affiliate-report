@@ -17,20 +17,20 @@
   },
   "dependencies": {
     "@noble/ed25519": "^3.3.0",
-    "@tailwindcss/postcss": "^4.3.3",
+    "@tailwindcss/postcss": "^4.3.5",
     "clsx": "^2.1.1",
     "firebase": "^13.5.1",
     "lucide-react": "^1.31.0",
     "next": "16.5.3",
     "postcss": "^8.5.26",
-    "radix-ui": "^1.8.1",
+    "radix-ui": "^1.9.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "read-excel-file": "9.3.28",
+    "read-excel-file": "9.3.32",
     "recharts": "^3.11.3",
-    "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.3",
-    "write-excel-file": "^4.1.17"
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
