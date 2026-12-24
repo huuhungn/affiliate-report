@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
@@ -108,6 +108,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const [historyError, setHistoryError] = useState("");
   const [message, setMessage] = useState("");
   const [results, setResults] = useState<FileResult[]>([]);
+  // Where the results went: a retry goes there too, whatever the account box says by then.
+  const [resultAccount, setResultAccount] = useState("");
   const [busy, setBusy] = useState(false);
   const [currentFile, setCurrentFile] = useState("");
   const [processedFiles, setProcessedFiles] = useState(0);
@@ -258,40 +260,55 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     setFileQueue(Array.from(list));
   }
 
-  // The whole page takes the drop: a file that misses the box would otherwise make the browser leave the app.
-  const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
-  function dragOver(event: DragEvent) {
-    if (!holdsFiles(event)) return;
-    event.preventDefault();
-    if (busy || !accounts.length) event.dataTransfer.dropEffect = "none";
-    else setDragging(true);
-  }
-  function dragLeave(event: DragEvent) {
-    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
-  }
-  function drop(event: DragEvent) {
-    if (!holdsFiles(event)) return;
-    event.preventDefault();
-    setDragging(false);
-    if (accounts.length) chooseFiles(event.dataTransfer.files);
-  }
+  // The whole window takes the drop: a file that misses the box would otherwise make the browser leave the app.
+  useEffect(() => {
+    const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
+    function dragOver(event: DragEvent) {
+      if (!holdsFiles(event)) return;
+      event.preventDefault();
+      if (busy || !accounts.length) event.dataTransfer!.dropEffect = "none";
+      else setDragging(true);
+    }
+    // Without a related target the pointer has left the window.
+    function dragLeave(event: DragEvent) {
+      if (!event.relatedTarget) setDragging(false);
+    }
+    function drop(event: DragEvent) {
+      if (!holdsFiles(event)) return;
+      event.preventDefault();
+      setDragging(false);
+      if (accounts.length) chooseFiles(event.dataTransfer!.files);
+    }
+    window.addEventListener("dragover", dragOver);
+    window.addEventListener("dragleave", dragLeave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", dragOver);
+      window.removeEventListener("dragleave", dragLeave);
+      window.removeEventListener("drop", drop);
+    };
+  });
 
-  async function submit(queued = fileQueue) {
+  /** `again`: only the files that did not get in, into the account of that run, next to the results of the others. */
+  async function submit(again = false) {
+    const target = again ? resultAccount : selectedAccount;
+    const queued = again ? retryFiles : fileQueue;
     if (!canWrite(user)) return setMessage("Tài khoản chỉ xem không có quyền nhập dữ liệu.");
-    if (!selectedAccount) {
+    if (!target) {
       setMessage("Hãy chọn tài khoản nhận dữ liệu ở bước 1.");
       document.getElementById("import-account")?.focus();
       return;
     }
     if (!queued.length) return setMessage("Hãy chọn ít nhất một tệp .xlsx.");
+    const collected: FileResult[] = again ? results.filter((result) => !result.retry) : [];
     setFileQueue(queued);
-    setResults([]);
-    setNotice(null);
+    setResults(collected);
+    setResultAccount(target);
+    if (!again) setNotice(null);
     setProcessedFiles(0);
     setCurrentFile("");
     setBusy(true);
     setMessage("Đang chuẩn bị nhập…");
-    const collected: FileResult[] = [];
     const newBatches: number[] = [];
     let newFiles = 0;
     let newRows = 0;
@@ -307,7 +324,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       try {
         // The import asks for the matches itself, after its duplicate check; a cancel there is a skip, not a failure.
         let cancelled = false;
-        const result = await uploadExport(selectedAccount, file, async (plan) => {
+        const result = await uploadExport(target, file, async (plan) => {
           const chosen = await askColumnMatches(file.name, plan);
           cancelled = chosen === null;
           return chosen;
@@ -316,7 +333,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
           return null;
         });
         if (!result) {
-          collected.push({ file: file.name, outcome: "skipped", detail: "Đã huỷ ghép cột nên tệp này chưa được nhập.", rejectedTotal: 0, rejectedRows: [], warnings: [] });
+          collected.push({ file: file.name, outcome: "skipped", detail: "Đã huỷ ghép cột nên tệp này chưa được nhập.", retry: file, rejectedTotal: 0, rejectedRows: [], warnings: [] });
           setProcessedFiles(index + 1);
           setResults([...collected]);
           continue;
@@ -348,13 +365,14 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     invalidateApiCache();
     try {
       await refreshAfterImportChange();
-      setMessage(`Đã xử lý xong ${integer.format(collected.length)} tệp.`);
+      setMessage(`Đã xử lý xong ${integer.format(queued.length)} tệp.`);
     } catch {
       // The import itself is done; the history panel shows its own error.
-      setMessage(`Đã xử lý xong ${integer.format(collected.length)} tệp, chưa tải lại được lịch sử.`);
+      setMessage(`Đã xử lý xong ${integer.format(queued.length)} tệp, chưa tải lại được lịch sử.`);
     }
     if (collected.some((result) => result.outcome === "imported" || result.outcome === "duplicate")) {
-      setNotice({ account: selectedAccount, rows: newRows, files: newFiles, batches: newBatches });
+      const before = again && notice ? notice : { rows: 0, files: 0, batches: [] };
+      setNotice({ account: target, rows: before.rows + newRows, files: before.files + newFiles, batches: [...before.batches, ...newBatches] });
     }
     setBusy(false);
     setCurrentFile("");
@@ -362,7 +380,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     finishedRun.current = true;
   }
 
-  const failedFiles = results.flatMap((result) => (result.retry ? [result.retry] : []));
+  const retryFiles = results.flatMap((result) => (result.retry ? [result.retry] : []));
 
   async function startUndo(batchId: number) {
     setMessage("");
@@ -410,7 +428,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   }
 
   return (
-    <div className={`${styles.pageGrid} imports-workflow-page`} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+    <div className={`${styles.pageGrid} imports-workflow-page`}>
       <section className={styles.workflow}>
         <div className={styles.sectionHeading}>
           <div>
@@ -468,7 +486,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                 <div className={styles.filePicker}>
                   <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="File Excel đã xuất từ TikTok" aria-describedby="import-files-hint" type="file" multiple accept=".xlsx" onChange={(event) => { chooseFiles(event.target.files); event.target.value = ""; }} disabled={busy} />
                   <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> {fileQueue.length ? "Chọn tệp khác" : "Chọn tệp Excel"}</label>
-                  <span aria-hidden="true">{dragging ? "Thả tệp để thêm vào danh sách" : "hoặc kéo tệp vào trang này"}</span>
+                  <span aria-hidden="true">{dragging ? "Thả tệp để nhập" : "hoặc kéo tệp vào trang này"}</span>
                 </div>
                 <p className={styles.filenameHint} id="import-files-hint">{EXPORT_FILENAME_HINT} Tối đa {integer.format(maxUploadMb)} MB mỗi tệp.</p>
               </div>
@@ -504,14 +522,14 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
             </section>
           ) : null}
 
-          {busy && !online ? <div className={styles.offline}><Alert tone="warning" title="Mất kết nối mạng">Đang chờ mạng để gửi nốt dữ liệu. Giữ ứng dụng mở, việc nhập tự chạy tiếp khi có mạng lại.</Alert></div> : null}
+          {busy && !online ? <div className={styles.offline}><Alert tone="warning" title="Mất kết nối mạng">Tệp chưa gửi xong sẽ báo lỗi. Khi có mạng lại, bấm nút nhập lại ở phần kết quả.</Alert></div> : null}
           {message ? <p className={`${styles.uploadResult} upload-result`} role="status">{message}</p> : null}
           {results.length ? (
             <section className={styles.stage} aria-labelledby="import-result-title">
               <div className={styles.stageIndex}>4</div>
               <div className={styles.stageBody}>
                 <div className={styles.stageHeading}><div><h3 id="import-result-title" ref={resultTitleRef} tabIndex={-1}>Kết quả nhập</h3><p>{completedWithWarnings ? "Có tệp cần kiểm tra lại bên dưới." : "Tất cả tệp đã được xử lý thành công."}</p></div>
-                  {failedFiles.length && !busy ? <button type="button" className={styles.retryFailed} onClick={() => void submit(failedFiles)}><RotateCcw size={16} aria-hidden="true" /> Thử lại {integer.format(failedFiles.length)} tệp lỗi</button> : null}
+                  {retryFiles.length && !busy ? <button type="button" className={styles.retryFailed} onClick={() => void submit(true)}><RotateCcw size={16} aria-hidden="true" /> Nhập lại {integer.format(retryFiles.length)} tệp vào {directory.get(resultAccount).primary}</button> : null}
                 </div>
                 {/* This live region renders with the first file result; submit() fills it only after an awaited history refresh, so the notice is announced. */}
                 <div role="status">

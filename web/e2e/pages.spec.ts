@@ -171,10 +171,13 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   } finally {
     await page.context().setOffline(false);
   }
-  await page.getByRole("button", { name: "Thử lại 1 tệp lỗi" }).click();
+  // The retry belongs to the run that failed, not to whatever the box says now.
+  await account.selectOption("TECH.DAILY");
+  await page.getByRole("button", { name: "Nhập lại 1 tệp vào Kênh mới" }).click();
   await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
   await expect(start).toHaveCount(0);
+  await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
 
   await files.setInputFiles(fixture("affiliate_orders_e2e-hours.xlsx"));
   await expect(results).toHaveCount(0);
@@ -189,7 +192,7 @@ test("imports: a dropped file joins the queue instead of leaving the app", async
     transfer.items.add(new File(["x"], "affiliate_orders_dropped.xlsx"));
     return transfer;
   });
-  // On the history panel, well outside the box.
-  await page.locator("#recent-imports").dispatchEvent("drop", { dataTransfer: data });
+  // On the page heading, outside the import page altogether.
+  await page.getByRole("heading", { level: 1 }).dispatchEvent("drop", { dataTransfer: data });
   await expect(page.locator(".import-queue li")).toContainText("affiliate_orders_dropped.xlsx");
 });
