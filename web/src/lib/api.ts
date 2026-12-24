@@ -852,6 +852,10 @@ export async function saveTarget(account: string, month: string, targetCommissio
   return viaCloud((cloud) => cloud.saveTarget(account, month, targetCommission));
 }
 
+export async function deleteTarget(account: string, month: string) {
+  return viaCloud((cloud) => cloud.deleteTarget(account, month));
+}
+
 export type CopyTargetsResponse = {
   month: string;
   from_month: string;

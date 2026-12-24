@@ -171,6 +171,7 @@ export const previewDeleteAccount = async (code: string) => commands.previewDele
 export const deleteAccount = async (code: string) => commands.deleteAccount(await store(), code);
 export const loadTargets = async (month: string, accounts?: string[]) => commands.listTargets(await store(), month, accounts);
 export const saveTarget = async (account: string, month: string, value: number) => commands.saveTarget(await store(), account, month, value);
+export const deleteTarget = async (account: string, month: string) => commands.deleteTarget(await store(), account, month);
 export const copyPreviousTargets = async (month: string) => commands.copyPreviousTargets(await store(), month);
 
 // ---- reports -------------------------------------------------------------------------------------
