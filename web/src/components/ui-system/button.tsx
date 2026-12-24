@@ -50,3 +50,8 @@ export function Button({
     </Component>
   );
 }
+
+/** A quiet square button that shows only an icon; `label` is its name and its tooltip. */
+export function IconButton({ label, className, children, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { label: string; children: ReactNode }) {
+  return <button type="button" data-slot="icon-button" data-tone="quiet" data-size="md" className={cn(styles.button, styles.iconButton, className)} aria-label={label} title={label} {...props}>{children}</button>;
+}

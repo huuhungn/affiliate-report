@@ -8,15 +8,18 @@ import styles from "./dashboard.module.css";
 type ShareRoute = "android" | "web" | null;
 
 /** A PNG of the summary to post in chat groups: downloaded, or handed to the share sheet where there is one. */
-export function SummaryImage<Model extends { filename: string }>({ scope, model, render, saveLabel = "Lưu ảnh tóm tắt", shareLabel = "Chia sẻ ảnh", androidLabel = "Chia sẻ ảnh tóm tắt" }: {
+export function SummaryImage<Model extends { filename: string }>({ scope, model, render, saveLabel = "Lưu ảnh tóm tắt", shareLabel = "Chia sẻ ảnh", androidLabel = "Chia sẻ ảnh tóm tắt", hideNamesState }: {
   scope: string;
   model: (hideAccountNames: boolean) => Model;
   render: (model: Model) => Promise<HTMLCanvasElement>;
   saveLabel?: string;
   shareLabel?: string;
   androidLabel?: string;
+  /** Kept by a parent that takes this away while it loads: a choice to hide the names must not come back undone. */
+  hideNamesState?: [boolean, (hide: boolean) => void];
 }) {
-  const [hideNames, setHideNames] = useState(false);
+  const ownState = useState(false);
+  const [hideNames, setHideNames] = hideNamesState ?? ownState;
   const [busy, setBusy] = useState(false);
   const [share, setShare] = useState<ShareRoute>(null);
   // A message belongs to the scope it was made for, so another filter never shows it.

@@ -18,8 +18,9 @@ const line = (account, day, commission, extra = {}) => row(`${account}|O-${++ser
 });
 const days = (account, month, from, to, commission, extra) => Array.from({ length: to - from + 1 }, (_, index) => line(account, `${month}-${String(from + index).padStart(2, "0")}`, commission, extra));
 
-function modelOf(files, targets = {}) {
-  const accounts = [...new Set(files.map((file) => file.account))];
+/** `never`: accounts of the workspace without any import. */
+function modelOf(files, targets = {}, never = []) {
+  const accounts = [...new Set([...files.map((file) => file.account), ...never])];
   const batches = files.map((file, index) => ({ id: `b${index}`, account: file.account, filename: "x.xlsx", order: NOW - 86_400_000 + index * 1000, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: null }));
   return buildReportModel(
     { batches: files.map((file, index) => ({ id: `b${index}`, order: batches[index].order, rows: file.rows })) },
@@ -101,6 +102,22 @@ test("without a target the panel is left out; accounts with their own target are
   const own = panel(recap(modelOf(files, { A: { "2026-12": { value: 100_000 } }, B: { "2026-12": { value: 200_000 } } }), "2026-12"), "target");
   assert.equal(recapFigure(own), "1/2");
   assert.equal(own.sentence, "Còn 1 tài khoản có mục tiêu riêng chưa đạt.");
+});
+
+test("an account that was never imported: its target is not judged as missed, nor its month as empty", () => {
+  const files = [{ account: "A", rows: days("A", "2026-12", 1, 31, 100_000) }];
+  const own = panel(recap(modelOf(files, { A: { "2026-12": { value: 50_000 } }, B: { "2026-12": { value: 50_000 } } }, ["B"]), "2026-12"), "target");
+  assert.deepEqual([recapFigure(own), own.sentence], ["1/2", "Theo số đã nhập: còn 1 tài khoản có mục tiêu riêng chưa đạt."]);
+  const quiet = modelOf([{ account: "A", rows: [line("A", "2026-09-01", 100), line("A", "2026-12-31", 100)] }], {}, ["B"]);
+  assert.equal(recap(quiet, "2026-10").empty, "Chưa thấy đơn nào của tháng 10/2026 trong các tệp đã nhập.");
+});
+
+test("a month just short of its target never reads 100%, and a count on its way up stays whole", () => {
+  const model = recap(modelOf([{ account: "A", rows: [...days("A", "2026-12", 1, 30, 100_000), line("A", "2026-12-31", 99_000)] }], { A: { "2026-12": { value: 100_000 } } }), "2026-12", { accounts: ["A"] });
+  const target = panel(model, "target");
+  assert.equal(recapFigure(target), "99,9%");
+  assert.match(target.sentence, /^Chưa đạt mục tiêu/);
+  assert.equal(recapFigure(panel(model, "streak"), 12.667), "13 ngày");
 });
 
 test("hidden amounts: no panel, sentence or warning carries one, counts and percentages stay", () => {

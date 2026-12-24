@@ -28,6 +28,7 @@ export function MonthRecapDialog({ accounts, selectedAccounts, accountLabels, ac
   onClose: () => void;
 }) {
   const [month, setMonth] = useState(lastMonth);
+  const hideNamesState = useState(false);
   const { data, error, retry } = useApi<RecapData>(`month-recap:${JSON.stringify([accounts, month])}`, () => loadRecap(accounts, month), "Không thể tải tổng kết tháng.");
   const months = useApi<string[]>(`month-recap-months:${JSON.stringify(accounts)}`, () => loadOrderMonths(accounts), "Không thể tải danh sách tháng.");
   const { older, newer } = neighbourMonths(months.data ?? [], month, lastMonth);
@@ -43,15 +44,15 @@ export function MonthRecapDialog({ accounts, selectedAccounts, accountLabels, ac
       description={`${accountLabels.join(" + ")}${statusFiltered ? " · tính mọi trạng thái đơn" : ""}`}
       className={styles.dialog}
       footer={data && recap?.panels.length ? (
-        <SummaryImage scope={JSON.stringify([accounts, month])} model={(hideAccountNames) => recapOf(data, hideAccountNames)} render={renderRecapCard} saveLabel="Lưu ảnh" shareLabel="Chia sẻ" androidLabel="Chia sẻ" />
+        <SummaryImage scope={JSON.stringify([accounts, month])} model={(hideAccountNames) => recapOf(data, hideAccountNames)} render={renderRecapCard} saveLabel="Lưu ảnh" shareLabel="Chia sẻ" androidLabel="Chia sẻ" hideNamesState={hideNamesState} />
       ) : undefined}
     >
       <div className={styles.months}>
-        <Step to={older} label={older ? `Xem ${monthName(older)}` : "Không có tháng trước đó"} onStep={setMonth}><ChevronLeft size={20} aria-hidden="true" /></Step>
+        <Step to={older} label={older ? `Xem ${monthName(older)}` : months.data ? "Không có tháng trước đó" : "Chưa có danh sách tháng"} onStep={setMonth}><ChevronLeft size={20} aria-hidden="true" /></Step>
         <h3 aria-live="polite">Tháng {month.slice(5)}/{month.slice(0, 4)}</h3>
         <Step to={newer} label={newer ? `Xem ${monthName(newer)}` : "Không có tháng sau đó"} onStep={setMonth}><ChevronRight size={20} aria-hidden="true" /></Step>
       </div>
-      {error && !data ? <LoadError inline message={error} onRetry={retry} />
+      {error && !data ? <LoadError inline message={error} onRetry={() => { retry(); months.retry(); }} />
         : !recap ? <div className={styles.waiting}><Skeleton rows={1} label="Đang tổng kết tháng" /></div>
         : recap.empty ? <p className={styles.empty}>{recap.empty}</p>
         : <Panels key={month} panels={recap.panels} warnings={recap.warnings} />}
@@ -67,7 +68,10 @@ function Step<T>({ to, label, onStep, children }: { to: T | null; label: string;
 function Panels({ panels, warnings }: { panels: RecapPanel[]; warnings: string[] }) {
   const track = useRef<HTMLDivElement>(null);
   // `entered` is the panel a button or a key brought in: it fades in and counts up. A swiped one already moves with the finger.
-  const [{ index, entered }, setView] = useState({ index: 0, entered: 0 });
+  const [view, setView] = useState({ index: 0, entered: 0 });
+  // An import undone on another device can take a panel away while the last one is open.
+  const index = Math.min(view.index, panels.length - 1);
+  const { entered } = view;
 
   function go(next: number) {
     if (next < 0 || next >= panels.length) return;
@@ -80,6 +84,8 @@ function Panels({ panels, warnings }: { panels: RecapPanel[]; warnings: string[]
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      // The command palette can open on top; its arrows are its own.
+      if (!track.current?.closest('[role="dialog"]')?.contains(event.target as Node)) return;
       event.preventDefault();
       go(index + (event.key === "ArrowRight" ? 1 : -1));
     };
@@ -104,7 +110,8 @@ function Panels({ panels, warnings }: { panels: RecapPanel[]; warnings: string[]
         {panels.map((panel, position) => (
           <section key={panel.id} className={styles.panel} inert={position !== index} data-entered={position === entered || undefined} data-testid={`recap-${panel.id}`}>
             <h4>{panel.label}</h4>
-            <Figure panel={panel} play={position === entered} />
+            {/* A new figure is a new element: the count-up must never put back an older one, least of all an amount just hidden. */}
+            <Figure key={recapFigure(panel)} panel={panel} play={position === entered} />
             {panel.subject ? <p className={styles.subject}>{panel.subject}</p> : null}
             <p>{panel.sentence}</p>
             {panel.note ? <p className={styles.note}>{panel.note}</p> : null}

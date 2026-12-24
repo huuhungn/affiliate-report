@@ -686,13 +686,27 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Lưu ảnh", exact: true }).click();
   expect((await download).suggestedFilename()).toBe(`tong-ket-thang-${month[2]}-${month[1]}.png`);
+  // The choice to hide the account names stays while another month loads.
+  await dialog.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" }).check();
+  await dialog.getByRole("button", { name: /^Xem tháng/ }).first().click();
+  await expect(dialog.getByRole("heading", { level: 3 })).not.toContainText(month[0]);
+  await expect(dialog.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" })).toBeChecked();
+  // Amounts hidden while the recap is open stay hidden when a panel comes back.
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Tìm trang, hành động hoặc mã đơn").fill("Ẩn số tiền");
+  await page.keyboard.press("Enter");
+  await expect(progress).not.toContainText("₫");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(progress).toHaveText(/^1\//);
+  expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: /tổng kết tháng/i }).first()).toBeFocused();
 
   const hide = page.getByRole("button", { name: "Ẩn số tiền" });
-  await hide.click();
   try {
+    await expect(hide).toHaveAttribute("aria-pressed", "true");
     await entry.click();
     await expect(progress).toHaveText(/^1\//);
     // Counts and percentages stay; no panel, seen or still to come, holds an amount.

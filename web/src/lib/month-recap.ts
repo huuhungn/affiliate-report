@@ -53,7 +53,7 @@ export const monthName = (month: string) => `tháng ${month.slice(5)}/${month.sl
 
 /** The panel's figure as printed, or a value on the way to it while the figure counts up. */
 export function recapFigure({ unit, prefix = "", suffix = "", value }: RecapPanel, shown = value) {
-  const text = unit === "money" ? format.formatMoney(shown) : unit === "percent" ? format.percent(shown) : format.integer.format(shown);
+  const text = unit === "money" ? format.formatMoney(shown) : unit === "percent" ? format.percent(shown) : format.integer.format(Math.round(shown));
   return `${prefix}${text}${suffix}`;
 }
 
@@ -80,7 +80,7 @@ export function monthRecap(input: RecapInput, hideAccountNames = false): MonthRe
   if (!summary.order_lines) {
     // A day nobody imported has no orders value at all, which is not the same as a day without orders.
     const imported = trend.some((row) => row.orders != null);
-    return { ...recap, empty: imported ? `Không có đơn nào trong ${monthName(month)}.` : `Chưa nhập tệp TikTok nào của ${monthName(month)}.` };
+    return { ...recap, empty: imported ? (incomplete(input) ? `Chưa thấy đơn nào của ${monthName(month)} trong các tệp đã nhập.` : `Không có đơn nào trong ${monthName(month)}.`) : `Chưa nhập tệp TikTok nào của ${monthName(month)}.` };
   }
   const [bestDay, streak] = dayPanels(input);
   return {
@@ -92,6 +92,8 @@ export function monthRecap(input: RecapInput, hideAccountNames = false): MonthRe
 
 const missingDays = ({ analytics }: RecapInput) => (analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length > 0);
 const partlyImported = (input: RecapInput) => missingDays(input).length > 0;
+/** Files are missing for some account, one never imported included (range_coverage leaves that one out). */
+const incomplete = (input: RecapInput) => partlyImported(input) || input.analytics.data_quality.account_freshness.some((row) => !row.last_import_at);
 
 const NAMED = 3;
 
@@ -131,14 +133,15 @@ function commissionPanel(input: RecapInput): RecapPanel {
 function targetPanel(input: RecapInput): RecapPanel | null {
   const { analytics: { target }, kpi, hidden } = input;
   // A missing file can still lift the month over its target, so only "reached" is certain.
-  const soFar = partlyImported(input) ? "Theo số đã nhập: " : "";
+  const soFar = incomplete(input) ? "Theo số đã nhập: " : "";
   const say = (text: string) => (soFar ? `${soFar}${text[0].toLowerCase()}${text.slice(1)}` : text);
   if (target?.monthly_target && target.achievement != null) {
     const goal = hidden ? "" : ` ${format.formatMoney(target.monthly_target)}`;
     return {
       id: "target",
       label: "Mục tiêu tháng",
-      value: target.achievement,
+      // Rounded to one decimal, 99.97% would read 100% next to "not reached".
+      value: target.achievement >= 1 ? target.achievement : Math.min(target.achievement, 0.999),
       unit: "percent",
       sentence: target.achievement >= 1 ? `Đã đạt mục tiêu${goal}.` : say(hidden ? "Chưa đạt mục tiêu." : `Chưa đạt mục tiêu${goal}, còn thiếu ${format.formatMoney(target.remaining)}.`),
     };
@@ -214,6 +217,6 @@ function cashPanel({ cash, month, hidden }: RecapInput): RecapPanel | null {
   if (!row || row.received <= 0) return null;
   const lines = format.integer.format(row.lines);
   return hidden
-    ? { id: "cash", label: "Đã quyết toán trong tháng", value: row.lines, unit: "count", suffix: " dòng đơn", sentence: "Tính theo ngày quyết toán, gồm cả đơn đặt từ trước." }
-    : { id: "cash", label: "Tiền đã nhận trong tháng", value: row.received, unit: "money", sentence: `Từ ${lines} dòng đơn quyết toán trong tháng, gồm cả đơn đặt từ trước.` };
+    ? { id: "cash", label: "Đã quyết toán trong tháng", value: row.lines, unit: "count", suffix: " dòng đơn", sentence: "Theo ngày quyết toán trong tệp đã nhập, gồm cả đơn đặt từ trước." }
+    : { id: "cash", label: "Tiền đã nhận trong tháng", value: row.received, unit: "money", sentence: `Theo ${lines} dòng đơn quyết toán đã nhập, gồm cả đơn đặt từ trước.` };
 }
