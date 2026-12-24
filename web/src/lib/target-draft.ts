@@ -40,3 +40,12 @@ export function targetPace(start: string, end: string, today: string): TargetPac
   const passed = Math.min(Math.max(dayNumber(today) - dayNumber(start) + 1, 0), total);
   return { elapsed: total > 0 ? passed / total : 1, remainingDays: total - passed };
 }
+
+/** Fewer orders than this say little about what an order earns. */
+const MIN_ORDERS_FOR_AVERAGE = 20;
+
+/** How many orders bring `amount` at what an order of the period earned on average, refused orders included; null = cannot say. */
+export function ordersForCommission(amount: number | null | undefined, commission: number, orders: number): number | null {
+  if (!amount || amount <= 0 || commission <= 0 || orders < MIN_ORDERS_FOR_AVERAGE) return null;
+  return Math.ceil((amount * orders) / commission);
+}
