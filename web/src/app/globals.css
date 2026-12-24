@@ -244,10 +244,13 @@ button:hover { border-color: var(--teal); }
   outline-offset: 2px;
 }
 
-.command-palette input:focus {
+/* The bordered box is what looks like the field, so it carries the ring of the input inside it. */
+.command-search:focus-within {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+.command-palette input:focus, .command-palette input:focus-visible { outline: 0; }
 
 button.primary, .button-link {
   border-color: var(--teal);
@@ -1095,7 +1098,7 @@ td, th, .metric strong {
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
   .mobile-nav-link strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-nav-link { position: relative; }
-  .mobile-nav-link .nav-badge { position: absolute; top: 3px; left: calc(50% + 4px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
+  .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
   .filter-head .filter-toggle { width: 100%; }
   .filter-body.is-open { position: fixed; z-index: var(--z-modal); right: 0; bottom: 0; left: 0; max-height: min(84svh, 680px); overflow: auto; display: flex; padding: 18px 14px calc(92px + env(safe-area-inset-bottom)); border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--surface-raised); }
@@ -1103,6 +1106,14 @@ td, th, .metric strong {
   .filter-body.is-open > :first-child { margin-top: 14px; }
   .segmented { width: 100%; overflow-x: auto; }
   .segmented button { flex: 1 0 auto; }
+  /* One scroller, the sheet itself: a capped list inside it would cut the chips and trap the swipe. */
+  .filter-body.is-open .account-options { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 374px) {
+  .filter-head .segmented { display: grid; grid-template-columns: 1fr 1fr; }
+  .mobile-bottom-nav { gap: 2px; }
+  .mobile-nav-link { padding-inline: 0; font-size: .64rem; }
 }
 
 @media (max-width: 620px) {
