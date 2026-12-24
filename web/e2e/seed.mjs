@@ -1,0 +1,87 @@
+// Fills the Firebase emulator with made-up shops: `node e2e/seed.mjs empty|one|many [scale]`. Never touches a real project.
+import writeXlsxFile from "write-excel-file/universal-single-thread";
+import { client, mod, resetEmulators, stop } from "../cloud-tests/harness.mjs";
+
+const { createAccount, createSamples, updateSample, saveTarget } = mod.commands;
+const scenario = process.argv[2] ?? "many";
+const scale = Number(process.argv[3] ?? 1); // orders per day; the e2e specs use a small one
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const now = Date.now();
+
+// mulberry32: the same shops on every run.
+let state = 20261224;
+const random = () => {
+  state = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const pick = (list) => list[Math.floor(random() * list.length)];
+
+const PRODUCTS = [
+  ["Áo thun cotton form rộng nam nữ unisex cổ tròn", 129_000], ["Son kem lì lâu trôi 24h màu đỏ gạch", 189_000],
+  ["Tai nghe bluetooth chống ồn pin 40 giờ", 459_000], ["Bình giữ nhiệt inox 304 dung tích 1 lít kèm ống hút và dây đeo, tặng cọ rửa", 249_000],
+  ["Kem chống nắng SPF50+", 315_000], ["Nồi chiên không dầu 6L", 1_290_000], ["Sách tô màu cho bé", 59_000], ["Đèn ngủ cảm ứng", 99_000],
+];
+const SHOPS = ["Cotton House", "Beauty Lab VN", "Tech Zone Official", "Nhà Xinh"];
+const vn = (ms) => new Date(ms + 7 * HOUR).toISOString();
+const vnDate = (ms) => { const s = vn(ms); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 19)}`; };
+
+async function workbook(prefix, days, perDay) {
+  const rows = [];
+  for (let day = days; day >= 0; day--) {
+    const growth = 1 + (days - day) / days;
+    const count = Math.round(perDay * growth * (0.4 + random()));
+    for (let i = 0; i < count; i++) {
+      const placed = now - day * DAY - Math.floor(random() * 14) * HOUR;
+      if (placed > now) continue;
+      const [name, price] = pick(PRODUCTS);
+      const quantity = random() > 0.85 ? 2 : 1;
+      const gmv = price * quantity;
+      const roll = random();
+      const status = day > 21 ? (roll > 0.15 ? "Đã quyết toán" : "Không đủ điều kiện") : roll > 0.92 ? "Không đủ điều kiện" : "Đang chờ";
+      const rate = pick([8, 10, 12, 15]);
+      const commission = Math.round((gmv * rate) / 100);
+      const paid = status === "Đã quyết toán" ? commission : 0;
+      const product = PRODUCTS.findIndex((p) => p[0] === name);
+      rows.push({
+        "ID đơn hàng": `${prefix}${String(rows.length).padStart(12, "0")}`, "ID SKU": `17290000000000${product}`, "Tên sản phẩm": name, "ID sản phẩm": `17300000000000${product}`,
+        "Giá": String(price), "Số món bán ra": String(quantity), "Số món đã hoàn tiền": status === "Không đủ điều kiện" ? String(quantity) : "0",
+        "Tên cửa hàng": SHOPS[product % 4], "Mã cửa hàng": `74950000000${product % 4}`, "Đơn vị tiền tệ": "VND", "Loại đơn hàng": "Đơn hàng thường",
+        "Trạng thái quyết toán đơn hàng": status, "Gián tiếp": "Không", "Loại hoa hồng": "Hoa hồng tiêu chuẩn",
+        "Loại nội dung": pick(["Video", "Video", "Video", "LIVE", "Tiệm"]), "Id nội dung": `75${prefix}0000000${Math.floor(random() * 12)}`,
+        "Tiêu chuẩn": String(rate), "GMV": String(gmv), "Cơ sở hoa hồng ước tính": String(gmv), "Hoa hồng tiêu chuẩn ước tính": String(commission),
+        "Cơ sở hoa hồng thực tế": String(paid ? gmv : 0), "Hoa hồng tiêu chuẩn": String(paid), "Tổng số tiền nhận được cuối cùng": String(Math.round(paid * 0.9)),
+        "Ngày đặt hàng": vnDate(placed), "Ngày quyết toán hoa hồng": paid ? vnDate(placed + 15 * DAY) : "",
+      });
+    }
+  }
+  const headers = mod.parser.EXPECTED_HEADERS;
+  const sheet = [headers.map((value) => ({ value })), ...rows.map((row) => headers.map((name) => ({ value: row[name] ?? "", type: String })))];
+  return new Uint8Array(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
+}
+
+await resetEmulators();
+const c = await client("seed");
+await c.store.ready;
+if (scenario !== "empty") {
+  const accounts = [["SARAH.REIGN", "Sarah Reign", 14], ["MEVABE.REVIEW", "Mẹ và Bé Review Đồ Gia Dụng Thông Minh", 5], ["TECH.DAILY", "Tech Daily", 2], ["KENH.MOI", "Kênh mới", 0]].slice(0, scenario === "one" ? 1 : 4);
+  const month = vn(now).slice(0, 7);
+  for (const [index, [code, display_name, perDay]] of accounts.entries()) {
+    await createAccount(c.store, { code, display_name, display_order: index + 1 });
+    if (!perDay) continue;
+    const bytes = await workbook(String(576 + index), 95, perDay * scale);
+    const outcome = await mod.importer.importFile(c.store, { account: code, filename: `affiliate_orders_7${index}20261224.xlsx`, bytes, device: { deviceId: "seed", label: "Seed" } });
+    console.log(code, outcome.batchId);
+    if (index < 2) await saveTarget(c.store, code, month, index ? 3_000_000 : 9_000_000);
+    const at = (hours) => new Date(now + hours * HOUR).toISOString();
+    const tasks = await createSamples(c.store, c.ids, { account: code, product_names: ["Kem chống nắng SPF50+", "Tai nghe bluetooth chống ồn"], deadline_at: at(index ? 40 : -30), note: "Quay cảnh mở hộp" });
+    await createSamples(c.store, c.ids, { account: code, product_names: ["Nồi chiên không dầu 6L"], deadline_at: at(100) });
+    await createSamples(c.store, c.ids, { account: code, product_names: ["Đèn ngủ cảm ứng", "Sách tô màu cho bé"], deadline_at: at(260) });
+    await updateSample(c.store, c.ids, tasks[1].id, { status: "posted" });
+  }
+}
+await stop(c);
+console.log("seeded", scenario);
+process.exit(0);

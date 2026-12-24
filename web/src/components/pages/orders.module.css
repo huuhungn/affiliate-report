@@ -100,7 +100,7 @@
 .removableChip svg { flex: 0 0 auto; }
 
 .toolbarActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.pageSize { gap: 7px; }
+.pageSize { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font-size: 0.8rem; font-weight: 700; }
 .pageSize select { min-height: var(--touch-target); }
 .secondaryAction { display: inline-flex; min-height: var(--touch-target); align-items: center; gap: 7px; padding: 0.45rem 0.72rem; white-space: nowrap; }
 
@@ -144,15 +144,21 @@
   padding: 9px 11px;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
+  text-align: left;
   vertical-align: middle;
 }
 
+.table .accountColumn { min-width: 132px; max-width: 190px; white-space: normal; }
+/* Two lines keep every row the same height; the title holds the full name. */
+.accountColumn :global(.account-identity-name) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.table td.idColumn { font-family: var(--font-mono); font-size: 0.76rem; }
+.table .numericColumn { text-align: right; font-variant-numeric: tabular-nums; }
+
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: color-mix(in srgb, var(--teal-soft) 35%, var(--surface)); }
-.table td:nth-child(2), .table td:nth-child(3) { font-family: var(--font-mono); font-size: 0.76rem; }
 
-.sortButton { display: inline-flex; align-items: center; gap: 4px; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; }
-.numeric { display: block; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font-size: inherit; }
+.sortButton:hover, th[aria-sort] .sortButton { color: var(--accent-strong); }
 .productCell { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .empty {

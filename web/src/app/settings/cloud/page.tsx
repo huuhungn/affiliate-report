@@ -112,6 +112,7 @@ function BackupPanel({ connect }: { connect: () => Promise<Started | null> }) {
         <label className={styles.file}>
           <span>Chọn tệp sao lưu</span>
           <input
+            className="sr-only"
             type="file"
             accept=".ndjson,.json,.txt"
             disabled={state.busy}

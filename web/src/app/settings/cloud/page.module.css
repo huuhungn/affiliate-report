@@ -2,6 +2,7 @@
   width: min(720px, 100%);
   max-width: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -19,18 +20,24 @@
 
 .section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding-top: 16px;
   border-top: 1px solid var(--line, rgba(127, 127, 127, 0.3));
 }
 
 .file {
+  position: relative;
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
-  gap: 8px;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.file input {
-  max-width: 260px;
-}
+.file:hover { border-color: var(--teal); }
+.file:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.file:has(input:disabled) { cursor: not-allowed; opacity: 0.62; }

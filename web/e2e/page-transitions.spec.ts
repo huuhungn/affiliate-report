@@ -5,7 +5,7 @@ test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local
 test.describe.configure({ mode: "serial" });
 
 const EMAIL = "owner@example.test";
-const PASSWORD = "route-transition-test";
+const PASSWORD = "correct-horse-1"; // same as cloud-tests/harness.mjs, so both specs can share one emulator run
 const AUTH = "http://127.0.0.1:9099";
 
 async function signIn(page: Page) {

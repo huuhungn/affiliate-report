@@ -182,8 +182,11 @@ delete it, and check that a literal `className` you add actually has a rule.
 The UI e2e specs (and `web/e2e/clipping.ts`, which scanned them for content cut by `overflow: hidden`)
 drove the pages in local mode against the FastAPI data API, so they were removed with that API in v3.2.
 `web/e2e` now covers what runs without a Firebase sign-in: static routes, server meta, the
-install-v3.1-first notice and the service worker. Rebuilding page-level e2e needs a signed-in session
-on the Firebase emulator.
+install-v3.1-first notice and the service worker. Signed-in pages are covered by `page-transitions.spec.ts`
+and `pages.spec.ts` (`pnpm test:e2e:cloud` after a `NEXT_PUBLIC_FIREBASE_EMULATOR=1` build; the emulators
+need Java 25). `e2e/seed.mjs empty|one|many` fills the emulator with made-up shops; it is also the quick way
+to look at a page by hand. `pages.spec.ts` checks every route for sideways scroll and axe violations: add a
+new route to its list.
 
 ## Validate dữ liệu: vài quy tắc có nhiều bản sao cố ý
 
