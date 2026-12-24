@@ -23,6 +23,12 @@ async function signedIn(browser: Browser) {
   return opened;
 }
 
+/** Sixty days of the demo: the default "this month" can still be empty in its first days. */
+const sixtyDays = () => {
+  const day = (ago: number) => new Date(Date.now() + 7 * 3_600_000 - ago * 86_400_000).toISOString().slice(0, 10);
+  return `start=${day(60)}&end=${day(0)}`;
+};
+
 async function open(path: string) {
   await page.goto(path);
   // The cloud data page works without the app shell.
@@ -343,6 +349,54 @@ test("analytics: products and shops show the commission rate they really paid", 
   expect(Math.abs((commission / gmv) * 100 - rate)).toBeLessThan(0.06);
 });
 
+test("analytics: videos show when they were posted, how long they earned, and too few videos name no best time", async () => {
+  await open(`/analytics/?tab=commerce&account=SARAH.REIGN&${sixtyDays()}`);
+  await expect(page.getByRole("region", { name: "Bảng nội dung chuyển đổi" }).getByText(/^Video đăng \d{2}\/\d{2}\/\d{4}$/).first()).toBeVisible();
+  const videos = page.getByRole("list", { name: "Video ra hoa hồng nhiều nhất trong kỳ" });
+  await expect(videos.getByRole("listitem").filter({ hasText: /^Đăng \d{2}\/\d{2}\/\d{4}/ }).first()).toContainText(/ngày tuổi · \d+ đơn trong kỳ/);
+  // Three shares of one video add up to the whole; a window it has not reached is named, not 0 %.
+  const shares = (await videos.getByText(/^Sau 30 ngày \d/).first().locator("xpath=..").getByRole("listitem").allInnerTexts()).map((text) => Number(text.match(/([\d,]+)%$/)![1].replace(",", ".")));
+  expect(shares).toHaveLength(3);
+  expect(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100)).toBeLessThan(0.2);
+  await expect(videos.getByText("Sau 30 ngày chưa tới").first()).toBeVisible();
+  // The demo posts one video 130 days ago and starts its files 95 days ago.
+  await expect(page.getByText(/^Chưa tính: 4 video chưa đủ 30 ngày \(2 chưa đủ 7 ngày\), 1 video thiếu tệp của những ngày đầu\.$/)).toBeVisible();
+  await expect(page.getByText("Ngày đăng được đọc từ mã video", { exact: false })).toHaveCount(1);
+  // One account has three finished videos, spread over the week: no weekday or time of day is compared.
+  await expect(page.getByText("Chưa có thứ hay buổi nào đủ video để so sánh.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Theo thứ" })).toHaveCount(0);
+  // Every account posted at the same times, so together a weekday has three videos, or six.
+  await open("/analytics/?tab=commerce");
+  await expect(page.getByRole("list", { name: "Theo thứ" }).getByText(/^[36] video · cao nhất$/)).toBeVisible();
+});
+
+test("analytics: a product opens its own sheet, gives the focus back and keeps the link to its orders", async () => {
+  await open(`/analytics/?tab=commerce&account=SARAH.REIGN&${sixtyDays()}`);
+  const row = page.getByRole("region", { name: "Bảng sản phẩm dẫn đầu" }).locator("tbody tr").filter({ hasText: "Đèn ngủ cảm ứng" });
+  const link = row.getByRole("link", { name: "Xem chi tiết Đèn ngủ cảm ứng" });
+  const [orders, , , gmv, commission] = (await row.locator("td").allInnerTexts()).slice(1);
+  await link.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Đèn ngủ cảm ứng" });
+  for (const value of [orders, gmv, commission]) await expect(sheet.locator("dl")).toContainText(value);
+  await expect(sheet.getByRole("heading", { name: "Video đã bán sản phẩm này" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Hàng mẫu cùng tên" })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(link).toBeFocused();
+
+  const href = await link.getAttribute("href");
+  expect(href).toMatch(/^\/orders\/?\?.*product_id=/);
+  const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
+  await expect(tab).toHaveURL(/\/orders\/?\?.*product_id=/);
+  await tab.close();
+  await link.click();
+  await expect(sheet.getByRole("link", { name: "Xem đơn của sản phẩm" })).toHaveAttribute("href", href!);
+  await sheet.getByRole("link", { name: "Xem đơn của sản phẩm" }).press("Enter");
+  await expect(page).toHaveURL(/\/orders\/?\?.*product_id=/);
+});
+
 test("analytics: days of the viewed range without a file are named next to the falls they cause", async ({ browser }) => {
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", timezoneId: "Asia/Ho_Chi_Minh" });
   try {
@@ -507,6 +561,29 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
 
+test("samples: a full video link fills the posting time until another one is chosen, a short link does not", async () => {
+  await open("/samples/?account=SARAH.REIGN");
+  await page.getByRole("button", { name: /đã đăng.*Nồi chiên không dầu 6L|Nồi chiên không dầu 6L.*đã đăng/i }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã đăng" });
+  const url = dialog.getByLabel(/^Link video/);
+  const chosen = dialog.locator("strong[aria-live]");
+  const opened = await chosen.innerText();
+  await url.fill("https://vt.tiktok.com/ZSabcdef/");
+  await expect(chosen).toHaveText(opened);
+  // 40 days ago at 09:05 in Vietnam: another month than the calendar opened on.
+  const day = new Date(Date.now() + 7 * 3_600_000 - 40 * 86_400_000).toISOString().slice(0, 10);
+  const id = String((BigInt(Date.parse(`${day}T09:05:00+07:00`) / 1000) * BigInt(2 ** 32)) + BigInt(7));
+  await url.fill(`https://www.tiktok.com/@shop/video/${id}?lang=vi`);
+  await expect(chosen).toHaveText(new RegExp(`^09:05 · .*${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)}$`));
+  await expect(dialog.getByText(/^Giờ đăng lấy từ link video/)).toBeVisible();
+  await expect(dialog.locator(`[data-day="${day}"]`)).toBeVisible();
+  await dialog.getByLabel("Giờ", { exact: true }).selectOption("08");
+  await expect(dialog.getByText(/^Giờ đăng lấy từ link video/)).toHaveCount(0);
+  await url.fill("https://www.tiktok.com/@shop/video/");
+  await expect(chosen).toHaveText(new RegExp(`^08:05 · .*${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)}$`));
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
@@ -547,6 +624,10 @@ test("hidden amounts: no page shows, names or labels one, and the switch brings 
       await open(path);
       expect(await leaks(), path).toEqual([]);
     }
+    await open(`/analytics/?tab=commerce&${sixtyDays()}`);
+    await page.getByRole("link", { name: /^Xem chi tiết/ }).first().click();
+    await expect(page.getByRole("dialog").locator("dl")).toContainText("••• ₫");
+    expect(await leaks(), "product sheet").toEqual([]);
     // Nobody saves or removes a KPI that cannot be read.
     await open("/targets/");
     await expect(page.getByLabel(/^KPI ngày Mẹ và Bé/)).toBeDisabled();
