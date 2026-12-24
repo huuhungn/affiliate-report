@@ -203,9 +203,35 @@ def _install_update(page: Page, expect: str) -> dict:
     return outcome
 
 
+def _assert_reminder(page: Page) -> dict:
+    """The phone really shows a reminder scheduled the way the page does it: inexact, own channel, own icon."""
+    if int(_adb("shell", "getprop", "ro.build.version.sdk")) >= 33:
+        _adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    if "SCHEDULE_EXACT_ALARM" in _adb("shell", "dumpsys", "package", PACKAGE):
+        raise RuntimeError("The app asks for exact alarms; the daily reminder is inexact")
+    title = f"ci-reminder-{secrets.token_hex(4)}"
+    page.wait_for("Boolean(window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications)")  # no `?.`: the API 24 WebView is older
+    pending = page.evaluate(
+        "(async (title) => { const plugin = Capacitor.Plugins.LocalNotifications;"
+        " await plugin.createChannel({ id: 'sample-deadlines', name: 'CI', importance: 3 });"
+        " await plugin.schedule({ notifications: [{ id: 20000, title, body: 'CI', channelId: 'sample-deadlines',"
+        " smallIcon: 'ic_stat_sample', isExactNotification: false,"
+        " schedule: { at: new Date(Date.now() + 15000).toISOString(), allowWhileIdle: true } }] });"
+        f" return (await plugin.getPending()).notifications.length; }})({json.dumps(title)})"
+    )
+    if pending != 1:
+        raise RuntimeError(f"Expected one scheduled reminder, found {pending!r}")
+    deadline = time.monotonic() + 240  # an inexact alarm may be late by most of its delay, more on a slow emulator
+    while time.monotonic() < deadline:
+        if title in _adb("shell", "dumpsys", "notification", "--noredact"):
+            return {"reminder": "shown"}
+        time.sleep(3)
+    raise RuntimeError("The scheduled reminder never reached the notification shade")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.4.0")
     parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
@@ -223,6 +249,8 @@ def main() -> None:
     elif args.phase == "persist":
         seeded = json.loads(args.state.read_text(encoding="utf-8"))
         result = _check(page, {**seeded, "version": args.expected_version, "legacy_unmigrated": legacy})
+    elif args.phase == "reminder":
+        result = _assert_reminder(page)
     else:
         result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
     print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))
