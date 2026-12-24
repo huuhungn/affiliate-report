@@ -62,7 +62,7 @@
 .selectWrap > svg { position: absolute; top: 50%; right: var(--space-3); pointer-events: none; transform: translateY(-50%); color: var(--text-secondary); }
 .select { appearance: none; padding-right: 2.5rem; }
 .fieldHint, .fieldError { line-height: 1.45; }
-.fieldHint { color: var(--text-muted); }
+.fieldHint { color: var(--text-secondary); }
 .fieldError { color: var(--status-danger-text); }
 
 .badge {

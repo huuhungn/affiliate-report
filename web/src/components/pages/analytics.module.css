@@ -183,6 +183,11 @@
   outline-offset: -3px;
 }
 
+/* Radix focuses a clicked tab from script, which the browser counts as keyboard focus. */
+.tabList[data-pointer] button:focus-visible {
+  outline: 0;
+}
+
 .tabList button::after {
   position: absolute;
   inset-inline: 0;

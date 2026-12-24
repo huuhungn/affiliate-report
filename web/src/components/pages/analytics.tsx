@@ -91,7 +91,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
       </section>
 
       <Tabs.Root className={styles.tabs} value={tab} onValueChange={setTab}>
-        <Tabs.List className={styles.tabList} aria-label="Nhóm phân tích">
+        <Tabs.List className={styles.tabList} aria-label="Nhóm phân tích" onPointerDown={(event) => { event.currentTarget.dataset.pointer = ""; }} onKeyDown={(event) => { delete event.currentTarget.dataset.pointer; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer; }}>
           <Tabs.Trigger value="finance">Tài chính</Tabs.Trigger>
           <Tabs.Trigger value="accounts">Tài khoản</Tabs.Trigger>
           <Tabs.Trigger value="commerce">Sản phẩm & nội dung</Tabs.Trigger>
