@@ -30,7 +30,7 @@ import {
   type UiPreferences,
 } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
-import { UrlFilters } from "@/components/filters";
+import { nameOnlyAccount, UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { DataRangeHint } from "@/components/data-range-hint";
 import { AppTooltip, Badge, Button } from "@/components/ui-system";
@@ -101,17 +101,18 @@ export function DashboardHome(props: DashboardHomeProps) {
 }
 
 function DashboardDataView({ user, filters, accounts, directory, preferences, onPreferencesChange, kpiDefinitions = {} }: DashboardHomeProps) {
-  const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end };
+  // Only the numbers read the only account by name; links, setup steps and sample alerts keep the scope of the address.
+  const scope = { accounts: nameOnlyAccount(filters, accounts).accounts, statuses: filters.statuses, start: filters.start, end: filters.end };
   const onboardingMonth = currentMonth();
   const { data, error, loading, stale, retry } = useApi<DashboardData>(
-    `dashboard-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
+    `dashboard-v2:${JSON.stringify([scope.accounts, filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
     async () => {
       const [dashboard, monthly, analytics, year, forecast, imports, targets] = await Promise.all([
         loadDashboard(scope),
         loadMonthlyKpi(scope),
         loadAnalytics(scope),
         // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
-        loadAnalytics({ accounts: filters.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: vietnamToday() }),
+        loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: vietnamToday() }),
         loadPayoutForecast(filters.accounts),
         loadImportHistory(100, filters.accounts),
         loadTargets(onboardingMonth, filters.accounts.length ? filters.accounts : undefined),

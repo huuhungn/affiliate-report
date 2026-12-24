@@ -28,7 +28,6 @@ export function DashboardOperationsPage() {
   if (authError) return <SignInCard message={authError} />;
   if (connectionError || !user) return <ConnectionErrorCard message={connectionError || "Không thể tải cấu hình ứng dụng."} onRetry={retry} />;
   if (!preferences || !metaData) return <ConnectionErrorCard message="Không thể tải cấu hình ứng dụng." onRetry={retry} />;
-  const scope = nameOnlyAccount(filters, metaData.accounts);
 
   return (
     <AppShell
@@ -46,9 +45,9 @@ export function DashboardOperationsPage() {
           accounts={metaData.accounts}
           directory={accountDirectory}
           statuses={metaData.statuses}
-          actions={<a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: scope.accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a>}
+          actions={<a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: nameOnlyAccount(filters, metaData.accounts).accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a>}
         />
-        <DashboardHome user={user} filters={scope} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
+        <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
       </> : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />}
     </AppShell>
   );
