@@ -109,6 +109,7 @@ export function CommissionCalendar({ rows, recordDay, dayHref }: { rows: readonl
           className={styles.grid}
           onKeyDown={onKeyDown}
           onPointerDown={(event) => { touchedOn.current = event.pointerType === "touch" ? { shown } : null; }}
+          onPointerCancel={() => { touchedOn.current = null; /* the touch became a scroll: no click follows */ }}
         >
           {WEEKDAYS.map((label, weekday) => (
             <div key={weekday} role="row" className={styles.row} style={columns}>

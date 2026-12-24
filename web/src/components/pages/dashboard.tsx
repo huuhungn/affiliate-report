@@ -188,7 +188,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const notFullyImported = new Set((analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => row.account));
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
   // The forecast covers every pending order, also those outside the viewed dates.
-  const settlementQuiet = analytics.settlement.pending_lines === 0 && !forecast?.pending_lines
+  const settlementQuiet = analytics.settlement.pending_lines === 0 && forecast?.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const streaks = longRange.data ? streakModel(longRange.data.streakDays) : null;
   const layout = preferences.dashboard_layout;

@@ -101,8 +101,8 @@ test("quick ranges follow the Vietnamese calendar, whatever zone the device is s
 });
 
 test("the gap to commission says which way it goes", () => {
-  assert.match(receivedGapText(-35_031_749), /còn 35\.031\.749\s₫ chưa nhận$/u);
-  assert.match(receivedGapText(1000), /nhận thêm 1\.000\s₫$/u);
+  assert.match(receivedGapText(-35_031_749), /^Thấp hơn hoa hồng 35\.031\.749\s₫$/u);
+  assert.match(receivedGapText(1000), /^Cao hơn hoa hồng 1\.000\s₫$/u);
   assert.equal(receivedGapText(0), "Khớp với hoa hồng thực tế");
   assert.equal(receivedGapText(null), "Chưa có số để so với hoa hồng");
 });
