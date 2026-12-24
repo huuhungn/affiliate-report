@@ -19,6 +19,7 @@ import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
 import { MoversPanel } from "@/components/movers-panel";
+import { VideoLifePanel } from "@/components/video-life-panel";
 import { amountsHidden } from "@/lib/hide-amounts";
 import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
@@ -156,8 +157,10 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
               total={data.summary.actual_commission}
               mono
               labelPrefix="Mã nội dung: "
-              footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã — bạn có thể tra mã này trong Trung tâm nhà bán TikTok để biết đó là video nào."
+              meta={contentMeta}
+              footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã. Ngày đăng giúp nhận ra video; cần chắc chắn thì tra mã trong Trung tâm nhà bán TikTok."
             />
+            <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Hoa hồng theo tuổi video</p><h2>Vòng đời video</h2></div></div><VideoLifePanel filters={filters} directory={directory} /></section>
           </> : null}
         </Tabs.Content>
 
@@ -218,7 +221,12 @@ function BreakdownTable({ rows, mode, filters, directory }: { rows: AnalyticsBre
   return <section className={clsx(styles.surface, styles.desktopOnly)}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Chi tiết</p><h2>Bảng đóng góp</h2></div></div><div className={styles.tableWrap} role="region" aria-label="Bảng đóng góp theo tài khoản" tabIndex={0}><table><caption className="sr-only">Đóng góp theo {mode === "status" ? "trạng thái" : "tài khoản"}</caption><thead><tr><th>{mode === "status" ? "Trạng thái" : "Tài khoản"}</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Tỷ trọng</th></tr></thead><tbody>{rows.map((row) => <tr key={row[mode === "status" ? "status" : "account"] ?? "unknown"}><td className={rowLinkHost}><RowLink href={breakdownOrdersHref(filters, row, mode)} label={breakdownLinkLabel(mode, mode === "status" ? statusLabel(row.status) : directory?.get(row.account).accessibleName ?? row.account ?? "")}>{mode === "status" ? <StatusBadge status={row.status} /> : directory ? <AccountIdentity directory={directory} code={row.account} /> : row.account}</RowLink></td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{percent(row.commission_share)}</td></tr>)}</tbody></table></div></section>;
 }
 
-function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, labelPrefix, footnote, orderHref }: { title: string; eyebrow: string; rows: AnalyticsDimensionRow[]; total: number; mono?: boolean; labelPrefix?: string; footnote?: string; orderHref?: (row: AnalyticsDimensionRow) => string | undefined }) {
+/** "Video đăng 14/10/2026"; the id of a LIVE or a shop tab tells when that was created, not when something was posted. */
+function contentMeta({ content_type: type, posted_at }: AnalyticsDimensionRow) {
+  return type && posted_at ? `${type} ${type.toLowerCase() === "video" ? "đăng" : "tạo"} ${formatDay(posted_at.slice(0, 10))}` : type ?? "—";
+}
+
+function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, labelPrefix, meta, footnote, orderHref }: { title: string; eyebrow: string; rows: AnalyticsDimensionRow[]; total: number; mono?: boolean; labelPrefix?: string; /** What the row is, for rows whose label is only an id. */ meta?: (row: AnalyticsDimensionRow) => string; footnote?: string; orderHref?: (row: AnalyticsDimensionRow) => string | undefined }) {
   // Đo trên dữ liệu thật: 3 dòng đầu chiếm 56% hoa hồng ở cả sản phẩm lẫn cửa hàng. Mức tập
   // trung đó mới là điều cần thấy, chứ không phải một danh sách phẳng — nên mỗi dòng hiện
   // phần trăm đóng góp, và phần đầu bảng nói thẳng nhóm dẫn đầu chiếm bao nhiêu.
@@ -232,8 +240,8 @@ function DimensionLeaderboard({ title, eyebrow, rows, total, mono = false, label
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>{eyebrow}</p><h2>{title}</h2></div><span>Top {rows.length}</span></div>
       {rows.length ? <>
         {total > 0 ? <p className={styles.dimensionConcentration}>3 dòng đầu chiếm <strong>{percent(ty_trong(dan_dau))}</strong> hoa hồng trong phạm vi</p> : null}
-        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></strong><small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm · Tỷ lệ hoa hồng {rate(row)}</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
-        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th><th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={clsx(styles.dimensionCell, rowLinkHost)} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></td><td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{rate(row)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
+        <ol className={styles.dimensionRanks}>{rows.slice(0, 5).map((row, index) => <li key={row.id} className={rowLinkHost}><span className={styles.rankIndex}>{String(index + 1).padStart(2, "0")}</span><div><strong className={styles.dimensionLabel} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></strong>{meta ? <small>{meta(row)}</small> : null}<small>{integer.format(row.orders)} đơn · {integer.format(row.units_sold)} sản phẩm · Tỷ lệ hoa hồng {rate(row)}</small></div><div><b>{formatMoney(row.actual_commission)}</b><small>{percent(ty_trong(row.actual_commission))} · Huỷ {percent(row.cancellation_rate)}</small></div></li>)}</ol>
+        <div className={clsx(styles.tableWrap, styles.desktopOnly)} role="region" aria-label={`Bảng ${title.toLowerCase()}`} tabIndex={0}><table><caption className="sr-only">{title}</caption><thead><tr><th>Tên</th>{meta ? <th>Loại và ngày</th> : null}<th>Đơn</th><th>SL</th><th>SL hoàn</th><th>GMV</th><th>Hoa hồng</th><th>Tỷ lệ hoa hồng</th><th>Tỷ lệ huỷ</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className={clsx(styles.dimensionCell, rowLinkHost)} data-mono={mono ? "true" : undefined} title={row.label}><RowLink href={orderHref?.(row)} label={`Xem đơn của ${row.label}`}>{label(row.label)}</RowLink></td>{meta ? <td>{meta(row)}</td> : null}<td>{integer.format(row.orders)}</td><td>{integer.format(row.units_sold)}</td><td>{integer.format(row.units_refunded)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{rate(row)}</td><td>{percent(row.cancellation_rate)}</td></tr>)}</tbody></table></div>
         {footnote ? <p className={styles.footnote}>{footnote}</p> : null}
       </> : <p className={styles.empty}>Chưa có dữ liệu trong phạm vi này.</p>}
     </section>

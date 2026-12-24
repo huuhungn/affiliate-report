@@ -5,6 +5,7 @@ import type { Cashflow } from "./engine/cashflow.ts";
 import type { PayoutForecast } from "./engine/payout-forecast.ts";
 import type { Mover, Movers } from "./engine/movers.ts";
 import type { VideoEarnings } from "./engine/sample-earnings.ts";
+import type { PostingSlot, VideoLife, VideoLifeRow } from "./engine/video-life.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -359,6 +360,9 @@ export type AnalyticsDimensionRow = {
   ineligible_rate: number | null;
   cancelled_orders: number;
   cancellation_rate: number | null;
+  /** Content rows only: "Video", "LIVE"... as exported, and the Vietnam time its id was made, when the id tells. */
+  content_type?: string | null;
+  posted_at?: string | null;
 };
 
 export type AnalyticsResponse = {
@@ -777,7 +781,7 @@ export type OrderHoursResponse = {
   actual_commission: number;
 };
 
-export type { Cashflow, Mover, Movers, PayoutForecast, VideoEarnings };
+export type { Cashflow, Mover, Movers, PayoutForecast, PostingSlot, VideoEarnings, VideoLife, VideoLifeRow };
 
 /** Resolves once the cloud history is folded: a report asked for after this does not pay for that. */
 export async function whenHistoryLoaded() {
@@ -798,6 +802,10 @@ export async function loadSampleEarnings(videos: string[]) {
 
 export async function loadMovers(filters: ReportFilters, previous: { start: string; end: string }) {
   return viaCloud((cloud) => cloud.loadMovers(filters, previous));
+}
+
+export async function loadVideoLife(filters: ReportFilters) {
+  return viaCloud((cloud) => cloud.loadVideoLife(filters));
 }
 
 export async function loadOrderHours(filters: ReportFilters) {
