@@ -8,6 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadSampleEarnings, updateSample, type CurrentUser, type VideoEarnings } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
+import { videoPostedAt } from "@/lib/engine/video-date";
 import { useApi } from "@/lib/use-api";
 import {
   EXTENSION_DAYS,
@@ -591,13 +592,17 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   );
 }
 
-/** Marks a sample posted at the time the video went up (default now), or corrects that time, or undoes it. */
+/** Marks a sample posted at the time the video went up (from a full link, else now), or corrects that time, or undoes it. */
 function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
-  const initial = localInputs(task.posted_at ? new Date(task.posted_at) : now);
-  const [date, setDate] = useState(initial.date);
-  const [time, setTime] = useState(initial.time);
+  const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
+  /** What the user chose; from then on the link no longer moves the time. */
+  const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);
   const [videoUrl, setVideoUrl] = useState(task.video_url ?? "");
+  // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link.
+  const linked = task.status === "posted" ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
+  const { date, time } = picked ?? (linked === null ? initial : localInputs(new Date(linked)));
+  const pick = (part: { date?: string; time?: string }) => setPicked((current) => ({ ...(current ?? { date, time }), ...part }));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const postedAt = deadlineFromInputs(date, time);
@@ -640,11 +645,13 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
       </>}
     >
       <form id={formId} className={styles.form} onSubmit={submit} noValidate>
-        <DateTimePicker legend="Video lên sóng lúc" mode="posted" date={date} time={time} onDate={setDate} onTime={setTime} now={now} max={now} />
+        {/* The key opens the calendar on the month the link names. */}
+        <DateTimePicker key={linked} legend="Video lên sóng lúc" mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
         {preview && keepUntil ? (
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
             <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>
             <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))} · giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span>
+            {linked !== null && !picked ? <span>Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên. Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
         <Field label="Link video" optional>

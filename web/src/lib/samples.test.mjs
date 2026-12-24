@@ -22,6 +22,7 @@ import {
   productNamesFromText,
   requiredDailyPace,
   sampleUrgency,
+  samplesNamed,
   urgencyCounts,
 } from "./samples.ts";
 
@@ -190,4 +191,11 @@ test("only a full TikTok link names its content id", () => {
   assert.equal(videoContentId("https://m.tiktok.com/@shop/photo/755123"), "755123");
   assert.equal(videoContentId("https://www.tiktok.com/@a/video/111?x=https://www.tiktok.com/@b/video/222"), "111");
   for (const url of [null, "", "https://vt.tiktok.com/ZSabc123/", "https://example.test/@shop/video/755123", "https://eviltiktok.com/@shop/video/755123"]) assert.equal(videoContentId(url), null, String(url));
+});
+
+test("samples of a product match its whole name only, whatever the case, spaces or accent encoding", () => {
+  const sample = (id, product_name, account = "A") => ({ id, account, product_name, deadline_at: at(20 - id), status: "todo", extended: false, video_url: null, note: null, posted_at: null });
+  const tasks = [sample(1, "Đèn ngủ cảm ứng"), sample(2, "  đèn  NGỦ cảm ứng ".normalize("NFD")), sample(3, "Đèn ngủ cảm ứng 2"), sample(4, "Đèn ngủ"), sample(5, "Đèn ngủ cảm ứng", "B")];
+  assert.deepEqual(samplesNamed(tasks, "Đèn ngủ cảm ứng", []).map((task) => task.id), [5, 2, 1], "nearest deadline first");
+  assert.deepEqual(samplesNamed(tasks, "Đèn ngủ cảm ứng", ["A"]).map((task) => task.id), [2, 1]);
 });

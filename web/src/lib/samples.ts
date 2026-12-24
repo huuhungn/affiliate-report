@@ -280,6 +280,14 @@ export function productNamesFromText(text: string) {
   return text.split(/\r?\n/).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
+const nameKey = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Samples of a product, by its whole name: samples are typed by hand and carry no product id, and a near match may be another product. */
+export function samplesNamed(tasks: readonly SampleTask[], productName: string, accounts: readonly string[]) {
+  const key = nameKey(productName);
+  return tasks.filter((task) => nameKey(task.product_name) === key && (!accounts.length || accounts.includes(task.account))).sort(byPriority);
+}
+
 /** The content id in a full TikTok link, as the order export names it; null for a short link, which does not carry it. */
 export function videoContentId(url: string | null): string | null {
   return url?.match(/^https?:\/\/(?:[\w-]+\.)*tiktok\.com\/[^?#]*\/(?:video|photo)\/(\d+)/i)?.[1] ?? null;

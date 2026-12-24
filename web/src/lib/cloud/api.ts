@@ -23,7 +23,9 @@ import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
+import { productDetail } from "../engine/product-detail.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
+import { contentDates, videoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
@@ -219,7 +221,10 @@ export async function loadDashboard(filters: Filters) {
 }
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
-  return analytics(await model(), { ...request(filters), like_for_like: true }, Date.now()) as unknown as AnalyticsResponse;
+  const m = await model();
+  const result = analytics(m, { ...request(filters), like_for_like: true }, Date.now()) as unknown as AnalyticsResponse;
+  const dates = contentDates(m, result.content.map((row) => row.id));
+  return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
 }
 
 export async function loadPayoutForecast(accounts: string[]) {
@@ -238,6 +243,14 @@ export async function loadSampleEarnings(videos: string[]) {
 
 export async function loadMovers(filters: Filters, previous: { start: string; end: string }) {
   return movers(await model(), request(filters), previous);
+}
+
+export async function loadProductDetail(filters: Filters, productId: string, previous: { start: string; end: string } | null) {
+  return productDetail(await model(), request(filters), productId, previous);
+}
+
+export async function loadVideoLife(filters: Filters) {
+  return videoLife(await model(), request(filters), Date.now());
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

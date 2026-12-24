@@ -1,0 +1,128 @@
+.body {
+  display: grid;
+  gap: 20px;
+}
+
+.body h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+}
+
+.figures dt {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.figures dd {
+  display: grid;
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.figures strong {
+  font-size: 1.08rem;
+}
+
+.figures small {
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.figures small[data-tone="up"] {
+  color: var(--status-success-text);
+}
+
+.figures small[data-tone="down"] {
+  color: var(--status-danger-text);
+}
+
+.note {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.trend {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 72px;
+  margin: 10px 0 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border-strong);
+  list-style: none;
+}
+
+.trend li {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.trend i {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: var(--chart-cyan);
+}
+
+/* Not imported is not zero: an outline instead of an empty place. */
+.trend li[data-missing] {
+  border: 1px dashed var(--border-strong);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.list li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.list b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.list small {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.list .code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
