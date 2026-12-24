@@ -42,6 +42,7 @@ import { PayoutForecastPanel, PayoutForecastPending, aboutMoney } from "@/compon
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
+import { useNarrowViewport } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { useSampleList } from "@/lib/sample-store";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
@@ -137,7 +138,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     },
     "Không thể tính chuỗi ngày và tiền sắp về.",
   );
-  const compactDashboard = useCompactDashboard();
+  const compactDashboard = useNarrowViewport();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
@@ -441,20 +442,6 @@ function DashboardCustomizer({ preferences, onPreferencesChange }: { preferences
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
     </details>
   );
-}
-
-function useCompactDashboard() {
-  const [compact, setCompact] = useState(false);
-
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
-    const sync = () => setCompact(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-
-  return compact;
 }
 
 /**

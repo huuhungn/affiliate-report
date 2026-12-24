@@ -86,6 +86,19 @@ test("orders: a long account name stays in its column and the money needs no sid
   expect(commission.x + commission.width).toBeLessThanOrEqual(region.x + region.width);
 });
 
+test("orders: only the list this width shows is in the page", async () => {
+  await open("/orders/");
+  const table = page.locator(".orders-table");
+  const cards = page.locator(".orders-card-list");
+  await expect(table).toHaveCount(1);
+  await expect(cards).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cards.locator(".order-card").first()).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(table).toHaveCount(1);
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {

@@ -15,6 +15,7 @@ import { buildCsv } from "@/lib/csv";
 import { errorMessage, formatDateTime, formatMoney, integer, statusLabel } from "@/lib/format";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
+import { useMediaQuery } from "@/lib/use-media-query";
 import styles from "./orders.module.css";
 
 // TikTok trả giá trị thô tiếng Anh (vd. "Affiliate", "Standard"), khác hẳn `status` vốn đã có
@@ -112,6 +113,8 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  // The same breakpoint as orders.module.css, which swaps the table for cards.
+  const cards = useMediaQuery("(max-width: 900px)");
   const [visibleColumns, setVisibleColumns] = useState<OrderColumnKey[]>(storedColumns);
   const { data, error, loading, stale, retry } = useApi<Awaited<ReturnType<typeof loadOrders>>>(
     `orders:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, filters.search, filters.productIds, filters.shopIds, filters.page, filters.size, filters.sort, filters.direction])}`,
@@ -276,55 +279,57 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         </details>
       </div>
 
-      <div className={`${styles.tableWrap} orders-table`} role="region" aria-label="Danh sách đơn hàng, có thể cuộn ngang" tabIndex={0}>
-        <table className={styles.table} aria-busy={stale || undefined}>
-          <thead>
-            <tr>{activeColumns.map((header) => {
-              const active = header.sort && filters.sort === header.sort;
-              return (
-                <th key={header.key} className={header.className} aria-sort={active ? (filters.direction === "asc" ? "ascending" : "descending") : undefined}>
-                  {header.sort
-                    ? <button type="button" className={`${styles.sortButton} sort-button`} onClick={() => toggleSort(header.sort as string)} aria-label={`Sắp xếp theo ${header.label}`}>{header.label}<span aria-hidden="true">{active ? (filters.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
-                    : header.label}
-                </th>
-              );
-            })}</tr>
-          </thead>
-          <tbody>
-            {orders.map((row, index) => (
-              <tr key={`${row.account}-${row.order_id}-${row.sku_id}-${index}`}>
-                {activeColumns.map((column) => <td key={column.key} className={column.className}>{orderCell(column.key, row, index, directory)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!orders.length ? <div className={styles.empty}><PackageSearch size={24} aria-hidden="true" /><div><strong>Không có đơn phù hợp</strong><span>Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div></div> : null}
-      </div>
-
-      <div
-        className={`${styles.mobileList} orders-card-list`}
-        role={orders.length ? "list" : undefined}
-        aria-label={orders.length ? "Danh sách đơn hàng trên màn hình nhỏ" : undefined}
-        aria-busy={stale || undefined}
-      >
-        {orders.map((row, index) => (
-          <article className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
-            <div className={styles.mobileCardHead}>
-              <div><span className={styles.mobileEyebrow}>Mã đơn</span><strong>{row.order_id ?? row.sku_id ?? `Dòng ${index + 1}`}</strong></div>
-              <StatusBadge status={row.status} />
-            </div>
-            <p className={`${styles.mobileProduct} product-cell`}>{row.product_name ?? "Chưa có tên sản phẩm"}</p>
-            <dl className={styles.mobileMetrics}>
-              <div><dt>GMV</dt><dd>{formatMoney(row.gmv)}</dd></div>
-              <div><dt>Hoa hồng ước tính</dt><dd>{formatMoney(row.estimated_commission)}</dd></div>
-              <div><dt>Tài khoản</dt><dd><AccountIdentity directory={directory} code={row.account} /></dd></div>
-              <div><dt>Ngày</dt><dd>{formatDateTime(row.order_date)}</dd></div>
-            </dl>
-            <OrderDetails row={row} index={index} />
-          </article>
-        ))}
-        {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
-      </div>
+      {cards ? (
+        <div
+          className={`${styles.mobileList} orders-card-list`}
+          role={orders.length ? "list" : undefined}
+          aria-label={orders.length ? "Danh sách đơn hàng trên màn hình nhỏ" : undefined}
+          aria-busy={stale || undefined}
+        >
+          {orders.map((row, index) => (
+            <article className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
+              <div className={styles.mobileCardHead}>
+                <div><span className={styles.mobileEyebrow}>Mã đơn</span><strong>{row.order_id ?? row.sku_id ?? `Dòng ${index + 1}`}</strong></div>
+                <StatusBadge status={row.status} />
+              </div>
+              <p className={`${styles.mobileProduct} product-cell`}>{row.product_name ?? "Chưa có tên sản phẩm"}</p>
+              <dl className={styles.mobileMetrics}>
+                <div><dt>GMV</dt><dd>{formatMoney(row.gmv)}</dd></div>
+                <div><dt>Hoa hồng ước tính</dt><dd>{formatMoney(row.estimated_commission)}</dd></div>
+                <div><dt>Tài khoản</dt><dd><AccountIdentity directory={directory} code={row.account} /></dd></div>
+                <div><dt>Ngày</dt><dd>{formatDateTime(row.order_date)}</dd></div>
+              </dl>
+              <OrderDetails row={row} index={index} />
+            </article>
+          ))}
+          {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
+        </div>
+      ) : (
+        <div className={`${styles.tableWrap} orders-table`} role="region" aria-label="Danh sách đơn hàng, có thể cuộn ngang" tabIndex={0}>
+          <table className={styles.table} aria-busy={stale || undefined}>
+            <thead>
+              <tr>{activeColumns.map((header) => {
+                const active = header.sort && filters.sort === header.sort;
+                return (
+                  <th key={header.key} className={header.className} aria-sort={active ? (filters.direction === "asc" ? "ascending" : "descending") : undefined}>
+                    {header.sort
+                      ? <button type="button" className={`${styles.sortButton} sort-button`} onClick={() => toggleSort(header.sort as string)} aria-label={`Sắp xếp theo ${header.label}`}>{header.label}<span aria-hidden="true">{active ? (filters.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
+                      : header.label}
+                  </th>
+                );
+              })}</tr>
+            </thead>
+            <tbody>
+              {orders.map((row, index) => (
+                <tr key={`${row.account}-${row.order_id}-${row.sku_id}-${index}`}>
+                  {activeColumns.map((column) => <td key={column.key} className={column.className}>{orderCell(column.key, row, index, directory)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!orders.length ? <div className={styles.empty}><PackageSearch size={24} aria-hidden="true" /><div><strong>Không có đơn phù hợp</strong><span>Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div></div> : null}
+        </div>
+      )}
 
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">
         {/* Pin the effective size: the default depends on the viewport, and rotating a phone on page 2 must not change the offset. */}

@@ -12,6 +12,7 @@ import { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, StateCard, StatusBadge } from "@/components/ui";
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
+import { useNarrowViewport } from "@/lib/use-media-query";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
@@ -37,7 +38,7 @@ const StatusMixChart = dynamic(
 const TABS = ["finance", "accounts", "commerce", "hours", "settlement", "quality"];
 
 export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
-  const compact = useCompactAnalytics();
+  const compact = useNarrowViewport();
   // Held here and not in the tabs: changing a filter shows the skeleton, which unmounts them.
   const linkedTab = useSearchParams().get("tab") ?? "";
   const [tab, setTab] = useState(TABS.includes(linkedTab) ? linkedTab : TABS[0]);
@@ -367,22 +368,6 @@ function ChartEvidence({ children, compact, summary }: { children: ReactNode; co
       {expanded ? <div className={styles.chartBody}>{children}</div> : null}
     </details>
   );
-}
-
-function useCompactAnalytics() {
-  const [compact, setCompact] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches,
-  );
-
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
-    const sync = () => setCompact(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-
-  return compact;
 }
 
 function trendInterpretation(rows: AnalyticsResponse["trend"]) {

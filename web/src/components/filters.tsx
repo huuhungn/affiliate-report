@@ -1,22 +1,13 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, ReactNode, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { FormEvent, ReactNode, useId, useMemo, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { formatDay, firstDayOfMonth, lastDayOfMonth, currentMonth, lastDays, previousMonth, statusLabel, wholeMonth } from "@/lib/format";
-import { buildFilterHref, NARROW_VIEWPORT_QUERY, orderPageSize } from "@/lib/filter-query";
+import { buildFilterHref, orderPageSize } from "@/lib/filter-query";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
-
-function subscribeNarrowViewport(onChange: () => void) {
-  const query = window.matchMedia(NARROW_VIEWPORT_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-function useNarrowViewport() {
-  return useSyncExternalStore(subscribeNarrowViewport, () => window.matchMedia(NARROW_VIEWPORT_QUERY).matches, () => false);
-}
+import { useNarrowViewport } from "@/lib/use-media-query";
 
 export type UrlFilters = {
   month: string;
