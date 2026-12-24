@@ -104,7 +104,8 @@
 .themePreferenceIcon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--surface-soft); color: var(--teal); }
 .themePreferenceCard strong, .themePreferenceCard small { display: block; }
 .themePreferenceCard small { margin-top: 4px; color: var(--ink-soft); line-height: 1.4; }
-.themePreferenceCard[data-state="checked"] .themeRadioDot { border: 5px solid var(--teal); }
+.themeCheck { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--control-border); border-radius: 50%; color: transparent; }
+.themePreferenceCard[data-state="checked"] .themeCheck { border-color: var(--teal); background: var(--teal); color: var(--on-accent); }
 
 @media (max-width: 620px) {
   .themePreferenceGrid { grid-template-columns: 1fr; }
@@ -220,18 +221,22 @@
   color: var(--ink-soft);
 }
 
+/* Wrapping flex, not auto-fit columns: the last cell of a wrapped row stretches instead of leaving an empty one. */
 .surface .updateVersionGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--line);
 }
 
-.surface .updateVersionGrid > * {
+.surface .updateVersionGrid > div {
+  flex: 1 1 150px;
   min-width: 0;
   padding: 0.85rem 1rem;
+  border: 0;
   background: var(--surface-soft);
 }
 
@@ -380,6 +385,12 @@
 
 .preference.preferencePanel {
   padding: clamp(1.1rem, 2vw, 2rem);
+}
+
+/* A standing note, not a control: quieter than the text around it. */
+.preference .sectionHeading > span {
+  color: var(--ink-soft);
+  font-size: 0.76rem;
 }
 
 .preference .themePreferenceGrid {
