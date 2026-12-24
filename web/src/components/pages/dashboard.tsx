@@ -165,7 +165,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // An account whose imports do not cover the viewed range needs an import as much as a stale one.
   const notFullyImported = new Set((analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => row.account));
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
-  const settlementQuiet = analytics.settlement.pending_lines === 0
+  // The forecast covers every pending order, also those outside the viewed dates.
+  const settlementQuiet = analytics.settlement.pending_lines === 0 && forecast.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const streaks = streakModel(streakDays);
   const layout = preferences.dashboard_layout;
@@ -313,7 +314,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Dòng tiền đối soát"
-        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ${forecast.windows[0].lines ? `, ${aboutMoney(forecast.windows[0].expected)} trong 7 ngày tới` : ""}`}
+        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : `${integer.format(forecast.pending_lines)} dòng đang chờ${forecast.windows[0].lines ? `, ${aboutMoney(forecast.windows[0].expected)} trong 7 ngày tới` : ""}`}
         quiet={settlementQuiet}
         style={widgetStyle("settlement")}
         widgetId="settlement"

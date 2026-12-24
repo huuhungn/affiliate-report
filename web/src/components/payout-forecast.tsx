@@ -11,13 +11,13 @@ export function PayoutForecastPanel({ forecast }: { forecast: PayoutForecast }) 
   if (!forecast.pending_lines) return null;
   const slots = [
     ...forecast.windows.map((window) => ({ label: windowLabel(window), lines: window.lines, expected: window.expected, late: false })),
-    { label: "Đã quá thời gian thường lệ", lines: forecast.late.lines, expected: forecast.late.expected, late: true },
+    { label: "Chậm hơn thường lệ", lines: forecast.late.lines, expected: forecast.late.expected, late: true },
   ].filter((slot) => slot.lines);
   return (
     <section className={styles.panel} aria-labelledby="payout-forecast-title" data-testid="payout-forecast">
       <h3 id="payout-forecast-title">Tiền sắp về (ước tính)</h3>
       {forecast.lag_days === null ? (
-        <p>Chưa đủ đơn đã quyết toán để ước tính. Phần này tự hiện khi có ít nhất 20 dòng đã nhận tiền.</p>
+        <p>Chưa đủ đơn đã quyết toán để ước tính. Phần này tự hiện khi có ít nhất 20 dòng đã nhận tiền, đặt từ 45 đến 180 ngày trước.</p>
       ) : (
         <>
           <dl className={styles.slots}>
@@ -29,7 +29,7 @@ export function PayoutForecastPanel({ forecast }: { forecast: PayoutForecast }) 
             ))}
           </dl>
           <p>
-            Tính trên mọi đơn đang chờ của tài khoản đang xem, không theo khoảng ngày. Đơn trước đây thường mất {integer.format(forecast.lag_days)} ngày để về tiền; số tiền đã trừ phần hay bị huỷ hoặc hoàn.
+            Tính trên mọi đơn đang chờ của tài khoản đang xem, không theo khoảng ngày hay trạng thái đang lọc. Đơn trước đây thường mất khoảng {integer.format(forecast.lag_days)} ngày để về tiền, mỗi tài khoản tính theo nhịp riêng; số tiền đã trừ phần hay bị huỷ hoặc hoàn.
             {forecast.unknown_lines ? ` ${integer.format(forecast.unknown_lines)} dòng chưa ước tính được.` : ""}
           </p>
         </>

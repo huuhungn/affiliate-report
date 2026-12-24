@@ -19,7 +19,7 @@ const at = (day) => `${day} 09:00:00`;
 /** Ordered `age` days ago, paid `lag` days later. */
 const settled = (age, lag, received = 80) => ({ status: "settled", order_date: at(addDays(TODAY, -age)), settlement_date: at(addDays(TODAY, lag - age)), final_received: received });
 const pending = (age, estimated_commission = 100) => ({ status: "pending", order_date: at(addDays(TODAY, -age)), estimated_commission });
-const history = Array.from({ length: MIN_SETTLED_LINES }, (_, index) => settled(40 + index, 15));
+const history = Array.from({ length: MIN_SETTLED_LINES }, (_, index) => settled(50 + index, 15));
 
 test("pending commission lands in the window its account's usual delay points at, scaled by what was really paid", () => {
   const forecast = payoutForecast(model({ A: [...history, pending(10), pending(3, 200), pending(15), pending(20)] }), null, TODAY);
@@ -32,7 +32,7 @@ test("pending commission lands in the window its account's usual delay points at
 
 test("cancelled orders lower the share, but not the fresh ones whose siblings are still undecided", () => {
   const cancelled = (age) => ({ status: "ineligible", order_date: at(addDays(TODAY, -age)) });
-  const old = payoutForecast(model({ A: [...history, ...Array.from({ length: 20 }, () => cancelled(45)), pending(10)] }), null, TODAY);
+  const old = payoutForecast(model({ A: [...history, ...Array.from({ length: 20 }, () => cancelled(60)), pending(10)] }), null, TODAY);
   assert.equal(Math.round(old.expected_commission), 40);
   const fresh = payoutForecast(model({ A: [...history, ...Array.from({ length: 20 }, () => cancelled(2)), pending(10)] }), null, TODAY);
   assert.equal(Math.round(fresh.expected_commission), 80);
@@ -43,4 +43,27 @@ test("an account with little history borrows the shared pace; without any histor
   assert.deepEqual([shared.windows[0].lines, shared.unknown_lines], [1, 0]);
   const alone = payoutForecast(model({ A: history, B: [pending(10)] }), ["B"], TODAY);
   assert.deepEqual([alone.lag_days, alone.expected_commission, alone.unknown_lines, alone.pending_commission], [null, 0, 1, 100]);
+});
+
+test("a slow but normal order stays in the first window; only one slower than nine of ten counts as late", () => {
+  // Delays 7..30 days, evenly spread: median 19, nine of ten within 28.
+  const spread = Array.from({ length: 48 }, (_, index) => settled(50 + index, 7 + (index % 24)));
+  const forecast = payoutForecast(model({ A: [...spread, pending(20), pending(28), pending(29)] }), null, TODAY);
+  assert.deepEqual([forecast.lag_days, forecast.windows[0].lines, forecast.late.lines], [19, 2, 1]);
+});
+
+test("each account keeps its own pace, and only mature history of the last 180 days counts", () => {
+  const slow = Array.from({ length: MIN_SETTLED_LINES }, (_, index) => settled(60 + index, 30));
+  const two = payoutForecast(model({ A: [...history, pending(10)], B: [...slow, pending(10)] }), null, TODAY);
+  assert.deepEqual(two.windows.map((window) => window.lines), [1, 0, 1, 0]);
+  for (const age of [20, 200]) {
+    const unusable = Array.from({ length: MIN_SETTLED_LINES }, () => settled(age, 7));
+    assert.equal(payoutForecast(model({ A: [...unusable, pending(10)] }), null, TODAY).lag_days, null, `orders ${age} days old`);
+  }
+});
+
+test("settled lines without a paid amount never turn into a forecast of zero", () => {
+  const unknown = Array.from({ length: 40 }, (_, index) => settled(50 + index, 15, null));
+  const forecast = payoutForecast(model({ A: [...unknown, { status: "ineligible", order_date: at(addDays(TODAY, -60)) }, pending(10)] }), null, TODAY);
+  assert.deepEqual([forecast.lag_days, forecast.unknown_lines], [null, 1]);
 });
