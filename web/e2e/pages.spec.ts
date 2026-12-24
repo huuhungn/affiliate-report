@@ -230,6 +230,16 @@ test("analytics: money received is listed by settlement month and ignores the vi
   expect(violations).toEqual([]);
 });
 
+test("analytics: products that changed since the range before are ranked, and an unimported range shows none", async () => {
+  // The import test above gives another account two days of data, which makes the whole scope incomparable.
+  await open("/analytics/?tab=commerce&account=SARAH.REIGN");
+  const products = page.getByRole("list", { name: "Sản phẩm thay đổi nhiều nhất" });
+  await expect(products.getByRole("listitem").first()).toContainText(/[+-][\d.]+\s₫(Tăng|Giảm|Mới có đơn|Không còn đơn)/);
+  await open("/analytics/?tab=commerce&account=SARAH.REIGN&start=2020-01-01&end=2020-01-31");
+  await expect(page.getByText("Kỳ trước chưa nhập nên chưa biết sản phẩm nào tăng hay giảm.")).toBeVisible();
+  await expect(products).toHaveCount(0);
+});
+
 test("dashboard: the first phone screen shows every headline number, and long account names stay whole", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open("/");

@@ -22,6 +22,7 @@ import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
+import { movers } from "../engine/movers.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { type DataRange, dailySheet, daily, importHistory, ordersSheet, monthlyKpi, orderIds, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
@@ -225,6 +226,10 @@ export async function loadCashflow(accounts: string[]) {
 
 export async function loadSampleEarnings(videos: string[]) {
   return sampleEarnings(await model(), videos);
+}
+
+export async function loadMovers(filters: Filters, previous: { start: string; end: string }) {
+  return movers(await model(), request(filters), previous);
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {
