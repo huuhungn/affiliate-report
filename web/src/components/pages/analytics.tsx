@@ -134,7 +134,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         </Tabs.Content>
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
-          <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} /></section>
+          <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={(data.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => directory.label(row.account))} /></section>
           <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={idHref("product_id")} />
           <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />
           {/* Nội dung nhận diện bằng ID 19 chữ số, không có tên. Chữ đều giúp đọc và đối chiếu

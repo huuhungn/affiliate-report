@@ -7,6 +7,7 @@ import { buildReportModel } from "./report-model.ts";
 const line = (at, day, product_id, estimated_commission, extra = {}) => row(`A|O-${at}|S-1`, 0, { order_date: `${day} 09:00:00`, status: "pending", product_id, product_name: `Name ${product_id}`, shop_id: "shop", shop_name: "Shop", estimated_commission, ...extra });
 const rows = [
   line(1, "2026-11-05", "riser", 100), line(2, "2026-12-05", "riser", 400, { product_name: "Renamed riser" }),
+  line(11, "2026-12-02", "riser", 0), // an older name from a file imported later
   line(3, "2026-11-06", "faller", 600), line(4, "2026-12-06", "faller", 100),
   line(5, "2026-12-07", "fresh", 200),
   line(6, "2026-11-07", "gone", 50),

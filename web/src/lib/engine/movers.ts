@@ -18,20 +18,24 @@ export interface Movers {
 
 function ranked(model: ReportModel, request: Request, previous: { start: string; end: string }, id: "product_id" | "shop_id", name: "product_name" | "shop_name", top: number): Mover[] {
   const { query } = scope(model, request);
-  const found = new Map<string, { label: string; before: number; after: number; earlier: boolean; now: boolean }>();
+  const found = new Map<string, { label: string; named: string; before: number; after: number; earlier: boolean; now: boolean }>();
   const add = (range: { start?: string | null; end?: string | null }, side: "before" | "after") => {
     for (const line of filterLines(model.lines, { ...query, ...range })) {
       const key = line[id];
       if (!key) continue; // lines without an id cannot be told apart, so they cannot be compared
       let entry = found.get(key);
-      if (!entry) found.set(key, (entry = { label: key, before: 0, after: 0, earlier: false, now: false }));
-      entry.label = line[name] || entry.label;
+      if (!entry) found.set(key, (entry = { label: key, named: "", before: 0, after: 0, earlier: false, now: false }));
+      // A renamed product carries the name of its latest order, whichever file came last.
+      if (line[name] && line.day! >= entry.named) {
+        entry.label = line[name];
+        entry.named = line.day!;
+      }
       entry[side] += line.actual_commission;
       entry[side === "before" ? "earlier" : "now"] = true;
     }
   };
   add(previous, "before");
-  add({}, "after"); // last, so a renamed product carries its current name
+  add({}, "after");
   return [...found]
     .filter(([, entry]) => entry.after !== entry.before)
     .map(([key, { label, before, after, earlier, now }]): Mover => ({ id: key, label, before, after, kind: !earlier ? "new" : !now ? "gone" : after > before ? "up" : "down" }))

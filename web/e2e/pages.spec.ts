@@ -235,9 +235,24 @@ test("analytics: products that changed since the range before are ranked, and an
   await open("/analytics/?tab=commerce&account=SARAH.REIGN");
   const products = page.getByRole("list", { name: "Sản phẩm thay đổi nhiều nhất" });
   await expect(products.getByRole("listitem").first()).toContainText(/[+-][\d.]+\s₫(Tăng|Giảm|Mới có đơn|Không còn đơn)/);
+  await expect(page.getByText(/Kỳ này chưa nhập đủ ngày/)).toHaveCount(0);
   await open("/analytics/?tab=commerce&account=SARAH.REIGN&start=2020-01-01&end=2020-01-31");
   await expect(page.getByText("Kỳ trước chưa nhập nên chưa biết sản phẩm nào tăng hay giảm.")).toBeVisible();
   await expect(products).toHaveCount(0);
+});
+
+test("analytics: days of the viewed range without a file are named next to the falls they cause", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", timezoneId: "Asia/Ho_Chi_Minh" });
+  try {
+    const later = await context.newPage();
+    // Six days on, still without a newer file.
+    await later.clock.setFixedTime(Date.now() + 6 * 86_400_000);
+    const day = (offset: number) => new Date(Date.now() + 7 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    await later.goto(new URL(`/analytics/?tab=commerce&account=SARAH.REIGN&start=${day(-5)}&end=${day(5)}`, page.url()).href);
+    await expect(later.getByText(/^Kỳ này chưa nhập đủ ngày của Sarah Reign/)).toBeVisible();
+  } finally {
+    await context.close();
+  }
 });
 
 test("dashboard: the first phone screen shows every headline number, and long account names stay whole", async () => {

@@ -60,3 +60,13 @@
 .list li[data-rising] .change b {
   color: var(--status-success-text);
 }
+
+.warning {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: 10px;
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+  font-size: 0.875rem;
+}
