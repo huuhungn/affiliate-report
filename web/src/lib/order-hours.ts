@@ -1,6 +1,8 @@
 // Zero-dependency: runs under `node --test` (AGENTS.md, format.ts). The counts come from the API
 // (reports.order_hours); this file only maps them to labels and color steps.
 
+import { amountsHidden, HIDDEN_AMOUNT } from "./hide-amounts.ts";
+
 export type OrderHoursMetric = "orders" | "actual_commission";
 export type OrderHoursValues = Record<OrderHoursMetric, number>;
 
@@ -24,6 +26,7 @@ export function moneyUnit(values: readonly number[]) {
 
 /** A cell's money in the grid unit: one decimal below 10 units, whole numbers above, and "<0,1" for an amount that would round to 0. */
 export function moneyInUnit(value: number, divisor: number) {
+  if (amountsHidden()) return HIDDEN_AMOUNT;
   const scaled = value / divisor;
   const tenth = (0.1).toLocaleString("vi-VN");
   if (scaled !== 0 && Math.abs(scaled) < 0.05) return scaled > 0 ? `<${tenth}` : `>-${tenth}`;

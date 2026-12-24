@@ -7,6 +7,7 @@ import { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, canWrite } from "@/components/ui";
 import { refreshApi, useApi } from "@/lib/use-api";
 import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, percent, vietnamToday } from "@/lib/format";
+import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "@/lib/target-draft";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -33,6 +34,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
   // Only what the user typed and has not saved yet, per month: a reload or another row's save never touches it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState("");
+  const amountsAreHidden = useAmountsHidden();
   const [copying, setCopying] = useState(false);
   const [rowMessages, setRowMessages] = useState<Record<string, Message>>({});
   const [copyMessage, setCopyMessage] = useState<Message | null>(null);
@@ -209,10 +211,10 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={17}
-                      value={draft}
-                      placeholder="Chưa đặt"
+                      value={amountsAreHidden ? "" : draft}
+                      placeholder={amountsAreHidden ? "Đang ẩn" : "Chưa đặt"}
                       onChange={(event) => type(account, draft, event)}
-                      disabled={!writable}
+                      disabled={!writable || amountsAreHidden}
                       readOnly={busy}
                       aria-label={`KPI ngày ${directory.get(account).accessibleName}`}
                       aria-describedby={`target-hint-${account}`}
@@ -229,7 +231,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                     <Sigma size={14} aria-hidden="true" /> Dùng tổng {integer.format(accountsWithKpi.length)} tài khoản: {formatMoney(accountsTotal)}
                   </button>
                 ) : null}
-                <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{message?.text ?? ""}</small>
+                <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{amountsAreHidden ? "" : message?.text ?? ""}</small>
               </div>
             </article>
           );
