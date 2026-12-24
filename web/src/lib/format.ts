@@ -36,7 +36,7 @@ export function formatMoney(value: number | null | undefined) {
 export function receivedGapText(variance: number | null | undefined) {
   if (variance == null) return "Chưa có số để so với hoa hồng";
   if (!variance) return "Khớp với hoa hồng thực tế";
-  return variance < 0 ? `Chênh với hoa hồng: còn ${formatMoney(-variance)} chưa nhận` : `Chênh với hoa hồng: nhận thêm ${formatMoney(variance)}`;
+  return variance < 0 ? `Chênh: còn ${formatMoney(-variance)} chưa nhận` : `Chênh: nhận thêm ${formatMoney(variance)}`;
 }
 
 export function percent(value: number | null | undefined) {
