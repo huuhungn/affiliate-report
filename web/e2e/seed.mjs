@@ -28,6 +28,16 @@ const SHOPS = ["Cotton House", "Beauty Lab VN", "Tech Zone Official", "Nhà Xinh
 const vn = (ms) => new Date(ms + 7 * HOUR).toISOString();
 const vnDate = (ms) => { const s = vn(ms); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 19)}`; };
 
+// Like TikTok's: 19 digits whose upper 32 bits are the posting time in Unix seconds.
+const CONTENT = [["Video", 130.2], ["Video", 60.1], ["Video", 44.4], ["Video", 31.3], ["Video", 19.6], ["Video", 11.2], ["Video", 5.5], ["Video", 1.9], ["LIVE", 120], ["LIVE", 24.2], ["Tiệm", 400], ["Tiệm", 390]]
+  .map(([kind, age]) => ({ kind, posted: now - Math.round(age * 24) * HOUR }));
+const contentId = (prefix, index) => String((BigInt(Math.floor(CONTENT[index].posted / 1000)) << 32n) | (BigInt(prefix) * 100n + BigInt(index)));
+function contentFor(prefix, placed) {
+  const kind = pick(["Video", "Video", "Video", "LIVE", "Tiệm"]);
+  const live = CONTENT.flatMap((content, index) => (content.kind === kind && content.posted <= placed ? [index] : []));
+  return { "Loại nội dung": kind, "Id nội dung": contentId(prefix, pick(live)) };
+}
+
 async function workbook(prefix, days, perDay) {
   const rows = [];
   for (let day = days; day >= 0; day--) {
@@ -50,7 +60,7 @@ async function workbook(prefix, days, perDay) {
         "Giá": String(price), "Số món bán ra": String(quantity), "Số món đã hoàn tiền": status === "Không đủ điều kiện" ? String(quantity) : "0",
         "Tên cửa hàng": SHOPS[product % 4], "Mã cửa hàng": `74950000000${product % 4}`, "Đơn vị tiền tệ": "VND", "Loại đơn hàng": "Đơn hàng thường",
         "Trạng thái quyết toán đơn hàng": status, "Gián tiếp": "Không", "Loại hoa hồng": "Hoa hồng tiêu chuẩn",
-        "Loại nội dung": pick(["Video", "Video", "Video", "LIVE", "Tiệm"]), "Id nội dung": `75${prefix}0000000${Math.floor(random() * 12)}`,
+        ...contentFor(prefix, placed),
         "Tiêu chuẩn": String(rate), "GMV": String(gmv), "Cơ sở hoa hồng ước tính": String(gmv), "Hoa hồng tiêu chuẩn ước tính": String(commission),
         "Cơ sở hoa hồng thực tế": String(paid ? gmv : 0), "Hoa hồng tiêu chuẩn": String(paid), "Tổng số tiền nhận được cuối cùng": String(Math.round(paid * 0.9)),
         "Ngày đặt hàng": vnDate(placed), "Ngày quyết toán hoa hồng": paid ? vnDate(placed + 15 * DAY) : "",
@@ -80,7 +90,7 @@ if (scenario !== "empty") {
     const tasks = await createSamples(c.store, c.ids, { account: code, product_names: ["Kem chống nắng SPF50+", "Tai nghe bluetooth chống ồn"], deadline_at: at(index ? 40 : -30), note: "Quay cảnh mở hộp" });
     await createSamples(c.store, c.ids, { account: code, product_names: ["Nồi chiên không dầu 6L"], deadline_at: at(100) });
     await createSamples(c.store, c.ids, { account: code, product_names: ["Đèn ngủ cảm ứng", "Sách tô màu cho bé"], deadline_at: at(260) });
-    await updateSample(c.store, c.ids, tasks[1].id, { status: "posted", video_url: `https://www.tiktok.com/@shop/video/75${576 + index}00000001` });
+    await updateSample(c.store, c.ids, tasks[1].id, { status: "posted", video_url: `https://www.tiktok.com/@shop/video/${contentId(String(576 + index), 1)}` });
   }
 }
 await stop(c);
