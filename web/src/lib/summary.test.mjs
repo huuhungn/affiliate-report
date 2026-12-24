@@ -114,7 +114,7 @@ test("summary with nothing imported says so instead of printing zeros", () => {
     "Báo cáo TikTok Affiliate",
     "Tài khoản: Gian hàng chính — SHOP_A",
     "Thời gian: 01/03/2026 đến 31/03/2026",
-    "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.",
+    "Chưa có số liệu vì chưa nhập tệp TikTok nào cho phạm vi này.",
     "Dữ liệu cập nhật: chưa có lần nhập nào",
   ].join("\n"));
   assert.doesNotMatch(result, /0 ₫|Đơn hàng/);
@@ -148,7 +148,7 @@ test("an in-scope account that was never imported is named after the totals", ()
     analytics: analytics({ data_quality: freshness({ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: null }) }),
   });
   assert.match(result, /^Hoa hồng thực tế: /m);
-  assert.deepEqual(result.split("\n").slice(-2), [asOf, "Chưa nhập file TikTok: Shop SHOP_B"]);
+  assert.deepEqual(result.split("\n").slice(-2), [asOf, "Chưa nhập tệp TikTok: Shop SHOP_B"]);
 });
 
 test("a stale in-scope account is named with its last import time", () => {
@@ -173,7 +173,7 @@ test("never-imported and stale accounts each get their own line", () => {
   });
   assert.deepEqual(result.split("\n").slice(-3), [
     asOf,
-    "Chưa nhập file TikTok: Shop SHOP_B, Shop SHOP_C",
+    "Chưa nhập tệp TikTok: Shop SHOP_B, Shop SHOP_C",
     `Lâu chưa nhập: Shop SHOP_A (lần cuối ${format.formatDateTime(stale)})`,
   ]);
 });
@@ -184,7 +184,7 @@ test("fresh in-scope accounts add no freshness lines", () => {
     analytics: analytics({ data_quality: freshness({ account: "SHOP_A", last_import_at: ago(HOUR) }, { account: "SHOP_B", last_import_at: ago(2 * 24 * HOUR) }) }),
   });
   assert.equal(result.split("\n").at(-1), asOf);
-  assert.doesNotMatch(result, /Chưa nhập file TikTok:|Lâu chưa nhập/);
+  assert.doesNotMatch(result, /Chưa nhập tệp TikTok:|Lâu chưa nhập/);
 });
 
 // range_coverage (API data_quality): per imported account, the closed days of the range its imports do not
@@ -239,7 +239,7 @@ test("never-imported, not fully imported and stale accounts each get their own l
   });
   assert.deepEqual(result.split("\n").slice(-4), [
     asOf,
-    "Chưa nhập file TikTok: Shop SHOP_B",
+    "Chưa nhập tệp TikTok: Shop SHOP_B",
     "Chưa nhập đủ kỳ này (ước tính): Shop SHOP_A (chưa nhập 01/03/2026–31/03/2026)",
     `Lâu chưa nhập: Shop SHOP_A (lần cuối ${format.formatDateTime(stale)})`,
   ]);
@@ -265,7 +265,7 @@ test("no in-scope account imported keeps the single no-data line", () => {
     "Báo cáo TikTok Affiliate",
     "Tài khoản: Gian hàng chính — SHOP_A",
     "Thời gian: 01/03/2026 đến 31/03/2026",
-    "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.",
+    "Chưa có số liệu vì chưa nhập tệp TikTok nào cho phạm vi này.",
     "Dữ liệu cập nhật: chưa có lần nhập nào",
   ].join("\n"));
 });

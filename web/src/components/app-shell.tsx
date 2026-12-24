@@ -144,7 +144,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
-  if (canWrite(user)) actions.push({ key: "import", label: "Nhập file TikTok", desc: "Mở trang nhập, sẵn sàng chọn tệp .xlsx", icon: UploadCloud, href: "/imports?pick=file" });
+  if (canWrite(user)) actions.push({ key: "import", label: "Nhập tệp TikTok", desc: "Mở trang nhập, sẵn sàng chọn tệp .xlsx", icon: UploadCloud, href: "/imports?pick=file" });
   if (reportPage) {
     actions.push({
       key: "export",

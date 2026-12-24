@@ -103,7 +103,7 @@ test("signed but invalid manifests are refused like the desktop verifier refuses
     [{ sha256: "xyz" }, "SHA-256 APK trong update manifest không hợp lệ."],
     [{ url: apk.url.replace("https:", "http:") }, "APK URL trong update manifest không hợp lệ."],
     [{ url: apk.url.replace("https://", "https://user:pass@") }, "APK URL trong update manifest không hợp lệ."],
-    [{ url: apk.url.replace("arm64.apk", "arm64.apk.exe") }, "APK URL không khớp tên file trong update manifest."],
+    [{ url: apk.url.replace("arm64.apk", "arm64.apk.exe") }, "APK URL không khớp tên tệp trong update manifest."],
     [{ min_sdk: 23 }, "Android min SDK trong update manifest không hợp lệ."],
     [{ abis: ["x86_64"] }, "Danh sách ABI Android trong update manifest không hợp lệ."],
   ];

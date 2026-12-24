@@ -14,7 +14,7 @@ import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
-import { agingBucketLabel, formatDateTime, formatDay, formatMoney, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { agingBucketLabel, formatDateTime, formatDay, formatMoney, receivedGapText, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
@@ -85,7 +85,7 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
         <div className={styles.metricRail}>
           <InsightMetric primary signal label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(data.summary.actual_commission)} note={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
           <InsightMetric signal label="Tỷ lệ hoa hồng" help={kpiDefinitions.effective_commission_rate} value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
-          <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={`Chênh ${formatMoney(data.summary.final_received_variance)}`} />
+          <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={receivedGapText(data.summary.final_received_variance)} />
           <InsightMetric signal label="Chất lượng dữ liệu" value={soVanDe ? `${integer.format(soVanDe)} vấn đề` : "Sạch"} note={soVanDe ? "Có dòng cần kiểm tra" : "Không có ngoại lệ trong phạm vi"} tone={soVanDe ? "warning" : "success"} />
         </div>
       </section>
@@ -260,7 +260,7 @@ function QualityStudio({ data }: { data: AnalyticsResponse }) {
   return (
     <div className={styles.qualityStudio}>
       <section className={clsx(styles.surface, styles.qualitySummary)}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Dòng dữ liệu</p><h2>Lịch sử xử lý dữ liệu</h2></div><span>Cập nhật {formatDateTime(quality.latest_import_at)}</span></div><div className={styles.qualityFlow}><InsightMetric label="Lượt nhập" value={integer.format(quality.import_batches)} note="mỗi lần nhập tệp tính 1 lượt" /><InsightMetric label="Dòng mới" value={integer.format(quality.import_inserted)} note="được thêm vào lịch sử" tone="success" /><InsightMetric label="Đã cập nhật" value={integer.format(quality.import_updated)} note="đơn đã có, cập nhật thông tin mới" /><InsightMetric label="Không thay đổi" value={integer.format(quality.import_unchanged)} note="trùng lần nhập trước, đã tự bỏ qua" /></div></section>
-      <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Ngoại lệ dữ liệu</p><h2>Vấn đề cần làm sạch</h2></div><Link className={styles.link} href="/imports">Mở lịch sử import</Link></div><div className={styles.exceptionList}>{issues.map(({ label, value, help }) => <article data-tone={value ? "warning" : "success"} key={label}><div><strong>{label}</strong><p>{help}</p></div><span>{integer.format(value)}</span></article>)}</div>
+      <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Ngoại lệ dữ liệu</p><h2>Vấn đề cần làm sạch</h2></div><Link className={styles.link} href="/imports">Mở lịch sử nhập</Link></div><div className={styles.exceptionList}>{issues.map(({ label, value, help }) => <article data-tone={value ? "warning" : "success"} key={label}><div><strong>{label}</strong><p>{help}</p></div><span>{integer.format(value)}</span></article>)}</div>
         {/* Cố ý nằm NGOÀI danh sách vấn đề: TikTok để trống ngày quyết toán cho mọi đơn chưa
             được trả tiền, nên đây là tình trạng bình thường chứ không phải dữ liệu bẩn. */}
         <p className={styles.qualityNote}>Ngoài ra có <strong>{integer.format(quality.missing_settlement_date_rows)}</strong> dòng chưa có ngày quyết toán — đơn đang chờ TikTok trả tiền, không phải lỗi dữ liệu.</p>

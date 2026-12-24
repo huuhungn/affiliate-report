@@ -173,7 +173,7 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   const account = page.getByLabel("Tài khoản TikTok");
   await expect(account).toHaveValue("");
   await expect(account.getByRole("option", { name: "Kênh mới — KENH.MOI (chưa nhập)" })).toBeAttached();
-  const files = page.getByLabel("File Excel đã xuất từ TikTok");
+  const files = page.getByLabel("Tệp Excel đã xuất từ TikTok");
   await files.setInputFiles(fixture("affiliate_orders_e2e-sample.xlsx"));
   const start = page.getByRole("button", { name: "Nhập dữ liệu", exact: true });
   await start.click();

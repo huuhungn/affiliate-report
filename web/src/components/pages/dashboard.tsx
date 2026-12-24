@@ -49,7 +49,7 @@ import { ownAccountTargets } from "@/lib/target-draft";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { androidImageShare } from "@/lib/android-native";
 import { dashboardSummaryText, importGapsText, summaryCardModel, type SummaryCardModel } from "@/lib/summary";
 import { canvasToPng, downloadPng, renderSummaryCard } from "@/lib/summary-image";
@@ -236,7 +236,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="GMV thực tế" help={kpiDefinitions.actual_gmv} value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
-          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={`Chênh ${formatMoney(summary.final_received_variance)}`} />
+          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
         </div>
         {compactDashboard ? aside : null}
       </section>
@@ -366,7 +366,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       >
         <section className={styles.secondaryGrid}>
           <article className={clsx(styles.surface, styles.secondaryPanel)}>
-            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Sức khỏe dữ liệu</p><h2>Độ tin cậy dữ liệu</h2></div><Link className={styles.link} href="/imports">Kiểm tra import</Link></div>
+            <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Sức khỏe dữ liệu</p><h2>Độ tin cậy dữ liệu</h2></div><Link className={styles.link} href="/imports">Kiểm tra lần nhập</Link></div>
             <QualityList analytics={analytics} filters={filters} />
             <AccountFreshnessList rows={analytics.data_quality.account_freshness} coverage={analytics.data_quality.range_coverage} directory={directory} />
           </article>
@@ -748,7 +748,7 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
     alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(target.required_per_remaining_day)} mỗi ngày trong ${target.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
   }
   if (quality.unknown_status_rows > 0) alerts.push({ tone: "danger", title: "Có trạng thái chưa xác định", copy: `${integer.format(quality.unknown_status_rows)} dòng cần kiểm tra vì hệ thống chưa nhận diện được trạng thái đơn này.`, href: unknownHref, action: "Xem đơn" });
-  if (rejected > 0) alerts.push({ tone: "danger", title: "Import có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
+  if (rejected > 0) alerts.push({ tone: "danger", title: "Lần nhập có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại sạch và nhịp mục tiêu chưa phát sinh rủi ro cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);

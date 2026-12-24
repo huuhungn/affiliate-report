@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, roleLabel, statusLabel } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -98,4 +98,11 @@ test("quick ranges follow the Vietnamese calendar, whatever zone the device is s
   assert.deepEqual(lastDays(7), { start: "2026-12-26", end: "2027-01-01", month: "2027-01" });
   assert.equal(previousMonth(), "2026-12");
   assert.equal(monthsBack(11), "2026-02");
+});
+
+test("the gap to commission says which way it goes", () => {
+  assert.match(receivedGapText(-35_031_749), /còn 35\.031\.749\s₫ chưa nhận$/u);
+  assert.match(receivedGapText(1000), /nhận thêm 1\.000\s₫$/u);
+  assert.equal(receivedGapText(0), "Khớp với hoa hồng thực tế");
+  assert.equal(receivedGapText(null), "Chưa có số để so với hoa hồng");
 });

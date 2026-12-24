@@ -73,7 +73,7 @@ test("nothing imported draws the no-data line instead of zeros", () => {
   const model = card({ analytics: analytics({ data_quality: { latest_import_at: null, account_freshness: [{ account: "SHOP_A", last_import_at: null }] } }) });
   assert.deepEqual(
     { kpis: model.kpis, empty: model.empty, target: model.target, warnings: model.warnings, asOf: model.asOf },
-    { kpis: [], empty: "Chưa có số liệu vì chưa nhập file TikTok nào cho phạm vi này.", target: null, warnings: [], asOf: "Dữ liệu cập nhật: chưa có lần nhập nào" },
+    { kpis: [], empty: "Chưa có số liệu vì chưa nhập tệp TikTok nào cho phạm vi này.", target: null, warnings: [], asOf: "Dữ liệu cập nhật: chưa có lần nhập nào" },
   );
 });
 
@@ -98,7 +98,7 @@ test("the not fully imported warnings use the text summary's lines", () => {
   const data = warned();
   const model = card({ analytics: data });
   assert.deepEqual(model.warnings, [
-    "Chưa nhập file TikTok: Kho Hà Nội — SHOP_C",
+    "Chưa nhập tệp TikTok: Kho Hà Nội — SHOP_C",
     "Chưa nhập đủ kỳ này (ước tính): Gian hàng chính — SHOP_A (chưa nhập 03/03/2026–04/03/2026)",
     `Lâu chưa nhập: Shop phụ — SHOP_B (lần cuối ${format.formatDateTime(stale)})`,
   ]);
@@ -110,7 +110,7 @@ test("hiding account names numbers the scope first, then the other warned accoun
   const model = card({ analytics: warned() }, true);
   assert.deepEqual(model.scope.slice(0, 1), ["Tài khoản: Tài khoản 1 + Tài khoản 2"]);
   assert.deepEqual(model.warnings, [
-    "Chưa nhập file TikTok: Tài khoản 3",
+    "Chưa nhập tệp TikTok: Tài khoản 3",
     "Chưa nhập đủ kỳ này (ước tính): Tài khoản 1 (chưa nhập 03/03/2026–04/03/2026)",
     `Lâu chưa nhập: Tài khoản 2 (lần cuối ${format.formatDateTime(stale)})`,
   ]);

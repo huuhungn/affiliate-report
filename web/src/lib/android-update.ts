@@ -110,7 +110,7 @@ function validateManifest(value: unknown): UpdateManifest {
   if (!isSize(setup.size, MAX_INSTALLER_BYTES)) throw new UpdateError("Kích thước installer trong update manifest không hợp lệ.");
   if (!SHA256_RE.test(text(setup.sha256))) throw new UpdateError("SHA-256 installer trong update manifest không hợp lệ.");
   const installerUrl = requireHttpsUrl(text(setup.url), "Installer URL trong update manifest không hợp lệ.");
-  if (fileName(installerUrl) !== name) throw new UpdateError("Installer URL không khớp tên file trong update manifest.");
+  if (fileName(installerUrl) !== name) throw new UpdateError("Installer URL không khớp tên tệp trong update manifest.");
 
   const bootstrap = manifest.bootstrap;
   if (bootstrap !== undefined && bootstrap !== null) {
@@ -128,7 +128,7 @@ function validateManifest(value: unknown): UpdateManifest {
     if (!isSize(helper.size, MAX_BOOTSTRAP_BYTES)) throw new UpdateError("Kích thước updater bootstrap không hợp lệ.");
     if (!SHA256_RE.test(text(helper.sha256))) throw new UpdateError("SHA-256 updater bootstrap không hợp lệ.");
     const helperUrl = requireHttpsUrl(text(helper.url), "Updater bootstrap URL không hợp lệ.");
-    if (fileName(helperUrl) !== helperName) throw new UpdateError("Updater bootstrap URL không khớp tên file.");
+    if (fileName(helperUrl) !== helperName) throw new UpdateError("Updater bootstrap URL không khớp tên tệp.");
   }
 
   const result: UpdateManifest = { version, release_url: releaseUrl, published_at: manifest.published_at };
@@ -142,7 +142,7 @@ function validateManifest(value: unknown): UpdateManifest {
     const apkSha256 = text(apk.sha256).toUpperCase();
     if (!SHA256_RE.test(apkSha256)) throw new UpdateError("SHA-256 APK trong update manifest không hợp lệ.");
     const apkUrl = requireHttpsUrl(text(apk.url), "APK URL trong update manifest không hợp lệ.");
-    if (fileName(apkUrl) !== apkName) throw new UpdateError("APK URL không khớp tên file trong update manifest.");
+    if (fileName(apkUrl) !== apkName) throw new UpdateError("APK URL không khớp tên tệp trong update manifest.");
     const minSdk = apk.min_sdk;
     if (typeof minSdk !== "number" || !Number.isInteger(minSdk) || minSdk < 24) throw new UpdateError("Android min SDK trong update manifest không hợp lệ.");
     const abis = apk.abis;
