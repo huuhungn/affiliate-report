@@ -1,0 +1,153 @@
+/* A phone keeps the full-width bottom sheet of every dialog. */
+@media (min-width: 621px) {
+  .dialog {
+    width: 480px;
+  }
+}
+
+.months,
+.progress {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A long first panel scrolls under the row on a small phone, so it always shows that more panels follow. */
+.progress {
+  position: sticky;
+  z-index: 1;
+  bottom: -4px;
+  background: var(--surface-raised);
+}
+
+.months h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.step[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* One panel per screen: the finger scrolls it, the browser snaps it, and every panel is as tall as the tallest. */
+.track {
+  position: relative;
+  display: flex;
+  margin-block: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: var(--radius-panel);
+  background: var(--status-info-bg);
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}
+
+.panel {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 260px;
+  padding: 24px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.panel > * {
+  margin: 0;
+}
+
+.panel h4 {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.panel p {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.figure {
+  color: var(--text-primary);
+  /* The longest text that fits one line: the panel's inner width over the characters, each about .6em wide. */
+  font-size: min(3rem, calc((min(100vw, 480px) - 96px) / var(--length) / 0.6));
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.panel .subject,
+.panel .note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.panel .subject {
+  font-weight: 700;
+}
+
+.panel .note,
+.panel .warning {
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.panel .warning {
+  color: var(--status-warning-text);
+}
+
+.waiting,
+.empty {
+  display: grid;
+  align-items: center;
+  min-height: 320px;
+  margin: 0;
+}
+
+.empty {
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+}
+
+.dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.dots i[data-current] {
+  background: var(--interactive-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel[data-entered] > * {
+    animation: enter var(--motion-slow) var(--ease-standard);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

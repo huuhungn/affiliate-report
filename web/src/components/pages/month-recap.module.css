@@ -1,0 +1,20 @@
+/* Entry on the dashboard only; the dialog has its own module so it loads with it. */
+.entry {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+
+/* Narrow enough to share the freshness row at 390 px, and to keep the invitation on one line at 320 px. */
+.entry > button:first-child {
+  padding-inline: 10px;
+}
+
+.entry[data-invited] {
+  background: var(--status-info-bg);
+}
+
+.entry[data-invited] > button {
+  color: var(--status-info-text);
+  font-size: 0.9rem;
+}

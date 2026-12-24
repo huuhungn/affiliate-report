@@ -58,6 +58,7 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
+import { MonthRecap } from "./month-recap";
 import { SummaryImage } from "./summary-image";
 import styles from "./dashboard.module.css";
 
@@ -204,6 +205,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
         <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
       </span>
+      <MonthRecap accounts={scope.accounts} selectedAccounts={filters.accounts} accountLabels={accountLabels} accountLabel={directory.label} statusFiltered={filters.statuses.length > 0} freshness={analytics.data_quality.account_freshness} />
       <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
       <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
     </div>
