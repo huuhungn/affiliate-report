@@ -1,0 +1,36 @@
+// The KPI input shows grouped digits while it is typed; everything else works on the plain number.
+
+/**
+ * Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". Leading zeros stay while
+ * typing: replacing the 1 of "1.000.000" goes through "000.000", which must not collapse to "0".
+ */
+export function groupDigits(text: string): string {
+  return text.replace(/\D/g, "").replace(/\B(?=(\d{3})+$)/g, ".");
+}
+
+export function parseDraft(text: string): number | null {
+  const digits = text.replace(/\D/g, "");
+  return digits ? Number(digits) : null;
+}
+
+/** Where the caret belongs after regrouping: behind the same number of digits as before. */
+export function caretAfterGrouping(before: string, caret: number, grouped: string): number {
+  let digits = before.slice(0, caret).replace(/\D/g, "").length;
+  let position = 0;
+  while (digits > 0 && position < grouped.length) if (/\d/.test(grouped[position++])) digits--;
+  return position;
+}
+
+export interface TargetPace {
+  /** Share of the range that has passed; 1 once it is over, 0 before it starts. Today counts as passed. */
+  elapsed: number;
+  remainingDays: number;
+}
+
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+
+export function targetPace(start: string, end: string, today: string): TargetPace {
+  const total = dayNumber(end) - dayNumber(start) + 1;
+  const passed = Math.min(Math.max(dayNumber(today) - dayNumber(start) + 1, 0), total);
+  return { elapsed: total > 0 ? passed / total : 1, remainingDays: total - passed };
+}

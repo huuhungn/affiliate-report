@@ -45,6 +45,12 @@ export function achievementTone(value: number | null | undefined): AchievementTo
   return "critical";
 }
 
+/** Tone of a target that is still running: judged against the share of the range that has passed, not the full target. */
+export function paceTone(achievement: number | null | undefined, elapsed: number): AchievementTone {
+  if (achievement == null || elapsed <= 0) return achievementTone(achievement == null ? null : 1);
+  return achievement >= 1 ? "good" : achievementTone(achievement / elapsed);
+}
+
 export function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const parsed = new Date(value);
@@ -90,6 +96,11 @@ export function formatBytes(value: number | null | undefined) {
   if (value == null) return "—";
   if (value < 1024 * 1024) return `${integer.format(Math.max(1, Math.round(value / 1024)))} KB`;
   return `${integer.format(Math.round((value / 1024 / 1024) * 10) / 10)} MB`;
+}
+
+/** Today on the Vietnamese calendar, whatever zone the device is set to: TikTok reports and the engine use that day. */
+export function vietnamToday(now: number = Date.now()) {
+  return new Date(now + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
 export function currentMonth() {

@@ -94,3 +94,56 @@ test("orders: hidden columns stay hidden after a reload", async () => {
   await toggle();
   await expect(page.getByRole("columnheader", { name: /SKU/ })).toBeVisible();
 });
+
+test("targets: Enter saves one KPI, keeps what was typed for another account, and an empty box removes the KPI", async () => {
+  await open("/targets/");
+  const sarah = page.getByLabel(/^KPI ngày Sarah Reign/);
+  const tech = page.getByLabel(/^KPI ngày Tech Daily/);
+  await expect(sarah).toHaveValue("1.000.000");
+  await tech.fill("450000");
+  await expect(tech).toHaveValue("450.000");
+  await sarah.fill("");
+  await sarah.pressSequentially("1500000");
+  await expect(sarah).toHaveValue("1.500.000");
+  await sarah.press("Enter");
+  await expect(page.getByText(/^Đã lưu KPI\/ngày cho Sarah Reign/)).toBeVisible();
+  await expect(sarah).toBeFocused();
+  await expect(tech).toHaveValue("450.000");
+  await open("/targets/");
+  await expect(sarah).toHaveValue("1.500.000");
+  await expect(tech).toHaveValue("");
+
+  // Typing in the middle keeps the caret there: 1.500.000 -> 17.500.000.
+  await sarah.focus();
+  await sarah.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 1));
+  await page.keyboard.type("7");
+  await expect(sarah).toHaveValue("17.500.000");
+  await expect.poll(() => sarah.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(2);
+
+  await sarah.fill("");
+  await sarah.press("Enter");
+  await expect(page.getByText(/^Đã xoá KPI\/ngày của Sarah Reign/)).toBeVisible();
+  // The copied KPI equals the one just removed and still has to show up in the box.
+  await page.getByRole("button", { name: /^Chép KPI từ/ }).click();
+  await expect(sarah).toHaveValue("1.500.000");
+
+  // Replacing the first digit keeps the zeros behind it, and Delete steps over a separator.
+  const caret = (at: number) => sarah.evaluate((input: HTMLInputElement, to) => { input.focus(); input.setSelectionRange(to, to); }, at);
+  await caret(1);
+  await page.keyboard.press("Backspace");
+  await expect(sarah).toHaveValue("500.000");
+  await page.keyboard.type("2");
+  await expect(sarah).toHaveValue("2.500.000");
+  await caret(1);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => sarah.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(2);
+  await page.keyboard.press("Delete");
+  await expect(sarah).toHaveValue("200.000");
+
+  await sarah.fill("");
+  await sarah.press("Enter");
+  await expect(page.getByText(/^Đã xoá KPI\/ngày của Sarah Reign/)).toBeVisible();
+  await open("/targets/");
+  await expect(sarah).toHaveValue("");
+  await expect(page.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
+});

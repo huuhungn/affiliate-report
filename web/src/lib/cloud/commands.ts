@@ -177,6 +177,17 @@ export async function saveTarget(store: CloudStore, rawAccount: string, month: s
   return { account, month, daily_target_commission: value };
 }
 
+/** Removes one KPI, so the month reads "no KPI" again instead of a target of zero. */
+export async function deleteTarget(store: CloudStore, rawAccount: string, month: string) {
+  const settings = await store.settings();
+  const account = rawAccount.trim().toUpperCase();
+  checkMonth(month);
+  if (!settings.targets?.[account]?.[month]) return { deleted: false };
+  const path = targetPath(account, month);
+  await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
+  return { deleted: true };
+}
+
 export async function copyPreviousTargets(store: CloudStore, month: string) {
   const settings = await store.settings();
   checkMonth(month);

@@ -123,3 +123,12 @@ test("a spent daily quota keeps the cached report and a banner, then lifts at th
   assert.equal(a.store.quotaLifted(reset), true);
   mod.notices.removeNotice("quota");
 });
+
+test("a removed KPI is gone for every client, and removing it again changes nothing", async () => {
+  const a = clients[0];
+  await saveTarget(a.store, "ALL", "2026-10", 1_000_000);
+  assert.equal((await listTargets(a.store, "2026-10")).count, 1);
+  assert.deepEqual(await mod.commands.deleteTarget(a.store, "all", "2026-10"), { deleted: true });
+  assert.equal((await listTargets(a.store, "2026-10")).count, 0);
+  assert.deepEqual(await mod.commands.deleteTarget(a.store, "ALL", "2026-10"), { deleted: false });
+});

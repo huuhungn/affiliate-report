@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, Copy, Save, Target } from "lucide-react";
-import { CurrentUser, MonthlyKpiRow, TargetRow, copyPreviousTargets, loadMonthlyKpi, loadTargets, saveTarget } from "@/lib/api";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Copy, Save, Sigma, Target, Trash2 } from "lucide-react";
+import { CurrentUser, copyPreviousTargets, deleteTarget, loadMonthlyKpi, loadTargets, saveTarget } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
-import { canWrite } from "@/components/ui";
-import { invalidateApiCache } from "@/lib/use-api";
-import { achievementTone, errorMessage, formatMoney, integer, percent } from "@/lib/format";
+import { LoadError, Skeleton, canWrite } from "@/components/ui";
+import { refreshApi, useApi } from "@/lib/use-api";
+import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, percent, vietnamToday } from "@/lib/format";
+import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "@/lib/target-draft";
 import { AccountIdentity } from "@/components/account-identity";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./targets.module.css";
@@ -22,132 +23,218 @@ function monthLabel(month: string) {
   return `${monthNumber}/${year}`;
 }
 
+const viDay = (day: string) => day.split("-").reverse().join("/");
+
+/** `savedOver` is the loaded data a finished save outdated: the text stays up until the reload replaces it, then gives way. */
+type Draft = { text: string; savedOver?: object };
+type Message = { tone: "success" | "danger"; text: string };
+
 export function TargetsPage({ user, filters, accounts, directory }: { user: CurrentUser; filters: UrlFilters; accounts: string[]; directory: AccountDirectory }) {
-  const [targets, setTargets] = useState<TargetRow[]>([]);
-  const [kpi, setKpi] = useState<MonthlyKpiRow[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Only what the user typed and has not saved yet, per month: a reload or another row's save never touches it.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState("");
   const [copying, setCopying] = useState(false);
-  const [message, setMessage] = useState("");
+  const [rowMessages, setRowMessages] = useState<Record<string, Message>>({});
+  const [copyMessage, setCopyMessage] = useState<Message | null>(null);
   const [focusedAccount, setFocusedAccount] = useState("");
+  const { month, start, end } = filters;
+  const { data, error, loading, retry } = useApi(
+    `targets:${JSON.stringify([month, filters.accounts, start, end])}`,
+    async () => {
+      const [targets, monthly] = await Promise.all([loadTargets(month), loadMonthlyKpi({ accounts: filters.accounts, start, end })]);
+      return { targets: targets.items, kpi: monthly.items.filter((row) => row.month.slice(0, 7) === month) };
+    },
+    "Không thể tải mục tiêu.",
+  );
+  if (error && !data) return <LoadError message={error} onRetry={retry} />;
+  if (loading || !data) return <Skeleton rows={1} tall label="Đang tải mục tiêu" />;
+
+  const writable = canWrite(user);
   const scopedAccounts = filters.accounts.length ? accounts.filter((account) => filters.accounts.includes(account)) : accounts;
   const allowedAccounts = user.role === "owner" ? ["ALL", ...scopedAccounts] : scopedAccounts;
-  const previousMonth = previousMonthOf(filters.month);
-  const refresh = useCallback(async () => {
-    const [targetData, monthly] = await Promise.all([
-      loadTargets(filters.month),
-      loadMonthlyKpi({ accounts: filters.accounts, start: filters.start, end: filters.end }),
-    ]);
-    setTargets(targetData.items);
-    setDrafts(Object.fromEntries(targetData.items.map((item) => [item.account, String(item.daily_target_commission)])));
-    setKpi(monthly.items);
-  }, [filters.accounts, filters.end, filters.month, filters.start]);
-  useEffect(() => {
-    async function load() {
-      try { await refresh(); }
-      catch (reason) { setMessage(errorMessage(reason, "Không thể tải mục tiêu.")); }
-    }
-    void load();
-  }, [refresh]);
-  async function save(account: string) {
-    const draft = (drafts[account] ?? "").trim();
-    if (!/^\d+$/.test(draft)) return setMessage("Vui lòng nhập một số nguyên từ 0 trở lên (không dấu chấm/phẩy).");
+  const previousMonth = previousMonthOf(month);
+  // The rows count only this month's part of the range, so the pace does too.
+  const monthStart = `${month}-01`;
+  const monthEnd = lastDayOfMonth(month);
+  const from = start > monthStart ? start : monthStart;
+  const to = end < monthEnd ? end : monthEnd;
+  const pace = targetPace(from, to, vietnamToday());
+  const monthDays = Number(monthEnd.slice(8));
+  const saved = new Map(data.targets.map((target) => [target.account, target.daily_target_commission]));
+  const kpiMap = new Map(data.kpi.map((row) => [row.account, row]));
+  const mobileAccount = allowedAccounts.includes(focusedAccount) ? focusedAccount : allowedAccounts[0] ?? "";
+  const accountsWithKpi = accounts.filter((account) => saved.get(account));
+  const accountsTotal = accountsWithKpi.reduce((total, account) => total + (saved.get(account) ?? 0), 0);
+
+  const draftKey = (account: string) => `${month}:${account}`;
+  const setDraft = (account: string, text: string) => {
+    const key = draftKey(account);
+    const others = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== key));
+    // Back at the saved KPI there is nothing left to save, so a later change from another device shows again.
+    const unchanged = parseDraft(text) === (saved.get(account) ?? null);
+    setDrafts((all) => (unchanged ? others(all) : { ...all, [key]: { text: groupDigits(text) } }));
+    setRowMessages(others);
+  };
+
+  function type(account: string, shown: string, event: ChangeEvent<HTMLInputElement>) {
+    const input = event.target;
+    const grouped = groupDigits(input.value);
+    let caret = caretAfterGrouping(input.value, input.selectionStart ?? input.value.length, grouped);
+    // Delete in front of a separator removes only the separator, which comes right back: step over it.
+    if (grouped === shown && (event.nativeEvent as InputEvent).inputType === "deleteContentForward") caret += 1;
+    // Written here and not left to the render, which would put the caret at the end until a later frame moves it back:
+    // the next key of a fast typist would land there.
+    input.value = grouped;
+    input.setSelectionRange(caret, caret);
+    setDraft(account, grouped);
+  }
+
+  async function save(event: FormEvent, account: string, value: number | null, dirty: boolean) {
+    event.preventDefault();
+    if (!dirty || saving || !writable) return;
+    const key = draftKey(account);
     setSaving(account);
+    let message: Message;
     try {
-      await saveTarget(account, filters.month, Number(draft));
-      invalidateApiCache();
-      setMessage(`Đã lưu KPI/ngày cho ${directory.label(account)}.`);
-      await refresh();
+      if (value === null) await deleteTarget(account, month);
+      else await saveTarget(account, month, value);
+      setDrafts((all) => ({ ...all, [key]: { text: value === null ? "" : groupDigits(String(value)), savedOver: data ?? undefined } }));
+      message = { tone: "success", text: value === null ? `Đã xoá KPI/ngày của ${directory.label(account)}.` : `Đã lưu KPI/ngày cho ${directory.label(account)}.` };
+      refreshApi();
     } catch (reason) {
-      setMessage(errorMessage(reason, "Không thể lưu mục tiêu."));
+      message = { tone: "danger", text: errorMessage(reason, "Không thể lưu mục tiêu.") };
     } finally {
       setSaving("");
     }
+    setRowMessages((all) => ({ ...all, [key]: message }));
   }
+
   async function copyPrevious() {
     setCopying(true);
+    setCopyMessage(null);
     try {
-      const result = await copyPreviousTargets(filters.month);
-      invalidateApiCache();
+      const result = await copyPreviousTargets(month);
       const kept = result.kept.length ? ` Giữ nguyên ${integer.format(result.kept.length)} tài khoản đã có KPI.` : "";
-      setMessage(result.copied.length
-        ? `Đã chép KPI của ${integer.format(result.copied.length)} tài khoản từ tháng ${monthLabel(result.from_month)}.${kept}`
-        : `Tháng ${monthLabel(result.from_month)} không có KPI nào để chép.${kept}`);
-      await refresh();
+      setCopyMessage({
+        tone: "success",
+        text: result.copied.length
+          ? `Đã chép KPI của ${integer.format(result.copied.length)} tài khoản từ tháng ${monthLabel(result.from_month)}.${kept}`
+          : `Tháng ${monthLabel(result.from_month)} không có KPI nào để chép.${kept}`,
+      });
+      refreshApi();
     } catch (reason) {
-      setMessage(errorMessage(reason, "Không thể chép KPI từ tháng trước."));
+      setCopyMessage({ tone: "danger", text: errorMessage(reason, "Không thể chép KPI từ tháng trước.") });
     } finally {
       setCopying(false);
     }
   }
-  const targetMap = new Map(targets.map((target) => [target.account, target]));
-  const kpiMap = new Map(kpi.map((row) => [row.account, row]));
-  const mobileAccount = allowedAccounts.includes(focusedAccount) ? focusedAccount : allowedAccounts[0] ?? "";
+
   return (
     <section className={`${styles.page} targets-workflow-page`}>
+      {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       <div className={styles.heading}>
         <div>
           <p className="section-label">Mục tiêu hoa hồng mỗi ngày (KPI)</p>
-          <h2>Lập mục tiêu tháng {monthLabel(filters.month)}</h2>
-          <p className="subtle">Tiến độ tính trên phạm vi đang lọc: {filters.start.split("-").reverse().join("/")} – {filters.end.split("-").reverse().join("/")}.</p>
+          <h2>Lập mục tiêu tháng {monthLabel(month)}</h2>
+          <p className="subtle">
+            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && pace.elapsed ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
+          </p>
         </div>
-        {canWrite(user) ? <button className={styles.copyButton} type="button" onClick={() => void copyPrevious()} disabled={copying}><Copy size={16} aria-hidden="true" /> {copying ? "Đang chép…" : `Chép KPI từ ${monthLabel(previousMonth)}`}</button> : <span className={styles.readOnly}>Chỉ xem</span>}
+        {writable ? (
+          <div className={styles.copy}>
+            <button className={styles.copyButton} type="button" onClick={() => void copyPrevious()} disabled={copying} aria-describedby="copy-targets-hint"><Copy size={16} aria-hidden="true" /> {copying ? "Đang chép…" : `Chép KPI từ ${monthLabel(previousMonth)}`}</button>
+            <small id="copy-targets-hint">Chỉ điền chỗ còn trống, KPI đã nhập được giữ nguyên.</small>
+          </div>
+        ) : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
-
-      <div className={styles.context}>
-        <CalendarClock size={18} aria-hidden="true" />
-        <div><strong>Sao chép an toàn</strong><span>Chỉ tạo KPI còn thiếu từ tháng {monthLabel(previousMonth)}; KPI đã nhập cho tháng này luôn được giữ nguyên.</span></div>
-      </div>
+      <p className={`${styles.message} upload-result`} role="status" data-tone={copyMessage?.tone}>{copyMessage?.text ?? ""}</p>
 
       <div className={styles.mobileAccountPicker} role="group" aria-label="Chọn tài khoản để chỉnh mục tiêu">
-        {allowedAccounts.map((account) => <button key={account} type="button" aria-pressed={mobileAccount === account} onClick={() => setFocusedAccount(account)}>{directory.label(account)}</button>)}
+        {allowedAccounts.map((account) => <button key={account} type="button" aria-pressed={mobileAccount === account} onClick={() => setFocusedAccount(account)}>{directory.get(account).primary}</button>)}
       </div>
 
-      <div className={styles.planner} role="table" aria-label={`Mục tiêu tháng ${monthLabel(filters.month)}`}>
+      <div className={styles.planner} role="table" aria-label={`Mục tiêu tháng ${monthLabel(month)}`}>
         <div className={styles.plannerHeader} role="row">
           <span role="columnheader">Tài khoản</span>
           <span role="columnheader">Hoa hồng thực tế</span>
-          <span role="columnheader">KPI/ngày</span>
           <span role="columnheader">KPI tháng</span>
           <span role="columnheader">Tiến độ</span>
-          <span role="columnheader">Điều chỉnh</span>
+          <span role="columnheader">KPI/ngày</span>
         </div>
         {allowedAccounts.map((account) => {
-          const target = targetMap.get(account);
           const row = kpiMap.get(account);
           const achievement = row?.target_achievement;
-          const draft = drafts[account] ?? "";
+          const key = draftKey(account);
+          const current = saved.get(account) ?? null;
+          const typed = drafts[key];
+          const settled = typed?.savedOver !== undefined;
+          const draft = typed && (!settled || typed.savedOver === data) ? typed.text : current === null ? "" : groupDigits(String(current));
+          const value = parseDraft(draft);
+          const dirty = !settled && value !== current;
+          const busy = saving === account;
+          const message = rowMessages[key];
+          const removing = dirty && value === null;
+          const suggestTotal = account === "ALL" && writable && accountsTotal > 0 && value !== accountsTotal && !busy;
           return (
             <article className={`${styles.plannerRow} target-card`} key={account} role="row" data-mobile-active={mobileAccount === account}>
               <div className={styles.accountCell} role="cell">
                 <div className={styles.accountIdentity}>
                   <span className={styles.targetIcon}><Target size={16} aria-hidden="true" /></span>
                   <div>
-                   <AccountIdentity directory={directory} code={account} />
-                    <span className={styles.accountHint}>{account === "ALL" ? "Mục tiêu tổng độc lập" : "Mục tiêu riêng theo tài khoản"}</span>
+                    <AccountIdentity directory={directory} code={account} />
+                    {account === "ALL" ? <span className={styles.accountHint}>Mục tiêu tổng, đặt riêng với từng tài khoản</span> : null}
                   </div>
                 </div>
               </div>
               <div className={styles.metricCell} role="cell"><span>Hoa hồng thực tế</span><strong>{formatMoney(row?.actual_commission)}</strong></div>
-              <div className={styles.metricCell} role="cell"><span>KPI/ngày hiện tại</span><strong>{formatMoney(target?.daily_target_commission)}</strong></div>
               <div className={styles.metricCell} role="cell"><span>KPI tháng</span><strong>{formatMoney(row?.monthly_target)}</strong></div>
               <div className={styles.progressCell} role="cell">
-                <div><span>Tiến độ</span><strong className="tone-text" data-tone={achievementTone(achievement)}>{percent(achievement)}</strong></div>
-                <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
-                <span className="tone-text" data-tone={row?.gap == null ? undefined : row.gap < 0 ? "critical" : "good"}>{row?.gap == null ? "Chưa có KPI" : row.gap < 0 ? `Còn thiếu ${formatMoney(Math.abs(row.gap))}` : `Vượt ${formatMoney(row.gap)}`}</span>
+                {row?.gap == null ? <span>{current === null ? "Chưa có KPI" : "Chưa có đơn"}</span> : (
+                  <>
+                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
+                    <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
+                    <span>
+                      {row.gap >= 0 ? `Vượt ${formatMoney(row.gap)}` : `Còn thiếu ${formatMoney(-row.gap)}`}
+                      {row.gap < 0 && pace.remainingDays ? `, cần ${formatMoney(Math.ceil(-row.gap / pace.remainingDays))}/ngày` : ""}
+                    </span>
+                  </>
+                )}
               </div>
               <div className={styles.editCell} role="cell">
-                <div className={`${styles.targetField} field`}>
-                  <label htmlFor={`target-${account}`}>KPI/ngày mới</label>
-                  <input id={`target-${account}`} type="number" min="0" step="1" value={draft} onChange={(event) => setDrafts((current) => ({ ...current, [account]: event.target.value }))} disabled={!canWrite(user) || saving === account} aria-label={`KPI ngày ${directory.get(account).accessibleName}`} />
-                </div>
-                <button type="button" onClick={() => void save(account)} disabled={!canWrite(user) || saving === account}><Save size={15} aria-hidden="true" /> {saving === account ? "Đang lưu…" : "Lưu"}</button>
+                <form onSubmit={(event) => void save(event, account, value, dirty)}>
+                  <label className={styles.targetField}>
+                    <span>KPI/ngày</span>
+                    <input
+                      id={`target-${account}`}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={17}
+                      value={draft}
+                      placeholder="Chưa đặt"
+                      onChange={(event) => type(account, draft, event)}
+                      disabled={!writable}
+                      readOnly={busy}
+                      aria-label={`KPI ngày ${directory.get(account).accessibleName}`}
+                      aria-describedby={`target-hint-${account}`}
+                    />
+                  </label>
+                  {/* aria-disabled, not disabled: saving must not throw keyboard focus back to the top of the page. */}
+                  <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !writable || undefined}>
+                    {removing ? <Trash2 size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? "Đang lưu…" : removing ? "Xoá KPI" : "Lưu"}
+                  </button>
+                </form>
+                <small id={`target-hint-${account}`}>{value ? `${formatMoney(value * monthDays)} cho ${monthDays} ngày` : removing ? "Lưu ô trống sẽ xoá KPI tháng này." : ""}</small>
+                {suggestTotal ? (
+                  <button className={styles.suggest} type="button" onClick={() => { setDraft(account, String(accountsTotal)); document.getElementById(`target-${account}`)?.focus(); }}>
+                    <Sigma size={14} aria-hidden="true" /> Dùng tổng {integer.format(accountsWithKpi.length)} tài khoản: {formatMoney(accountsTotal)}
+                  </button>
+                ) : null}
+                <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{message?.text ?? ""}</small>
               </div>
             </article>
           );
         })}
       </div>
-      {message ? <p className={`${styles.message} upload-result`} role={/^(Đã lưu|Đã chép|Tháng )/.test(message) ? "status" : "alert"}>{message}</p> : null}
     </section>
   );
 }
