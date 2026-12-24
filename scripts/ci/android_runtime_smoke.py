@@ -209,8 +209,12 @@ def _assert_reminder(page: Page) -> dict:
         _adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
     if "SCHEDULE_EXACT_ALARM" in _adb("shell", "dumpsys", "package", PACKAGE):
         raise RuntimeError("The app asks for exact alarms; the daily reminder is inexact")
+    if page.chrome < MIN_RENDER_CHROME:
+        # Capacitor cannot inject its plugins there, and the app cannot render there either.
+        print(f"Skipping the reminder: WebView Chrome {page.chrome} < {MIN_RENDER_CHROME}", file=sys.stderr)
+        return {"reminder": "skipped"}
     title = f"ci-reminder-{secrets.token_hex(4)}"
-    page.wait_for("Boolean(window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications)")  # no `?.`: the API 24 WebView is older
+    page.wait_for("Boolean(window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications)")
     pending = page.evaluate(
         "(async (title) => { const plugin = Capacitor.Plugins.LocalNotifications;"
         " await plugin.createChannel({ id: 'sample-deadlines', name: 'CI', importance: 3 });"
