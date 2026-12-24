@@ -360,3 +360,22 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await page.getByRole("button", { name: "Kích hoạt lại Tech Daily" }).click();
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
+
+test("chart: the first tap on a day shows its numbers, the second one opens its orders", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
+  try {
+    const tablet = await context.newPage();
+    await tablet.goto(new URL("/", page.url()).href);
+    const chart = tablet.locator(".recharts-wrapper").first();
+    await chart.scrollIntoViewIfNeeded();
+    const box = (await chart.boundingBox())!;
+    const tap = () => tablet.touchscreen.tap(box.x + box.width * 0.7, box.y + box.height * 0.4);
+    await tap();
+    await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("Bấm để xem đơn");
+    await expect(tablet).toHaveURL(/\/(\?|$)/);
+    await tap();
+    await expect(tablet).toHaveURL(/\/orders\/?\?/);
+  } finally {
+    await context.close();
+  }
+});

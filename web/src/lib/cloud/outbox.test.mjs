@@ -76,3 +76,14 @@ test("the settings journal keeps unacknowledged writes, drops acknowledged ones 
   journal.ack("2");
   assert.equal(storage.getItem("j"), null);
 });
+
+test("a setting this device wrote again later is not reported as lost", () => {
+  const first = { id: "1", writes: [[["targets", "A", "2026-12"], { value: 5 }]] };
+  const again = { id: "2", writes: [[["targets", "A", "2026-12"], { value: 6 }]] };
+  const other = { id: "3", writes: [[["targets", "B", "2026-12"], { value: 6 }]] };
+  const server = { targets: { A: { "2026-12": { value: 6 } } } };
+  assert.equal(settingsMatch(server, first, [again]), true);
+  assert.equal(settingsMatch(server, first, [other]), false, "another account's KPI replaces nothing");
+  assert.equal(settingsMatch(server, first, [{ id: "4", writes: [[["targets", "A"], DELETED]] }]), true, "nor is one whose parent was removed later");
+  assert.equal(settingsMatch(server, again, []), true);
+});

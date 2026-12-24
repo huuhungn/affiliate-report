@@ -118,10 +118,18 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
   const router = useRouter();
   const panel = useRef<HTMLDivElement>(null);
   const activeLabel = useRef<string | undefined>(undefined);
+  const byTouch = useRef(false);
+  const tappedDay = useRef<string | undefined>(undefined);
   const openPeriod = (label: unknown) => {
     const row = data.find((item) => item.period === String(label));
     // A not-imported day has no orders to open.
     if (periodHref && row && row.coverage !== "not_imported") router.push(periodHref(row.period));
+  };
+  // A finger has no hover: the first tap on a day only shows its numbers, the second one opens its orders.
+  const clickPeriod = (label: unknown) => {
+    const day = String(label);
+    if (byTouch.current && tappedDay.current !== day) tappedDay.current = day;
+    else openPeriod(label);
   };
   const selectSeries = (value: string) => {
     onSeriesChange(value as TrendSeriesKey);
@@ -130,7 +138,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
   };
   const chart = (
     // recharts' accessibilityLayer moves the tooltip with the arrow keys; Enter opens the day it shows.
-    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
+    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onPointerDown={(event) => { byTouch.current = event.pointerType === "touch"; }} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
       <figcaption id={titleId} className="sr-only">{series.title}</figcaption>
       <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${showTarget ? " Đường nét đứt là mục tiêu ngày; ngày chưa đạt có dấu tam giác chỉ xuống." : ""}${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm ngay sau biểu đồ.`}</p>
       <div className={styles.legend} role="group" aria-label="Chú giải biểu đồ">
@@ -144,7 +152,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
           accessibilityLayer
           style={periodHref ? { cursor: "pointer" } : undefined}
-          onClick={periodHref ? (state) => openPeriod(state?.activeLabel) : undefined}
+          onClick={periodHref ? (state) => clickPeriod(state?.activeLabel) : undefined}
         >
           {periodHref ? <ActiveLabelSync onChange={(label) => { activeLabel.current = label; }} /> : null}
           <CartesianGrid stroke="var(--chart-grid)" vertical={false} />

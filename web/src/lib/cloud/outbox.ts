@@ -104,9 +104,14 @@ const canonical = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, canonical(v)])) : value;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-/** Whether the settings document already holds every field a journal entry wrote. Timestamps compare as written (ms). */
-export function settingsMatch(data: Record<string, unknown> | undefined, entry: SettingsEntry): boolean {
+/**
+ * Whether the settings document already holds every field a journal entry wrote. Timestamps compare as written (ms).
+ * A field that a `later` entry of this device wrote again is not expected any more: the newer value replaced it.
+ */
+export function settingsMatch(data: Record<string, unknown> | undefined, entry: SettingsEntry, later: readonly SettingsEntry[] = []): boolean {
+  const replaced = (path: string[]) => later.some(({ writes }) => writes.some(([other]) => path.every((segment, index) => index >= other.length || segment === other[index])));
   return entry.writes.every(([path, value]) => {
+    if (replaced(path)) return true;
     let at: unknown = data;
     for (const segment of path) at = at && typeof at === "object" ? (at as Record<string, unknown>)[segment] : undefined;
     return value === DELETED ? at === undefined : sameJson(at, value);
