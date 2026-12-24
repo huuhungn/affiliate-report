@@ -498,6 +498,15 @@ test("samples: a posted video with a full link shows what it earned", async () =
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
 });
 
+test("samples: the browser downloads the open deadlines as one calendar file", async () => {
+  await open("/samples/");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải lịch nhắc (.ics)" }).click();
+  expect((await downloading).suggestedFilename()).toBe("han-hang-mau.ics");
+  // The phone switch belongs to the Android app only.
+  await expect(page.getByRole("switch")).toHaveCount(0);
+});
+
 test("hidden amounts: no page shows, names or labels one, and the switch brings them back", async () => {
   // A digit before the currency sign, or a chart tick such as "1,4 Tr".
   const AMOUNT = /\d\s?₫|\d\s(?:Tr|N|Tỷ)(?![\p{L}])/u;
@@ -618,13 +627,4 @@ test("a new workspace: every page names the next step and none counts accounts t
   } finally {
     await fresh.context().close();
   }
-});
-
-test("samples: the browser downloads the open deadlines as one calendar file", async () => {
-  await open("/samples/");
-  const downloading = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Tải lịch nhắc (.ics)" }).click();
-  expect((await downloading).suggestedFilename()).toBe("han-hang-mau.ics");
-  // The phone switch belongs to the Android app only.
-  await expect(page.getByRole("switch")).toHaveCount(0);
 });
