@@ -45,7 +45,7 @@ import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { useSampleList } from "@/lib/sample-store";
-import { ownAccountTargets } from "@/lib/target-draft";
+import { ordersForCommission, ownAccountTargets } from "@/lib/target-draft";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
@@ -174,6 +174,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const monthlyTarget = analytics.target?.monthly_target ?? activeKpi?.monthly_target ?? null;
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
+  const ordersPerDay = ordersForCommission(analytics.target?.required_per_remaining_day, summary.actual_commission, summary.orders);
   const ownTargets = ownAccountTargets(kpi);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
   // while month-end pace only exists inside one month.
@@ -280,7 +281,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
                 <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
-                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(analytics.target?.required_per_remaining_day)} />
+                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(analytics.target?.required_per_remaining_day)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
@@ -659,8 +660,8 @@ function PulseMetric({ label, value, delta, tone = "neutral", primary = false, h
   return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
 
-function PaceRow({ label, value, tone = "neutral", help }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition }) {
-  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}</dd></div>;
+function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: string }) {
+  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{note ? <small>{note}</small> : null}</dd></div>;
 }
 
 function ProgressRing({ value, tone }: { value: number; tone: string }) {

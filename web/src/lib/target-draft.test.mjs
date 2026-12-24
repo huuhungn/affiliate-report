@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ordersForCommission, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -38,4 +38,13 @@ test("pace: running, finished and future ranges", () => {
   assert.deepEqual(targetPace("2026-12-01", "2026-12-31", "2026-12-24"), { elapsed: 24 / 31, remainingDays: 7 });
   assert.deepEqual(targetPace("2026-11-01", "2026-11-30", "2026-12-24"), { elapsed: 1, remainingDays: 0 });
   assert.deepEqual(targetPace("2027-01-01", "2027-01-31", "2026-12-24"), { elapsed: 0, remainingDays: 31 });
+});
+
+test("the orders still needed follow the average order of the period, rounded up", () => {
+  assert.equal(ordersForCommission(100_000, 2_000_000, 100), 5);
+  assert.equal(ordersForCommission(100_001, 2_000_000, 100), 6);
+  // Nothing left to earn, no target, too few orders or no commission yet: no number instead of a wild one.
+  for (const [amount, commission, orders] of [[0, 1, 100], [null, 1, 100], [undefined, 1, 100], [100, 50_000, 19], [100, 0, 100]]) {
+    assert.equal(ordersForCommission(amount, commission, orders), null);
+  }
 });

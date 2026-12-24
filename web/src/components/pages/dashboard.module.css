@@ -363,11 +363,13 @@
   flex: 1;
   gap: 7px;
   min-width: 0;
+  container-type: inline-size;
 }
 
+/* Shrinks with its column, so the currency sign never drops to a line of its own. */
 .targetFigures > strong {
   overflow-wrap: anywhere;
-  font-size: 1.78rem;
+  font-size: clamp(1.1rem, 14cqi, 1.78rem);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
@@ -464,6 +466,14 @@
   margin: 0;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+
+.paceList dd small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
 }
 
 .paceList [data-tone="warning"] dd {
