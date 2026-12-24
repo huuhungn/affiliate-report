@@ -19,6 +19,8 @@ import {
   loadDashboard,
   loadImportHistory,
   loadMonthlyKpi,
+  loadPayoutForecast,
+  type PayoutForecast,
   loadTargets,
   periodOrdersHref,
   queryString,
@@ -34,6 +36,7 @@ import { DataRangeHint } from "@/components/data-range-hint";
 import { AppTooltip, Badge, Button } from "@/components/ui-system";
 import { RecentImports } from "@/components/recent-imports";
 import { AccountContribution } from "@/components/account-contribution";
+import { PayoutForecastPanel, aboutMoney } from "@/components/payout-forecast";
 import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
@@ -66,6 +69,7 @@ type DashboardData = {
   analytics: AnalyticsResponse;
   streakDays: AnalyticsResponse["trend"];
   history: ImportHistoryRow[];
+  forecast: PayoutForecast;
   targets: TargetRow[];
   dataRange: DataRange | null;
 };
@@ -102,16 +106,17 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const { data, error, loading, stale, retry } = useApi<DashboardData>(
     `dashboard-v2:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, onboardingMonth])}`,
     async () => {
-      const [dashboard, monthly, analytics, year, imports, targets] = await Promise.all([
+      const [dashboard, monthly, analytics, year, forecast, imports, targets] = await Promise.all([
         loadDashboard(scope),
         loadMonthlyKpi(scope),
         loadAnalytics(scope),
         // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
         loadAnalytics({ accounts: filters.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: vietnamToday() }),
+        loadPayoutForecast(filters.accounts),
         loadImportHistory(100, filters.accounts),
         loadTargets(onboardingMonth, filters.accounts.length ? filters.accounts : undefined),
       ]);
-      return { overview: dashboard.overview, kpi: monthly.items, analytics, streakDays: year.trend, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
+      return { overview: dashboard.overview, kpi: monthly.items, analytics, streakDays: year.trend, forecast, history: imports.items, targets: targets.items, dataRange: dashboard.dataRange };
     },
     "Không thể tải trung tâm điều hành.",
   );
@@ -121,7 +126,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
-  const { overview, kpi, analytics, streakDays, history, targets, dataRange } = data;
+  const { overview, kpi, analytics, streakDays, forecast, history, targets, dataRange } = data;
   const summary = analytics.summary;
   // A partly imported previous range is no baseline: show which accounts are missing instead of a delta.
   const previousPartial = analytics.previous_period?.partial ?? false;
@@ -160,7 +165,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // An account whose imports do not cover the viewed range needs an import as much as a stale one.
   const notFullyImported = new Set((analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length).map((row) => row.account));
   const importAttention = analytics.data_quality.account_freshness.filter((row) => freshnessState(row) !== "fresh" || notFullyImported.has(row.account)).length;
-  const settlementQuiet = analytics.settlement.pending_lines === 0
+  // The forecast covers every pending order, also those outside the viewed dates.
+  const settlementQuiet = analytics.settlement.pending_lines === 0 && forecast.pending_lines === 0
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const streaks = streakModel(streakDays);
   const layout = preferences.dashboard_layout;
@@ -308,7 +314,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       <DashboardDisclosure
         compact={compactDashboard}
         label="Dòng tiền đối soát"
-        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ`}
+        hint={settlementQuiet ? `${integer.format(analytics.settlement.settled_lines)} đơn đã quyết toán, không có dòng chờ` : `${integer.format(forecast.pending_lines)} dòng đang chờ${forecast.windows[0].lines ? `, ${aboutMoney(forecast.windows[0].expected)} trong 7 ngày tới` : ""}`}
         quiet={settlementQuiet}
         style={widgetStyle("settlement")}
         widgetId="settlement"
@@ -321,6 +327,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <PulseMetric label="Đang chờ" value={integer.format(analytics.settlement.pending_lines)} delta={agingLabel(analytics.settlement.pending_aging)} tone={analytics.settlement.pending_lines ? "warning" : "success"} />
               <PulseMetric label="Hoàn/không hợp lệ" value={percent((summary.refund_rate ?? 0) + (summary.ineligible_rate ?? 0))} delta={`Riêng không hợp lệ mất ${formatMoney(activeKpi?.ineligible_commission)}`} tone="danger" />
             </div>
+            <PayoutForecastPanel forecast={forecast} />
           </article>
         </section>
       </DashboardDisclosure>

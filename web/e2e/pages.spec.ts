@@ -235,6 +235,12 @@ test("dashboard: the first phone screen shows every headline number, and long ac
   const shares = page.getByRole("list", { name: "Đóng góp hoa hồng theo tài khoản" });
   await expect(shares.getByRole("listitem")).toHaveCount(3);
   await expect(shares).toContainText("Mẹ và Bé Review Đồ Gia Dụng Thông Minh");
+  // The seed has settled orders to learn from and pending ones to place.
+  const forecast = page.getByTestId("payout-forecast");
+  await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
+  // Old dates without a pending order must not hide the money that is still coming.
+  await page.goto("/?start=2020-01-01&end=2020-01-31");
+  await expect(forecast).toContainText(/7 ngày tới~[\d.]+\s₫/);
 });
 
 test("a quick range keeps the keyboard focus and the closed filter bar names the applied account", async () => {
