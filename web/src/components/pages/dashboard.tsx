@@ -314,7 +314,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         widgetId="streaks"
       >
         <section className={styles.secondaryGrid}>
-          <StreaksCard model={streaks} error={longRange.error} onRetry={longRange.retry} />
+          <StreaksCard model={streaks} days={longRange.data?.streakDays ?? []} filters={filters} error={longRange.error} onRetry={longRange.retry} />
         </section>
       </DashboardDisclosure>
       <DashboardDisclosure

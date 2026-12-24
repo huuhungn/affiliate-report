@@ -228,6 +228,23 @@ test("dashboard: the running month is compared with the same days of the month b
   await expect(page.getByRole("tab", { name: "Đối soát" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
+  await open("/?account=MEVABE.REVIEW");
+  const calendar = page.getByTestId("commission-calendar");
+  await expect(calendar.locator('[data-day][tabindex="0"]')).toHaveCount(1);
+  // A day without a file says so instead of showing a zero.
+  await expect(calendar.locator('[data-day][data-level="none"]').first()).toHaveAttribute("aria-label", /chưa (nhập|có) dữ liệu$/);
+  const day = calendar.locator("a[data-day]").last();
+  const date = (await day.getAttribute("data-day"))!;
+  await day.focus();
+  await expect(page.getByTestId("calendar-readout")).toContainText("hoa hồng");
+  await page.keyboard.press("ArrowUp");
+  await expect(day).not.toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/orders/?\\?.*start=${date}&end=${date}&account=MEVABE\\.REVIEW`));
+});
+
 test("analytics: changing the date range keeps the open tab", async () => {
   await open("/analytics/");
   await page.getByRole("tab", { name: "Giờ đặt" }).click();
