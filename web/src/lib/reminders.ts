@@ -79,9 +79,18 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
     const plan = JSON.stringify([on, digests]);
     if (plan === applied) return;
     applied = null;
-    const { notifications } = await plugin.getPending();
-    if (notifications.length) await plugin.cancel({ notifications: notifications.map(({ id }) => ({ id })) });
-    if (!on) await plugin.removeAllDeliveredNotifications(); // they name products, so none stay after sign-out
+    // schedule() asks for a permission taken back in Android's settings; this runs every minute, so it must not ask.
+    if (on && (await plugin.checkPermissions()).display !== "granted") return;
+    // This morning's own: Android may deliver it some minutes after nine, and it can stay on screen while it is true.
+    const day = vietnamDay(now.getTime());
+    const today = on ? planDigests(tasks, new Date(morning(day).getTime() - 1)).find(({ id }) => id === day) : undefined;
+    const pending = (await plugin.getPending()).notifications.filter(({ id }) => id !== today?.id || digests[0]?.id === id);
+    if (pending.length) await plugin.cancel({ notifications: pending.map(({ id }) => ({ id })) });
+    if (on) {
+      const shown = (await plugin.getDeliveredNotifications()).notifications;
+      const outdated = shown.filter(({ id, title, body }) => id !== today?.id || title !== today.title || body !== today.body);
+      if (outdated.length) await plugin.removeDeliveredNotifications({ notifications: outdated.map(({ id, tag }) => ({ id, tag })) });
+    } else await plugin.removeAllDeliveredNotifications(); // they name products, so none stay after sign-out
     if (digests.length) {
       await plugin.schedule({
         notifications: digests.map(({ id, at, title, body }) => ({

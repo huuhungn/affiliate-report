@@ -62,29 +62,38 @@ test("at most one a morning for 14 mornings, with an id that stays with the day"
   assert.equal(tomorrow[0].id, digests[1].id);
 });
 
-test("Android: each change cancels and schedules again; sign-out and switching off leave nothing", async () => {
+/** The plugin over a phone that only remembers; `phone.pending` and `phone.shown` are what Android holds. */
+function fakePhone() {
   const calls = [];
-  let pending = [];
-  let tapped;
+  const phone = { pending: [], shown: [], tapped: undefined, allowed: "granted" };
   const store = new Map();
+  const without = (list, gone) => list.filter(({ id }) => !gone.some((item) => item.id === id));
   const plugin = {
-    requestPermissions: async () => ({ display: "granted" }),
+    checkPermissions: async () => ({ display: phone.allowed }),
+    requestPermissions: async () => ({ display: phone.allowed }),
     createChannel: async () => {},
-    getPending: async () => ({ notifications: pending }),
-    cancel: async ({ notifications }) => { calls.push(`cancel ${notifications.length}`); pending = []; },
+    getPending: async () => ({ notifications: phone.pending.map(({ id }) => ({ id })) }),
+    cancel: async ({ notifications }) => { calls.push(`cancel ${notifications.length}`); phone.pending = without(phone.pending, notifications); },
     schedule: async ({ notifications }) => {
       calls.push(`schedule ${notifications.length}`);
       assert.ok(notifications.every((item) => item.isExactNotification === false && !("every" in item.schedule)));
-      pending = notifications.map(({ id }) => ({ id }));
+      phone.pending = [...without(phone.pending, notifications), ...notifications];
     },
-    removeAllDeliveredNotifications: async () => { calls.push("clear shade"); },
-    addListener: (event, listener) => { tapped = listener; return { remove: () => { tapped = undefined; } }; },
+    getDeliveredNotifications: async () => ({ notifications: phone.shown }),
+    removeDeliveredNotifications: async ({ notifications }) => { calls.push(`remove ${notifications.length}`); phone.shown = without(phone.shown, notifications); },
+    removeAllDeliveredNotifications: async () => { calls.push("clear shade"); phone.shown = []; },
+    addListener: (event, listener) => { phone.tapped = listener; return { remove: () => { phone.tapped = undefined; } }; },
   };
   globalThis.window = {
     AffiliateReportAndroid: {},
     Capacitor: { Plugins: { LocalNotifications: plugin } },
     localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
   };
+  return { calls, phone };
+}
+
+test("Android: each change cancels and schedules again; sign-out and switching off leave nothing", async () => {
+  const { calls, phone } = fakePhone();
   try {
     const tasks = [sample(1, "2026-12-11T02:00:00Z")];
     assert.equal(await setRemindersOn(true), "on");
@@ -100,14 +109,51 @@ test("Android: each change cancels and schedules again; sign-out and switching o
     assert.equal(await setRemindersOn(false), "off");
     await syncReminders(tasks, NOW);
     assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "clear shade"]);
-    plugin.requestPermissions = async () => ({ display: "denied" });
+    phone.allowed = "denied";
     assert.equal(await setRemindersOn(true), "denied");
     let opened = 0;
     const stop = onReminderTap(() => { opened += 1; });
-    tapped();
+    phone.tapped();
     stop();
     assert.equal(opened, 1);
-    assert.equal(tapped, undefined);
+    assert.equal(phone.tapped, undefined);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a permission taken back is not asked for again by the background refresh", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const tasks = [sample(1, "2026-12-11T02:00:00Z")];
+    assert.equal(await setRemindersOn(true), "on");
+    phone.allowed = "denied";
+    for (let minute = 0; minute < 3; minute++) await syncReminders(tasks, NOW);
+    assert.deepEqual(calls, []);
+    phone.allowed = "granted";
+    await syncReminders(tasks, NOW);
+    assert.deepEqual(calls, ["schedule 14"]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: this morning's reminder survives nine o'clock and goes once its sample is posted", async () => {
+  const { phone } = fakePhone();
+  try {
+    const tasks = [sample(1, "2026-12-11T02:00:00Z")];
+    const nine = new Date("2026-12-10T02:00:00Z");
+    assert.equal(await setRemindersOn(true), "on");
+    await syncReminders(tasks, NOW);
+    const late = phone.pending[0];
+    await syncReminders(tasks, nine); // Android has not delivered it yet
+    assert.ok(phone.pending.some(({ id }) => id === late.id));
+    phone.pending = phone.pending.filter(({ id }) => id !== late.id);
+    phone.shown = [{ ...late, tag: undefined }, { id: late.id - 1, title: "yesterday", body: "" }];
+    await syncReminders([...tasks, sample(2, "2026-12-20T02:00:00Z")], nine); // still true, yesterday's is not
+    assert.deepEqual(phone.shown.map(({ id }) => id), [late.id]);
+    await syncReminders([{ ...tasks[0], status: "posted" }], nine);
+    assert.deepEqual([phone.shown, phone.pending], [[], []]);
   } finally {
     delete globalThis.window;
   }
