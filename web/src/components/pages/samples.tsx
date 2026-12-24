@@ -528,12 +528,13 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   return (
     <AppDialog
       open
-      onOpenChange={(open) => { if (!open) onClose(); }}
+      // Closed during the save, the kept list could be sent a second time.
+      onOpenChange={(open) => { if (!open && !saving) onClose(); }}
       title="Thêm hàng mẫu"
       description="Dán cả danh sách, mỗi dòng một sản phẩm; tất cả dùng chung tài khoản và hạn chót."
       className={styles.wideDialog}
       footer={<>
-        <Button onClick={() => { onText(""); onClose(); }}>Huỷ</Button>
+        <Button disabled={saving} onClick={() => { onText(""); onClose(); }}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>{names.length > 1 ? `Thêm ${integer.format(names.length)} sản phẩm` : "Thêm sản phẩm"}</Button>
       </>}
     >
@@ -630,7 +631,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   const formId = useId();
   const initial = localInputs(new Date(task.deadline_at));
   const [name, setName] = useState(task.product_name);
-  const [account, setAccount] = useState(accounts.includes(task.account) ? task.account : accounts[0] ?? task.account);
+  const [account, setAccount] = useState(task.account);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [extended, setExtended] = useState(task.extended);
@@ -687,7 +688,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
         {/* Not on the button just pressed: a double click must not delete. */}
         <strong className={styles.deleteButton} role="status">Xoá hẳn hàng mẫu này?</strong>
         <Button key="keep" autoFocus onClick={() => setConfirmDelete(false)}>Giữ lại</Button>
-        <Button tone="danger" leading={<Trash2 size={16} aria-hidden="true" />} loading={saving} onClick={() => void remove()}>Xoá hẳn</Button>
+        <Button key="delete" tone="danger" leading={<Trash2 size={16} aria-hidden="true" />} loading={saving} onClick={() => void remove()}>Xoá hẳn</Button>
       </> : <>
         <Button tone="danger" className={styles.deleteButton} leading={<Trash2 size={16} aria-hidden="true" />} onClick={() => setConfirmDelete(true)} disabled={saving}>Xoá</Button>
         <Button onClick={onClose}>Huỷ</Button>
@@ -698,7 +699,8 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
         <Field label="Tên sản phẩm">
           {({ id }) => <TextInput id={id} required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />}
         </Field>
-        <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
+        {/* An archived account is not in the list; without its own option the sample would move to another account. */}
+        <AccountSelect value={account} onChange={setAccount} accounts={accounts.includes(task.account) ? accounts : [task.account, ...accounts]} directory={directory} />
         <DateTimePicker key={pickerKey} legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={extend}>Gia hạn +{EXTENSION_DAYS} ngày</Button>

@@ -341,4 +341,16 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await edit.getByRole("button", { name: "Xoá hẳn" }).click();
   await expect(page.getByRole("button", { name: "Sửa Máy sấy e2e" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sửa Bàn chải e2e" })).toHaveCount(1);
+
+  // The sample of an archived account stays with that account when only its note changes.
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Lưu trữ Tech Daily" }).click();
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Tech Daily" })).toBeVisible();
+  await open("/samples/");
+  await page.getByRole("button", { name: "Sửa Bàn chải e2e" }).click();
+  await expect(edit.getByLabel("Tài khoản TikTok")).toHaveValue("TECH.DAILY");
+  await edit.getByRole("button", { name: "Huỷ" }).click();
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Kích hoạt lại Tech Daily" }).click();
+  await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });

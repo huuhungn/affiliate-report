@@ -31,7 +31,8 @@ export function AccountsPage() {
     const target = focusNext.current && document.getElementById(focusNext.current);
     if (!target) return;
     focusNext.current = "";
-    target.focus();
+    // Only when the focus was really lost: whoever went on to another field stays there.
+    if (document.activeElement === document.body) target.focus();
   });
 
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
@@ -69,7 +70,8 @@ export function AccountsPage() {
     if (!/^[A-Z0-9_.-]{1,64}$/.test(code)) return refuse("Mã tài khoản chỉ gồm A-Z, 0-9, _, - hoặc dấu chấm, tối đa 64 ký tự.");
     void run("", async () => {
       await createAccount({ code, display_name: created.display_name.trim() || code });
-      setCreated({ code: "", display_name: "" });
+      // The next account may already be half typed: a save can take seconds.
+      setCreated((now) => (now === created ? { code: "", display_name: "" } : now));
       return `Đã tạo tài khoản ${code}.`;
     }, "Không thể tạo tài khoản.");
   }
@@ -84,7 +86,7 @@ export function AccountsPage() {
     void run(record.code, async () => {
       await updateAccount(record.code, { display_name, display_order });
       focusNext.current = `account-edit-${record.code}`;
-      setEditing("");
+      setEditing((open) => (open === record.code ? "" : open));
       return "Đã lưu thay đổi.";
     }, "Không thể cập nhật tài khoản.");
   }
