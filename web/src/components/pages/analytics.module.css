@@ -200,6 +200,11 @@
   outline: none;
 }
 
+/* The one frame before a tab's content mounts: hold the page open so the scroll position stays. */
+.tabPanel[data-state="active"]:empty {
+  min-height: 70vh;
+}
+
 .cadence {
   flex: 0 0 auto;
   padding: 6px 9px;

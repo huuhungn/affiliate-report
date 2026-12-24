@@ -231,6 +231,9 @@ test("dashboard: the running month is compared with the same days of the month b
 test("analytics: changing the date range keeps the open tab", async () => {
   await open("/analytics/");
   await page.getByRole("tab", { name: "Giờ đặt" }).click();
+  // The content follows the press by one render; the focus stays on the tab.
+  await expect(page.getByRole("tab", { name: "Giờ đặt" })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: "Giờ đặt" })).not.toBeEmpty();
   await page.getByRole("button", { name: "7 ngày", exact: true }).click();
   await expect(page).toHaveURL(/start=/);
   await expect(page.getByRole("tab", { name: "Giờ đặt" })).toHaveAttribute("aria-selected", "true");
