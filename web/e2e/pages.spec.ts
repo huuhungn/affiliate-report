@@ -113,6 +113,20 @@ test("orders: hidden columns stay hidden after a reload", async () => {
   await expect(page.getByRole("columnheader", { name: /SKU/ })).toBeVisible();
 });
 
+test("orders: the page size sits with the page buttons, and the toolbar only repeats filters the scope bar cannot show", async () => {
+  await open("/orders/");
+  await expect(page.getByRole("group", { name: "Bộ lọc đang áp dụng" })).toHaveCount(0);
+  const paging = page.getByRole("navigation", { name: "Phân trang đơn hàng" });
+  await paging.getByLabel("Dòng mỗi trang").selectOption("50");
+  await expect(paging).toContainText(/Trang 1 \/ \d+/);
+  await expect(page).toHaveURL(/size=50/);
+  await expect(page.locator(".orders-workflow-page tbody tr")).toHaveCount(50);
+  await open("/orders/?shop_id=749500000001");
+  const applied = page.getByRole("group", { name: "Bộ lọc đang áp dụng" });
+  await applied.getByRole("button", { name: "Bỏ lọc cửa hàng 749500000001" }).click();
+  await expect(applied).toHaveCount(0);
+});
+
 test("targets: Enter saves one KPI, keeps what was typed for another account, and an empty box removes the KPI", async () => {
   await open("/targets/");
   const sarah = page.getByLabel(/^KPI ngày Sarah Reign/);
