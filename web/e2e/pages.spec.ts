@@ -591,8 +591,12 @@ test("samples: a posted video with a full link shows what it earned", async () =
 
 test("samples: the browser downloads the open deadlines as one calendar file", async () => {
   await open("/samples/");
+  const reminder = page.getByRole("button", { name: "Tải lịch nhắc (.ics)" });
+  // Set up once: it must not push down what has to be posted today.
+  const [today, setup] = [await page.getByText("Nhịp cần giữ").boundingBox(), await reminder.boundingBox()];
+  expect(setup!.y).toBeGreaterThan(today!.y);
   const downloading = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Tải lịch nhắc (.ics)" }).click();
+  await reminder.click();
   expect((await downloading).suggestedFilename()).toBe("han-hang-mau.ics");
   // The phone switch belongs to the Android app only.
   await expect(page.getByRole("switch")).toHaveCount(0);

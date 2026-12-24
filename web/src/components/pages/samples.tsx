@@ -146,21 +146,22 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         {writer ? addButton : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
 
-      <SampleReminders items={items} />
-
       {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
 
       {earningsError ? <p className={styles.message} role="status">{earningsError} <Button tone="quiet" onClick={retryEarnings}>Thử lại</Button></p> : null}
 
       {items.length === 0 ? (
-        <EmptyState
-          icon={PackageOpen}
-          title="Chưa có hàng mẫu nào"
-          description={accounts.length
-            ? "Thêm sản phẩm mẫu và hạn chót lên video. Dán cả danh sách, mỗi dòng một sản phẩm."
-            : isOwner(user) ? "Tạo tài khoản TikTok trước, rồi thêm hàng mẫu cho từng tài khoản." : "Liên hệ chủ sở hữu để được cấp tài khoản, rồi thêm hàng mẫu."}
-          action={!accounts.length && isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : addButton}
-        />
+        <>
+          <EmptyState
+            icon={PackageOpen}
+            title="Chưa có hàng mẫu nào"
+            description={accounts.length
+              ? "Thêm sản phẩm mẫu và hạn chót lên video. Dán cả danh sách, mỗi dòng một sản phẩm."
+              : isOwner(user) ? "Tạo tài khoản TikTok trước, rồi thêm hàng mẫu cho từng tài khoản." : "Liên hệ chủ sở hữu để được cấp tài khoản, rồi thêm hàng mẫu."}
+            action={!accounts.length && isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : addButton}
+          />
+          <SampleReminders items={items} />
+        </>
       ) : (
         <>
           <FocusPanel
@@ -177,6 +178,9 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             now={now}
             directory={directory}
           />
+
+          {/* Set up once, so it comes after what has to be done today. */}
+          <SampleReminders items={items} />
 
           <div className={styles.summary} role="group" aria-label="Lọc theo hạn chót">
             {FILTERS.map((key) => (
