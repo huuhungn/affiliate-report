@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { GOLDEN, assertSameJson, batch, loadRows } from "./engine-testkit.mjs";
-import { analytics, bangkokToday, orderHours } from "./analytics.ts";
+import { GOLDEN, assertSameJson, batch, loadRows, row } from "./engine-testkit.mjs";
+import { analytics, bangkokToday, likeForLikeRange, orderHours } from "./analytics.ts";
 import { KPI_DEFINITIONS, KPI_HELP } from "./kpi-definitions.ts";
 import { ReportError, addDays, buildReportModel, dayNumber, daysBetween, daysInMonth, instant, parseDateRange, pyRound, resolveAccounts, weekday } from "./report-model.ts";
 import { compact } from "./compact.ts";
@@ -122,6 +122,41 @@ test("the KPI texts are the Python ones, byte for byte", () => {
   const constants = JSON.parse(readFileSync(`${GOLDEN}constants.json`, "utf8"));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(KPI_DEFINITIONS)), constants.KPI_DEFINITIONS);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(KPI_HELP)), constants.KPI_HELP);
+});
+
+test("like for like: a running period is compared with a range that is as far along", () => {
+  const today = "2026-12-24";
+  // Running month, orders up to the 23rd: the same 23 days of November.
+  assert.deepStrictEqual(likeForLikeRange("2026-12-01", "2026-12-31", today, "2026-12-23"), ["2026-11-01", "2026-11-23"]);
+  // No orders yet: up to today. A shorter month before caps the range.
+  assert.deepStrictEqual(likeForLikeRange("2026-12-01", "2026-12-31", today, null), ["2026-11-01", "2026-11-24"]);
+  assert.deepStrictEqual(likeForLikeRange("2027-03-01", "2027-03-31", "2027-03-30", "2027-03-30"), ["2027-02-01", "2027-02-28"]);
+  // A finished month is set against the whole month before it.
+  assert.deepStrictEqual(likeForLikeRange("2026-11-01", "2026-11-30", today, "2026-11-30"), ["2026-10-01", "2026-10-31"]);
+  assert.deepStrictEqual(likeForLikeRange("2027-02-01", "2027-02-28", "2027-03-05", null), ["2027-01-01", "2027-01-31"]);
+  // Any other range: as many days right before it.
+  assert.deepStrictEqual(likeForLikeRange("2026-12-10", "2026-12-16", today, "2026-12-15"), ["2026-12-03", "2026-12-09"]);
+  // "7 days" ends today, which may not be imported yet: six days against six.
+  assert.deepStrictEqual(likeForLikeRange("2026-12-18", "2026-12-24", today, "2026-12-23"), ["2026-12-12", "2026-12-17"]);
+  assert.deepStrictEqual(likeForLikeRange("2026-12-10", "2027-01-10", today, "2026-12-20"), ["2026-11-29", "2026-12-09"]);
+  assert.deepStrictEqual(likeForLikeRange("2027-01-01", "2027-01-31", today, null), ["2026-12-01", "2026-12-31"]);
+});
+
+test("like for like is opt-in, and only the previous period changes with it", () => {
+  const rows = ["2026-11-01 09:00:00", "2026-11-20 09:00:00", "2026-12-05 09:00:00"].map((order_date, index) => row(`A|O-${index}|S-1`, index, { order_date }));
+  const model = buildReportModel({ batches: [{ id: "b1", order: 1, rows }] }, [meta("b1", 1)], settings);
+  const query = { start: "2026-12-01", end: "2026-12-31" };
+  const { previous_period: before, ...rest } = analytics(model, query, Date.UTC(2026, 11, 10));
+  const { previous_period: after, ...same } = analytics(model, { ...query, like_for_like: true }, Date.UTC(2026, 11, 10));
+  assert.deepStrictEqual(same, rest);
+  assert.deepStrictEqual([before.range, before.summary.orders], [{ start: "2026-10-31", end: "2026-11-30" }, 2]);
+  assert.deepStrictEqual([after.range, after.summary.orders], [{ start: "2026-11-01", end: "2026-11-05" }, 1]);
+  // A status filter hides lines, not days: the 5th is still the newest day with data.
+  const settled = analytics(model, { ...query, status: [rows[0].status], like_for_like: true }, Date.UTC(2026, 11, 10));
+  assert.deepStrictEqual([settled.summary.orders, settled.previous_period.range.end], [0, "2026-11-05"]);
+  // S.R never imported a file: no gap of its own to report, while the Python rule counts it as missing.
+  assert.deepStrictEqual([before.partial, before.missing.some((gap) => gap.account === "S.R")], [true, true]);
+  assert.deepStrictEqual([after.partial, after.missing], [false, []]);
 });
 
 // ---- Oracle -------------------------------------------------------------------------------------

@@ -49,7 +49,7 @@ export function StreaksCard({ model }: { model: StreakModel }) {
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Nhịp bán hàng</p><h2 id="streaks-title">Chuỗi ngày và kỷ lục</h2></div></div>
       {model.status === "empty" ? (
         <p className={styles.empty} data-testid="streaks-empty">
-          Cần ít nhất 2 ngày có đơn trong phạm vi đang xem để tính chuỗi ngày và kỷ lục; hiện có {integer.format(model.activeDays)} ngày có đơn. Chọn khoảng ngày dài hơn hoặc nhập thêm dữ liệu.
+          Cần ít nhất 2 ngày có đơn trong 12 tháng gần nhất để tính chuỗi ngày và kỷ lục; hiện có {integer.format(model.activeDays)} ngày có đơn.
         </p>
       ) : (
         <>
@@ -71,7 +71,7 @@ export function StreaksCard({ model }: { model: StreakModel }) {
             </section>
           </div>
           <p className={styles.trendNote}>
-            Một ngày tính vào chuỗi khi có ít nhất 1 đơn; ngày không có đơn hoặc chưa nhập dữ liệu làm đứt chuỗi. Tính đến ngày có dữ liệu gần nhất ({formatDay(model.latestDay)}), trong phạm vi và bộ lọc đang xem. Tháng ở đầu hoặc cuối phạm vi có thể chưa đủ ngày.
+            Một ngày tính vào chuỗi khi có ít nhất 1 đơn; ngày không có đơn hoặc chưa nhập dữ liệu làm đứt chuỗi. Tính đến ngày có dữ liệu gần nhất ({formatDay(model.latestDay)}), theo tài khoản và trạng thái đang lọc. Kỷ lục xét trong 12 tháng gần nhất, không phụ thuộc khoảng ngày đang xem.
           </p>
         </>
       )}
