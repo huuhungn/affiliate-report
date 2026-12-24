@@ -84,16 +84,6 @@ function storedColumns(): OrderColumnKey[] {
   }
 }
 
-function filterSummary(filters: UrlFilters) {
-  const parts = [
-    filters.accounts.length ? `${integer.format(filters.accounts.length)} tài khoản` : "Tất cả tài khoản",
-    filters.statuses.length ? `${integer.format(filters.statuses.length)} trạng thái` : "Tất cả trạng thái",
-    `${filters.start.split("-").reverse().join("/")} – ${filters.end.split("-").reverse().join("/")}`,
-  ];
-  if (filters.search) parts.push(`Tìm: ${filters.search}`);
-  return parts;
-}
-
 function orderCell(column: OrderColumnKey, row: OrderRow, index: number, directory: AccountDirectory) {
   switch (column) {
     case "account": return <AccountIdentity directory={directory} code={row.account} />;
@@ -194,6 +184,10 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const page = Math.min(filters.page, totalPages);
   const startRow = total ? data.offset + 1 : 0;
   const endRow = Math.min(data.offset + orders.length, total);
+  const idFilters = [
+    ...filters.productIds.map((id) => ({ key: "product_id" as const, id, label: "Sản phẩm" })),
+    ...filters.shopIds.map((id) => ({ key: "shop_id" as const, id, label: "Cửa hàng" })),
+  ];
   const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds };
 
   return (
@@ -231,28 +225,34 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       {total ? null : <DataRangeHint range={data.data_range} className={styles.dataRange} />}
 
       <div className={`${styles.toolbar} orders-sticky-toolbar`} aria-label="Thanh thao tác đơn hàng">
-        <div className={styles.filterSummary} aria-label="Bộ lọc đang áp dụng">
-          <span className={styles.toolbarLabel}>Phạm vi</span>
+        {/* Accounts, statuses and dates are in the scope bar right above; only what it does not say is repeated here. */}
+        {filters.search || idFilters.length ? <div className={styles.filterSummary} role="group" aria-label="Bộ lọc đang áp dụng">
+          <span className={styles.toolbarLabel}>Đang lọc</span>
           <div className={styles.chipList}>
-            {filterSummary(filters).map((item) => <span className={styles.chip} key={item}>{item}</span>)}
-            {[
-              ...filters.productIds.map((id) => ({ key: "product_id" as const, id, label: "Sản phẩm" })),
-              ...filters.shopIds.map((id) => ({ key: "shop_id" as const, id, label: "Cửa hàng" })),
-            ].map(({ key, id, label }) => (
+            {filters.search ? <span className={styles.chip}>Tìm: {filters.search}</span> : null}
+            {idFilters.map(({ key, id, label }) => (
               <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${id}`} onClick={() => removeIdFilter(key, id)}>
                 {label} {id}
                 <X size={14} aria-hidden="true" />
               </button>
             ))}
           </div>
-        </div>
+        </div> : null}
+        {/* The cards of a small screen always show the same fields. */}
+        {cards ? null : (
+          <details className={`${styles.columnControls} column-controls`}>
+            <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>
+            <div className={styles.columnGrid}>
+              {ORDER_COLUMNS.map((column) => (
+                <label className={styles.columnToggle} key={column.key}>
+                  <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={() => toggleColumn(column.key)} />
+                  {column.label}
+                </label>
+              ))}
+            </div>
+          </details>
+        )}
         <div className={styles.toolbarActions}>
-          <label className={`${styles.pageSize} page-size`}>
-            <span>Dòng mỗi trang</span>
-            <select value={filters.size} onChange={(event) => navigate({ size: event.target.value, page: "1" })}>
-              {ORDER_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-            </select>
-          </label>
           {/* Same as the empty export: aria-disabled keeps it focusable so the reason can be heard. */}
           <button
             className={styles.secondaryAction}
@@ -266,17 +266,6 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           </button>
           {orders.length && !stale ? null : <small className={styles.exportReason} id="orders-csv-reason">{stale ? "Đang tải trang này, chờ một chút rồi tải CSV." : "Trang này không có đơn để tải CSV."}</small>}
         </div>
-        <details className={`${styles.columnControls} column-controls`}>
-          <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>
-          <div className={styles.columnGrid}>
-            {ORDER_COLUMNS.map((column) => (
-              <label className={styles.columnToggle} key={column.key}>
-                <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={() => toggleColumn(column.key)} />
-                {column.label}
-              </label>
-            ))}
-          </div>
-        </details>
       </div>
 
       {cards ? (
@@ -334,7 +323,15 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">
         {/* Pin the effective size: the default depends on the viewport, and rotating a phone on page 2 must not change the offset. */}
         <button type="button" onClick={() => navigate({ page: String(Math.max(1, page - 1)), size: String(filters.size) })} disabled={page <= 1}><ChevronLeft size={17} aria-hidden="true" /> Trang trước</button>
-        <span>Trang {integer.format(page)} / {integer.format(totalPages)}</span>
+        <div className={styles.pageInfo}>
+          <span>Trang {integer.format(page)} / {integer.format(totalPages)}</span>
+          <label className={styles.pageSize}>
+            <span>Dòng mỗi trang</span>
+            <select value={filters.size} onChange={(event) => navigate({ size: event.target.value, page: "1" })}>
+              {ORDER_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+        </div>
         <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)), size: String(filters.size) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={17} aria-hidden="true" /></button>
       </nav>
     </section>
