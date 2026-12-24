@@ -415,6 +415,8 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   const key = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
   await dialog.locator(`[data-day="${key}"]`).click();
   const submit = dialog.getByRole("button", { name: "Thêm 2 sản phẩm" });
+  // The actions stay on screen under the long form.
+  await expect(submit).toBeInViewport({ ratio: 1 });
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
   await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");

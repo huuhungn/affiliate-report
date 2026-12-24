@@ -157,6 +157,15 @@
 .dialogHeader p { max-width: 65ch; margin: var(--space-1) 0 0; color: var(--text-secondary); line-height: 1.5; }
 .dialogBody { margin-top: var(--space-4); }
 .dialogFooter { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+/* The body scrolls, so the actions stay on screen under a long form. The padding keeps focus rings inside the scroll box. */
+.dialog { display: flex; flex-direction: column; }
+.dialog > .dialogHeader, .dialog > .dialogFooter { flex: 0 0 auto; }
+.dialog > .dialogBody { flex: 0 1 auto; min-height: 0; overflow: auto; margin: calc(var(--space-4) - 4px) -4px 0; padding: 4px; }
+.dialog > .dialogFooter { margin-top: var(--space-4); }
+/* Too short for a scrolling middle: the whole dialog scrolls instead. */
+@media (max-height: 460px) {
+  .dialog > .dialogBody { flex-shrink: 0; }
+}
 .closeButton { display: grid; flex: 0 0 44px; width: 44px; min-height: 44px; padding: 0; place-items: center; border-color: transparent; background: transparent; }
 .sheetGrabber { width: 42px; height: 4px; margin: 0 auto var(--space-3); border-radius: var(--radius-pill); background: var(--border-strong); }
 .tooltip { z-index: var(--z-tooltip); max-width: 280px; overflow-wrap: anywhere; padding: 7px 9px; border-radius: var(--radius-sm); background: var(--text-primary); color: var(--surface-primary); font-size: .76rem; line-height: 1.35; box-shadow: var(--shadow-popover); }

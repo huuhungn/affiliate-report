@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlarmClock, CalendarPlus, Check, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
+import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadSampleEarnings, updateSample, type CurrentUser, type VideoEarnings } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { useApi } from "@/lib/use-api";
@@ -325,6 +325,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   const nextUrgency = next ? sampleUrgency(next, now) : "done";
   const tone = counts.overdue ? "overdue" : hot ? "urgent" : counts.soon ? "soon" : "calm";
   const atRisk = priorities.filter((entry) => entry.atRisk);
+  const [showAccounts, setShowAccounts] = useState(false);
   return (
     <section className={styles.focus} data-tone={tone} aria-labelledby="focus-heading">
       <div className={styles.focusMain}>
@@ -380,7 +381,10 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
       {priorities.length ? (
         <div className={styles.accountsPanel}>
           <h4 className={styles.accountsTitle}>Tài khoản cần ưu tiên</h4>
-          <ol className={styles.accountList}>
+          <button type="button" className={styles.accountsToggle} aria-expanded={showAccounts} aria-controls="sample-account-ranking" onClick={() => setShowAccounts((shown) => !shown)}>
+            Tài khoản cần ưu tiên ({integer.format(priorities.length)})<ChevronDown size={18} aria-hidden="true" />
+          </button>
+          <ol id="sample-account-ranking" className={styles.accountList}>
             {priorities.map((entry) => (
               <li key={entry.account}>
                 <button type="button" className={styles.accountRow} aria-pressed={selectedAccount === entry.account} onClick={() => onAccount(entry.account)}>
