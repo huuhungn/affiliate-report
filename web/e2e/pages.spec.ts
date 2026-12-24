@@ -360,7 +360,7 @@ test("analytics: videos show when they were posted, how long they earned, and to
   expect(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100)).toBeLessThan(0.2);
   await expect(videos.getByText("Sau 30 ngày chưa có dữ liệu").first()).toBeVisible();
   // The demo posts one video 130 days ago and starts its files 95 days ago.
-  await expect(page.getByText(/^Chưa tính: 4 video chưa đủ 30 ngày \(2 chưa đủ 7 ngày\), 1 video thiếu tệp của những ngày đầu\.$/)).toBeVisible();
+  await expect(page.getByText(/^Chưa tính: 6 video chưa đủ 60 ngày, 1 video chưa có đủ tệp của 60 ngày đầu \(ước tính/)).toBeVisible();
   await expect(page.getByText("Ngày đăng được đọc từ mã video", { exact: false })).toHaveCount(1);
   // One account has three finished videos, spread over the week: no weekday or time of day is compared.
   await expect(page.getByText("Chưa có thứ hay buổi nào đủ video để so sánh.")).toBeVisible();
