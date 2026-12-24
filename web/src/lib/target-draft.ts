@@ -1,9 +1,11 @@
 // The KPI input shows grouped digits while it is typed; everything else works on the plain number.
 
-/** Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". */
+/**
+ * Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". Leading zeros stay while
+ * typing: replacing the 1 of "1.000.000" goes through "000.000", which must not collapse to "0".
+ */
 export function groupDigits(text: string): string {
-  const digits = text.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
-  return digits.replace(/\B(?=(\d{3})+$)/g, ".");
+  return text.replace(/\D/g, "").replace(/\B(?=(\d{3})+$)/g, ".");
 }
 
 export function parseDraft(text: string): number | null {
@@ -13,7 +15,7 @@ export function parseDraft(text: string): number | null {
 
 /** Where the caret belongs after regrouping: behind the same number of digits as before. */
 export function caretAfterGrouping(before: string, caret: number, grouped: string): number {
-  let digits = before.slice(0, caret).replace(/\D/g, "").length - (before.replace(/\D/g, "").length - grouped.replace(/\D/g, "").length);
+  let digits = before.slice(0, caret).replace(/\D/g, "").length;
   let position = 0;
   while (digits > 0 && position < grouped.length) if (/\d/.test(grouped[position++])) digits--;
   return position;

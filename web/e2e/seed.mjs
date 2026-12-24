@@ -75,6 +75,7 @@ if (scenario !== "empty") {
     const outcome = await mod.importer.importFile(c.store, { account: code, filename: `affiliate_orders_7${index}20261224.xlsx`, bytes, device: { deviceId: "seed", label: "Seed" } });
     console.log(code, outcome.batchId);
     if (index < 2) await saveTarget(c.store, code, month, index ? 300_000 : 1_000_000);
+    if (!index) await saveTarget(c.store, code, new Date(Date.parse(`${month}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 7), 1_500_000);
     const at = (hours) => new Date(now + hours * HOUR).toISOString();
     const tasks = await createSamples(c.store, c.ids, { account: code, product_names: ["Kem chống nắng SPF50+", "Tai nghe bluetooth chống ồn"], deadline_at: at(index ? 40 : -30), note: "Quay cảnh mở hộp" });
     await createSamples(c.store, c.ids, { account: code, product_names: ["Nồi chiên không dầu 6L"], deadline_at: at(100) });

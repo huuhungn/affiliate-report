@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "./target-draft.ts";
 
-test("groups digits, drops everything else and leading zeros", () => {
+test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
   assert.equal(groupDigits("1.500.0005 đ"), "15.000.005");
-  assert.equal(groupDigits("0012"), "12");
+  // The first digit of 1.000.000 deleted, then a 2 typed in its place.
+  assert.equal(groupDigits(".000.000"), "000.000");
+  assert.equal(groupDigits("2000.000"), "2.000.000");
+  assert.equal(parseDraft("000.012"), 12);
   assert.equal(groupDigits("0"), "0");
   assert.equal(groupDigits("abc"), "");
   assert.equal(parseDraft("9.000.000"), 9_000_000);
@@ -17,8 +20,6 @@ test("the caret stays behind the digit just typed", () => {
   assert.equal(caretAfterGrouping("19.500", 2, groupDigits("19.500")), 2);
   // Typing at the end adds a separator before the caret.
   assert.equal(caretAfterGrouping("1500", 4, "1.500"), 5);
-  // A dropped leading zero does not push the caret past its digit.
-  assert.equal(caretAfterGrouping("05", 2, "5"), 1);
 });
 
 test("pace: running, finished and future ranges", () => {

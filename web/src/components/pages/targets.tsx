@@ -25,8 +25,8 @@ function monthLabel(month: string) {
 
 const viDay = (day: string) => day.split("-").reverse().join("/");
 
-/** `savedOver` is the KPI a finished save replaced: the text stays up until the reload brings the new one, then gives way. */
-type Draft = { text: string; savedOver?: number | null };
+/** `savedOver` is the loaded data a finished save outdated: the text stays up until the reload replaces it, then gives way. */
+type Draft = { text: string; savedOver?: object };
 type Message = { tone: "success" | "danger"; text: string };
 
 export function TargetsPage({ user, filters, accounts, directory }: { user: CurrentUser; filters: UrlFilters; accounts: string[]; directory: AccountDirectory }) {
@@ -53,8 +53,13 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
   const scopedAccounts = filters.accounts.length ? accounts.filter((account) => filters.accounts.includes(account)) : accounts;
   const allowedAccounts = user.role === "owner" ? ["ALL", ...scopedAccounts] : scopedAccounts;
   const previousMonth = previousMonthOf(month);
-  const pace = targetPace(start, end, vietnamToday());
-  const monthDays = Number(lastDayOfMonth(month).slice(8));
+  // The rows count only this month's part of the range, so the pace does too.
+  const monthStart = `${month}-01`;
+  const monthEnd = lastDayOfMonth(month);
+  const from = start > monthStart ? start : monthStart;
+  const to = end < monthEnd ? end : monthEnd;
+  const pace = targetPace(from, to, vietnamToday());
+  const monthDays = Number(monthEnd.slice(8));
   const saved = new Map(data.targets.map((target) => [target.account, target.daily_target_commission]));
   const kpiMap = new Map(data.kpi.map((row) => [row.account, row]));
   const mobileAccount = allowedAccounts.includes(focusedAccount) ? focusedAccount : allowedAccounts[0] ?? "";
@@ -63,27 +68,34 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
 
   const draftKey = (account: string) => `${month}:${account}`;
   const setDraft = (account: string, text: string) => {
-    setDrafts((current) => ({ ...current, [draftKey(account)]: { text: groupDigits(text) } }));
-    setRowMessages((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== draftKey(account))));
+    const key = draftKey(account);
+    const others = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== key));
+    // Back at the saved KPI there is nothing left to save, so a later change from another device shows again.
+    const unchanged = parseDraft(text) === (saved.get(account) ?? null);
+    setDrafts((all) => (unchanged ? others(all) : { ...all, [key]: { text: groupDigits(text) } }));
+    setRowMessages(others);
   };
 
-  function type(account: string, event: ChangeEvent<HTMLInputElement>) {
+  function type(account: string, shown: string, event: ChangeEvent<HTMLInputElement>) {
     const input = event.target;
-    const caret = caretAfterGrouping(input.value, input.selectionStart ?? input.value.length, groupDigits(input.value));
+    const grouped = groupDigits(input.value);
+    let caret = caretAfterGrouping(input.value, input.selectionStart ?? input.value.length, grouped);
+    // Delete in front of a separator removes only the separator, which comes right back: step over it.
+    if (grouped === shown && (event.nativeEvent as InputEvent).inputType === "deleteContentForward") caret += 1;
     setDraft(account, input.value);
     requestAnimationFrame(() => { if (document.activeElement === input) input.setSelectionRange(caret, caret); });
   }
 
-  async function save(event: FormEvent, account: string, value: number | null, current: number | null) {
+  async function save(event: FormEvent, account: string, value: number | null, dirty: boolean) {
     event.preventDefault();
-    if (value === current || drafts[draftKey(account)]?.savedOver === current || saving || !writable) return;
+    if (!dirty || saving || !writable) return;
     const key = draftKey(account);
     setSaving(account);
     let message: Message;
     try {
       if (value === null) await deleteTarget(account, month);
       else await saveTarget(account, month, value);
-      setDrafts((all) => ({ ...all, [key]: { text: value === null ? "" : groupDigits(String(value)), savedOver: current } }));
+      setDrafts((all) => ({ ...all, [key]: { text: value === null ? "" : groupDigits(String(value)), savedOver: data ?? undefined } }));
       message = { tone: "success", text: value === null ? `Đã xoá KPI/ngày của ${directory.label(account)}.` : `Đã lưu KPI/ngày cho ${directory.label(account)}.` };
       refreshApi();
     } catch (reason) {
@@ -122,7 +134,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
           <p className="section-label">Mục tiêu hoa hồng mỗi ngày (KPI)</p>
           <h2>Lập mục tiêu tháng {monthLabel(month)}</h2>
           <p className="subtle">
-            Tiến độ tính từ {viDay(start)} đến {viDay(end)}{pace.remainingDays && pace.elapsed ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
+            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && pace.elapsed ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
           </p>
         </div>
         {writable ? (
@@ -153,13 +165,13 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
           const current = saved.get(account) ?? null;
           const typed = drafts[key];
           const settled = typed?.savedOver !== undefined;
-          const draft = typed && (!settled || typed.savedOver === current) ? typed.text : current === null ? "" : groupDigits(String(current));
+          const draft = typed && (!settled || typed.savedOver === data) ? typed.text : current === null ? "" : groupDigits(String(current));
           const value = parseDraft(draft);
           const dirty = !settled && value !== current;
           const busy = saving === account;
           const message = rowMessages[key];
           const removing = dirty && value === null;
-          const suggestTotal = account === "ALL" && writable && accountsTotal > 0 && value !== accountsTotal;
+          const suggestTotal = account === "ALL" && writable && accountsTotal > 0 && value !== accountsTotal && !busy;
           return (
             <article className={`${styles.plannerRow} target-card`} key={account} role="row" data-mobile-active={mobileAccount === account}>
               <div className={styles.accountCell} role="cell">
@@ -174,7 +186,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
               <div className={styles.metricCell} role="cell"><span>Hoa hồng thực tế</span><strong>{formatMoney(row?.actual_commission)}</strong></div>
               <div className={styles.metricCell} role="cell"><span>KPI tháng</span><strong>{formatMoney(row?.monthly_target)}</strong></div>
               <div className={styles.progressCell} role="cell">
-                {row?.gap == null ? <span>Chưa có KPI</span> : (
+                {row?.gap == null ? <span>{current === null ? "Chưa có KPI" : "Chưa có đơn"}</span> : (
                   <>
                     <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
                     <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
@@ -186,7 +198,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                 )}
               </div>
               <div className={styles.editCell} role="cell">
-                <form onSubmit={(event) => void save(event, account, value, current)}>
+                <form onSubmit={(event) => void save(event, account, value, dirty)}>
                   <label className={styles.targetField}>
                     <span>KPI/ngày</span>
                     <input
@@ -196,7 +208,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                       maxLength={17}
                       value={draft}
                       placeholder="Chưa đặt"
-                      onChange={(event) => type(account, event)}
+                      onChange={(event) => type(account, draft, event)}
                       disabled={!writable}
                       readOnly={busy}
                       aria-label={`KPI ngày ${directory.get(account).accessibleName}`}
@@ -210,7 +222,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                 </form>
                 <small id={`target-hint-${account}`}>{value ? `${formatMoney(value * monthDays)} cho ${monthDays} ngày` : removing ? "Lưu ô trống sẽ xoá KPI tháng này." : ""}</small>
                 {suggestTotal ? (
-                  <button className={styles.suggest} type="button" onClick={() => setDraft(account, String(accountsTotal))}>
+                  <button className={styles.suggest} type="button" onClick={() => { setDraft(account, String(accountsTotal)); document.getElementById(`target-${account}`)?.focus(); }}>
                     <Sigma size={14} aria-hidden="true" /> Dùng tổng {integer.format(accountsWithKpi.length)} tài khoản: {formatMoney(accountsTotal)}
                   </button>
                 ) : null}

@@ -123,6 +123,26 @@ test("targets: Enter saves one KPI, keeps what was typed for another account, an
   await sarah.fill("");
   await sarah.press("Enter");
   await expect(page.getByText(/^Đã xoá KPI\/ngày của Sarah Reign/)).toBeVisible();
+  // The copied KPI equals the one just removed and still has to show up in the box.
+  await page.getByRole("button", { name: /^Chép KPI từ/ }).click();
+  await expect(sarah).toHaveValue("1.500.000");
+
+  // Replacing the first digit keeps the zeros behind it, and Delete steps over a separator.
+  const caret = (at: number) => sarah.evaluate((input: HTMLInputElement, to) => { input.focus(); input.setSelectionRange(to, to); }, at);
+  await caret(1);
+  await page.keyboard.press("Backspace");
+  await expect(sarah).toHaveValue("500.000");
+  await page.keyboard.type("2");
+  await expect(sarah).toHaveValue("2.500.000");
+  await caret(1);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => sarah.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(2);
+  await page.keyboard.press("Delete");
+  await expect(sarah).toHaveValue("200.000");
+
+  await sarah.fill("");
+  await sarah.press("Enter");
+  await expect(page.getByText(/^Đã xoá KPI\/ngày của Sarah Reign/)).toBeVisible();
   await open("/targets/");
   await expect(sarah).toHaveValue("");
   await expect(page.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
