@@ -252,6 +252,33 @@ test("analytics: hidden tab panels take no room, and each status has its share o
   expect(await gap()).toBe(first);
 });
 
+test("saved views open from the scope bar and keep the keyboard, with no entrance under reduced motion", async () => {
+  await open("/analytics/");
+  const trigger = page.getByRole("form", { name: "Phạm vi báo cáo" }).getByRole("button", { name: "Chế độ xem", exact: true });
+  await trigger.press("Enter");
+  const views = page.getByRole("dialog", { name: "Chế độ xem đã lưu" });
+  await expect(views).toHaveCSS("animation-name", "surface-in");
+  await expect(views.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(views).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await trigger.press("Enter");
+  await expect(views).toHaveCSS("animation-name", "none");
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ reducedMotion: null });
+});
+
+test("phone: at 320 px every period preset and navigation label is shown whole", async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open("/");
+  await expect(page.getByRole("button", { name: "Tháng trước", exact: true })).toBeInViewport({ ratio: 1 });
+  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
+  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)).toBe(0);
+  await page.setViewportSize(size);
+});
+
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
   await open("/analytics/?tab=settlement&start=2020-01-01&end=2020-01-31");
   const cash = page.getByRole("list", { name: "Tiền đã nhận theo tháng quyết toán" });

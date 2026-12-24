@@ -11,7 +11,7 @@ export function AppDialog({ open, onOpenChange, title, description, children, fo
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
-        <Dialog.Content className={cn(styles.dialog, className)}>
+        <Dialog.Content className={cn(styles.dialog, className)} data-motion="pop">
           <div className={styles.dialogHeader}>
             <div><Dialog.Title>{title}</Dialog.Title>{description ? <Dialog.Description>{description}</Dialog.Description> : null}</div>
             <Dialog.Close className={styles.closeButton} aria-label="Đóng"><X size={18} aria-hidden="true" /></Dialog.Close>
@@ -68,7 +68,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
     <Popover.Root>
       <Popover.Trigger className={styles.infoTrigger} aria-label={`Cách tính ${label}`}><Info size={15} strokeWidth={2} aria-hidden="true" /></Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className={styles.infoPopover} aria-labelledby={titleId} aria-describedby={bodyId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
+        <Popover.Content className={styles.infoPopover} data-motion="pop" aria-labelledby={titleId} aria-describedby={bodyId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
           <p id={titleId} className={styles.infoTitle}>{label}</p>
           <div id={bodyId}>{children}</div>
         </Popover.Content>
@@ -81,7 +81,7 @@ export const MenuRoot = DropdownMenu.Root;
 export const MenuTrigger = DropdownMenu.Trigger;
 
 export function MenuContent({ className, children, ...props }: ComponentProps<typeof DropdownMenu.Content>) {
-  return <DropdownMenu.Portal><DropdownMenu.Content className={cn(styles.menu, className)} sideOffset={7} {...props}>{children}</DropdownMenu.Content></DropdownMenu.Portal>;
+  return <DropdownMenu.Portal><DropdownMenu.Content className={cn(styles.menu, className)} data-motion="pop" sideOffset={7} {...props}>{children}</DropdownMenu.Content></DropdownMenu.Portal>;
 }
 
 export function MenuItem({ className, ...props }: ComponentProps<typeof DropdownMenu.Item>) {

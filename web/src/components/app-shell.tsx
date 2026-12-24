@@ -352,6 +352,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <Dialog.Overlay className="sheet-overlay" />
           <Dialog.Content
             className={cn("command-palette", styles.commandPalette)}
+            data-motion="pop"
             onKeyDown={onCommandKeyDown}
             onOpenAutoFocus={() => {
               returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;

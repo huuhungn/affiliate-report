@@ -1081,6 +1081,18 @@ td, th, .metric strong {
 .mobile-bottom-nav { display: none; }
 .sidebar-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 
+/* One entrance for everything that opens over the page, and a shorter exit where Radix keeps it mounted. The `translate`
+   property composes with the `transform` that centres dialogs. */
+@keyframes surface-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes surface-out { to { opacity: 0; translate: 0 4px; } }
+[data-motion="pop"], .confirm-dialog[open] { animation: surface-in var(--motion-fast) var(--ease-standard); }
+[data-motion="pop"][data-state="closed"] { animation: surface-out 110ms var(--ease-standard) forwards; }
+.confirm-dialog[open]::backdrop { animation: sheet-fade var(--motion-fast) var(--ease-standard); }
+.sheet-overlay[data-state="closed"] { animation: surface-out 110ms var(--ease-standard) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-motion="pop"], [data-motion="pop"][data-state="closed"], .confirm-dialog[open], .confirm-dialog[open]::backdrop, .sheet-overlay[data-state="closed"] { animation: none; }
+}
+
 @keyframes sheet-up { from { transform: translateY(16px); opacity: .7; } to { transform: translateY(0); opacity: 1; } }
 @keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
 
