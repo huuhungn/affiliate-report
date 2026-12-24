@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, formatCount, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -75,4 +75,13 @@ test("an order count says its unit, and a not-imported day says nothing", () => 
   assert.equal(formatCount(0), "0 đơn");
   assert.equal(formatCount(null), "—");
   assert.equal(formatCount(undefined), "—");
+});
+
+test("the small day chart keeps unimported days apart from days without orders, and groups a long range", () => {
+  const rows = ["2026-12-01", "2026-12-02", "2026-12-03"].map((period, index) => ({ period, coverage: index ? "covered" : "not_imported" }));
+  assert.deepEqual(dayColumns(rows, { "2026-12-03": 5 }), [
+    { start: "2026-12-01", end: "2026-12-01", value: null }, { start: "2026-12-02", end: "2026-12-02", value: 0 }, { start: "2026-12-03", end: "2026-12-03", value: 5 },
+  ]);
+  assert.deepEqual(dayColumns(rows, { "2026-12-02": 7, "2026-12-03": 5 }, 2), [{ start: "2026-12-01", end: "2026-12-02", value: 7 }, { start: "2026-12-03", end: "2026-12-03", value: 5 }]);
+  assert.deepEqual(dayColumns([], {}), []);
 });

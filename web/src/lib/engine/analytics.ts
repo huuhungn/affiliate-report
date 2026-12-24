@@ -159,7 +159,7 @@ function toSummary(total: ReturnType<typeof sums>, lines: number): Summary {
   };
 }
 
-const summary = (lines: readonly Line[]): Summary => toSummary(sums(lines), lines.length);
+export const summary = (lines: readonly Line[]): Summary => toSummary(sums(lines), lines.length);
 
 const TREND_VALUES = ["orders", "order_lines", "gross_gmv", "actual_gmv", "actual_commission", "final_received"] as const;
 export const DENSE_TREND_MAX_DAYS = 366;

@@ -6,17 +6,25 @@ import { useId, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import styles from "./styles.module.css";
 
-export function AppDialog({ open, onOpenChange, title, description, children, footer, className }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; footer?: ReactNode; className?: string }) {
+export function AppDialog({ open, onOpenChange, title, description, children, footer, bodyLabel, restoreFocusRef, className }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; footer?: ReactNode; /** Names a body that has nothing to focus, so the keyboard can reach and scroll it. */ bodyLabel?: string; restoreFocusRef?: RefObject<HTMLElement | null>; className?: string }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
-        <Dialog.Content className={cn(styles.dialog, className)} data-motion="pop">
+        <Dialog.Content
+          className={cn(styles.dialog, className)}
+          data-motion="pop"
+          onCloseAutoFocus={(event) => {
+            if (!restoreFocusRef?.current) return;
+            event.preventDefault();
+            restoreFocusRef.current.focus();
+          }}
+        >
           <div className={styles.dialogHeader}>
             <div><Dialog.Title>{title}</Dialog.Title>{description ? <Dialog.Description>{description}</Dialog.Description> : null}</div>
             <Dialog.Close className={styles.closeButton} aria-label="Đóng"><X size={18} aria-hidden="true" /></Dialog.Close>
           </div>
-          <div className={styles.dialogBody}>{children}</div>
+          <div className={styles.dialogBody} {...(bodyLabel ? { role: "region", "aria-label": bodyLabel, tabIndex: 0 } : {})}>{children}</div>
           {footer ? <div className={styles.dialogFooter}>{footer}</div> : null}
         </Dialog.Content>
       </Dialog.Portal>
