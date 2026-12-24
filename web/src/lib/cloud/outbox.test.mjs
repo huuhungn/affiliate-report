@@ -86,4 +86,8 @@ test("a setting this device wrote again later is not reported as lost", () => {
   assert.equal(settingsMatch(server, first, [other]), false, "another account's KPI replaces nothing");
   assert.equal(settingsMatch(server, first, [{ id: "4", writes: [[["targets", "A"], DELETED]] }]), true, "nor is one whose parent was removed later");
   assert.equal(settingsMatch(server, again, []), true);
+  const created = { id: "5", writes: [[["views", "v"], { name: "V", isDefault: true }]] };
+  const changed = { id: "6", writes: [[["views", "v", "isDefault"], false]] };
+  assert.equal(settingsMatch({ views: { v: { name: "V", isDefault: false } } }, created, [changed]), true, "a part written later is expected in its newer form");
+  assert.equal(settingsMatch({ views: { v: { isDefault: false } } }, created, [changed]), false, "the rest of the lost view is still reported");
 });

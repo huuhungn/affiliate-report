@@ -99,6 +99,10 @@ function ActiveLabelSync({ onChange }: { onChange: (label: string | undefined) =
   return null;
 }
 
+// recharts' default minus mousemove: a tap sends mousemove and click together, and a delayed move leaves the click on the
+// day tapped before.
+const UNTHROTTLED_MOUSE: (keyof GlobalEventHandlersEventMap)[] = ["touchmove", "pointermove", "scroll", "wheel"];
+
 const TREND_TILES = "Số liệu trên biểu đồ xu hướng";
 
 // KPI tiles act as tabs over one chart: each shows its series' total for the range (the API summary)
@@ -126,7 +130,9 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
   };
   // A finger has no hover: the first tap on a day only shows its numbers, the second one opens its orders.
   const clickPeriod = (label: unknown) => {
-    if (!touchedOn.current || touchedOn.current.shown === String(label)) openPeriod(label);
+    const touch = touchedOn.current;
+    touchedOn.current = null; // a screen reader may click without a pointer
+    if (!touch || touch.shown === String(label)) openPeriod(label);
   };
   const selectSeries = (value: string) => {
     onSeriesChange(value as TrendSeriesKey);
@@ -148,6 +154,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           data={data}
           margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
           accessibilityLayer
+          throttledEvents={UNTHROTTLED_MOUSE}
           style={periodHref ? { cursor: "pointer" } : undefined}
           onClick={periodHref ? (state) => clickPeriod(state?.activeLabel) : undefined}
         >
