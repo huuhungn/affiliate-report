@@ -140,3 +140,22 @@ test("the update page works without a cloud sign-in", async ({ page }) => {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(results.violations).toEqual([]);
 });
+
+test.describe("when the sign-in code cannot be downloaded", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("the login page says so and a retry loads it", async ({ page }) => {
+    let blocked = true;
+    // The Firebase chunk is the one that names the identity endpoint; its file name is a hash.
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      const response = await route.fetch();
+      if (blocked && (await response.text()).includes("identitytoolkit")) return route.abort();
+      return route.fulfill({ response });
+    });
+    await page.goto("/login/");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("Không tải được phần đăng nhập");
+    blocked = false;
+    await page.getByRole("button", { name: "Thử lại" }).click();
+    await expect(page.getByLabel("Email")).toBeVisible();
+  });
+});
