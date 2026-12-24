@@ -243,7 +243,7 @@ test("analytics: hidden tab panels take no room, and each status has its share o
   await open("/analytics/");
   const gap = async () => {
     const list = (await page.getByRole("tablist", { name: "Nhóm phân tích" }).boundingBox())!;
-    const panel = (await page.getByRole("tabpanel").boundingBox())!;
+    const panel = (await page.getByRole("tabpanel", { name: /^(Tài chính|Chất lượng dữ liệu)$/ }).boundingBox())!;
     return Math.round(panel.y - list.y - list.height);
   };
   await expect(page.getByRole("progressbar", { name: /tỷ lệ trên số đơn/ }).first()).toBeVisible();

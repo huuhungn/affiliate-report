@@ -993,7 +993,7 @@ td, th, .metric strong {
 .filter-head .filter-toggle { flex: 1 1 260px; width: auto; }
 .filter-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .filter-head-actions > * { flex: 1 0 auto; }
-.filter-head-actions > .button-link { justify-content: center; margin-top: 0; }
+.filter-head-actions > .button-link { justify-content: center; margin-top: 0; border: 1px solid var(--line); }
 
 .segmented {
   display: flex;
@@ -1127,7 +1127,8 @@ td, th, .metric strong {
 }
 
 @media (max-width: 374px) {
-  .filter-head .segmented { display: grid; grid-template-columns: 1fr 1fr; }
+  /* Four presets on one line: tighter, not scrolled. */
+  .filter-head .segmented button { padding-inline: 4px; font-size: 0.76rem; }
   .mobile-bottom-nav { gap: 2px; }
   .mobile-nav-link { padding-inline: 0; font-size: .64rem; }
 }
