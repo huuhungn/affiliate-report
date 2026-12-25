@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Samples and LIVE: a shop or product whose lines sometimes lack its id counts once, under its name.
+- Imports: the record day and month shown after an import look at active accounts only, like the dashboard.
+- Dashboard: the target of an archived account no longer completes the setup step.
+- Sign-in: when the session ends elsewhere, an open page goes to the login page, and the figures, samples, notices and
+  the running LIVE of the previous user no longer show to the next one on the same device.
+- Search: orders, samples and the command palette find names typed with separate tone marks.
+- Speed: analytics, forecasts and LIVE sessions are worked out once until the data changes.
+
 ## v3.6.0 - 2026-12-25
 
 **LIVE sessions now count, the samples page says whether samples pay, and Android gets a home screen widget.**
