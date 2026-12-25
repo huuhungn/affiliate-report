@@ -246,8 +246,9 @@ public final class MainActivity extends BridgeActivity {
 
     /**
      * The asset of a page's data for navigation inside the app, or null for any other path. Next.js asks for
-     * /orders/__next.orders.__PAGE__.txt but the export writes /orders/__next.orders/__PAGE__.txt. Unanswered, the page it
-     * opens can stay blank, menu included. affiliate_report/static_export.py does the same for Windows.
+     * /orders/__next.orders.__PAGE__.txt but an export built on Windows, as the released one is, writes
+     * /orders/__next.orders/__PAGE__.txt. Unanswered, the page it opens can stay blank, menu included.
+     * affiliate_report/static_export.py does the same for the Windows app.
      */
     static String payloadAsset(String path) {
         Matcher flat = PAGE_PAYLOAD.matcher(path == null ? "" : path);
