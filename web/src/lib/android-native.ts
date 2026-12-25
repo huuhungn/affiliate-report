@@ -5,6 +5,8 @@ type AffiliateReportAndroidBridge = {
   shareImage?: (pngBase64: string, filename: string) => void;
   /** Keeps what the home screen widget shows; "" clears it (APKs built after 3.5.0). */
   updateWidget?: (payload: string) => void;
+  /** True once after a tap on the widget's samples lines (APKs built after 3.6.0). */
+  takeSamplesRequest?: () => boolean;
 };
 
 /**
@@ -67,6 +69,13 @@ export function androidHomeWidget() {
   const bridge = androidBridge();
   const update = bridge?.updateWidget;
   return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
+}
+
+/** Asks the app for a waiting widget tap on the samples lines, or null outside the app (and in APKs without it). */
+export function androidSamplesRequest() {
+  const bridge = androidBridge();
+  const take = bridge?.takeSamplesRequest;
+  return typeof take === "function" ? () => take.call(bridge) : null;
 }
 
 const messagePort = () => {

@@ -16,6 +16,9 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
 - The home screen widget: the page passes what it computed to `AffiliateReportAndroid.updateWidget`
   (`web/src/lib/home-widget.ts`; `""` clears it on sign-out). `HomeWidgetProvider` keeps that payload in
   private preferences and draws it; the day's label and the sample counts are worked out at each draw.
+  A tap on the samples lines sends one fixed action to `MainActivity`, which holds it until a signed-in
+  page takes it (`AffiliateReportAndroid.takeSamplesRequest()`) and opens Samples; nothing else of an
+  intent is read, and a recreated activity or a reopening from recents does not ask again.
 
 After 3.2 the app runs at `https://localhost` instead of the loopback server on port 8765. A WebView keeps
 storage per origin, so people sign in once more after that update and the page downloads its
@@ -86,8 +89,11 @@ falls back to a signing key.
   `ACTION_CREATE_DOCUMENT` to the URI the user picks.
 - A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
 - The widget refreshes every 30 minutes (`updatePeriodMillis`), with no alarm, service or network of its
-  own. The `widget` phase of the emulator smoke reads it from a preview activity only the `ci` flavor has
-  and uploads light and dark screenshots.
+  own. Its text follows the system font size only as far as the 110dp box holds; with a larger font the
+  product's name gives way to the amounts, the counts and the deadline.
+- The `widget` phase of the emulator smoke reads the widget from a preview activity only the `ci` flavor has,
+  which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start) and uploads light,
+  dark and large-font screenshots.
 - Android Back navigates WebView history, then backgrounds the app at the root.
 
 ## Official references

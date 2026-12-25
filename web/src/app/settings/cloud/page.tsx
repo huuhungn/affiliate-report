@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/ui";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
 import { CloudError } from "@/lib/cloud/sample-model";
 import { parsePayload } from "@/lib/cloud/migrate-model";
+import { onWidgetSamplesTap } from "@/lib/home-widget";
 
 import styles from "./page.module.css";
 
@@ -43,6 +44,8 @@ export default function CloudDataPage() {
   };
 
   useEffect(() => () => started.current?.store.dispose(), []);
+  // No app shell here: without this a tap on the Android widget would wait and move the next page instead.
+  useEffect(() => onWidgetSamplesTap(() => router.push("/samples")), [router]);
 
   return (
     <main className="auth-shell">

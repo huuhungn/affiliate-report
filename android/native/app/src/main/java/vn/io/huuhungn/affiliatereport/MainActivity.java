@@ -143,9 +143,17 @@ public final class MainActivity extends BridgeActivity {
             }
     );
 
+    /** What the widget's samples lines send (HomeWidgetProvider). */
+    static final String ACTION_OPEN_SAMPLES = "vn.io.huuhungn.affiliatereport.OPEN_SAMPLES";
+    /** A tap on the widget's samples lines, until a signed-in page takes it. */
+    private final AtomicBoolean samplesRequested = new AtomicBoolean();
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Set either way: BridgeActivity.load() has just passed the starting intent to onNewIntent, on a recreation too, and
+        // saved state means the same start again, not another tap.
+        samplesRequested.set(savedInstanceState == null && asksForSamples(getIntent().getAction(), getIntent().getFlags()));
         WebView webView = getBridge().getWebView();
         // Capacitor answers a path without a file extension with the root index.html (an SPA's fallback). The export has one
         // index.html per route instead, so pages are served here and everything else is left to Capacitor.
@@ -188,6 +196,23 @@ public final class MainActivity extends BridgeActivity {
         shareExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!asksForSamples(intent.getAction(), intent.getFlags())) return;
+        samplesRequested.set(true);
+        // A page that is already open asks again; one that is still loading asks when it is ready.
+        getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('affiliate-report-open-samples'))", null);
+    }
+
+    /**
+     * The activity is exported, so any app can send it anything: only this one action counts, and nothing else of the intent
+     * is read. Reopening from recents repeats the intent the task started with.
+     */
+    static boolean asksForSamples(String action, int flags) {
+        return ACTION_OPEN_SAMPLES.equals(action) && (flags & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+    }
+
     private final class AndroidAppBridge {
         /**
          * The page's runtime facts (web/src/lib/android-native.ts AndroidRuntime). Every frame can call this, so it carries
@@ -218,6 +243,11 @@ public final class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void updateWidget(String payload) {
             HomeWidgetProvider.save(getApplicationContext(), payload);
+        }
+
+        @JavascriptInterface
+        public boolean takeSamplesRequest() {
+            return samplesRequested.getAndSet(false);
         }
     }
 

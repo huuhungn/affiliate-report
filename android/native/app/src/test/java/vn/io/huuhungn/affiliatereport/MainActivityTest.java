@@ -218,5 +218,15 @@ public final class MainActivityTest {
         assertFalse(MainActivity.isInsideDirectory(directory, directory));
         assertFalse(MainActivity.isInsideDirectory(directory, new File("/etc/passwd")));
     }
+
+    @Test
+    public void onlyTheWidgetsOwnActionAsksForSamplesAndNotWhenReopenedFromRecents() {
+        String action = MainActivity.ACTION_OPEN_SAMPLES;
+        assertTrue(MainActivity.asksForSamples(action, 0x10000000)); // FLAG_ACTIVITY_NEW_TASK
+        assertFalse(MainActivity.asksForSamples(action, 0x10100000)); // and LAUNCHED_FROM_HISTORY
+        assertFalse(MainActivity.asksForSamples("android.intent.action.MAIN", 0));
+        assertFalse(MainActivity.asksForSamples("android.intent.action.VIEW", 0));
+        assertFalse(MainActivity.asksForSamples(null, 0));
+    }
 }
 

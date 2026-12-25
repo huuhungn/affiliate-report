@@ -16,6 +16,7 @@ import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ElementTree
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -284,34 +285,130 @@ def _assert_share(page: Page) -> dict:
     raise RuntimeError("Android's share sheet never came to the front")
 
 
-def _show_widget() -> dict[str, list[str]]:
-    """Opens the CI preview of the widget afresh and returns the texts of its two sizes."""
-    _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity")
+def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
+    """Opens the CI preview of the widget afresh and returns the text views of its two sizes, none of them cut."""
     deadline = time.monotonic() + 60
     seen = "no dump"
     while time.monotonic() < deadline:
+        # Again in every round: a new font scale reaches the app a moment after the setting changes.
+        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity")
         _adb("shell", "rm", "-f", WIDGET_DUMP)
         _adb("shell", "uiautomator", "dump", WIDGET_DUMP)  # exits 0 even when it fails, then the file is missing
         try:
             seen = _adb("exec-out", "cat", WIDGET_DUMP)
+            nodes = list(ElementTree.fromstring(seen).iter("node"))
+            report = next((n.get("text") for n in nodes if n.get("text", "").startswith(f"font {scale} cut:")), None)
             cells = {
-                cell.get("content-desc"): [node.get("text") for node in cell.iter("node") if node.get("text")]
-                for cell in ElementTree.fromstring(seen).iter("node")
+                cell.get("content-desc"): [node for node in cell.iter("node") if node.get("text")]
+                for cell in nodes
                 if cell.get("content-desc") in ("widget-4x2", "widget-narrow")
             }
-            if len(cells) == 2:
+            if report and len(cells) == 2:
+                if report != f"font {scale} cut: none":
+                    raise RuntimeError(f"The widget cuts text: {report}")
                 return cells
         except (subprocess.CalledProcessError, ElementTree.ParseError):
             pass
         time.sleep(2)
-    raise RuntimeError(f"The widget preview did not show: {seen[:2000]}")
+    raise RuntimeError(f"The widget preview did not show at font scale {scale}: {seen[:2000]}")
 
 
-def _expect_widget(expected: list[str]) -> None:
-    cells = _show_widget()
-    for name, texts in cells.items():
+def _expect_widget(expected: list[str], scale: str = "1.0") -> None:
+    cells = _show_widget(scale)
+    for name, nodes in cells.items():
+        texts = [node.get("text") for node in nodes]
         if texts != expected:
             raise RuntimeError(f"{name} shows {texts!r}, expected {expected!r}")
+
+
+def _tap_widget(text: str) -> None:
+    """Taps a line of the 4x2 preview, which sends the widget's own PendingIntent as a launcher would."""
+    node = next(node for node in _show_widget()["widget-4x2"] if node.get("text") == text)
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    _adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        activities = _adb("shell", "dumpsys", "activity", "activities")
+        if any("ResumedActivity" in line and f"{PACKAGE}/.MainActivity" in line for line in activities.splitlines()):
+            return
+        time.sleep(1)
+    raise RuntimeError(f"Tapping {text!r} on the widget did not open the app")
+
+
+@contextmanager
+def _font_scale():
+    """Yields a setter of the system font size and always puts the old one back."""
+    old = _adb("shell", "settings", "get", "system", "font_scale")
+
+    def put(scale: str) -> None:
+        _adb("shell", "settings", "put", "system", "font_scale", scale)
+
+    try:
+        yield put
+    finally:
+        put("1.0" if old == "null" else old)
+        if old == "null":
+            _adb("shell", "settings", "delete", "system", "font_scale")
+
+
+def _send_widget(payload: str) -> None:
+    """Brings the app to the front, on the signed-out login page, and sends from there.
+
+    A new font size recreates the activity some time after the setting changes, and the new page would clear what the old
+    one was just sent: force-stop the app after changing it.
+    """
+    _adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    page = Page()
+    if page.chrome >= MIN_RENDER_CHROME:
+        # The signed-out app clears the widget while it loads; the login page is where that is over.
+        if page.evaluate("location.pathname") != "/login/":
+            page.open("/login/")
+        page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
+    page.evaluate(f"AffiliateReportAndroid.updateWidget({json.dumps(payload)}), true")
+
+
+def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict:
+    """
+    Where a tap on the widget lands. CI has nobody signed in, so this proves the native half and that the login page stays
+    first: only the samples lines leave a request for the page, once, with MainActivity running ("warm") and closed
+    ("cold"; the preview has already started the process), and a recreated activity does not repeat it. Going on to
+    /samples/ after sign-in is the web's half (web/e2e/pages.spec.ts).
+    """
+    def take(page: Page) -> bool:
+        return page.wait_for("[AffiliateReportAndroid.takeSamplesRequest()]")[0]
+
+    _adb("shell", "am", "force-stop", PACKAGE)
+    for start in ("warm", "cold"):
+        for line, asks in ((amount_line, False), (sample_line, True)):
+            _send_widget(payload)
+            if start == "cold":
+                _adb("shell", "am", "force-stop", PACKAGE)
+            _tap_widget(line)
+            page = Page()
+            if page.chrome >= MIN_RENDER_CHROME:
+                # Signed out, the login page still comes first, after a cold start included.
+                page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
+            if take(page) is not asks or take(page):
+                raise RuntimeError(f"A {start} tap on {line!r} left the wrong request for the page")
+    # The activity still holds the intent of the last tap; a new font size recreates it, which must not ask again.
+    page.evaluate("window.ciBeforeRecreation = true")
+    with _font_scale() as put:
+        put("1.15")
+        deadline = time.monotonic() + 120
+        while True:
+            try:  # a fresh socket each time: the recreation destroys the WebView the old one points at
+                page = Page()
+                if not page.evaluate("Boolean(window.ciBeforeRecreation)"):
+                    break
+            except Exception as exc:  # noqa: BLE001 - the old WebView is going away
+                print(f"Waiting for the recreated activity: {exc}", file=sys.stderr)
+            if time.monotonic() > deadline:
+                raise RuntimeError("A new font size did not recreate the activity")
+            time.sleep(2)
+        if take(page):
+            raise RuntimeError("A recreated activity asked for the samples again")
+    _adb("shell", "am", "force-stop", PACKAGE)  # the restored size recreates the activity; start afresh instead
+    return {"widget_tap": "checked"}
 
 
 def _screenshot(path: Path) -> None:
@@ -364,9 +461,23 @@ def _assert_widget(page: Page, shots: Path) -> dict:
 
     send(json.dumps({**payload, "day": "2026-01-05", "samples": []}))
     _expect_widget(["Ngày 05/01", payload["dayAmount"], "Tháng 1", payload["monthAmount"], "Không còn mẫu nào phải trả"])
-    send("")
+    # A very large system font: the amounts, the counts and the deadline stay whole, the product's name goes.
+    large = [text for text in shown if text != late["name"]]
+    with _font_scale() as put:
+        for scale in ("1.3", "2.0"):
+            put(scale)
+            _adb("shell", "am", "force-stop", PACKAGE)
+            _send_widget(json.dumps(payload))
+            _expect_widget(large, scale)
+            _screenshot(shots / f"widget-api{sdk}-font-{scale}.png")
+        _send_widget(json.dumps({**payload, "samples": []}))
+        _expect_widget([*shown[:4], "Không còn mẫu nào phải trả"], "2.0")
+        _send_widget("")
+        _expect_widget(["Mở ứng dụng để xem số liệu"], "2.0")
+    result = _assert_widget_tap(json.dumps(payload), deadline, payload["dayAmount"])
+    _send_widget("")
     _expect_widget(["Mở ứng dụng để xem số liệu"])
-    return {"widget": "drawn"}
+    return {"widget": "drawn", **result}
 
 
 def main() -> None:

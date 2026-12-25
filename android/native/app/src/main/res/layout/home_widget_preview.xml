@@ -31,7 +31,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView android:id="@+id/widget_day_label" style="@style/WidgetLine" android:text="@string/widget_preview_day" />
+                <TextView android:id="@+id/widget_day_label" style="@style/WidgetLine" android:text="@string/widget_preview_day" android:textSize="12dp" />
 
                 <TextView android:id="@+id/widget_day_amount" style="@style/WidgetAmount" android:text="@string/widget_preview_day_amount" />
             </LinearLayout>
@@ -43,7 +43,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView android:id="@+id/widget_month_label" style="@style/WidgetLine" android:text="@string/widget_preview_month" />
+                <TextView android:id="@+id/widget_month_label" style="@style/WidgetLine" android:text="@string/widget_preview_month" android:textSize="12dp" />
 
                 <TextView android:id="@+id/widget_month_amount" style="@style/WidgetAmount" android:text="@string/widget_preview_month_amount" />
             </LinearLayout>
@@ -51,9 +51,9 @@
 
         <TextView android:id="@+id/widget_counts" style="@style/WidgetCounts" android:text="@string/widget_preview_counts" />
 
-        <TextView android:id="@+id/widget_sample" style="@style/WidgetSample" android:text="@string/widget_preview_sample" />
+        <TextView android:id="@+id/widget_sample" style="@style/WidgetSample" android:text="@string/widget_preview_sample" android:textSize="13dp" />
 
-        <TextView android:id="@+id/widget_deadline" style="@style/WidgetLine" android:text="@string/widget_preview_deadline" />
+        <TextView android:id="@+id/widget_deadline" style="@style/WidgetLine" android:text="@string/widget_preview_deadline" android:textSize="12dp" />
 
     </LinearLayout>
 </LinearLayout>

@@ -10,11 +10,12 @@ const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/targets/", "/acco
 
 let page: Page;
 
-async function signedIn(browser: Browser) {
+async function signedIn(browser: Browser, prepare?: (opened: Page) => Promise<void>) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
   const opened = await context.newPage();
   // Fail closed: this suite must never reach the production project.
   await opened.route(/https:\/\/.*(?:googleapis\.com|firebaseapp\.com|githubusercontent\.com)/, (route) => route.abort());
+  await prepare?.(opened);
   await opened.goto("/login/");
   await opened.getByRole("textbox", { name: "Email", exact: true }).fill("owner@example.test");
   await opened.getByLabel("Mật khẩu", { exact: true }).fill("correct-horse-1");
@@ -992,6 +993,69 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
     await page.keyboard.press("Escape");
   } finally {
     await hide.click();
+  }
+});
+
+test("Android app: the widget gets the page's figures and none after sign-out, and a tap on its samples lines opens Samples", async ({ browser }) => {
+  const sent: string[] = [];
+  const fresh = await signedIn(browser, async (opened) => {
+    await opened.exposeFunction("widgetSent", (payload: string) => { sent.push(payload); });
+    await opened.addInitScript(() => {
+      // The app's bridge, as after a tap on the widget's samples lines has started it on the login page.
+      const app = window as unknown as { widgetTapped: boolean; widgetSent: (payload: string) => void };
+      app.widgetTapped = location.pathname === "/login/";
+      Object.assign(window, {
+        AffiliateReportAndroid: {
+          updateWidget: (payload: string) => app.widgetSent(payload),
+          takeSamplesRequest: () => { const asked = app.widgetTapped; app.widgetTapped = false; return asked; },
+        },
+      });
+    });
+  });
+  const tap = () => fresh.evaluate(() => {
+    (window as unknown as { widgetTapped: boolean }).widgetTapped = true;
+    window.dispatchEvent(new Event("affiliate-report-open-samples"));
+  });
+  const latest = () => JSON.parse(sent.at(-1) || "{}") as { day?: string; dayAmount?: string; monthAmount?: string; samples?: unknown[] };
+  const money = /^[1-9][\d.]*\s₫$/;
+  try {
+    // The tap waited through the sign-in.
+    await expect(fresh).toHaveURL(/\/samples\/$/);
+    await expect.poll(() => latest().dayAmount ?? "").toMatch(money);
+    // The last day with orders: the seed's newest are of today or, just after midnight, of yesterday.
+    const vietnamDay = (ago: number) => new Date(Date.now() + 7 * 3_600_000 - ago * 86_400_000).toISOString().slice(0, 10);
+    expect([vietnamDay(0), vietnamDay(1)]).toContain(latest().day);
+    expect(latest().monthAmount).toMatch(money);
+    expect(latest().samples?.length).toBeGreaterThan(0);
+
+    // A tap while the app is open, on a page with the app shell and on the one without it.
+    await fresh.getByRole("link", { name: /^Đơn hàng/ }).first().click();
+    await expect(fresh).toHaveURL(/\/orders\/$/);
+    await tap();
+    await expect(fresh).toHaveURL(/\/samples\/$/);
+    await fresh.goto("/settings/cloud/");
+    await tap();
+    await expect(fresh).toHaveURL(/\/samples\/$/);
+    await expect(fresh.locator(".workspace-frame")).toBeVisible();
+    await expect.poll(() => latest().dayAmount ?? "").toMatch(money);
+
+    const hide = fresh.getByRole("button", { name: "Ẩn số tiền" });
+    let from = sent.length;
+    await hide.click();
+    await expect.poll(() => latest().dayAmount ?? "").toMatch(/^•+/);
+    expect(sent[from]).toBe("");
+    expect(latest().monthAmount).toMatch(/^•+/);
+    await hide.click();
+    await expect.poll(() => latest().dayAmount ?? "").toMatch(money);
+
+    from = sent.length;
+    await fresh.getByRole("button", { name: "Đăng xuất" }).first().click();
+    await expect(fresh).toHaveURL(/\/login\/$/);
+    await fresh.waitForTimeout(2_000); // a late update would arrive now
+    expect(sent.length).toBeGreaterThan(from);
+    expect(sent.slice(from).filter((payload) => payload !== "")).toEqual([]);
+  } finally {
+    await fresh.context().close();
   }
 });
 

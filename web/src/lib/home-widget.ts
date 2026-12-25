@@ -1,6 +1,6 @@
 // What the Android home screen widget shows, sent to the app. All figures are computed in the page; the app only keeps
 // them and draws them (HomeWidgetProvider.java). Runs under `node --test`.
-import { androidHomeWidget } from "./android-native.ts";
+import { androidHomeWidget, androidSamplesRequest } from "./android-native.ts";
 import { firstDayOfMonth, formatMoney } from "./format.ts";
 import { amountsHidden, onAmountsHiddenChange } from "./hide-amounts.ts";
 import { isSignedOut } from "./reminders.ts";
@@ -55,6 +55,21 @@ export function updateHomeWidget({ day, dayCommission, monthCommission, samples 
 export const clearWhenHidden = () => onAmountsHiddenChange(() => {
   if (amountsHidden()) clearHomeWidget();
 });
+
+/**
+ * A tap on the widget's samples lines, the one that started the app included: the app keeps it until a page takes it (the
+ * app shell, which only a signed-in user sees, and Cloud data). The event says another tap waits (MainActivity.onNewIntent).
+ */
+export function onWidgetSamplesTap(open: () => void) {
+  const take = androidSamplesRequest();
+  if (!take) return () => undefined;
+  const check = () => {
+    if (take()) open();
+  };
+  window.addEventListener("affiliate-report-open-samples", check);
+  check();
+  return () => window.removeEventListener("affiliate-report-open-samples", check);
+}
 
 /** Sign-out and an ended session: the widget goes back to asking to open the app. Never blocks the sign-out. */
 export function clearHomeWidget() {
