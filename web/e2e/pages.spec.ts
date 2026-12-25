@@ -726,6 +726,25 @@ test("samples: a sample meant for a LIVE says so and is picked for one", async (
   await post.getByRole("button", { name: "Huỷ" }).click();
 });
 
+test("samples: a video that already sold the product of an open sample is offered as its return", async () => {
+  await open("/samples/?account=SARAH.REIGN");
+  const offer = page.getByRole("button", { name: /^Ghi nhận video đã trả/ }).first();
+  await expect(offer).toBeVisible();
+  const product = (await offer.getAttribute("aria-label"))!.replace("Ghi nhận video đã trả ", "");
+  const said = await page.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Ghi nhận video đã trả ${product}`, exact: true }) }).getByText(/^Có vẻ đã trả/).innerText();
+  await offer.click();
+  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  await expect(dialog.getByLabel(/^Link video/)).toHaveValue(/^https:\/\/www\.tiktok\.com\/@_\/video\/\d{19}$/);
+  // The time comes from the same video; nothing is saved before the user agrees.
+  const [, time, day] = /video đăng (\d{2}:\d{2}) · (\d{2}\/\d{2})/.exec(said)!;
+  await expect(dialog.getByText(new RegExp(`^${time} · .*${day}/`))).toBeVisible();
+  await dialog.getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${product}: ` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Ghi nhận video đã trả ${product}` })).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(page.getByRole("button", { name: `Ghi nhận video đã trả ${product}` })).toBeVisible();
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();

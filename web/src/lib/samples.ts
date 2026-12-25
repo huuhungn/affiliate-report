@@ -38,6 +38,12 @@ export const LATE_POST_DAYS = 28;
 /** TikTok may stop an account from requesting samples once it has this many with none fulfilled. */
 export const RESTRICT_MIN_SAMPLES = 5;
 
+/** When a video for this sample can have gone up: from its delivery, by TikTok's usual days, to the end of late posting. */
+export function returnWindow(task: Pick<SampleTask, "deadline_at" | "extended">) {
+  const deadline = Date.parse(task.deadline_at);
+  return { from_ms: deadline - (SAMPLE_DAYS + (task.extended ? EXTENSION_DAYS : 0)) * DAY_MS, to_ms: deadline + LATE_POST_DAYS * DAY_MS };
+}
+
 export type SampleStage = "open" | "keeping" | "met";
 export const STAGE_LABELS: Record<SampleStage, string> = { open: "Chưa trả", keeping: "Đang giữ video", met: "Đã đáp ứng tiêu chí" };
 export const URGENCY_LABELS: Record<SampleUrgency, string> = {
@@ -302,12 +308,12 @@ export function productNamesFromText(text: string) {
   return text.split(/\r?\n/).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
-const nameKey = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+export const productNameKey = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Samples of a product, by its whole name: samples are typed by hand and carry no product id, and a near match may be another product. */
 export function samplesNamed(tasks: readonly SampleTask[], productName: string, accounts: readonly string[]) {
-  const key = nameKey(productName);
-  return tasks.filter((task) => nameKey(task.product_name) === key && (!accounts.length || accounts.includes(task.account))).sort(byPriority);
+  const key = productNameKey(productName);
+  return tasks.filter((task) => productNameKey(task.product_name) === key && (!accounts.length || accounts.includes(task.account))).sort(byPriority);
 }
 
 /** The content id in a full TikTok link, as the order export names it; null for a short link, which does not carry it. */
