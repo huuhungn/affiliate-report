@@ -9,6 +9,11 @@ export type LiveItem = { added_at: number; pinned: boolean };
 /** Samples by their sync key: the numeric ids only hold until the page reloads. */
 export type LiveSession = { account: string; started_at: number; items: Record<string, LiveItem> };
 
+/** Every sample goes into the bag as the LIVE starts; one added later gets its own time. */
+export function startSession(account: string, keys: readonly string[], now = Date.now()): LiveSession {
+  return { account, started_at: now, items: Object.fromEntries(keys.map((key) => [key, { added_at: now, pinned: false }])) };
+}
+
 /** When the sample met TikTok's criteria, for a LIVE seen until `end`; null while the time or the pin is missing. */
 export function metAt(item: LiveItem, end: number): number | null {
   const at = item.added_at + NEEDED_MS;

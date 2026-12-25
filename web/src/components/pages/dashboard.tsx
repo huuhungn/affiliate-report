@@ -594,7 +594,7 @@ function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date,
   const risky = accountPriorities(scoped, now).filter((entry) => entry.atRisk).map((entry) => directory.label(entry.account));
   return {
     tone: counts.overdue ? "danger" : "warning",
-    title: `${integer.format(hot)} video hàng mẫu cần đăng gấp`,
+    title: `${integer.format(hot)} hàng mẫu cần trả gấp`,
     copy: [
       `Làm trước: ${next.product_name} (${directory.label(next.account)}), ${countdownText(new Date(next.deadline_at), now).toLocaleLowerCase("vi")}.`,
       risky.length ? `${risky.join(", ")} có thể bị khoá quyền xin mẫu.` : "",

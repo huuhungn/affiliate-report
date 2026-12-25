@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
+import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { videoPostedAt } from "@/lib/engine/video-date";
@@ -14,6 +14,9 @@ import { useApi } from "@/lib/use-api";
 import {
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
+  LIVE_URL,
+  SAMPLE_DAYS,
+  STAGE_LABELS,
   URGENCY_LABELS,
   accountPriorities,
   byPriority,
@@ -31,12 +34,14 @@ import {
   openCountByDay,
   productNamesFromText,
   requiredDailyPace,
+  sampleStage,
   sampleUrgency,
   videoContentId,
   shortDate,
   spanText,
   timeOfDay,
   urgencyCounts,
+  viaLive,
   type AccountPriority,
   type SampleTask,
   type SampleUrgency,
@@ -47,14 +52,16 @@ import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DateTimePicker } from "./sample-date-picker";
+import { LiveDialog, LiveRule, LiveSessionCard, MethodSwitch, useLiveSession, type LiveReturn } from "./sample-live";
 import { SampleReminders } from "./sample-reminders";
 import styles from "./samples.module.css";
 
 type Filter = "open" | SampleUrgency;
-type Message = { tone: "success" | "danger"; text: string };
+/** `undo`: the samples as they were before the change the message tells about. */
+type Message = { tone: "success" | "danger"; text: string; undo?: SampleTask[] };
 
 const FILTERS: Filter[] = ["open", "overdue", "urgent", "soon", "later", "done"];
-const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa đăng" };
+const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa trả" };
 const MAX_NAMES = 100;
 const isWebUrl = (value: string | null) => Boolean(value && /^https?:\/\//i.test(value));
 
@@ -87,6 +94,9 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [unsavedNames, setUnsavedNames] = useState("");
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
+  const [returningLive, setReturningLive] = useState(false);
+  const [live, setLive] = useLiveSession();
+  const [undoing, setUndoing] = useState(false);
 
   // Only videos with a full link can be matched.
   const videos = [...new Set((items ?? []).flatMap((task) => videoOf(task) ?? []))].sort();
@@ -118,8 +128,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const visibleOpen = filter === "open" ? open : filter === "done" ? [] : open.filter((task) => sampleUrgency(task, now) === filter);
   const groups = groupOpenSamples(visibleOpen, now);
   const posted = scoped.filter((task) => task.status === "posted").sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const keeping = posted.filter((task) => task.posted_at && keepState(task.posted_at, now).keeping);
-  const finished = posted.filter((task) => !keeping.includes(task));
+  const keeping = posted.filter((task) => sampleStage(task, now) === "keeping");
+  const finished = posted.filter((task) => sampleStage(task, now) === "met");
   const busyDays = useMemo(() => openCountByDay(items ?? []), [items]);
   // Judged on every sample of the account: a search must not hide its posted videos and raise a false alarm.
   const riskyAccounts = new Set(accountPriorities(items ?? [], now).filter((entry) => entry.atRisk).map((entry) => entry.account));
@@ -132,6 +142,27 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   }
   if (items === null) return <LoadingState label="Đang tải hàng mẫu…" />;
 
+  const unreturned = items.filter((task) => task.status !== "posted");
+
+  function onLiveReturned({ before, done, failed, reason }: LiveReturn) {
+    upsertSamples(done);
+    setReturningLive(false);
+    const saved = done.length ? `${done.length === 1 ? done[0].product_name : `${integer.format(done.length)} mẫu`}: đã đáp ứng tiêu chí qua LIVE.` : "";
+    if (failed.length) setMessage({ tone: "danger", text: `${saved} Chưa lưu được ${failed.map((task) => task.product_name).join(", ")}: ${errorMessage(reason, "hãy thử lại.")}`.trim(), undo: before });
+    else setMessage(saved ? { tone: "success", text: saved, undo: before } : null);
+  }
+
+  async function undoReturn(before: SampleTask[]) {
+    setUndoing(true);
+    const undone = await Promise.allSettled(before.map((task) => updateSample(task.id, { status: "todo", video_url: task.video_url ?? "" })));
+    upsertSamples(undone.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : [])));
+    const left = before.filter((_, index) => undone[index].status === "rejected");
+    setMessage(left.length
+      ? { tone: "danger", text: `Chưa hoàn tác được ${left.map((task) => task.product_name).join(", ")}.`, undo: left }
+      : { tone: "success", text: `Đã chuyển ${before.length === 1 ? before[0].product_name : `${integer.format(before.length)} mẫu`} về chưa trả.` });
+    setUndoing(false);
+  }
+
   const addButton = writer && accounts.length ? (
     <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)}>Thêm hàng mẫu</Button>
   ) : null;
@@ -141,13 +172,20 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     <section className={styles.page} aria-labelledby="samples-heading">
       <div className={styles.heading}>
         <div>
-          <h2 id="samples-heading">Hàng mẫu cần lên video</h2>
+          <h2 id="samples-heading">Hàng mẫu cần trả</h2>
           <p className={styles.subtle}>Tự xếp theo hạn gần nhất · đỏ: còn ≤ 3 ngày · vàng: còn 4–5 ngày · tính theo ngày trên lịch.</p>
         </div>
-        {writer ? addButton : <span className={styles.readOnly}>Chỉ xem</span>}
+        {writer ? (
+          <div className={styles.headingActions}>
+            {unreturned.length ? <Button leading={<Radio size={16} aria-hidden="true" />} onClick={() => setReturningLive(true)}>Trả bằng LIVE</Button> : null}
+            {addButton}
+          </div>
+        ) : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
 
-      {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</p> : null}
+      {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}{message.undo?.length ? <> <Button tone="quiet" size="sm" loading={undoing} onClick={() => void undoReturn(message.undo ?? [])}>Hoàn tác</Button></> : null}</p> : null}
+
+      {live && writer && accounts.includes(live.account) ? <LiveSessionCard key={live.started_at} session={live} items={items} directory={directory} onChange={setLive} onReturned={onLiveReturned} /> : null}
 
       {earningsError ? <p className={styles.message} role="status">{earningsError} <Button tone="quiet" onClick={retryEarnings}>Thử lại</Button></p> : null}
 
@@ -157,7 +195,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             icon={PackageOpen}
             title="Chưa có hàng mẫu nào"
             description={accounts.length
-              ? "Thêm sản phẩm mẫu và hạn chót lên video. Dán cả danh sách, mỗi dòng một sản phẩm."
+              ? "Thêm sản phẩm mẫu và hạn chót trả mẫu. Dán cả danh sách, mỗi dòng một sản phẩm."
               : isOwner(user) ? "Tạo tài khoản TikTok trước, rồi thêm hàng mẫu cho từng tài khoản." : "Liên hệ chủ sở hữu để được cấp tài khoản, rồi thêm hàng mẫu."}
             action={!accounts.length && isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : addButton}
           />
@@ -212,14 +250,14 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           </div>
 
           {filter === "done" && posted.length === 0 ? (
-            <EmptyState icon={Clapperboard} title="Chưa có video nào đã đăng" description={"Bấm \"Đã đăng\" trên một sản phẩm khi video đã lên sóng, rồi chọn giờ đăng."} />
+            <EmptyState icon={Clapperboard} title="Chưa có mẫu nào đã trả" description={"Bấm \"Đã trả\" trên một sản phẩm khi video đã lên sóng hoặc LIVE đã đủ điều kiện."} />
           ) : null}
 
           {filter !== "done" && groups.length === 0 ? (
             <EmptyState
               icon={Clapperboard}
-              title={open.length ? "Không có hàng mẫu ở mức hạn này" : narrowed ? "Không có hàng mẫu khớp bộ lọc" : "Đã đăng hết video"}
-              description={open.length ? "Chọn \"Chưa đăng\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ lên video."}
+              title={open.length ? "Không có hàng mẫu ở mức hạn này" : narrowed ? "Không có hàng mẫu khớp bộ lọc" : "Đã trả hết mẫu"}
+              description={open.length ? "Chọn \"Chưa trả\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ trả."}
               action={open.length || narrowed ? <Button onClick={resetFilters}>Xem tất cả việc còn lại</Button> : null}
             />
           ) : null}
@@ -248,7 +286,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
 
           {finished.length ? (
             <details className={styles.posted} open={filter === "done"}>
-              <summary>Đã hoàn tất ({integer.format(finished.length)})</summary>
+              <summary>{STAGE_LABELS.met} ({integer.format(finished.length)})</summary>
               <ul className={styles.list}>
                 {finished.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
               </ul>
@@ -284,10 +322,24 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           onSaved={(task) => {
             upsertSamples([task]);
             setPosting(null);
-            setMessage(task.status === "posted" && task.posted_at
-              ? { tone: "success", text: `${task.product_name}: đã đăng. Giữ video đến ${timeOfDay(keepState(task.posted_at, now).until)} · ${shortDate(keepState(task.posted_at, now).until)}.` }
-              : { tone: "success", text: `${task.product_name}: chuyển về chưa đăng.` });
+            const undo = posting.status === "posted" ? undefined : [posting];
+            setMessage(task.status !== "posted" || !task.posted_at
+              ? { tone: "success", text: `${task.product_name}: chuyển về chưa trả.` }
+              : viaLive(task) ? { tone: "success", text: `${task.product_name}: đã đáp ứng tiêu chí qua LIVE.`, undo }
+              : { tone: "success", text: `${task.product_name}: đã đăng. Giữ video đến ${timeOfDay(keepState(task.posted_at, now).until)} · ${shortDate(keepState(task.posted_at, now).until)}.`, undo });
           }}
+        />
+      ) : null}
+      {returningLive && unreturned.length ? (
+        <LiveDialog
+          items={unreturned}
+          directory={directory}
+          defaultAccount={account}
+          canStart={!live}
+          now={now}
+          onClose={() => setReturningLive(false)}
+          onStart={(session) => { setLive(session); setReturningLive(false); setMessage(null); }}
+          onReturned={onLiveReturned}
         />
       ) : null}
       {editing ? (
@@ -334,13 +386,14 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   const nextUrgency = next ? sampleUrgency(next, now) : "done";
   const tone = counts.overdue ? "overdue" : hot ? "urgent" : counts.soon ? "soon" : "calm";
   const atRisk = priorities.filter((entry) => entry.atRisk);
+  const waitingLive = open.filter(viaLive).length;
   const [showAccounts, setShowAccounts] = useState(false);
   return (
     <section className={styles.focus} data-tone={tone} aria-labelledby="focus-heading">
       <div className={styles.focusMain}>
         <h3 id="focus-heading" className={styles.focusTitle}>
           {tone === "calm" ? <ShieldCheck size={20} aria-hidden="true" /> : <Flame size={20} aria-hidden="true" />}
-          {hot ? `${integer.format(hot)} video cần đăng gấp` : counts.soon ? `${integer.format(counts.soon)} video sắp tới hạn` : open.length ? "Chưa có video nào gấp" : "Không còn video chờ đăng"}
+          {hot ? `${integer.format(hot)} mẫu cần trả gấp` : counts.soon ? `${integer.format(counts.soon)} mẫu sắp tới hạn` : open.length ? "Chưa có mẫu nào gấp" : "Không còn mẫu chờ trả"}
         </h3>
         {hot ? (
           <p className={styles.focusBreakdown}>
@@ -354,7 +407,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             <OctagonAlert size={18} aria-hidden="true" />
             <span>
               <strong>{atRisk.map((entry) => directory.label(entry.account)).join(", ")}: có thể bị khoá quyền xin mẫu.</strong>
-              {" "}Từ {RESTRICT_MIN_SAMPLES} mẫu trở lên mà chưa đăng video nào, TikTok có thể chặn xin mẫu mới. Đăng bù trong {LATE_POST_DAYS} ngày sau hạn để mở lại.
+              {" "}Từ {RESTRICT_MIN_SAMPLES} mẫu trở lên mà chưa trả mẫu nào, TikTok có thể chặn xin mẫu mới. Trả bù trong {LATE_POST_DAYS} ngày sau hạn để mở lại.
             </span>
           </p>
         ) : null}
@@ -368,7 +421,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
                 <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
               </span>
             </div>
-            {onPost ? <Button tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã đăng ${next.product_name}`}>Đã đăng</Button> : null}
+            {onPost ? <Button tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã trả ${next.product_name}`}>Đã trả</Button> : null}
           </div>
         ) : null}
         <dl className={styles.insights}>
@@ -381,9 +434,15 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             <dd>{integer.format(keeping)} video</dd>
           </div>
           <div>
-            <dt>Đăng đúng hạn</dt>
-            <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có"}</dd>
+            <dt>Trả đúng hạn</dt>
+            <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} mẫu` : "Chưa có"}</dd>
           </div>
+          {waitingLive ? (
+            <div>
+              <dt>Chờ LIVE</dt>
+              <dd>{integer.format(waitingLive)} mẫu</dd>
+            </div>
+          ) : null}
         </dl>
         {next ? <PostingTimeHint account={next.account} name={directory.label(next.account)} /> : null}
       </div>
@@ -484,27 +543,29 @@ function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPo
 }) {
   const urgency = sampleUrgency(task, now);
   const deadline = new Date(task.deadline_at);
-  const keep = task.posted_at ? keepState(task.posted_at, now) : null;
+  const live = viaLive(task);
+  const keep = task.posted_at && sampleStage(task, now) === "keeping" ? keepState(task.posted_at, now) : null;
   const late = lateByMs(task);
   const video = videoOf(task);
   const keepHours = keep ? Math.round(keep.progress * KEEP_LIVE_DAYS * 24) : 0;
   return (
-    <li className={styles.item} data-urgency={keep?.keeping ? "keeping" : urgency}>
+    <li className={styles.item} data-urgency={keep ? "keeping" : urgency}>
       <div className={styles.itemMain}>
         <p className={styles.name}>{task.product_name}</p>
         <p className={styles.meta}>
           <AccountIdentity directory={directory} code={task.account} />
           <span>Hạn {timeOfDay(deadline)} · {shortDate(deadline)}</span>
           {task.extended ? <span className={styles.tag}>Đã gia hạn</span> : null}
+          {live && urgency !== "done" ? <span className={styles.tag}><Radio size={12} aria-hidden="true" />Chờ LIVE</span> : null}
           {task.note ? <span className={styles.note}>{task.note}</span> : null}
         </p>
       </div>
       <div className={styles.when}>
-        {urgency === "done" && task.posted_at && keep ? (
+        {urgency === "done" && task.posted_at ? (
           <>
             <span className={styles.flag} data-urgency={late > 0 ? "overdue" : "done"}>{late > 0 ? `Trễ ${spanText(late)}` : "Đúng hạn"}</span>
-            <span className={styles.postedAt}>Đăng {timeOfDay(new Date(task.posted_at))} · {shortDate(new Date(task.posted_at))}</span>
-            {keep.keeping ? (
+            <span className={styles.postedAt}>{live ? "LIVE" : "Đăng"} {timeOfDay(new Date(task.posted_at))} · {shortDate(new Date(task.posted_at))}</span>
+            {keep ? (
               <div
                 className={styles.keep}
                 role="progressbar"
@@ -517,12 +578,12 @@ function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPo
                 <span className={styles.keepTrack}><span style={{ transform: `scaleX(${keep.progress})` }} /></span>
                 <span className={styles.keepText}>Ngày {keep.day}/{KEEP_LIVE_DAYS} · còn {spanText(keep.leftMs)}</span>
               </div>
-            ) : <span className={styles.postedAt}><ShieldCheck size={14} aria-hidden="true" />Đã giữ đủ {KEEP_LIVE_DAYS} ngày</span>}
-            {isWebUrl(task.video_url) ? <a className={styles.videoLink} href={task.video_url ?? undefined} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
+            ) : <span className={styles.postedAt}><ShieldCheck size={14} aria-hidden="true" />{STAGE_LABELS.met}{live ? "" : `, đã giữ đủ ${KEEP_LIVE_DAYS} ngày`}</span>}
+            {!live && isWebUrl(task.video_url) ? <a className={styles.videoLink} href={task.video_url ?? undefined} target="_blank" rel="noreferrer">Mở video<ExternalLink size={14} aria-hidden="true" /></a> : null}
             {video && earnings && (earnings[video] || !earningsStale) ? <span className={styles.earned}>{earnedText(earnings[video])}</span> : null}
           </>
         ) : urgency === "done" ? (
-          <span className={styles.flag} data-urgency="done">Đã đăng</span>
+          <span className={styles.flag} data-urgency="done">{STAGE_LABELS.met}</span>
         ) : (
           <>
             <span className={styles.flag} data-urgency={urgency}>{URGENCY_LABELS[urgency]}</span>
@@ -535,13 +596,13 @@ function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPo
         {writer ? (
           <>
             {urgency === "done" ? (
-              <Button tone="quiet" onClick={() => onPost(task)} aria-label={`Sửa giờ đăng của ${task.product_name}`}>Giờ đăng</Button>
+              <Button tone="quiet" onClick={() => onPost(task)} aria-label={`Sửa giờ trả của ${task.product_name}`}>Giờ trả</Button>
             ) : (
-              <Button className={styles.postButton} leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(task)} aria-label={`Đánh dấu đã đăng ${task.product_name}`}>Đã đăng</Button>
+              <Button className={styles.postButton} leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(task)} aria-label={`Đánh dấu đã trả ${task.product_name}`}>Đã trả</Button>
             )}
             <Button tone="quiet" className={styles.edit} aria-label={`Sửa ${task.product_name}`} onClick={() => onEdit(task)}><Pencil size={16} aria-hidden="true" /></Button>
           </>
-        ) : <span className={styles.readOnly}>{urgency === "done" ? "Đã đăng" : "Chưa đăng"}</span>}
+        ) : <span className={styles.readOnly}>{urgency === "done" ? "Đã trả" : "Chưa trả"}</span>}
       </div>
     </li>
   );
@@ -576,10 +637,21 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   const [date, setDate] = useState("");
   const [time, setTime] = useState("23:59");
   const [note, setNote] = useState("");
+  const [live, setLive] = useState(false);
+  /** Remounts the calendar on the month of a deadline set by the button below it. */
+  const [pickerKey, setPickerKey] = useState(0);
   const [error, setError] = useState("");
   const [dateError, setDateError] = useState("");
   const [saving, setSaving] = useState(false);
   const names = productNamesFromText(text);
+
+  function receivedToday() {
+    const due = localInputs(new Date(now.getFullYear(), now.getMonth(), now.getDate() + SAMPLE_DAYS, 23, 59));
+    setDate(due.date);
+    setTime(due.time);
+    setDateError("");
+    setPickerKey((value) => value + 1);
+  }
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
@@ -592,7 +664,7 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
     setSaving(true);
     setError("");
     try {
-      const saved = (await createSamples({ account, product_names: names, deadline_at: deadline, note })).items;
+      const saved = (await createSamples({ account, product_names: names, deadline_at: deadline, note, live })).items;
       onText("");
       onCreated(saved);
     } catch (reason) {
@@ -619,7 +691,12 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
         <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}`}>
           {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => onText(event.target.value)} />}
         </Field>
-        <DateTimePicker legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
+        <DateTimePicker key={pickerKey} legend="Hạn chót trả mẫu" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
+        <div className={styles.extendRow}>
+          <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={receivedToday}>Nhận hàng hôm nay: +{SAMPLE_DAYS} ngày</Button>
+          <span className={styles.subtle}>TikTok thường cho {SAMPLE_DAYS} ngày từ lúc nhận hàng.</span>
+        </div>
+        <MethodSwitch label="Dự định trả bằng" live={live} onLive={setLive} />
         <Field label="Ghi chú" optional>
           {({ id }) => <TextInput id={id} value={note} maxLength={500} placeholder="Ví dụ: shop yêu cầu quay ngoài trời" onChange={(event) => setNote(event.target.value)} />}
         </Field>
@@ -629,15 +706,16 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   );
 }
 
-/** Marks a sample posted at the time the video went up (from a full link, else now), or corrects that time, or undoes it. */
+/** Marks a sample returned: at the time its video went up (from a full link, else now) or its LIVE ended; or corrects that, or undoes it. */
 function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
   const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
   /** What the user chose; from then on the link no longer moves the time. */
   const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);
-  const [videoUrl, setVideoUrl] = useState(task.video_url ?? "");
+  const [live, setLive] = useState(() => viaLive(task));
+  const [videoUrl, setVideoUrl] = useState(viaLive(task) ? "" : task.video_url ?? "");
   // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link.
-  const linked = task.status === "posted" ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
+  const linked = task.status === "posted" || live ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
   const { date, time } = picked ?? (linked === null ? initial : localInputs(new Date(linked)));
   const pick = (part: { date?: string; time?: string }) => setPicked((current) => ({ ...(current ?? { date, time }), ...part }));
   const [error, setError] = useState("");
@@ -653,15 +731,16 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
     try {
       onSaved(await updateSample(task.id, changes));
     } catch (reason) {
-      setError(errorMessage(reason, "Không thể lưu giờ đăng."));
+      setError(errorMessage(reason, "Không thể lưu giờ trả mẫu."));
       setSaving(false);
     }
   }
 
   function submit(event: SyntheticEvent) {
     event.preventDefault();
-    if (!postedAt) return setError("Chọn ngày và giờ đăng.");
-    if (Date.parse(postedAt) > now.getTime() + 5 * 60_000) return setError("Giờ đăng không được ở tương lai.");
+    if (!postedAt) return setError("Chọn ngày và giờ.");
+    if (Date.parse(postedAt) > now.getTime() + 5 * 60_000) return setError("Giờ trả mẫu không được ở tương lai.");
+    if (live) return void save({ status: "posted", posted_at: postedAt, video_url: LIVE_URL });
     if (videoUrl.trim() && !isWebUrl(videoUrl.trim())) return setError("Link video phải bắt đầu bằng https://.");
     void save({ status: "posted", posted_at: postedAt, video_url: videoUrl.trim() });
   }
@@ -670,30 +749,34 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
     <AppDialog
       open
       onOpenChange={(open) => { if (!open) onClose(); }}
-      title={task.status === "posted" ? "Sửa giờ đăng" : "Đánh dấu đã đăng"}
+      title={task.status === "posted" ? "Sửa giờ trả mẫu" : "Đánh dấu đã trả mẫu"}
       description={task.product_name}
       className={styles.wideDialog}
       footer={<>
         {task.status === "posted" ? (
-          <Button tone="quiet" className={styles.deleteButton} leading={<Undo2 size={16} aria-hidden="true" />} disabled={saving} onClick={() => void save({ status: "todo" })}>Chuyển về chưa đăng</Button>
+          <Button tone="quiet" className={styles.deleteButton} leading={<Undo2 size={16} aria-hidden="true" />} disabled={saving} onClick={() => void save({ status: "todo" })}>Chuyển về chưa trả</Button>
         ) : null}
         <Button onClick={onClose}>Huỷ</Button>
-        <Button tone="primary" type="submit" form={formId} loading={saving}>Lưu giờ đăng</Button>
+        <Button tone="primary" type="submit" form={formId} loading={saving}>{live ? "Lưu đã đáp ứng tiêu chí" : "Lưu giờ đăng"}</Button>
       </>}
     >
       <form id={formId} className={styles.form} onSubmit={submit} noValidate>
+        <MethodSwitch label="Trả bằng" live={live} onLive={setLive} />
+        {live ? <LiveRule /> : null}
         {/* The key opens the calendar on the month the link names. */}
-        <DateTimePicker key={linked} legend="Video lên sóng lúc" mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
+        <DateTimePicker key={linked} legend={live ? "LIVE kết thúc lúc" : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
         {preview && keepUntil ? (
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
             <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>
-            <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))} · giữ video đến {timeOfDay(keepUntil)} · {shortDate(keepUntil)}</span>
+            <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))}{live ? " · đã đáp ứng tiêu chí, không phải giữ video" : ` · giữ video đến ${timeOfDay(keepUntil)} · ${shortDate(keepUntil)}`}</span>
             {linked !== null && !picked ? <span>Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên. Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
-        <Field label="Link video" optional>
-          {({ id }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => setVideoUrl(event.target.value)} />}
-        </Field>
+        {live ? null : (
+          <Field label="Link video" optional>
+            {({ id }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => { const onLive = viaLive({ video_url: event.target.value }); setVideoUrl(onLive ? "" : event.target.value); if (onLive) setLive(true); }} />}
+          </Field>
+        )}
         {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}
       </form>
     </AppDialog>
@@ -717,6 +800,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [extended, setExtended] = useState(task.extended);
+  const [live, setLive] = useState(() => viaLive(task));
   const [note, setNote] = useState(task.note ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -741,7 +825,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
     setSaving(true);
     setError("");
     try {
-      onSaved(await updateSample(task.id, { product_name: name, account, deadline_at: deadline, extended, note: note.trim() }));
+      onSaved(await updateSample(task.id, { product_name: name, account, deadline_at: deadline, extended, note: note.trim(), ...(live === viaLive(task) ? {} : { video_url: live ? LIVE_URL : "" }) }));
     } catch (reason) {
       setError(errorMessage(reason, "Không thể lưu hàng mẫu."));
       setSaving(false);
@@ -783,11 +867,12 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
         </Field>
         {/* An archived account is not in the list; without its own option the sample would move to another account. */}
         <AccountSelect value={account} onChange={setAccount} accounts={accounts.includes(task.account) ? accounts : [task.account, ...accounts]} directory={directory} />
-        <DateTimePicker key={pickerKey} legend="Hạn chót lên video" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
+        <DateTimePicker key={pickerKey} legend="Hạn chót trả mẫu" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={extend}>Gia hạn +{EXTENSION_DAYS} ngày</Button>
           <span className={styles.subtle}>{extended ? "Đã gia hạn. TikTok thường chỉ cho gia hạn một lần." : "TikTok thường cho gia hạn một lần."}</span>
         </div>
+        {task.status === "posted" ? null : <MethodSwitch label="Dự định trả bằng" live={live} onLive={setLive} />}
         <Field label="Ghi chú" optional>
           {({ id }) => <TextInput id={id} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />}
         </Field>

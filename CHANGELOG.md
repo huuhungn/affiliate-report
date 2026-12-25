@@ -13,6 +13,9 @@
   want. The first week of a month invites you to it.
 - Analytics: a new section shows which videos still earn, how long a video keeps earning and which weekdays
   and hours did better. A product of the ranking opens with its figures, days, videos and samples.
+- Samples: a sample can be returned on LIVE. It meets the criteria at once, with no three days to keep a video up,
+  and one LIVE returns several samples together. While you are LIVE the page times ten minutes in the bag for each
+  product and marks the ones that qualify. A sample can be planned for a LIVE, and a return can be undone.
 - Trend chart: when the period before is fully imported, a dotted line shows the same days of it behind the
   current one, for all four figures, and the tooltip names the matching day.
 - Trend chart: a day can carry a short note (a campaign, a live session, a price cut). It is marked on the chart,
@@ -20,6 +23,7 @@
 - Restoring a backup compares each remembered column match by its own edit time, so a newer one in the cloud is
   no longer replaced.
 - Trend chart: the mark of a missed day no longer disappears from the first day at some screen widths.
+||||||| parent of b0447b8 (Return several samples with one LIVE and time a LIVE that is running.)
 - Samples: a full TikTok video link fills in the posting time.
 - Samples: the Android app can remind you once a morning about samples that are due soon or late but can still
   be posted (off until you turn it on; it plans 14 days ahead, so open the app now and then). The Windows app and

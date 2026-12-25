@@ -78,7 +78,7 @@ export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
       <p className={styles.subtle}>
         {plugin
           ? "Tối đa 1 thông báo mỗi ngày lúc 09:00 (giờ Việt Nam) khi có mẫu sắp đến hạn hoặc còn đăng bù được. Chỉ tính cho 14 ngày tới, hãy mở ứng dụng để làm mới."
-          : "Mở tệp bằng Lịch của máy hoặc Google Calendar để được nhắc trước hạn 1 ngày và 3 giờ. Nhập lại tệp mới để cập nhật; mẫu đã đăng hoặc đã xoá không tự rời khỏi lịch."}
+          : "Mở tệp bằng Lịch của máy hoặc Google Calendar để được nhắc trước hạn 1 ngày và 3 giờ. Nhập lại tệp mới để cập nhật; mẫu đã trả hoặc đã xoá không tự rời khỏi lịch."}
       </p>
       {problem ? <p className={styles.message} data-tone="danger" role="alert">{problem}</p> : null}
     </div>
