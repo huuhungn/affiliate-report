@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearHomeWidget, updateHomeWidget, WIDGET_SAMPLES } from "./home-widget.ts";
+import { clearHomeWidget, clearWhenHidden, updateHomeWidget, WIDGET_SAMPLES, widgetCommission } from "./home-widget.ts";
 import { setAmountsHidden } from "./hide-amounts.ts";
 import { cancelReminders, resumeReminders } from "./reminders.ts";
 
@@ -65,6 +65,21 @@ test("hidden amounts stay hidden on the home screen", () => {
   }
 });
 
+test("hiding the amounts takes them off the home screen at once; showing them again waits for the figures", () => {
+  const sent = fakeApp();
+  Object.assign(globalThis.window, { addEventListener() {}, removeEventListener() {} });
+  const stop = clearWhenHidden();
+  try {
+    setAmountsHidden(true);
+    assert.deepEqual(sent, [""]);
+    setAmountsHidden(false);
+    assert.deepEqual(sent, [""]);
+  } finally {
+    stop();
+    delete globalThis.window;
+  }
+});
+
 test("sign-out clears the widget and a late update from that session does not refill it", async () => {
   const sent = fakeApp();
   try {
@@ -93,4 +108,18 @@ test("outside the app, in an APK without the method, or when the app refuses, no
   } finally {
     delete globalThis.window;
   }
+});
+
+test("without orders today the figures are those of the last day that has some, and of its month", async () => {
+  const days = { "2026-12-31": 40, "2026-12-02": 5, "2026-11-30": 100 };
+  const load = async ({ start, end }) => {
+    const inRange = Object.keys(days).filter((day) => day >= start && day <= end);
+    return inRange.length
+      ? { overview: [{ account: "A", actual_commission: 1 }, { account: "ALL", actual_commission: inRange.reduce((sum, day) => sum + days[day], 0) }], dataRange: null }
+      : { overview: [], dataRange: { last_order_date: "2026-12-31" } };
+  };
+  assert.deepEqual(await widgetCommission("2026-12-31", load), { day: "2026-12-31", dayCommission: 40, monthCommission: 45 });
+  assert.deepEqual(await widgetCommission("2027-01-01", load), { day: "2026-12-31", dayCommission: 40, monthCommission: 45 });
+  const empty = async () => ({ overview: [], dataRange: { last_order_date: null } });
+  assert.deepEqual(await widgetCommission("2027-01-01", empty), { day: "2027-01-01", dayCommission: 0, monthCommission: 0 });
 });

@@ -4,6 +4,8 @@
 
 **LIVE sessions now count, and the samples page says whether samples pay.**
 
+- Android: a home screen widget shows the commission of the latest day with orders and of its month, how many samples
+  are overdue or due within 3 days and the nearest deadline; hidden amounts stay hidden, and signing out clears it.
 - Samples: a LIVE that already sold the product of an open sample is offered as its return, with the LIVE method
   and the time of its first order filled in; nothing is saved until you confirm.
 - Samples: the returned list opens with what those videos earned: how many sold, settled and pending commission,
@@ -11,8 +13,6 @@
   incomplete links and videos without imported orders are named as left out.
 - Analytics: a LIVE section lists the latest ten sessions of the viewed range with their orders, commission,
   number of products and best product.
-- Android: a home screen widget shows the commission of today and of this month, how many samples are overdue or
-  due within 3 days and the nearest deadline; hidden amounts stay hidden, and signing out clears it.
 
 ## v3.5.0 - 2026-12-25
 

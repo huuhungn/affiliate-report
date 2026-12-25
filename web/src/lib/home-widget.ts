@@ -1,7 +1,8 @@
 // What the Android home screen widget shows, sent to the app. All figures are computed in the page; the app only keeps
 // them and draws them (HomeWidgetProvider.java). Runs under `node --test`.
 import { androidHomeWidget } from "./android-native.ts";
-import { formatMoney } from "./format.ts";
+import { firstDayOfMonth, formatMoney } from "./format.ts";
+import { amountsHidden, onAmountsHiddenChange } from "./hide-amounts.ts";
 import { isSignedOut } from "./reminders.ts";
 import { byPriority, LATE_POST_DAYS, RED_DAYS, stillPostable, type SampleTask } from "./samples.ts";
 
@@ -12,13 +13,25 @@ export const WIDGET_SAMPLES = 100;
 /** A widget line shows far less; this only bounds the payload. */
 const NAME_CHARS = 80;
 
-export type HomeWidgetFigures = {
+export type WidgetCommission = {
   /** The Vietnam day (YYYY-MM-DD) `dayCommission` belongs to; `monthCommission` is that day's month. */
   day: string;
   dayCommission: number;
   monthCommission: number;
-  samples: readonly SampleTask[];
 };
+export type HomeWidgetFigures = WidgetCommission & { samples: readonly SampleTask[] };
+
+type Totals = { overview: { account: string; actual_commission: number }[]; dataRange: { last_order_date: string | null } | null };
+
+/** Of the last day with orders, not of today: before today's file is imported, today would read 0 as if nothing sold. */
+export async function widgetCommission(today: string, load: (range: { start: string; end: string }) => Promise<Totals>): Promise<WidgetCommission> {
+  const all = ({ overview }: Totals) => overview.find((row) => row.account === "ALL")?.actual_commission ?? 0;
+  let day = today;
+  let figures = await load({ start: day, end: day });
+  const last = figures.dataRange?.last_order_date;
+  if (last && last < today) figures = await load({ start: day = last, end: last });
+  return { day, dayCommission: all(figures), monthCommission: all(await load({ start: firstDayOfMonth(day.slice(0, 7)), end: day })) };
+}
 
 /** Money goes as the page prints it, so hidden amounts stay hidden on the home screen. Nothing outside the app. */
 export function updateHomeWidget({ day, dayCommission, monthCommission, samples }: HomeWidgetFigures, now = new Date()) {
@@ -37,6 +50,11 @@ export function updateHomeWidget({ day, dayCommission, monthCommission, samples 
     }),
   }));
 }
+
+/** Hiding the amounts takes them off the home screen at once; the next update, which may wait for the history, brings dots. */
+export const clearWhenHidden = () => onAmountsHiddenChange(() => {
+  if (amountsHidden()) clearHomeWidget();
+});
 
 /** Sign-out and an ended session: the widget goes back to asking to open the app. Never blocks the sign-out. */
 export function clearHomeWidget() {

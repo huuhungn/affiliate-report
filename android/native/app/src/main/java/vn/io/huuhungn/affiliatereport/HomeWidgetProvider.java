@@ -22,17 +22,19 @@ public class HomeWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        manager.updateAppWidget(ids, views(context));
+        synchronized (HomeWidgetProvider.class) { // or figures read just before a sign-out could be drawn just after it
+            manager.updateAppWidget(ids, views(context));
+        }
     }
 
     /** From the page: "" clears (sign-out), and a payload that cannot be read leaves the previous one. */
-    static void save(Context context, String payload) {
+    static synchronized void save(Context context, String payload) {
         if (payload == null) return;
         SharedPreferences.Editor editor = preferences(context).edit();
         if (payload.isEmpty()) editor.remove(PAYLOAD);
         else if (HomeWidgetData.parse(payload) != null) editor.putString(PAYLOAD, payload);
         else return;
-        editor.apply();
+        editor.commit(); // off the main thread; cleared figures must not come back after a crash
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return; // a device without home screen widgets
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, HomeWidgetProvider.class));
@@ -83,7 +85,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         // "•••" is the page's hidden amount; a screen reader would spell the dots.
         views.setContentDescription(id, "Hoa hồng " + label.toLowerCase(Locale.ROOT) + ": "
                 + (amount.startsWith("•") ? "đã ẩn" : amount));
-        // Android 8+ sizes the text to its box and ignores this; Android 7 would cut a long amount without it.
-        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, amount.length() <= 9 ? 18 : amount.length() <= 12 ? 13 : 11);
+        // Android 8+ sizes the text to its box and ignores this; Android 7 would cut a long amount without it (74dp on a narrow widget).
+        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, Math.min(18f, 140f / amount.length()));
     }
 }

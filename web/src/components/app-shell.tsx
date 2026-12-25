@@ -8,9 +8,9 @@ import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, C
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { androidHomeWidget } from "@/lib/android-native";
-import { updateHomeWidget } from "@/lib/home-widget";
+import { clearWhenHidden, updateHomeWidget } from "@/lib/home-widget";
 import { onApiRefresh } from "@/lib/use-api";
-import { ApiError, CurrentUser, exitApplication, loadDashboard, loginUrl, logout, ordersExportUrl, whenHistoryLoaded, type MetaResponse } from "@/lib/api";
+import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncReminders } from "@/lib/reminders";
@@ -22,7 +22,7 @@ import { CloudNotices } from "@/components/cloud-notices";
 import { LegacyDataNotice } from "@/components/legacy-data-notice";
 import { addNotice, removeNotice } from "@/lib/cloud/notices";
 import { useUrlFilters } from "@/components/filters";
-import { currentMonth, errorMessage, firstDayOfMonth, formatDay, previousMonth, roleLabel, vietnamToday, wholeMonth } from "@/lib/format";
+import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, vietnamToday, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
@@ -130,15 +130,13 @@ function useHomeWidget(samples: ReturnType<typeof useSampleList>, today: string)
   const amountsHidden = useAmountsHidden();
   const [dataRound, setDataRound] = useState(0);
   useEffect(() => (androidHomeWidget() ? onApiRefresh(() => setDataRound((round) => round + 1)) : undefined), []);
+  useEffect(clearWhenHidden, []);
   useEffect(() => {
     if (!samples || !androidHomeWidget()) return;
     let current = true;
     void (async () => {
-      await whenHistoryLoaded();
-      const commission = async (start: string) =>
-        (await loadDashboard({ start, end: today })).overview.find((row) => row.account === "ALL")?.actual_commission ?? 0;
-      const [dayCommission, monthCommission] = await Promise.all([commission(today), commission(firstDayOfMonth(today.slice(0, 7)))]);
-      if (current) updateHomeWidget({ day: today, dayCommission, monthCommission, samples });
+      const commission = await loadWidgetCommission(today);
+      if (current) updateHomeWidget({ ...commission, samples });
     })().catch(() => console.warn("The home screen widget was not updated."));
     return () => {
       current = false;

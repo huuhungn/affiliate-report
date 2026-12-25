@@ -48,7 +48,7 @@ import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
 import { removeNotice } from "./notices.ts";
-import { clearHomeWidget } from "../home-widget.ts";
+import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
 
 export { CloudError };
@@ -107,6 +107,7 @@ export function session(): Promise<Session> {
     const stopAuth = onAuthStateChanged(cloud.auth, (user) => {
       if (user?.uid === uid) return;
       stopAuth();
+      clearHomeWidget();
       void current?.then((s) => (s.store === store ? resetSession() : undefined));
     });
     store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));
@@ -226,6 +227,21 @@ export const whenHistoryLoaded = async () => void (await model());
 export async function loadDashboard(filters: Filters) {
   const result = overview(await model(), request(filters));
   return { overview: result.items, dataRange: result.data_range as DataRange | null };
+}
+
+const widgetTotals = new WeakMap<object, { today: string; totals: Promise<WidgetCommission> }>();
+/** Kept per model: the shell, which asks, mounts again on every page change. */
+export async function loadWidgetCommission(today: string) {
+  const m = await model();
+  let kept = widgetTotals.get(m);
+  if (kept?.today !== today) {
+    kept = { today, totals: widgetCommission(today, async (range) => {
+      const { items, data_range } = overview(m, request(range));
+      return { overview: items, dataRange: data_range };
+    }) };
+    widgetTotals.set(m, kept);
+  }
+  return kept.totals;
 }
 
 export async function loadOrderMonths(accounts: string[]) {
