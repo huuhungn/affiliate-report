@@ -20,7 +20,7 @@ export interface SampleShop {
   commission: number;
   /** Per sample that sold. */
   average: number;
-  /** Other products of the shop that already earned and never were a sample, most first. */
+  /** Other products of the shop that already earned and have no sample of that name, most first. */
   more: { name: string; actual_commission: number }[];
 }
 
@@ -29,8 +29,8 @@ const shopOf = (line: Line) => line.shop_id ?? line.shop_name;
 const byCommission = (a: { name: string; actual_commission: number }, b: { name: string; actual_commission: number }) => b.actual_commission - a.actual_commission || compareText(a.name, b.name);
 
 /**
- * `returned`: the samples in view. `sampleNames` and `accounts` are of the viewed accounts, every sample open or returned;
- * no account = all of them. A shop is named by the order lines of a sample's own product under its video.
+ * `returned`: the samples in view. `sampleNames`: every sample of the viewed accounts, open or returned. `accounts`: the
+ * viewed accounts as `resolveAccounts` lists them, so an archived one adds nothing to `more`. A shop is named by the order lines of a sample's own product under its video.
  */
 export function sampleShops(model: ReportModel, returned: readonly ReturnedSample[], sampleNames: readonly string[], accounts: readonly string[]): SampleShop[] {
   // Samples of one product returned with one video are one entry: its commission counts once.
@@ -40,11 +40,14 @@ export function sampleShops(model: ReportModel, returned: readonly ReturnedSampl
     const key = keyOf(sample.video, sample.product_name);
     wanted.set(key, (wanted.get(key) ?? 0) + 1);
   }
+  const videos = new Set(returned.map((sample) => sample.video));
   const shops = new Map<string, { name: string; commission: number; sold: Set<string> }>();
   for (const line of model.lines) {
     const shop = shopOf(line);
     if (shop === null || line.content_id === null || line.product_name === null || !counts(line)) continue;
-    const key = keyOf(videoKey(line.account, line.content_id), line.product_name);
+    const video = videoKey(line.account, line.content_id);
+    if (!videos.has(video)) continue;
+    const key = keyOf(video, line.product_name);
     if (!wanted.has(key)) continue;
     const found = shops.get(shop) ?? { name: line.shop_name ?? shop, commission: 0, sold: new Set<string>() };
     found.commission += line.actual_commission;
@@ -62,11 +65,13 @@ export function sampleShops(model: ReportModel, returned: readonly ReturnedSampl
 
   const sampled = new Set(sampleNames.map(productNameKey));
   const viewed = new Set(accounts);
+  const keys = new Map<string, string>(); // a shop has few products and many lines
   const others = new Map(best.map((shop) => [shop.id, new Map<string, { name: string; actual_commission: number }>()]));
   for (const line of model.lines) {
     const products = others.get(shopOf(line) ?? "");
-    if (!products || line.product_name === null || !counts(line) || (viewed.size && !viewed.has(line.account))) continue;
-    const key = productNameKey(line.product_name);
+    if (!products || line.product_name === null || !counts(line) || !viewed.has(line.account)) continue;
+    const key = keys.get(line.product_name) ?? productNameKey(line.product_name);
+    keys.set(line.product_name, key);
     if (sampled.has(key)) continue;
     const product = products.get(key) ?? { name: line.product_name, actual_commission: 0 };
     product.actual_commission += line.actual_commission;

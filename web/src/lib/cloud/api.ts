@@ -255,7 +255,8 @@ export async function loadSampleEarnings(videos: string[]) {
 }
 
 export async function loadSampleShops(returned: ReturnedSample[], sampleNames: string[], accounts: string[]) {
-  return sampleShops(await model(), returned, sampleNames, accounts);
+  const m = await model();
+  return sampleShops(m, returned, sampleNames, resolveAccounts(m.settings, accounts.length ? accounts : null));
 }
 
 export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {

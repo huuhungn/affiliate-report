@@ -618,7 +618,7 @@ function SampleShops({ returned, items, account }: { returned: SampleTask[]; ite
     const video = videoOf(task);
     return video ? [{ video, product_name: task.product_name }] : [];
   });
-  // Every sample of the viewed accounts, whatever the search: a product that ever was one is not offered as new.
+  // Every sample of the viewed accounts, whatever the search: a product with a sample of its name is not offered as new.
   const names = [...new Set(items.filter((task) => !account || task.account === account).map((task) => task.product_name))].sort();
   const { data, error, stale } = useApi<SampleShop[]>(
     `sample-shops:${JSON.stringify([asked, names, account])}`,
@@ -643,7 +643,7 @@ function SampleShops({ returned, items, account }: { returned: SampleTask[]; ite
             <p className={styles.shopLine}>{integer.format(shop.samples)} mẫu ra đơn, tổng {formatMoney(shop.commission)}</p>
             {shop.more.length ? (
               <>
-                <p className={styles.shopLine}>Sản phẩm khác của shop đã ra hoa hồng, chưa có trong danh sách mẫu:</p>
+                <p className={styles.shopLine}>Sản phẩm khác của shop đã ra hoa hồng, chưa có mẫu nào trùng tên:</p>
                 <ul className={styles.shopMore}>
                   {shop.more.map((product) => <li key={product.name}>{product.name} · {formatMoney(product.actual_commission)}</li>)}
                 </ul>

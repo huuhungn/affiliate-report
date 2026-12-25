@@ -10,7 +10,7 @@ function model(lines) {
   return buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true }, B: { displayName: "B", displayOrder: 1, active: true } }, targets: {} });
 }
 const sample = (product_name = "Đèn ngủ", video = "A|V1") => ({ product_name, video });
-const shops = (lines, returned = [sample()], names = returned.map((task) => task.product_name), accounts = []) => sampleShops(model(lines), returned, names, accounts);
+const shops = (lines, returned = [sample()], names = returned.map((task) => task.product_name), accounts = ["A", "B"]) => sampleShops(model(lines), returned, names, accounts);
 const other = (product_name, estimated_commission, extra = {}) => ({ product_name, estimated_commission, content_id: "V9", ...extra });
 
 test("only the lines of the sample's own product under its video name the shop and count", () => {
@@ -40,7 +40,7 @@ test("a shop without commission is left out; at most three, by average, then tot
   assert.deepEqual(shops([{ shop_id: null, shop_name: null }]), []);
 });
 
-test("other products of the shop: earned by the viewed accounts, never a sample, most first", () => {
+test("other products of the shop: earned by the viewed accounts, no sample of that name, most first", () => {
   const lines = [
     {},
     other("Nồi", 40),
