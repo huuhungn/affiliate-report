@@ -18,7 +18,8 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   private preferences and draws it; the day's label and the sample counts are worked out at each draw.
   A tap on the samples lines sends one fixed action to `MainActivity`, which holds it until a signed-in
   page takes it (`AffiliateReportAndroid.takeSamplesRequest()`) and opens Samples; nothing else of an
-  intent is read, and a recreated activity or a reopening from recents does not ask again.
+  intent is read, and a recreated activity (unless it still waits for a sign-in) or a reopening from recents
+  does not ask again.
 
 After 3.2 the app runs at `https://localhost` instead of the loopback server on port 8765. A WebView keeps
 storage per origin, so people sign in once more after that update and the page downloads its

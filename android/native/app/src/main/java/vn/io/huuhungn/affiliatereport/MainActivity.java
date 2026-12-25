@@ -85,6 +85,7 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_INSTALL_VERSION = "affiliate_report_install_version";
     private static final String STATE_INSTALL_SIZE = "affiliate_report_install_size";
     private static final String STATE_INSTALL_SHA256 = "affiliate_report_install_sha256";
+    private static final String STATE_SAMPLES_REQUESTED = "affiliate_report_samples_requested";
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
@@ -152,8 +153,10 @@ public final class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // Set either way: BridgeActivity.load() has just passed the starting intent to onNewIntent, on a recreation too, and
-        // saved state means the same start again, not another tap.
-        samplesRequested.set(savedInstanceState == null && asksForSamples(getIntent().getAction(), getIntent().getFlags()));
+        // saved state means the same start again, not another tap: only one still waiting for a sign-in counts.
+        samplesRequested.set(savedInstanceState == null
+                ? asksForSamples(getIntent().getAction(), getIntent().getFlags())
+                : savedInstanceState.getBoolean(STATE_SAMPLES_REQUESTED));
         WebView webView = getBridge().getWebView();
         // Capacitor answers a path without a file extension with the root index.html (an SPA's fallback). The export has one
         // index.html per route instead, so pages are served here and everything else is left to Capacitor.
@@ -699,6 +702,7 @@ public final class MainActivity extends BridgeActivity {
     @Override
     public void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_SAMPLES_REQUESTED, samplesRequested.get());
         if (pendingSavedFile != null) {
             outState.putString(STATE_SAVED_FILE, pendingSavedFile.getAbsolutePath());
             outState.putString(STATE_SAVED_REQUEST, pendingSavedRequestId);

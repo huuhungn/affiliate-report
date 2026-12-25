@@ -44,8 +44,11 @@ export default function CloudDataPage() {
   };
 
   useEffect(() => () => started.current?.store.dispose(), []);
-  // No app shell here: without this a tap on the Android widget would wait and move the next page instead.
-  useEffect(() => onWidgetSamplesTap(() => router.push("/samples")), [router]);
+  const working = useRef(false);
+  const onWorking = (busy: boolean) => { working.current = busy; };
+  // No app shell here: without this a tap on the Android widget would wait and move the next page instead. During a
+  // restore or an erase it is dropped: leaving would hide the result, or the sign-in the erase asks for.
+  useEffect(() => onWidgetSamplesTap(() => { if (!working.current) router.push("/samples"); }), [router]);
 
   return (
     <main className="auth-shell">
@@ -53,24 +56,27 @@ export default function CloudDataPage() {
         <h1 id="cloud-title">Dữ liệu đám mây</h1>
         <LegacyDataNotice />
         <div className={styles.actions}><Button onClick={() => router.push("/")}>Quay lại ứng dụng</Button></div>
-        <BackupPanel connect={connect} />
-        <ErasePanel connect={connect} />
+        <BackupPanel connect={connect} onWorking={onWorking} />
+        <ErasePanel connect={connect} onWorking={onWorking} />
       </section>
     </main>
   );
 }
 
 /** Saves the cloud data of this account as a file, and restores such a file (merged: a newer cloud value is never overwritten). */
-function BackupPanel({ connect }: { connect: () => Promise<Started | null> }) {
+function BackupPanel({ connect, onWorking }: { connect: () => Promise<Started | null>; onWorking: (busy: boolean) => void }) {
   const [state, setState] = useState<{ busy: boolean; done?: { tone: "success" | "danger" | "info"; title: string; text?: string[] } }>({ busy: false });
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
 
   async function run(work: () => Promise<{ tone: "success" | "danger" | "info"; title: string; text?: string[] } | null>) {
     setState({ busy: true });
+    onWorking(true);
     try {
       setState({ busy: false, done: (await work()) ?? undefined });
     } catch (reason) {
       setState({ busy: false, done: { tone: "danger", title: "Chưa xong", text: [message(reason)] } });
+    } finally {
+      onWorking(false);
     }
   }
 
@@ -153,7 +159,7 @@ const ERASE_STEPS: Record<import("@/lib/cloud/erase").EraseStep, string> = {
 };
 
 /** Deletes every cloud document of this user and the sign-in account; the run can be repeated if it stops half way. */
-function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
+function ErasePanel({ connect, onWorking }: { connect: () => Promise<Started | null>; onWorking: (busy: boolean) => void }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
@@ -163,6 +169,7 @@ function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
 
   async function erase(answer?: { password: string | null }) {
     setBusy(true);
+    onWorking(true);
     setProblem("");
     try {
       const session = await connect();
@@ -187,6 +194,7 @@ function ErasePanel({ connect }: { connect: () => Promise<Started | null> }) {
       setAsking(false); // the alert sits outside the modal dialog
     } finally {
       setBusy(false);
+      onWorking(false);
     }
   }
 

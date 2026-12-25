@@ -27,16 +27,17 @@ public class WidgetPreviewActivity extends Activity {
         TextView report = new TextView(this);
         report.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10);
         page.addView(report);
-        add(page, "widget-4x2", 250, 110);
-        add(page, "widget-narrow", 180, 110);
-        add(page, "widget-tall", 180, HomeWidgetProvider.ROOMY_DP);
+        LinearLayout row = new LinearLayout(this); // side by side: a phone on its side has no height for three
+        View[] cells = {
+            add(page, "widget-4x2", 250, 110),
+            add(row, "widget-narrow", 180, 110),
+            add(row, "widget-tall", 180, HomeWidgetProvider.ROOMY_DP),
+        };
+        page.addView(row);
         setContentView(page);
         page.postDelayed(() -> { // after the first layout and the relayout that sizing text to its box asks for
             StringBuilder cut = new StringBuilder();
-            for (int i = 1; i < page.getChildCount(); i++) {
-                View cell = page.getChildAt(i);
-                findCut(cell, cell.getContentDescription(), cut);
-            }
+            for (View cell : cells) findCut(cell, cell.getContentDescription(), cut);
             report.setText("font " + getResources().getConfiguration().fontScale + " cut:" + (cut.length() == 0 ? " none" : cut));
         }, 500);
     }
@@ -58,7 +59,7 @@ public class WidgetPreviewActivity extends Activity {
         if (!whole) cut.append(' ').append(cell).append('/').append(getResources().getResourceEntryName(line.getId()));
     }
 
-    private void add(LinearLayout page, String name, int widthDp, int heightDp) {
+    private View add(LinearLayout page, String name, int widthDp, int heightDp) {
         float density = getResources().getDisplayMetrics().density;
         FrameLayout cell = new FrameLayout(this);
         cell.setContentDescription(name); // how the smoke tells them apart in a uiautomator dump
@@ -66,5 +67,6 @@ public class WidgetPreviewActivity extends Activity {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(Math.round(widthDp * density), Math.round(heightDp * density));
         size.setMargins(Math.round(16 * density), Math.round(12 * density), 0, 0);
         page.addView(cell, size);
+        return cell;
     }
 }
