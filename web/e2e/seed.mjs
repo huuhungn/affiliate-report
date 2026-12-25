@@ -38,8 +38,31 @@ function contentFor(prefix, placed) {
   return { "Loại nội dung": kind, "Id nội dung": contentId(prefix, pick(live)) };
 }
 
-async function workbook(prefix, days, perDay) {
-  const rows = [];
+/**
+ * 24 old videos posted at fixed Vietnam hours with one order each: the evening ones earned about three times the morning
+ * ones, so what the Samples page says about posting times does not depend on the hour of the run. Over 60 days ago, before
+ * every range the specs count.
+ */
+function postedByHour(prefix) {
+  return Array.from({ length: 24 }, (_, n) => {
+    const evening = n % 2 === 0;
+    const posted = Date.parse(`${vn(now - (64 + n) * DAY).slice(0, 10)}T${evening ? "19" : "08"}:30:00+07:00`);
+    const gmv = (evening ? 900_000 : 300_000) + n * 10_000;
+    const commission = String(gmv / 10);
+    return {
+      "ID đơn hàng": `${prefix}9${String(n).padStart(11, "0")}`, "ID SKU": "172900000000004", "Tên sản phẩm": PRODUCTS[4][0], "ID sản phẩm": "173000000000004",
+      "Giá": String(gmv), "Số món bán ra": "1", "Số món đã hoàn tiền": "0", "Tên cửa hàng": SHOPS[0], "Mã cửa hàng": "749500000000", "Đơn vị tiền tệ": "VND", "Loại đơn hàng": "Đơn hàng thường",
+      "Trạng thái quyết toán đơn hàng": "Đã quyết toán", "Gián tiếp": "Không", "Loại hoa hồng": "Hoa hồng tiêu chuẩn",
+      "Loại nội dung": "Video", "Id nội dung": String((BigInt(posted / 1000) << 32n) | (BigInt(prefix) * 100n + BigInt(50 + n))),
+      "Tiêu chuẩn": "10", "GMV": String(gmv), "Cơ sở hoa hồng ước tính": String(gmv), "Hoa hồng tiêu chuẩn ước tính": commission,
+      "Cơ sở hoa hồng thực tế": String(gmv), "Hoa hồng tiêu chuẩn": commission, "Tổng số tiền nhận được cuối cùng": String(gmv * 0.09),
+      "Ngày đặt hàng": vnDate(posted + 2 * HOUR), "Ngày quyết toán hoa hồng": vnDate(posted + 15 * DAY),
+    };
+  });
+}
+
+async function workbook(prefix, days, perDay, extra = []) {
+  const rows = [...extra];
   for (let day = days; day >= 0; day--) {
     const growth = 1 + (days - day) / days;
     const count = Math.round(perDay * growth * (0.4 + random()));
@@ -81,7 +104,7 @@ if (scenario !== "empty") {
   for (const [index, [code, display_name, perDay]] of accounts.entries()) {
     await createAccount(c.store, { code, display_name, display_order: index + 1 });
     if (!perDay) continue;
-    const bytes = await workbook(String(576 + index), 95, perDay * scale);
+    const bytes = await workbook(String(576 + index), 95, perDay * scale, index === 1 ? postedByHour(String(576 + index)) : []);
     const outcome = await mod.importer.importFile(c.store, { account: code, filename: `affiliate_orders_7${index}20261224.xlsx`, bytes, device: { deviceId: "seed", label: "Seed" } });
     console.log(code, outcome.batchId);
     if (index < 2) await saveTarget(c.store, code, month, index ? 300_000 : 1_000_000);

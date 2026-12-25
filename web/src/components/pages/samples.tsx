@@ -6,9 +6,10 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadSampleEarnings, updateSample, type CurrentUser, type VideoEarnings } from "@/lib/api";
+import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { videoPostedAt } from "@/lib/engine/video-date";
+import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
 import {
   EXTENSION_DAYS,
@@ -87,7 +88,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
 
-  // Only videos with a full link can be matched; without one the order data is not read at all.
+  // Only videos with a full link can be matched.
   const videos = [...new Set((items ?? []).flatMap((task) => videoOf(task) ?? []))].sort();
   const { data: earnings, error: earningsError, stale: earningsStale, retry: retryEarnings } = useApi<Record<string, VideoEarnings>>(
     `sample-earnings:${videos.join()}`,
@@ -384,6 +385,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có"}</dd>
           </div>
         </dl>
+        {next ? <PostingTimeHint account={next.account} name={directory.label(next.account)} /> : null}
       </div>
 
       {priorities.length ? (
@@ -415,6 +417,37 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** When past videos of the account to post for earned more. An extra: no answer yet, no clear answer and an error all show nothing. */
+function PostingTimeHint({ account, name }: { account: string; name: string }) {
+  const { data: life } = useApi<VideoLife>(
+    `posting-time:${account}`,
+    async () => {
+      // Computed over every imported line (about 0.1 s for 20,000 on a desktop): the samples are painted first.
+      await whenHistoryLoaded();
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      return loadVideoLife({ accounts: [account] });
+    },
+    "",
+  );
+  const best = life?.best_daypart;
+  if (!best) return null;
+  // Closed: the line stays one line, so the samples below move little when it appears; a press shows what it is based on.
+  return (
+    <details className={styles.postingTime}>
+      <summary>
+        <span>Buổi đăng từng bán tốt</span>
+        <strong>{DAYPARTS[best.index]}</strong>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <p>
+        {name}: {integer.format(best.videos)} video đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {(Math.floor(best.lead * 10) / 10).toLocaleString("vi-VN")} lần mức giữa của {integer.format(best.others)} video đăng buổi khác.
+        {" "}Chỉ tính video đã có đơn, gồm cả đơn đang chờ; video hẹn giờ có thể mang giờ tải lên. Đây là số đã qua, không phải dự báo.{" "}
+        <Link href={`/analytics?tab=commerce&account=${encodeURIComponent(account)}`}>Xem ở trang Phân tích, cuối tab Sản phẩm & nội dung</Link>
+      </p>
+    </details>
   );
 }
 

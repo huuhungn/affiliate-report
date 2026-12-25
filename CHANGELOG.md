@@ -18,13 +18,15 @@
   be posted (off until you turn it on; it plans 14 days ahead, so open the app now and then). The Windows app and
   the browser can save the open deadlines as a calendar file with alarms. A posted sample shows what its video
   earned.
+- Samples: next to what to post first, one line names the part of the day whose videos sold better for that
+  account. It needs at least ten videos on each side and a difference beyond chance; otherwise it stays hidden.
 - Analytics: products and shops that rose or fell are ranked, the product and shop tables show the commission
   rate each one really paid, and money received is listed by settlement month.
 - One switch hides every amount on screen, for recordings and screenshots.
 - Imports ask for the account, accept dropped files and let a failed file be sent again. Each file lists its new
   and updated lines, status changes and the commission they moved; the whole upload sums them up in orders.
-- Orders: long names no longer push the money out of view, the toolbar takes one row and the first order fits
-  on a phone screen.
+- Orders: long names no longer push the money out of view, the toolbar takes one row and the first order starts
+  on the first phone screen.
 - KPI editing keeps typed values, groups digits, saves on Enter and can remove a KPI. A single account's own
   KPI now drives the dashboard.
 - A running period is compared with the same days of the period before, and the share of refused orders no
