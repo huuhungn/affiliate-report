@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Android: tapping the samples part of the home screen widget opens the Samples page; tapping elsewhere still opens the
+  app.
+- Android: at larger system font sizes the widget keeps the amounts, the sample counts and the deadline whole; a widget
+  too low for every line leaves out the product name.
+
 ## v3.6.0 - 2026-12-25
 
 **LIVE sessions now count, the samples page says whether samples pay, and Android gets a home screen widget.**
