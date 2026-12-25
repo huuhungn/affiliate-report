@@ -299,9 +299,9 @@ function EndLiveDialog({ startedAt, rows, onClose, onDiscard, onReturned }: {
         {/* Not on the button just pressed: a double click must not discard. */}
         <strong className={styles.deleteButton} role="status">Bỏ giờ và ghim của phiên này?</strong>
         <Button key="keep" autoFocus onClick={() => setConfirmDiscard(false)}>Giữ lại</Button>
-        <Button key="discard" tone="danger" onClick={onDiscard}>Bỏ phiên</Button>
+        <Button key="discard" tone="danger" onClick={onDiscard}>Bỏ hẳn</Button>
       </> : <>
-        <Button tone="quiet" className={styles.deleteButton} disabled={saving} onClick={() => setConfirmDiscard(true)}>Bỏ phiên, không lưu</Button>
+        <Button tone="quiet" className={styles.deleteButton} disabled={saving} onClick={() => setConfirmDiscard(true)}>Bỏ phiên</Button>
         <Button disabled={saving} onClick={onClose}>LIVE tiếp</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving} disabled={!valid}>{met.length ? `Lưu ${integer.format(met.length)} mẫu` : "Kết thúc"}</Button>
       </>}

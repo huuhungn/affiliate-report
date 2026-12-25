@@ -699,9 +699,9 @@ test("samples: a timed LIVE of an account that is gone can still be discarded, a
   const live = page.getByRole("region", { name: "Đang LIVE" });
   await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
   const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
-  await end.getByRole("button", { name: "Bỏ phiên, không lưu" }).click();
+  await end.getByRole("button", { name: "Bỏ phiên" }).click();
   await expect(end.getByRole("button", { name: "Giữ lại" })).toBeFocused();
-  await end.getByRole("button", { name: "Bỏ phiên", exact: true }).click();
+  await end.getByRole("button", { name: "Bỏ hẳn" }).click();
   await expect(live).toHaveCount(0);
   await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Đang LIVE, tính giờ" })).toBeVisible();
