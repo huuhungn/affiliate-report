@@ -49,6 +49,7 @@ import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
 import { removeNotice } from "./notices.ts";
+import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
 
 export { CloudError };
@@ -95,6 +96,7 @@ export function session(): Promise<Session> {
     const state = await currentUser(cloud);
     if (state.status === "signed-out") {
       void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
+      clearHomeWidget();
       throw new CloudError("Chưa đăng nhập đám mây.", 401);
     }
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);
@@ -106,6 +108,10 @@ export function session(): Promise<Session> {
     const stopAuth = onAuthStateChanged(cloud.auth, (user) => {
       if (user?.uid === uid) return;
       stopAuth();
+      // As above. It also marks the session as ended, so figures still being computed cannot refill the widget; another
+      // user who took over must not get that mark.
+      if (!user) void cancelReminders();
+      clearHomeWidget();
       void current?.then((s) => (s.store === store ? resetSession() : undefined));
     });
     store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));
@@ -225,6 +231,21 @@ export const whenHistoryLoaded = async () => void (await model());
 export async function loadDashboard(filters: Filters) {
   const result = overview(await model(), request(filters));
   return { overview: result.items, dataRange: result.data_range as DataRange | null };
+}
+
+const widgetTotals = new WeakMap<object, { today: string; totals: Promise<WidgetCommission> }>();
+/** Kept per model: the shell, which asks, mounts again on every page change. */
+export async function loadWidgetCommission(today: string) {
+  const m = await model();
+  let kept = widgetTotals.get(m);
+  if (kept?.today !== today) {
+    kept = { today, totals: widgetCommission(today, async (range) => {
+      const { items, data_range } = overview(m, request(range));
+      return { overview: items, dataRange: data_range };
+    }) };
+    widgetTotals.set(m, kept);
+  }
+  return kept.totals;
 }
 
 export async function loadOrderMonths(accounts: string[]) {

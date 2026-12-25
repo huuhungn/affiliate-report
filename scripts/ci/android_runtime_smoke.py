@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+import xml.etree.ElementTree as ElementTree
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import websocket
@@ -25,6 +27,8 @@ ORIGIN = "https://localhost"
 # update from the Play Store, so there the smoke checks the native side and the static files but not the rendered pages.
 MIN_RENDER_CHROME = 111
 DEVTOOLS_PORT = 9222
+VIETNAM = timezone(timedelta(hours=7))
+WIDGET_DUMP = "/sdcard/widget.xml"
 MARKER_KEY = "affiliate-report-ci-marker"
 ROUTES = (
     "/",
@@ -280,11 +284,97 @@ def _assert_share(page: Page) -> dict:
     raise RuntimeError("Android's share sheet never came to the front")
 
 
+def _show_widget() -> dict[str, list[str]]:
+    """Opens the CI preview of the widget afresh and returns the texts of its two sizes."""
+    _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity")
+    deadline = time.monotonic() + 60
+    seen = "no dump"
+    while time.monotonic() < deadline:
+        _adb("shell", "rm", "-f", WIDGET_DUMP)
+        _adb("shell", "uiautomator", "dump", WIDGET_DUMP)  # exits 0 even when it fails, then the file is missing
+        try:
+            seen = _adb("exec-out", "cat", WIDGET_DUMP)
+            cells = {
+                cell.get("content-desc"): [node.get("text") for node in cell.iter("node") if node.get("text")]
+                for cell in ElementTree.fromstring(seen).iter("node")
+                if cell.get("content-desc") in ("widget-4x2", "widget-narrow")
+            }
+            if len(cells) == 2:
+                return cells
+        except (subprocess.CalledProcessError, ElementTree.ParseError):
+            pass
+        time.sleep(2)
+    raise RuntimeError(f"The widget preview did not show: {seen[:2000]}")
+
+
+def _expect_widget(expected: list[str]) -> None:
+    cells = _show_widget()
+    for name, texts in cells.items():
+        if texts != expected:
+            raise RuntimeError(f"{name} shows {texts!r}, expected {expected!r}")
+
+
+def _screenshot(path: Path) -> None:
+    time.sleep(2)  # the dump can see the window before its first frame is on screen
+    path.write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True).stdout)
+
+
+def _assert_widget(page: Page, shots: Path) -> dict:
+    """The home screen widget, fed through the real bridge method and drawn from the provider's own RemoteViews."""
+    if f"{PACKAGE}/{PACKAGE}.HomeWidgetProvider" not in _adb("shell", "dumpsys", "appwidget"):
+        raise RuntimeError("Android does not know the widget provider")
+
+    def send(payload: str) -> None:
+        page.evaluate(f"AffiliateReportAndroid.updateWidget({json.dumps(payload)}), true")
+
+    now = datetime.fromtimestamp(int(_adb("shell", "date", "+%s")), VIETNAM)
+    day_ms = 86_400_000
+
+    def sample(name: str, after: timedelta) -> dict:
+        at = int((now + after).timestamp() * 1000)
+        return {"name": name, "at": at, "until": at + 28 * day_ms}
+
+    late = sample("ci-widget-nearest", timedelta(hours=-1))
+    payload = {
+        "day": now.strftime("%Y-%m-%d"), "dayAmount": "1.234.567 ₫", "monthAmount": "89.012.345 ₫", "redDays": 3,
+        "samples": [late, sample("ci-widget-soon", timedelta(days=1)), sample("ci-widget-later", timedelta(days=10))],
+    }
+    deadline = "Hạn " + datetime.fromtimestamp(late["at"] / 1000, VIETNAM).strftime("%H:%M · %d/%m")
+    shown = [
+        "Hôm nay", payload["dayAmount"], f"Tháng {now.month}", payload["monthAmount"],
+        "1 mẫu quá hạn · 1 còn ≤ 3 ngày", late["name"], deadline,
+    ]
+    send(json.dumps(payload))
+    send("{not a payload")  # keeps the previous one
+
+    shots.mkdir(parents=True, exist_ok=True)
+    sdk = int(_adb("shell", "getprop", "ro.build.version.sdk"))
+    if sdk >= 29:
+        night = _adb("shell", "cmd", "uimode", "night").rsplit(":", 1)[-1].strip()
+        try:
+            for mode, name in (("no", "light"), ("yes", "dark")):
+                _adb("shell", "cmd", "uimode", "night", mode)
+                _expect_widget(shown)
+                _screenshot(shots / f"widget-api{sdk}-{name}.png")
+        finally:
+            _adb("shell", "cmd", "uimode", "night", night)
+    else:
+        _expect_widget(shown)
+        _screenshot(shots / f"widget-api{sdk}-light.png")
+
+    send(json.dumps({**payload, "day": "2026-01-05", "samples": []}))
+    _expect_widget(["Ngày 05/01", payload["dayAmount"], "Tháng 1", payload["monthAmount"], "Không còn mẫu nào phải trả"])
+    send("")
+    _expect_widget(["Mở ứng dụng để xem số liệu"])
+    return {"widget": "drawn"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.5.0")
+    parser.add_argument("--shots", type=Path, default=Path("widget-shots"), help="where the widget screenshots go")
     parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
     args = parser.parse_args()
     page = Page()
@@ -304,6 +394,8 @@ def main() -> None:
         result = _assert_reminder(page)
     elif args.phase == "share":
         result = _assert_share(page)
+    elif args.phase == "widget":
+        result = _assert_widget(page, args.shots)
     else:
         result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
     print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#151D1D</color>
+    <color name="widget_ink">#F2F6F4</color>
+    <color name="widget_ink_soft">#9CACA8</color>
+    <color name="widget_teal">#62D8DF</color>
+</resources>

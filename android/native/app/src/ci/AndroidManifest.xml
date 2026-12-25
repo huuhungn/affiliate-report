@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Exported for `adb shell am start`; only the ci flavor has it. Its own task, so it never replaces the app's. -->
+        <activity
+            android:name=".WidgetPreviewActivity"
+            android:exported="true"
+            android:taskAffinity="vn.io.huuhungn.affiliatereport.widgetpreview"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

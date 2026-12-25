@@ -13,6 +13,9 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   desktop server's `/api/v1/meta` (`web/src/lib/android-native.ts`).
 - Google sign-in, saving an Excel file and installing a verified APK go through a message
   listener that answers only the app origin's main frame.
+- The home screen widget: the page passes what it computed to `AffiliateReportAndroid.updateWidget`
+  (`web/src/lib/home-widget.ts`; `""` clears it on sign-out). `HomeWidgetProvider` keeps that payload in
+  private preferences and draws it; the day's label and the sample counts are worked out at each draw.
 
 After 3.2 the app runs at `https://localhost` instead of the loopback server on port 8765. A WebView keeps
 storage per origin, so people sign in once more after that update and the page downloads its
@@ -82,6 +85,9 @@ falls back to a signing key.
 - HTML file inputs use Android's system document picker; Excel files are saved with
   `ACTION_CREATE_DOCUMENT` to the URI the user picks.
 - A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
+- The widget refreshes every 30 minutes (`updatePeriodMillis`), with no alarm, service or network of its
+  own. The `widget` phase of the emulator smoke reads it from a preview activity only the `ci` flavor has
+  and uploads light and dark screenshots.
 - Android Back navigates WebView history, then backgrounds the app at the root.
 
 ## Official references

@@ -125,6 +125,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash scripts/ci/android_emulator_smoke.sh "${{ matrix.api-level }}"
+      - name: Keep the widget screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: affiliate-report-widget-screenshots-api${{ matrix.api-level }}-${{ github.sha }}
+          path: artifacts/widget/*.png
+          if-no-files-found: warn
 
   signed-candidate:
     if: github.event_name == 'push'

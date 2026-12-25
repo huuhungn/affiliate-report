@@ -1,0 +1,83 @@
+package vn.io.huuhungn.affiliatereport;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+
+import java.time.OffsetDateTime;
+import java.util.Collections;
+import java.util.TimeZone;
+import org.junit.Test;
+
+public class HomeWidgetDataTest {
+    private static final long DAY_MS = 86_400_000L;
+    /** 08:00 on 25 December 2026 in Vietnam. */
+    private static final long NOW = at("2026-12-25T08:00:00+07:00");
+
+    private static long at(String time) {
+        return OffsetDateTime.parse(time).toInstant().toEpochMilli();
+    }
+
+    private static String sample(String name, String deadline) {
+        return "{\"name\":\"" + name + "\",\"at\":" + at(deadline) + ",\"until\":" + (at(deadline) + 28 * DAY_MS) + "}";
+    }
+
+    private static String payload(String... samples) {
+        return "{\"day\":\"2026-12-25\",\"dayAmount\":\"1.000 ₫\",\"monthAmount\":\"9.000 ₫\",\"redDays\":3,\"samples\":["
+                + String.join(",", samples) + "]}";
+    }
+
+    @Test
+    public void theDayIsTodayOnlyOnThatVietnamDayWhateverTheDeviceZone() {
+        HomeWidgetData data = HomeWidgetData.parse(payload());
+        TimeZone zone = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));
+            assertEquals("Hôm nay", data.dayLabel(at("2026-12-25T00:00:00+07:00")));
+            assertEquals("Hôm nay", data.dayLabel(at("2026-12-25T23:59:59+07:00")));
+            assertEquals("Ngày 25/12", data.dayLabel(at("2026-12-26T00:00:00+07:00")));
+            assertEquals("Tháng 12", data.monthLabel());
+            assertEquals("Hạn 12:33 · 27/12", HomeWidgetData.deadline(at("2026-12-27T12:33:00+07:00")));
+        } finally {
+            TimeZone.setDefault(zone);
+        }
+    }
+
+    @Test
+    public void countsOverdueAndDueWithinThreeCalendarDaysAtTheTimeOfDrawing() {
+        HomeWidgetData data = HomeWidgetData.parse(payload(
+                sample("late", "2026-12-24T09:00:00+07:00"),
+                sample("now", "2026-12-25T08:00:00+07:00"),
+                sample("third day", "2026-12-28T23:59:00+07:00"),
+                sample("fourth day", "2026-12-29T00:00:00+07:00")));
+        assertEquals("2 mẫu quá hạn · 1 còn ≤ 3 ngày", data.counts(NOW));
+        assertEquals("late", data.nearest(NOW).name);
+        // The next day, with the app still closed.
+        assertEquals("2 mẫu quá hạn · 2 còn ≤ 3 ngày", data.counts(NOW + DAY_MS));
+    }
+
+    @Test
+    public void aSamplePastItsLateWindowNoLongerCounts() {
+        HomeWidgetData data = HomeWidgetData.parse(payload(sample("old", "2026-11-27T09:00:00+07:00")));
+        assertEquals("old", data.nearest(NOW).name);
+        assertNull(data.nearest(NOW + 2 * DAY_MS));
+        assertEquals("0 mẫu quá hạn · 0 còn ≤ 3 ngày", data.counts(NOW + 2 * DAY_MS));
+    }
+
+    @Test
+    public void refusesWhatIsNotAWholeBoundedPayload() {
+        assertNotNull(HomeWidgetData.parse(payload()));
+        for (String bad : new String[] {
+                null, "", "not json", "[]", "{}",
+                payload().replace("2026-12-25", "25/12"),
+                payload().replace("\"1.000 ₫\"", "\"\""),
+                payload().replace("9.000 ₫", String.join("", Collections.nCopies(41, "9"))),
+                payload("{\"name\":\"x\",\"at\":\"soon\",\"until\":1}"),
+                payload(Collections.nCopies(HomeWidgetData.MAX_SAMPLES + 1, sample("x", "2026-12-26T09:00:00+07:00"))
+                        .toArray(new String[0])),
+                payload() + String.join("", Collections.nCopies(HomeWidgetData.MAX_PAYLOAD_CHARS, " "))
+        }) {
+            assertNull(bad, HomeWidgetData.parse(bad));
+        }
+    }
+}

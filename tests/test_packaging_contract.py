@@ -653,8 +653,12 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert emulator_smoke.count("smoke --phase persist") >= 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
-    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share")' in runtime_smoke
+    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget")' in runtime_smoke
     assert "snapshot != expected" in runtime_smoke
+    # The widget is read back from the provider's own RemoteViews, by an activity only the ci flavor has.
+    assert "smoke --phase widget" in emulator_smoke and "path: artifacts/widget/*.png" in android
+    assert "WidgetPreviewActivity" in Path("android/native/app/src/ci/AndroidManifest.xml").read_text(encoding="utf-8")
+    assert "WidgetPreviewActivity" not in Path("android/native/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
     # The same signed feed serving other APK bytes must be refused by the app before the installer.
     assert 'printf \'x\' >> "$tampered"' in emulator_smoke and "--phase refuse-update" in emulator_smoke
     # The synthetic feed key is made per run; its private half never leaves the job that signs.

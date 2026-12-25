@@ -22,6 +22,8 @@ restart_app
 smoke --phase persist
 smoke --phase reminder
 smoke --phase share
+# The home screen widget, with its light and dark screenshots; needs the bridge only, so API 24 runs it too.
+smoke --phase widget --shots "$GITHUB_WORKSPACE/artifacts/widget"
 
 # A v2.x database left in the app's files: detected, the notice shows, and the file is never changed.
 adb shell am force-stop "$PACKAGE"

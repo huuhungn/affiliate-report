@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { clearHomeWidget, clearWhenHidden, updateHomeWidget, WIDGET_SAMPLES, widgetCommission } from "./home-widget.ts";
+import { setAmountsHidden } from "./hide-amounts.ts";
+import { cancelReminders, resumeReminders } from "./reminders.ts";
+
+const sample = (id, deadline_at, extra = {}) => ({ id, account: "A", product_name: `Mẫu ${id}`, deadline_at, status: "todo", extended: false, video_url: null, note: "private note", posted_at: null, ...extra });
+// 08:00 on 25 December 2026 in Vietnam.
+const NOW = new Date("2026-12-25T01:00:00Z");
+const figures = (samples = []) => ({ day: "2026-12-25", dayCommission: 1_250_000, monthCommission: 45_000_000, samples });
+
+/** A page inside the app, recording what reaches the bridge. */
+function fakeApp() {
+  const sent = [];
+  const bridge = { updateWidget(payload) { assert.equal(this, bridge); sent.push(payload); } };
+  globalThis.window = { AffiliateReportAndroid: bridge, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
+  return sent;
+}
+
+test("the payload holds the printed amounts and only the open samples, nearest deadline first", () => {
+  const sent = fakeApp();
+  try {
+    updateHomeWidget(figures([
+      sample(1, "2026-12-27T05:33:00Z"),
+      sample(2, "2026-12-24T02:00:00Z"),
+      sample(3, "2026-12-26T02:00:00Z", { status: "posted" }),
+      sample(4, "2026-11-01T02:00:00Z"), // past the late window: nothing left to do
+    ]), NOW);
+    const payload = JSON.parse(sent[0]);
+    assert.deepEqual(Object.keys(payload), ["day", "dayAmount", "monthAmount", "redDays", "samples"]);
+    assert.equal(payload.day, "2026-12-25");
+    assert.equal(payload.dayAmount.replace(/\s/g, " "), "1.250.000 ₫");
+    assert.equal(payload.monthAmount.replace(/\s/g, " "), "45.000.000 ₫");
+    assert.equal(payload.redDays, 3);
+    const at = Date.parse("2026-12-24T02:00:00Z");
+    assert.deepEqual(payload.samples[0], { name: "Mẫu 2", at, until: at + 28 * 86_400_000 });
+    assert.deepEqual(payload.samples.map(({ name }) => name), ["Mẫu 2", "Mẫu 1"]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("the list and the names are bounded, without cutting a character in half", () => {
+  const sent = fakeApp();
+  try {
+    const many = Array.from({ length: WIDGET_SAMPLES + 5 }, (_, id) => sample(id, "2026-12-26T02:00:00Z", { product_name: "🎁".repeat(100) }));
+    updateHomeWidget(figures(many), NOW);
+    const { samples } = JSON.parse(sent[0]);
+    assert.equal(samples.length, WIDGET_SAMPLES);
+    assert.equal(samples[0].name, "🎁".repeat(80));
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("hidden amounts stay hidden on the home screen", () => {
+  const sent = fakeApp();
+  try {
+    setAmountsHidden(true);
+    updateHomeWidget(figures(), NOW);
+    assert.deepEqual([JSON.parse(sent[0]).dayAmount, JSON.parse(sent[0]).monthAmount], ["••• ₫", "••• ₫"]);
+  } finally {
+    setAmountsHidden(false);
+    delete globalThis.window;
+  }
+});
+
+test("hiding the amounts takes them off the home screen at once; showing them again waits for the figures", () => {
+  const sent = fakeApp();
+  Object.assign(globalThis.window, { addEventListener() {}, removeEventListener() {} });
+  const stop = clearWhenHidden();
+  try {
+    setAmountsHidden(true);
+    assert.deepEqual(sent, [""]);
+    setAmountsHidden(false);
+    assert.deepEqual(sent, [""]);
+  } finally {
+    stop();
+    delete globalThis.window;
+  }
+});
+
+test("sign-out clears the widget and a late update from that session does not refill it", async () => {
+  const sent = fakeApp();
+  try {
+    await cancelReminders();
+    clearHomeWidget();
+    updateHomeWidget(figures(), NOW);
+    assert.deepEqual(sent, [""]);
+    resumeReminders();
+    updateHomeWidget(figures(), NOW);
+    assert.equal(sent.length, 2);
+  } finally {
+    resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+test("outside the app, in an APK without the method, or when the app refuses, nothing happens", () => {
+  try {
+    for (const window of [undefined, {}, { AffiliateReportAndroid: { shareImage() {} } }]) {
+      globalThis.window = window;
+      updateHomeWidget(figures(), NOW);
+      clearHomeWidget();
+    }
+    globalThis.window = { AffiliateReportAndroid: { updateWidget() { throw new Error("gone"); } } };
+    clearHomeWidget();
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("without orders today the figures are those of the last day that has some, and of its month", async () => {
+  const days = { "2026-12-31": 40, "2026-12-02": 5, "2026-11-30": 100 };
+  const load = async ({ start, end }) => {
+    const inRange = Object.keys(days).filter((day) => day >= start && day <= end);
+    return inRange.length
+      ? { overview: [{ account: "A", actual_commission: 1 }, { account: "ALL", actual_commission: inRange.reduce((sum, day) => sum + days[day], 0) }], dataRange: null }
+      : { overview: [], dataRange: { last_order_date: "2026-12-31" } };
+  };
+  assert.deepEqual(await widgetCommission("2026-12-31", load), { day: "2026-12-31", dayCommission: 40, monthCommission: 45 });
+  assert.deepEqual(await widgetCommission("2027-01-01", load), { day: "2026-12-31", dayCommission: 40, monthCommission: 45 });
+  const empty = async () => ({ overview: [], dataRange: { last_order_date: null } });
+  assert.deepEqual(await widgetCommission("2027-01-01", empty), { day: "2027-01-01", dayCommission: 0, monthCommission: 0 });
+});

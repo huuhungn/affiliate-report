@@ -72,6 +72,9 @@ let applied: string | null = null;
 /** Set by sign-out, so a list still on screen cannot schedule again. */
 let signedOut = false;
 
+/** Between sign-out and the next session, for whatever else must not show the old account's data. */
+export const isSignedOut = () => signedOut;
+
 /** Cancels what this app scheduled and schedules the current plan; calls run one after another, the last one wins. */
 export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<void> {
   const plugin = androidNotifications();

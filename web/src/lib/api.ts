@@ -802,6 +802,11 @@ export async function whenHistoryLoaded() {
   return viaCloud((cloud) => cloud.whenHistoryLoaded());
 }
 
+/** For the Android home screen widget. */
+export async function loadWidgetCommission(today: string) {
+  return viaCloud((cloud) => cloud.loadWidgetCommission(today));
+}
+
 export async function loadPayoutForecast(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadPayoutForecast(accounts));
 }
