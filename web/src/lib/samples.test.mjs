@@ -243,4 +243,7 @@ test("a video can be the return of a sample from 14 days before its deadline, 21
   for (const other of [{ video_url: "https://www.tiktok.com/@a/video/7000000000000000000" }, { video_url: LIVE_URL }, { account: "B" }, { status: "todo" }]) {
     assert.deepEqual(window([open, { ...returned, ...other }]), [-14, 28], JSON.stringify(other));
   }
+  // A LIVE already counted for the product is left to that sample, up to the minute it was saved with.
+  assert.equal(returnWindow(open, [open]).live_after_ms, 0);
+  assert.equal(returnWindow(open, [open, { ...returned, video_url: LIVE_URL }]).live_after_ms, Date.parse(at(10, 9, 31)));
 });

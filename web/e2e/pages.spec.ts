@@ -372,6 +372,11 @@ test("analytics: videos show when they were posted, how long they earned, and to
   // The demo posts one video 130 days ago and starts its files 95 days ago.
   await expect(page.getByText(/^Chưa tính: 6 video chưa đủ 60 ngày, 1 video chưa có đủ tệp của 60 ngày đầu \(ước tính/)).toBeVisible();
   await expect(page.getByText("Ngày đăng được đọc từ mã video", { exact: false })).toHaveCount(1);
+  // The demo has two LIVEs per account.
+  const lives = page.getByRole("list", { name: "Buổi LIVE mới nhất" });
+  await expect(page.getByRole("heading", { name: "Buổi LIVE", exact: true })).toBeVisible();
+  await expect(lives.getByRole("listitem")).toHaveCount(2);
+  await expect(lives.getByRole("listitem").first()).toContainText(/\d+ đơn · \d+ sản phẩm.*Bán tốt nhất: /);
   // One account has three finished videos, spread over the week: no weekday or time of day is compared.
   await expect(page.getByText("Chưa có thứ hay buổi nào đủ video để so sánh.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Theo thứ" })).toHaveCount(0);

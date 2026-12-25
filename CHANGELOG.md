@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**LIVE sessions now count, for samples and in the figures.**
+
+- Samples: a LIVE that already sold the product of an open sample is offered as its return, with the LIVE method
+  and the time of its first order filled in; nothing is saved until you confirm.
+- Analytics: a LIVE section lists the latest ten sessions of the viewed range with their orders, commission,
+  number of products and best product.
+
 ## v3.5.0 - 2026-12-25
 
 **A year at a glance, reminders outside the app, and pages that say what to do next.**

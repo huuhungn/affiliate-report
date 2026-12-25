@@ -95,8 +95,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [unsavedNames, setUnsavedNames] = useState("");
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
-  const [foundVideo, setFoundVideo] = useState("");
-  const post = (task: SampleTask, videoUrl = "") => { setFoundVideo(videoUrl); setPosting(task); };
+  const [found, setFound] = useState<LikelyReturn>();
+  const post = (task: SampleTask, likelyReturn?: LikelyReturn) => { setFound(likelyReturn); setPosting(task); };
   const [returningLive, setReturningLive] = useState(false);
   const [live, setLive] = useLiveSession();
   const [undoing, setUndoing] = useState(false);
@@ -356,7 +356,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         <PostedDialog
           key={posting.id}
           task={posting}
-          foundVideo={foundVideo}
+          found={found}
           now={now}
           onClose={() => setPosting(null)}
           onSaved={(task) => {
@@ -582,7 +582,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
-  onPost: (task: SampleTask, videoUrl?: string) => void;
+  onPost: (task: SampleTask, found?: LikelyReturn) => void;
   onEdit: (task: SampleTask) => void;
 }) {
   const urgency = sampleUrgency(task, now);
@@ -606,8 +606,8 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
         </p>
         {found && writer ? (
           <p className={styles.likely}>
-            <span>Có vẻ đã trả: video đăng {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
-            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận video đã trả ${task.product_name}`} onClick={() => onPost(task, `https://www.tiktok.com/@_/video/${found.content_id}`)}>Ghi nhận</Button>
+            <span>Có vẻ đã trả: {found.live ? "LIVE từ" : "video đăng"} {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
+            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận ${found.live ? "LIVE" : "video"} đã trả ${task.product_name}`} onClick={() => onPost(task, found)}>Ghi nhận</Button>
           </p>
         ) : null}
       </div>
@@ -758,12 +758,13 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
 }
 
 /** Marks a sample returned: at the time its video went up (from a full link, else now) or its LIVE ended; or corrects that, or undoes it. */
-function PostedDialog({ task, foundVideo, now, onClose, onSaved }: { task: SampleTask; /** The link of a video that looks like the return; "" = none. */ foundVideo: string; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
+function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask; /** The video or LIVE that looks like the return. */ found?: LikelyReturn; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
-  const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
+  const foundVideo = found && !found.live ? `https://www.tiktok.com/@_/video/${found.content_id}` : "";
+  const [initial] = useState(() => localInputs(new Date(found?.live ? found.posted_at : task.posted_at ?? now)));
   /** What the user chose; from then on the link no longer moves the time. */
   const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);
-  const [live, setLive] = useState(() => !foundVideo && viaLive(task));
+  const [live, setLive] = useState(() => found?.live ?? viaLive(task));
   const [videoUrl, setVideoUrl] = useState(foundVideo || (viaLive(task) ? "" : task.video_url ?? ""));
   // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link.
   const linked = task.status === "posted" || live ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());

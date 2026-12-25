@@ -21,6 +21,7 @@ import { CashByMonth } from "@/components/cash-by-month";
 import { MoversPanel } from "@/components/movers-panel";
 import { ProductSheet } from "@/components/product-sheet";
 import { VideoLifePanel } from "@/components/video-life-panel";
+import { LiveSessionsPanel } from "@/components/live-sessions-panel";
 import { amountsHidden } from "@/lib/hide-amounts";
 import { AccountContribution } from "@/components/account-contribution";
 import { AccountIdentity } from "@/components/account-identity";
@@ -171,6 +172,7 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
               footnote="TikTok chưa cung cấp tên nội dung, chỉ có mã. Ngày đăng giúp nhận ra video; cần chắc chắn thì tra mã trong Trung tâm nhà bán TikTok."
             />
             <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Hoa hồng theo tuổi video</p><h2>Vòng đời video</h2></div></div><VideoLifePanel filters={filters} directory={directory} /></section>
+            <LiveSessionsPanel filters={filters} directory={directory} />
           </> : null}
         </Tabs.Content>
 
