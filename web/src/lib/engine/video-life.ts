@@ -60,8 +60,15 @@ export interface VideoLife {
 
 export const isVideo = (line: Pick<Line, "content_id" | "content_type">) => line.content_id !== null && line.content_type?.toLowerCase() === "video";
 
+// The export's label for a LIVE was never seen in a real file; a pre-LIVE label names a promotion video.
+export const isLive = (line: Pick<Line, "content_id" | "content_type">) => {
+  if (line.content_id === null) return false;
+  const type = line.content_type?.normalize("NFC").toLowerCase() ?? "";
+  return /(?<![\p{L}\p{N}])(live|livestream|trực tiếp)(?![\p{L}\p{N}])/u.test(type) && !/pre[-_ ]?live|trước live/.test(type);
+};
+
 /** Order dates are Vietnam time as the export wrote them. */
-const orderMs = (orderDate: string | null) => (orderDate === null ? -Infinity : instant(orderDate) - VN_OFFSET_MS);
+export const orderMs = (orderDate: string | null) => (orderDate === null ? -Infinity : instant(orderDate) - VN_OFFSET_MS);
 const vietnamTime = (ms: number) => new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 19);
 
 /** The posting time of a video as Vietnam time, checked against its latest order. */

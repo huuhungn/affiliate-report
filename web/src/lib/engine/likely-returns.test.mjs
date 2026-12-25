@@ -21,7 +21,7 @@ test("the first video of the account that sold the product inside the sample's d
     { content_id: contentId("2026-12-15T08:00:00") },
     { content_id: first, order: "1" }, { content_id: first, order: "1" }, { content_id: first, status: "ineligible" },
   ]), [sample], []);
-  assert.deepEqual(found, { 7: { content_id: first, posted_at: "2026-12-12T13:15:00.000Z", orders: 2 } });
+  assert.deepEqual(found, { 7: { content_id: first, live: false, posted_at: "2026-12-12T13:15:00.000Z", orders: 2 } });
 });
 
 test("another product, account, kind of content or time is no return, and neither is a video already used", () => {
@@ -37,4 +37,27 @@ test("another product, account, kind of content or time is no return, and neithe
   // Its id says it went up after its own order: not a posting time.
   none([{ content_id: contentId("2026-12-21T00:00:00") }]);
   none([{ content_id: video }], [`A|${video}`]);
+});
+
+test("a LIVE is timed by its first order of the product, and the earlier of a video and a LIVE wins", () => {
+  const video = contentId("2026-12-15T08:00:00");
+  const lines = [
+    { content_id: video },
+    // The id names a time long before the sample: not read for a LIVE.
+    { content_id: contentId("2026-11-01T10:00:00"), content_type: "LIVE", order_date: "2026-12-14 21:00:30" },
+    { content_id: contentId("2026-11-01T10:00:00"), content_type: "LIVE", order_date: "2026-12-14 20:05:30", status: "ineligible" },
+  ];
+  const live = { content_id: contentId("2026-11-01T10:00:00"), live: true, posted_at: "2026-12-14T13:05:30.000Z", orders: 2 };
+  // `used` holds videos only: one LIVE returns samples of several products.
+  assert.deepEqual(likelyReturns(model(lines), [sample], [`A|${live.content_id}`]), { 7: live });
+  assert.equal(likelyReturns(model([...lines, { content_id: contentId("2026-12-12T20:15:00") }]), [sample], [])[7].live, false);
+  // It already returned a sample of this product, saved to the minute of that order.
+  const after = (text) => likelyReturns(model(lines), [{ ...sample, live_after_ms: at(text) }], [])[7];
+  assert.equal(after("2026-12-14T20:06:00").content_id, video);
+  assert.equal(after("2026-12-14T20:05:00").live, true);
+  // A video nobody can name returned another sample of the product: that holds back videos, not the LIVE.
+  const unnamed = { ...sample, video_after_ms: at("2026-12-16T00:00:00") };
+  assert.equal(likelyReturns(model(lines), [unnamed], [])[7].live, true);
+  assert.deepEqual(likelyReturns(model(lines.slice(0, 1)), [unnamed], []), {});
+  assert.deepEqual(likelyReturns(model([{ content_id: "123", content_type: "LIVE", order_date: "2026-12-09 23:59:59" }]), [sample], []), {});
 });

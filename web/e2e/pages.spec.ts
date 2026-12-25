@@ -372,6 +372,11 @@ test("analytics: videos show when they were posted, how long they earned, and to
   // The demo posts one video 130 days ago and starts its files 95 days ago.
   await expect(page.getByText(/^Chưa tính: 6 video chưa đủ 60 ngày, 1 video chưa có đủ tệp của 60 ngày đầu \(ước tính/)).toBeVisible();
   await expect(page.getByText("Ngày đăng được đọc từ mã video", { exact: false })).toHaveCount(1);
+  // The demo has two LIVEs per account.
+  const lives = page.getByRole("list", { name: "Buổi LIVE mới nhất" });
+  await expect(page.getByRole("heading", { name: "Buổi LIVE", exact: true })).toBeVisible();
+  await expect(lives.getByRole("listitem")).toHaveCount(2);
+  await expect(lives.getByRole("listitem").first()).toContainText(/\d+ đơn · \d+ sản phẩm.*Bán tốt nhất: /);
   // One account has three finished videos, spread over the week: no weekday or time of day is compared.
   await expect(page.getByText("Chưa có thứ hay buổi nào đủ video để so sánh.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Theo thứ" })).toHaveCount(0);
@@ -574,6 +579,12 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
 
+test("samples: what the returned ones paid is summed above their list", async () => {
+  await open("/samples/?account=SARAH.REIGN");
+  await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
+  await expect(page.getByRole("region", { name: "Kết quả mẫu đã trả" })).toContainText("số liệu đơn");
+});
+
 test("samples: a full video link fills the posting time until another one is chosen, a short link does not", async () => {
   await open("/samples/?account=SARAH.REIGN");
   await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
@@ -743,6 +754,33 @@ test("samples: a video that already sold the product of an open sample is offere
   await expect(page.getByRole("button", { name: `Ghi nhận video đã trả ${product}` })).toHaveCount(0);
   await page.getByRole("status").getByRole("button", { name: "Hoàn tác" }).click();
   await expect(page.getByRole("button", { name: `Ghi nhận video đã trả ${product}` })).toBeVisible();
+});
+
+test("samples: a LIVE that already sold the product of an open sample is offered as its return, with the time of that order", async () => {
+  await open("/samples/?account=MEVABE.REVIEW");
+  const product = "Đèn ngủ cảm ứng";
+  const offer = page.getByRole("button", { name: `Ghi nhận LIVE đã trả ${product}`, exact: true });
+  await expect(offer).toBeVisible();
+  const said = await page.getByRole("listitem").filter({ has: offer }).getByText(/^Có vẻ đã trả/).innerText();
+  const [, time, day] = /LIVE có đơn đầu lúc (\d{2}:\d{2}) · (\d{2}\/\d{2}), đã có \d+ đơn/.exec(said)!;
+  await offer.click();
+  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  const chosen = dialog.locator("strong[aria-live]");
+  const source = dialog.getByText(/^Giờ lấy từ đơn đầu của sản phẩm trong buổi LIVE/);
+  await expect(dialog.getByRole("button", { name: "Livestream" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chosen).toHaveText(new RegExp(`^${time} · .*${day}/`));
+  await expect(source).toBeVisible();
+  // The time belongs to the LIVE: a video starts from now, as it does without the offer.
+  await dialog.getByRole("button", { name: "Video", exact: true }).click();
+  await expect(chosen).not.toHaveText(new RegExp(` · .*${day}/`));
+  await expect(source).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Livestream" }).click();
+  await expect(chosen).toHaveText(new RegExp(`^${time} · .*${day}/`));
+  await dialog.getByRole("button", { name: "Lưu đã đáp ứng tiêu chí" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${product}: ` })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(offer).toBeVisible();
 });
 
 test("samples: a posted video with a full link shows what it earned", async () => {

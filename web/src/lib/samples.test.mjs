@@ -231,16 +231,21 @@ test("a video can be the return of a sample from 14 days before its deadline, 21
   const open = task(1, at(20));
   const deadline = Date.parse(open.deadline_at);
   const window = (all, extended = false) => { const { from_ms, to_ms } = returnWindow({ ...open, extended }, all); return [(from_ms - deadline) / DAY, (to_ms - deadline) / DAY]; };
+  const videoAfter = (all) => returnWindow(open, all).video_after_ms;
   assert.deepEqual(window([open]), [-14, 28]);
   assert.deepEqual(window([open], true), [-21, 28]);
 
   // Another sample of the product, returned with a video nobody can name: that video is not offered again.
   const returned = { ...task(2, at(20), "posted", at(10, 9, 30)), product_name: " p1 " };
-  const after = [(Date.parse(at(10, 9, 31)) - deadline) / DAY, 28];
-  assert.deepEqual(window([open, returned]), after);
-  assert.deepEqual(window([open, { ...returned, video_url: "https://vt.tiktok.com/abc/" }]), after);
+  assert.equal(videoAfter([open, returned]), Date.parse(at(10, 9, 31)));
+  assert.equal(videoAfter([open, { ...returned, video_url: "https://vt.tiktok.com/abc/" }]), Date.parse(at(10, 9, 31)));
+  // It took no LIVE.
+  assert.deepEqual([window([open, returned]), returnWindow(open, [open, returned]).live_after_ms], [[-14, 28], 0]);
   // Named by its link, returned on LIVE, or of another account: nothing to leave out here.
   for (const other of [{ video_url: "https://www.tiktok.com/@a/video/7000000000000000000" }, { video_url: LIVE_URL }, { account: "B" }, { status: "todo" }]) {
-    assert.deepEqual(window([open, { ...returned, ...other }]), [-14, 28], JSON.stringify(other));
+    assert.equal(videoAfter([open, { ...returned, ...other }]), 0, JSON.stringify(other));
   }
+  // A LIVE already counted for the product is left to that sample, up to the minute it was saved with.
+  assert.equal(returnWindow(open, [open]).live_after_ms, 0);
+  assert.equal(returnWindow(open, [open, { ...returned, video_url: LIVE_URL }]).live_after_ms, Date.parse(at(10, 9, 31)));
 });

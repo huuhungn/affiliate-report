@@ -39,17 +39,20 @@ export const LATE_POST_DAYS = 28;
 export const RESTRICT_MIN_SAMPLES = 5;
 
 /**
- * When a video for this sample can have gone up: from its delivery, by TikTok's usual days, to the end of late posting.
- * A sample of the same product returned without a full link took a video too: which one is unknown, so all up to the
- * minute it was posted are left to it.
+ * When a video or a LIVE can have returned this sample: from its delivery, by TikTok's usual days, to the end of late
+ * posting. A sample of the same product returned without a full link took a video too: which one is unknown, so all up
+ * to the minute it was posted are left to it (`video_after_ms`). A LIVE can return several products, but not the next
+ * sample of the same one: `live_after_ms` leaves it to the sample already returned with it.
  */
 export function returnWindow(task: SampleTask, all: readonly SampleTask[]) {
   const deadline = Date.parse(task.deadline_at);
-  const unnamed = samplesNamed(all, task.product_name, [task.account])
-    .filter((other) => other.status === "posted" && other.posted_at && !viaLive(other) && !videoContentId(other.video_url));
+  const returned = samplesNamed(all, task.product_name, [task.account]).filter((other) => other.status === "posted" && other.posted_at);
+  const after = (others: SampleTask[]) => Math.max(0, ...others.map((other) => Date.parse(other.posted_at!) + 60_000));
   return {
-    from_ms: Math.max(deadline - (SAMPLE_DAYS + (task.extended ? EXTENSION_DAYS : 0)) * DAY_MS, ...unnamed.map((other) => Date.parse(other.posted_at!) + 60_000)),
+    from_ms: deadline - (SAMPLE_DAYS + (task.extended ? EXTENSION_DAYS : 0)) * DAY_MS,
     to_ms: deadline + LATE_POST_DAYS * DAY_MS,
+    video_after_ms: after(returned.filter((other) => !viaLive(other) && !videoContentId(other.video_url))),
+    live_after_ms: after(returned.filter(viaLive)),
   };
 }
 

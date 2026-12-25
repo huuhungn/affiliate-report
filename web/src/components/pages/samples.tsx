@@ -7,7 +7,7 @@ import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sa
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type VideoEarnings, type VideoLife } from "@/lib/api";
-import { videoKey } from "@/lib/engine/sample-earnings";
+import { sampleResults, videoOf } from "@/lib/sample-results";
 import { videoPostedAt } from "@/lib/engine/video-date";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
@@ -95,8 +95,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [unsavedNames, setUnsavedNames] = useState("");
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
-  const [foundVideo, setFoundVideo] = useState("");
-  const post = (task: SampleTask, videoUrl = "") => { setFoundVideo(videoUrl); setPosting(task); };
+  const [found, setFound] = useState<LikelyReturn>();
+  const post = (task: SampleTask, likelyReturn?: LikelyReturn) => { setFound(likelyReturn); setPosting(task); };
   const [returningLive, setReturningLive] = useState(false);
   const [live, setLive] = useLiveSession();
   const [undoing, setUndoing] = useState(false);
@@ -312,6 +312,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             </section>
           ))}
 
+          {filter === "done" && posted.length && earnings && !earningsStale && !earningsError ? <SampleResults returned={posted} earnings={earnings} directory={directory} /> : null}
+
           {keeping.length && (filter === "open" || filter === "done") ? (
             <section className={styles.group} aria-labelledby="group-keeping">
               <h3 id="group-keeping" className={styles.groupHeading} data-urgency="keeping">
@@ -356,7 +358,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         <PostedDialog
           key={posting.id}
           task={posting}
-          foundVideo={foundVideo}
+          found={found}
           now={now}
           onClose={() => setPosting(null)}
           onSaved={(task) => {
@@ -560,15 +562,53 @@ function accountSummary(entry: AccountPriority) {
   return parts.length ? parts.join(" · ") : `${entry.open} chưa gấp`;
 }
 
-const videoOf = (task: SampleTask) => {
-  const contentId = videoContentId(task.video_url);
-  return contentId && videoKey(task.account, contentId);
-};
-
 function earnedText(video: VideoEarnings | undefined) {
   if (!video) return "Chưa thấy đơn của video này trong các tệp đã nhập";
   if (!video.orders) return "Chỉ có đơn không đủ điều kiện";
   return `${integer.format(video.orders)} đơn · hoa hồng đã quyết toán ${formatMoney(video.settled_commission)}, đang chờ ${formatMoney(video.pending_commission)}${video.unknown_lines ? `, ${integer.format(video.unknown_lines)} dòng chưa rõ trạng thái` : ""}`;
+}
+
+/** Do the free samples pay: the videos of the returned samples in view, summed. */
+function SampleResults({ returned, earnings, directory }: { returned: SampleTask[]; earnings: Record<string, VideoEarnings>; directory: AccountDirectory }) {
+  const result = sampleResults(returned, earnings);
+  const severalAccounts = new Set(returned.map((task) => task.account)).size > 1;
+  const limits = [
+    result.unlinked ? `${integer.format(result.unlinked)} mẫu trả bằng LIVE hoặc không có link video đầy đủ nên không được tính.` : "",
+    result.unimported ? `${integer.format(result.unimported)} mẫu chưa thấy đơn của video trong các tệp đã nhập: chưa rõ, không phải bằng 0.` : "",
+    result.unknownLines ? `${integer.format(result.unknownLines)} dòng đơn chưa rõ trạng thái không được cộng.` : "",
+  ].filter(Boolean).join(" ");
+  return (
+    <section className={styles.results} aria-labelledby="results-heading">
+      <h3 id="results-heading" className={styles.groupHeading} data-urgency="later">Kết quả mẫu đã trả</h3>
+      {result.withData ? (
+        <dl className={styles.insights}>
+          <div><dt>Có số liệu đơn</dt><dd>{integer.format(result.withData)}/{integer.format(returned.length)} mẫu</dd></div>
+          <div><dt>Ra đơn</dt><dd>{integer.format(result.sold)} mẫu</dd></div>
+          <div><dt>Không có đơn đủ điều kiện</dt><dd>{integer.format(result.soldNothing)} mẫu</dd></div>
+          <div><dt>Hoa hồng đã quyết toán</dt><dd>{formatMoney(result.settled)}</dd></div>
+          <div><dt>Đang chờ</dt><dd>{formatMoney(result.pending)}</dd></div>
+          {result.average === null ? null : <div><dt>Trung bình mỗi mẫu có số liệu (cả đang chờ)</dt><dd>{formatMoney(result.average)}</dd></div>}
+        </dl>
+      ) : <p className={styles.subtle}>Chưa mẫu đã trả nào có số liệu đơn của video.</p>}
+      {result.best.length ? (
+        <>
+          <h4 className={styles.bestTitle}>Mẫu ra hoa hồng cao nhất (cả đang chờ)</h4>
+          <ol className={styles.accountList}>
+            {result.best.map(({ task, others, commission }) => (
+              <li key={task.id} className={styles.bestRow}>
+                <span className={styles.bestName}>
+                  {task.product_name}{others ? ` +${integer.format(others)} mẫu` : ""}
+                  {severalAccounts ? <AccountIdentity directory={directory} code={task.account} /> : null}
+                </span>
+                <strong>{formatMoney(commission)}</strong>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+      {limits ? <p className={styles.subtle}>{limits}</p> : null}
+    </section>
+  );
 }
 
 function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost, onEdit }: {
@@ -582,7 +622,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
-  onPost: (task: SampleTask, videoUrl?: string) => void;
+  onPost: (task: SampleTask, found?: LikelyReturn) => void;
   onEdit: (task: SampleTask) => void;
 }) {
   const urgency = sampleUrgency(task, now);
@@ -606,8 +646,8 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
         </p>
         {found && writer ? (
           <p className={styles.likely}>
-            <span>Có vẻ đã trả: video đăng {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
-            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận video đã trả ${task.product_name}`} onClick={() => onPost(task, `https://www.tiktok.com/@_/video/${found.content_id}`)}>Ghi nhận</Button>
+            <span>Có vẻ đã trả: {found.live ? "LIVE có đơn đầu lúc" : "video đăng"} {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))}{found.live ? "," : ""} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
+            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận ${found.live ? "LIVE" : "video"} đã trả ${task.product_name}`} onClick={() => onPost(task, found)}>Ghi nhận</Button>
           </p>
         ) : null}
       </div>
@@ -758,15 +798,18 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
 }
 
 /** Marks a sample returned: at the time its video went up (from a full link, else now) or its LIVE ended; or corrects that, or undoes it. */
-function PostedDialog({ task, foundVideo, now, onClose, onSaved }: { task: SampleTask; /** The link of a video that looks like the return; "" = none. */ foundVideo: string; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
+function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask; /** The video or LIVE that looks like the return. */ found?: LikelyReturn; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
+  const foundVideo = found && !found.live ? `https://www.tiktok.com/@_/video/${found.content_id}` : "";
   const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
-  /** What the user chose; from then on the link no longer moves the time. */
+  /** What the user chose; from then on neither the link nor the found LIVE moves the time. */
   const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);
-  const [live, setLive] = useState(() => !foundVideo && viaLive(task));
+  const [live, setLive] = useState(() => found?.live ?? viaLive(task));
   const [videoUrl, setVideoUrl] = useState(foundVideo || (viaLive(task) ? "" : task.video_url ?? ""));
-  // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link.
-  const linked = task.status === "posted" || live ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
+  // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link or the found LIVE.
+  const linked = task.status === "posted" ? null
+    : live ? (found?.live ? Date.parse(found.posted_at) : null)
+    : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
   const { date, time } = picked ?? (linked === null ? initial : localInputs(new Date(linked)));
   const pick = (part: { date?: string; time?: string }) => setPicked((current) => ({ ...(current ?? { date, time }), ...part }));
   const [error, setError] = useState("");
@@ -814,14 +857,14 @@ function PostedDialog({ task, foundVideo, now, onClose, onSaved }: { task: Sampl
       <form id={formId} className={styles.form} onSubmit={submit} noValidate>
         <MethodSwitch label="Trả bằng" live={live} onLive={setLive} />
         {live ? <LiveRule /> : null}
-        {/* The key opens the calendar on the month the link names. */}
+        {/* The key opens the calendar on the month the link or the LIVE names. */}
         <DateTimePicker key={linked} legend={live ? MET_LEGEND : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
         {live ? <MetHint /> : null}
         {preview && keepUntil ? (
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
             <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>
             <span>Hạn {timeOfDay(new Date(task.deadline_at))} · {shortDate(new Date(task.deadline_at))}{live ? " · đã đáp ứng tiêu chí, không phải giữ video" : ` · giữ video đến ${timeOfDay(keepUntil)} · ${shortDate(keepUntil)}`}</span>
-            {linked !== null && !picked ? <span>Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên. Chưa đúng thì sửa ở trên.</span> : null}
+            {linked !== null && !picked ? <span>{live ? "Giờ lấy từ đơn đầu của sản phẩm trong buổi LIVE, chưa chắc là lúc đủ điều kiện." : "Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên."} Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
         {live ? null : (

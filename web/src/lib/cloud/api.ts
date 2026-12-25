@@ -26,6 +26,7 @@ import { movers } from "../engine/movers.ts";
 import { withPreviousDays } from "../engine/previous-days.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
+import { liveSessions } from "../engine/live-sessions.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
@@ -276,6 +277,10 @@ export async function loadVideoLife(filters: Filters) {
   const life = known.get(key) ?? videoLife(m, asked, now);
   known.set(key, life);
   return life;
+}
+
+export async function loadLiveSessions(filters: Filters) {
+  return liveSessions(await model(), request(filters));
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

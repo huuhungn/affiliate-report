@@ -61,6 +61,17 @@ function postedByHour(prefix) {
   });
 }
 
+/** A LIVE 3 days ago whose first order is of the night light: inside the days of its open sample (from 76 hours ago). */
+function soldLive(prefix) {
+  const placed = now - 3 * DAY;
+  return {
+    ...postedByHour(prefix)[0],
+    "ID đơn hàng": `${prefix}8${"0".repeat(11)}`, "ID SKU": "172900000000007", "Tên sản phẩm": PRODUCTS[7][0], "ID sản phẩm": "173000000000007",
+    "Trạng thái quyết toán đơn hàng": "Đang chờ", "Loại nội dung": "LIVE", "Id nội dung": String((BigInt(Math.floor((placed - HOUR) / 1000)) << 32n) | (BigInt(prefix) * 100n + 90n)),
+    "Cơ sở hoa hồng thực tế": "0", "Hoa hồng tiêu chuẩn": "0", "Tổng số tiền nhận được cuối cùng": "0", "Ngày đặt hàng": vnDate(placed), "Ngày quyết toán hoa hồng": "",
+  };
+}
+
 async function workbook(prefix, days, perDay, extra = []) {
   const rows = [...extra];
   for (let day = days; day >= 0; day--) {
@@ -104,7 +115,7 @@ if (scenario !== "empty") {
   for (const [index, [code, display_name, perDay]] of accounts.entries()) {
     await createAccount(c.store, { code, display_name, display_order: index + 1 });
     if (!perDay) continue;
-    const bytes = await workbook(String(576 + index), 95, perDay * scale, index === 1 ? postedByHour(String(576 + index)) : []);
+    const bytes = await workbook(String(576 + index), 95, perDay * scale, index === 1 ? [...postedByHour(String(576 + index)), soldLive(String(576 + index))] : []);
     const outcome = await mod.importer.importFile(c.store, { account: code, filename: `affiliate_orders_7${index}20261224.xlsx`, bytes, device: { deviceId: "seed", label: "Seed" } });
     console.log(code, outcome.batchId);
     if (index < 2) await saveTarget(c.store, code, month, index ? 300_000 : 1_000_000);
