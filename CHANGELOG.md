@@ -18,8 +18,8 @@
   be posted (off until you turn it on; it plans 14 days ahead, so open the app now and then). The Windows app and
   the browser can save the open deadlines as a calendar file with alarms. A posted sample shows what its video
   earned.
-- Samples: next to what to post first, the page names the part of the day whose past videos earned clearly more
-  (at least five videos and 1.25 times the second best), and says nothing when your data shows no such lead.
+- Samples: next to what to post first, one line names the part of the day whose videos sold better for that
+  account. It needs at least ten videos on each side and a difference beyond chance; otherwise it stays hidden.
 - Analytics: products and shops that rose or fell are ranked, the product and shop tables show the commission
   rate each one really paid, and money received is listed by settlement month.
 - One switch hides every amount on screen, for recordings and screenshots.

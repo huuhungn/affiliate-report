@@ -25,7 +25,7 @@ import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
-import { contentDates, videoLife } from "../engine/video-life.ts";
+import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
@@ -254,8 +254,17 @@ export async function loadProductDetail(filters: Filters, productId: string, pre
   return productDetail(await model(), request(filters), productId, previous);
 }
 
+const lives = new WeakMap<object, Map<string, VideoLife>>();
+/** Kept per model: it reads every imported line, and the Samples page asks again on each visit and each account. */
 export async function loadVideoLife(filters: Filters) {
-  return videoLife(await model(), request(filters), Date.now());
+  const m = await model();
+  const asked = request(filters);
+  const key = JSON.stringify([asked, bangkokToday(Date.now())]);
+  const known = lives.get(m) ?? new Map<string, VideoLife>();
+  lives.set(m, known);
+  const life = known.get(key) ?? videoLife(m, asked, Date.now());
+  known.set(key, life);
+  return life;
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {

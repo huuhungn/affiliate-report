@@ -6,12 +6,11 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings } from "@/lib/api";
+import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { videoPostedAt } from "@/lib/engine/video-date";
-import { bestSlot, DAYPARTS, type BestSlot } from "@/lib/posting-time";
+import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
-import { useNarrowViewport } from "@/lib/use-media-query";
 import {
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
@@ -89,7 +88,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
 
-  // Only videos with a full link can be matched; without one the order data is not read at all.
+  // Only videos with a full link can be matched.
   const videos = [...new Set((items ?? []).flatMap((task) => videoOf(task) ?? []))].sort();
   const { data: earnings, error: earningsError, stale: earningsStale, retry: retryEarnings } = useApi<Record<string, VideoEarnings>>(
     `sample-earnings:${videos.join()}`,
@@ -179,7 +178,6 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             onPost={writer ? setPosting : undefined}
             now={now}
             directory={directory}
-            severalAccounts={accounts.length > 1}
           />
 
           {/* Set up once, so it comes after what has to be done today. */}
@@ -317,7 +315,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   );
 }
 
-function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedAccount, onAccount, onPost, now, directory, severalAccounts }: {
+function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedAccount, onAccount, onPost, now, directory }: {
   open: SampleTask[];
   keeping: number;
   pace: number;
@@ -329,7 +327,6 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   onPost?: (task: SampleTask) => void;
   now: Date;
   directory: AccountDirectory;
-  severalAccounts: boolean;
 }) {
   const hot = counts.overdue + counts.urgent;
   // Past the late-posting window a video saves nothing any more, so it is not the one to make first.
@@ -388,7 +385,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có"}</dd>
           </div>
         </dl>
-        {next ? <PostingTimeHint account={selectedAccount} merged={severalAccounts && !selectedAccount} /> : null}
+        {next ? <PostingTimeHint account={next.account} name={directory.label(next.account)} /> : null}
       </div>
 
       {priorities.length ? (
@@ -423,32 +420,32 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   );
 }
 
-/** When past videos earned clearly more. An extra: no answer yet, no clear answer and an error all show nothing. */
-function PostingTimeHint({ account, merged }: { account: string; merged: boolean }) {
-  const { data: best } = useApi<BestSlot | null>(
+/** When past videos of the account to post for earned more. An extra: no answer yet, no clear answer and an error all show nothing. */
+function PostingTimeHint({ account, name }: { account: string; name: string }) {
+  const { data: life } = useApi<VideoLife>(
     `posting-time:${account}`,
     async () => {
       // Computed over every imported line (about 0.1 s for 20,000 on a desktop): the samples are painted first.
       await whenHistoryLoaded();
       await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      return bestSlot((await loadVideoLife({ accounts: account ? [account] : [] })).dayparts);
+      return loadVideoLife({ accounts: [account] });
     },
     "",
   );
-  // On a phone the line stays one line, so the samples below hardly move; a tap shows what it is based on.
-  const narrow = useNarrowViewport();
+  const best = life?.best_daypart;
   if (!best) return null;
+  // Closed: the line stays one line, so the samples below hardly move; a press shows what it is based on.
   return (
-    <details className={styles.postingTime} open={!narrow}>
+    <details className={styles.postingTime}>
       <summary>
-        <span>Buổi nên đăng</span>
+        <span>Buổi đăng từng bán tốt</span>
         <strong>{DAYPARTS[best.index]}</strong>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <p>
-        {integer.format(best.videos)} video cũ đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {best.lead.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần buổi đứng thứ hai.
-        {merged ? " Nhiều tài khoản gộp chung." : ""} Đây là số đã qua, không phải dự báo.{" "}
-        <Link href={`/analytics?tab=commerce${account ? `&account=${encodeURIComponent(account)}` : ""}`}>Xem mục Vòng đời video</Link>
+        {name}: {integer.format(best.videos)} video đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {(Math.floor(best.lead * 10) / 10).toLocaleString("vi-VN")} lần {integer.format(best.others)} video đăng buổi khác.
+        {" "}Chỉ tính video đã có đơn; video hẹn giờ có thể mang giờ tải lên. Đây là số đã qua, không phải dự báo.{" "}
+        <Link href={`/analytics?tab=commerce&account=${encodeURIComponent(account)}`}>Xem ở trang Phân tích, cuối tab Sản phẩm & nội dung</Link>
       </p>
     </details>
   );

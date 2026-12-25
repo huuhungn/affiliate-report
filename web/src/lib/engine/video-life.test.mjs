@@ -121,11 +121,12 @@ test("posting slots use the Vietnam weekday and hour, and say too few under thre
   ].map(([at, commission], n) => sale("A", idAt(at, n), at, commission));
   // After day 30: not part of the comparison, older videos had longer to earn.
   sales.push(sale("A", sales[0].content_id, "2026-12-20T09:00:00", 99_999));
-  const { weekdays, dayparts, life } = videoLife(modelOf(["A", [...cover("A", "2026-11-01", "2026-12-30"), ...sales]]), {}, NOW);
+  const { weekdays, dayparts, best_daypart, life } = videoLife(modelOf(["A", [...cover("A", "2026-11-01", "2026-12-30"), ...sales]]), {}, NOW);
   assert.equal(life.videos, 0, "a slot needs 30 days, the life of a video 60");
   // The median: one lucky video does not make an hour.
   assert.deepEqual(dayparts, [{ videos: 3, actual_commission: 20 }, { videos: 2, actual_commission: null }, { videos: 3, actual_commission: 300 }, { videos: 2, actual_commission: null }]);
   assert.deepEqual(weekdays.map((slot) => slot.videos), [3, 1, 1, 1, 1, 1, 2]);
+  assert.equal(best_daypart, null, "a handful of videos names no part of the day");
   assert.deepEqual(weekdays.map((slot) => slot.actual_commission), [20, null, null, null, null, null, null]);
 });
 

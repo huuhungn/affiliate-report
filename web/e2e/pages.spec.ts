@@ -597,6 +597,25 @@ test("samples: a full video link fills the posting time until another one is cho
   await dialog.getByRole("button", { name: "Huỷ" }).click();
 });
 
+test("samples: the part of the day that sold better is named for the account to post for, and only where its videos show one", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/samples/?account=MEVABE.REVIEW");
+  const hint = page.locator("details").filter({ hasText: "Buổi đăng từng bán tốt" });
+  await expect(hint.locator("summary")).toContainText("Tối, 18–24 giờ");
+  // One closed line: the samples below it stay where they are.
+  await expect(hint).not.toHaveAttribute("open", "");
+  await hint.locator("summary").press("Enter");
+  await expect(hint.getByText(/^Mẹ và Bé .*: 1\d video đăng buổi này .* gấp \d(,\d)? lần 1\d video đăng buổi khác\./)).toBeVisible();
+  const { violations } = await new AxeBuilder({ page }).include("details").analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+  await hint.getByRole("link").click();
+  await expect(page).toHaveURL(/\/analytics\/?\?tab=commerce&account=MEVABE\.REVIEW/);
+  // Four old videos prove nothing. The earnings come from the same order data, so it is loaded once they show.
+  await open("/samples/?account=SARAH.REIGN");
+  await expect(page.getByText(/đơn · hoa hồng đã quyết toán/).first()).toBeVisible();
+  await expect(hint).toHaveCount(0);
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
