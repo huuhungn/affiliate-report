@@ -72,6 +72,16 @@ function soldLive(prefix) {
   };
 }
 
+/** An order of a returned sample's own product under its video, so the Samples page can name the shop. */
+function soldSample(prefix) {
+  return {
+    ...postedByHour(prefix)[0],
+    "ID đơn hàng": `${prefix}7${"0".repeat(11)}`, "ID SKU": "172900000000008", "Tên sản phẩm": "Tai nghe bluetooth chống ồn", "ID sản phẩm": "173000000000008",
+    "Tên cửa hàng": SHOPS[2], "Mã cửa hàng": "749500000002", "Id nội dung": contentId(prefix, 1),
+    "Ngày đặt hàng": vnDate(CONTENT[1].posted + 2 * HOUR), "Ngày quyết toán hoa hồng": vnDate(CONTENT[1].posted + 15 * DAY),
+  };
+}
+
 async function workbook(prefix, days, perDay, extra = []) {
   const rows = [...extra];
   for (let day = days; day >= 0; day--) {
@@ -115,7 +125,7 @@ if (scenario !== "empty") {
   for (const [index, [code, display_name, perDay]] of accounts.entries()) {
     await createAccount(c.store, { code, display_name, display_order: index + 1 });
     if (!perDay) continue;
-    const bytes = await workbook(String(576 + index), 95, perDay * scale, index === 1 ? [...postedByHour(String(576 + index)), soldLive(String(576 + index))] : []);
+    const bytes = await workbook(String(576 + index), 95, perDay * scale, index === 1 ? [...postedByHour(String(576 + index)), soldLive(String(576 + index))] : index === 0 ? [soldSample(String(576 + index))] : []);
     const outcome = await mod.importer.importFile(c.store, { account: code, filename: `affiliate_orders_7${index}20261224.xlsx`, bytes, device: { deviceId: "seed", label: "Seed" } });
     console.log(code, outcome.batchId);
     if (index < 2) await saveTarget(c.store, code, month, index ? 300_000 : 1_000_000);

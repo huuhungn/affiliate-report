@@ -10,6 +10,7 @@ import type { LikelyReturn, OpenSample } from "./engine/likely-returns.ts";
 import type { VideoEarnings } from "./engine/sample-earnings.ts";
 import type { PostingSlot, VideoLife, VideoLifeRow } from "./engine/video-life.ts";
 import type { LiveSession, LiveSessions } from "./engine/live-sessions.ts";
+import type { ReturnedSample, SampleShop } from "./engine/sample-shops.ts";
 import type { SampleTask } from "./samples";
 
 export type OverviewRow = {
@@ -794,7 +795,7 @@ export type OrderHoursResponse = {
   actual_commission: number;
 };
 
-export type { Cashflow, LikelyReturn, LiveSession, LiveSessions, Mover, Movers, PayoutForecast, PostingSlot, ProductDetail, VideoEarnings, VideoLife, VideoLifeRow };
+export type { Cashflow, LikelyReturn, LiveSession, LiveSessions, Mover, Movers, PayoutForecast, PostingSlot, ProductDetail, SampleShop, VideoEarnings, VideoLife, VideoLifeRow };
 
 /** Resolves once the cloud history is folded: a report asked for after this does not pay for that. */
 export async function whenHistoryLoaded() {
@@ -816,6 +817,10 @@ export async function loadCashflow(accounts: string[]) {
 
 export async function loadSampleEarnings(videos: string[]) {
   return viaCloud((cloud) => cloud.loadSampleEarnings(videos));
+}
+
+export async function loadSampleShops(returned: ReturnedSample[], sampleNames: string[], accounts: string[]) {
+  return viaCloud((cloud) => cloud.loadSampleShops(returned, sampleNames, accounts));
 }
 
 export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {

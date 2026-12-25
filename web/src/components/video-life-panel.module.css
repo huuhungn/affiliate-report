@@ -36,6 +36,7 @@
   align-content: start;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
   padding: 14px 0;
   border-top: 1px solid var(--border-subtle);
 }
