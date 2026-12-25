@@ -6,7 +6,7 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings, type VideoLife } from "@/lib/api";
+import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { videoPostedAt } from "@/lib/engine/video-date";
 import { DAYPARTS } from "@/lib/posting-time";
@@ -34,6 +34,7 @@ import {
   openCountByDay,
   productNamesFromText,
   requiredDailyPace,
+  returnWindow,
   sampleStage,
   sampleUrgency,
   videoContentId,
@@ -94,6 +95,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [unsavedNames, setUnsavedNames] = useState("");
   const [editing, setEditing] = useState<SampleTask | null>(null);
   const [posting, setPosting] = useState<SampleTask | null>(null);
+  const [foundVideo, setFoundVideo] = useState("");
+  const post = (task: SampleTask, videoUrl = "") => { setFoundVideo(videoUrl); setPosting(task); };
   const [returningLive, setReturningLive] = useState(false);
   const [live, setLive] = useLiveSession();
   const [undoing, setUndoing] = useState(false);
@@ -112,6 +115,24 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     () => (videos.length ? loadSampleEarnings(videos) : Promise.resolve({})),
     "Không thể tải hoa hồng của video.",
     { keepScope: "sample-earnings" },
+  );
+  const [asked, used] = useMemo(() => {
+    const all = writer ? items ?? [] : [];
+    return [
+      all.filter((task) => task.status !== "posted").map((task) => ({ id: task.id, account: task.account, product_name: task.product_name, ...returnWindow(task, all) })),
+      all.filter((task) => task.status === "posted").flatMap((task) => videoOf(task) ?? []).sort(),
+    ];
+  }, [items, writer]);
+  // An extra like the posting time: nothing found and an error both show nothing.
+  const { data: likely, stale: likelyStale } = useApi<Record<number, LikelyReturn>>(
+    `likely-returns:${JSON.stringify([asked, used])}`,
+    async () => {
+      if (!asked.length) return {};
+      await whenHistoryLoaded();
+      return loadLikelyReturns(asked, used);
+    },
+    "",
+    { keepScope: "likely-returns" },
   );
 
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -184,7 +205,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const addButton = writer && accounts.length ? (
     <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)}>Thêm hàng mẫu</Button>
   ) : null;
-  const rowProps = { earnings, earningsStale, now, directory, writer, onPost: setPosting, onEdit: setEditing };
+  const rowProps = { earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost: post, onEdit: setEditing };
 
   return (
     <section className={styles.page} aria-labelledby="samples-heading">
@@ -231,7 +252,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             counts={urgencyCounts(scoped.filter((task) => stillPostable(task, now)), now)}
             selectedAccount={account}
             onAccount={(code) => { setAccount((current) => (current === code ? "" : code)); setFilter("open"); }}
-            onPost={writer ? setPosting : undefined}
+            onPost={writer ? post : undefined}
             now={now}
             directory={directory}
           />
@@ -335,6 +356,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         <PostedDialog
           key={posting.id}
           task={posting}
+          foundVideo={foundVideo}
           now={now}
           onClose={() => setPosting(null)}
           onSaved={(task) => {
@@ -344,6 +366,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             setMessage(task.status !== "posted" || !task.posted_at
               ? { tone: "success", text: `${task.product_name}: chuyển về chưa trả.` }
               : viaLive(task) ? { tone: "success", text: `${task.product_name}: đã đáp ứng tiêu chí qua LIVE.`, undo }
+              : sampleStage(task, now) === "met" ? { tone: "success", text: `${task.product_name}: đã đáp ứng tiêu chí.`, undo }
               : { tone: "success", text: `${task.product_name}: đã đăng. Giữ video đến ${timeOfDay(keepState(task.posted_at, now).until)} · ${shortDate(keepState(task.posted_at, now).until)}.`, undo });
           }}
         />
@@ -548,15 +571,18 @@ function earnedText(video: VideoEarnings | undefined) {
   return `${integer.format(video.orders)} đơn · hoa hồng đã quyết toán ${formatMoney(video.settled_commission)}, đang chờ ${formatMoney(video.pending_commission)}${video.unknown_lines ? `, ${integer.format(video.unknown_lines)} dòng chưa rõ trạng thái` : ""}`;
 }
 
-function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPost, onEdit }: {
+function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost, onEdit }: {
   task: SampleTask;
   earnings: Record<string, VideoEarnings> | null;
   /** Loading for a changed list: a video that is missing so far is not yet known to be without orders. */
   earningsStale: boolean;
+  likely: Record<number, LikelyReturn> | null;
+  /** Still the answer for the list before the last change. */
+  likelyStale: boolean;
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
-  onPost: (task: SampleTask) => void;
+  onPost: (task: SampleTask, videoUrl?: string) => void;
   onEdit: (task: SampleTask) => void;
 }) {
   const urgency = sampleUrgency(task, now);
@@ -565,6 +591,7 @@ function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPo
   const keep = task.posted_at && sampleStage(task, now) === "keeping" ? keepState(task.posted_at, now) : null;
   const late = lateByMs(task);
   const video = videoOf(task);
+  const found = urgency === "done" ? undefined : likely?.[task.id];
   const keepHours = keep ? Math.round(keep.progress * KEEP_LIVE_DAYS * 24) : 0;
   return (
     <li className={styles.item} data-urgency={keep ? "keeping" : urgency}>
@@ -577,6 +604,12 @@ function SampleRow({ task, earnings, earningsStale, now, directory, writer, onPo
           {live && urgency !== "done" ? <span className={styles.tag}><Radio size={12} aria-hidden="true" />Chờ LIVE</span> : null}
           {task.note ? <span className={styles.note}>{task.note}</span> : null}
         </p>
+        {found && writer ? (
+          <p className={styles.likely}>
+            <span>Có vẻ đã trả: video đăng {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
+            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận video đã trả ${task.product_name}`} onClick={() => onPost(task, `https://www.tiktok.com/@_/video/${found.content_id}`)}>Ghi nhận</Button>
+          </p>
+        ) : null}
       </div>
       <div className={styles.when}>
         {urgency === "done" && task.posted_at ? (
@@ -725,13 +758,13 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
 }
 
 /** Marks a sample returned: at the time its video went up (from a full link, else now) or its LIVE ended; or corrects that, or undoes it. */
-function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
+function PostedDialog({ task, foundVideo, now, onClose, onSaved }: { task: SampleTask; /** The link of a video that looks like the return; "" = none. */ foundVideo: string; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
   const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
   /** What the user chose; from then on the link no longer moves the time. */
   const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);
-  const [live, setLive] = useState(() => viaLive(task));
-  const [videoUrl, setVideoUrl] = useState(viaLive(task) ? "" : task.video_url ?? "");
+  const [live, setLive] = useState(() => !foundVideo && viaLive(task));
+  const [videoUrl, setVideoUrl] = useState(foundVideo || (viaLive(task) ? "" : task.video_url ?? ""));
   // A saved time was confirmed by the user, so only a sample not posted yet takes it from the link.
   const linked = task.status === "posted" || live ? null : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
   const { date, time } = picked ?? (linked === null ? initial : localInputs(new Date(linked)));

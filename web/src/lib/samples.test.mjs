@@ -21,6 +21,7 @@ import {
   spanText,
   productNamesFromText,
   requiredDailyPace,
+  returnWindow,
   sampleUrgency,
   samplesNamed,
   sampleStage,
@@ -223,4 +224,23 @@ test("samples waiting for a LIVE ask for no video", () => {
   const live = { video_url: LIVE_URL };
   assert.equal(requiredDailyPace([task(1, at(16)), { ...task(2, at(16)), ...live }, { ...task(3, at(16)), ...live }], NOW), 1);
   assert.equal(requiredDailyPace([{ ...task(1, at(16)), ...live }], NOW), 0);
+});
+
+test("a video can be the return of a sample from 14 days before its deadline, 21 when extended, to 28 days after it", () => {
+  const DAY = 86_400_000;
+  const open = task(1, at(20));
+  const deadline = Date.parse(open.deadline_at);
+  const window = (all, extended = false) => { const { from_ms, to_ms } = returnWindow({ ...open, extended }, all); return [(from_ms - deadline) / DAY, (to_ms - deadline) / DAY]; };
+  assert.deepEqual(window([open]), [-14, 28]);
+  assert.deepEqual(window([open], true), [-21, 28]);
+
+  // Another sample of the product, returned with a video nobody can name: that video is not offered again.
+  const returned = { ...task(2, at(20), "posted", at(10, 9, 30)), product_name: " p1 " };
+  const after = [(Date.parse(at(10, 9, 31)) - deadline) / DAY, 28];
+  assert.deepEqual(window([open, returned]), after);
+  assert.deepEqual(window([open, { ...returned, video_url: "https://vt.tiktok.com/abc/" }]), after);
+  // Named by its link, returned on LIVE, or of another account: nothing to leave out here.
+  for (const other of [{ video_url: "https://www.tiktok.com/@a/video/7000000000000000000" }, { video_url: LIVE_URL }, { account: "B" }, { status: "todo" }]) {
+    assert.deepEqual(window([open, { ...returned, ...other }]), [-14, 28], JSON.stringify(other));
+  }
 });

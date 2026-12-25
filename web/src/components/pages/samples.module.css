@@ -117,6 +117,8 @@
 .keepTrack span { position: absolute; inset: 0; background: var(--status-info-border); transform-origin: left; transition: transform var(--motion-slow) var(--ease-standard); }
 .keepText { color: var(--status-info-text); font-size: 0.78rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .videoLink { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: var(--teal); font-size: 0.84rem; font-weight: 700; }
+.likely { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--success-soft); color: var(--success-text); font-size: 0.84rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.likely > span { flex: 1 1 220px; }
 .earned { color: var(--ink-soft); font-size: 0.82rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .actions { display: flex; align-items: center; gap: 4px; }
 .postButton { white-space: nowrap; }

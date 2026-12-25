@@ -25,6 +25,7 @@ import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
 import { withPreviousDays } from "../engine/previous-days.ts";
 import { productDetail } from "../engine/product-detail.ts";
+import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
@@ -249,6 +250,10 @@ export async function loadCashflow(accounts: string[]) {
 
 export async function loadSampleEarnings(videos: string[]) {
   return sampleEarnings(await model(), videos);
+}
+
+export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {
+  return likelyReturns(await model(), samples, used);
 }
 
 export async function loadMovers(filters: Filters, previous: { start: string; end: string }) {
