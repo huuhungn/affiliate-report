@@ -75,6 +75,14 @@ test("an open page loads again when its session ends from outside, not during a 
   world.auth(null);
   await settle();
   assert.equal(asked, 1);
+
+  let reloads = 0;
+  globalThis.location = { reload() { reloads += 1; } };
+  await api.loadCurrentUser();
+  world.auth({ uid: "b" }); // another user signed in in another tab: dialogs and drafts must go too
+  await settle();
+  assert.deepEqual([asked, reloads], [1, 1]);
+  delete globalThis.location;
   stop();
 });
 
@@ -93,9 +101,10 @@ test("a sample list still on its way when the session ends is not shown to the n
   assert.deepEqual(await second, [{ id: 3 }]);
 });
 
-test("the order search matches a name typed with combining tone marks", async () => {
-  const rows = [row("A|1|S-1", 0, { product_name: "Đèn ngủ" })];
-  const meta = { id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" };
+test("the order search matches a name typed or stored with combining tone marks", async () => {
+  const rows = [row("A|1|S-1", 0, { product_name: "Đèn ngủ" }), row("A|2|S-1", 1, { product_name: "Đèn ngủ".normalize("NFD") })];
+  const meta = { id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 2, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" };
   world.model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
-  assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 1);
+  assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 2);
+  assert.equal((await api.loadOrders({ search: "ĐÈN NGỦ" })).total, 2);
 });

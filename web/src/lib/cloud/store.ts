@@ -93,7 +93,9 @@ export function claimDevice(storage: KeyValue, uid: string) {
   const last = storage.getItem(OWNER_KEY);
   if (last === uid) return;
   if (last !== null) storage.removeItem(LIVE_SESSION_KEY);
-  storage.setItem(OWNER_KEY, uid);
+  try {
+    storage.setItem(OWNER_KEY, uid);
+  } catch { /* storage is full: reports must still open, and the next start tries again */ }
 }
 
 export function memoryStorage(): KeyValue {

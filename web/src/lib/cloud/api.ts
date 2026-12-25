@@ -124,7 +124,10 @@ export function session(): Promise<Session> {
         resetSession();
         // An open page keeps drawing this user's figures until it asks again; without a user that leads to the login page.
         // A sign-out in this tab goes there itself, and asking in the middle of it would reopen what it is closing.
-        if (!signingOut) refreshApi();
+        if (signingOut) return;
+        // Another user (signed in in another tab): open dialogs and drafts still belong to the previous one.
+        if (user) globalThis.location?.reload();
+        else refreshApi();
       }).catch(() => undefined);
     });
     store.onRevision(refreshApi);
@@ -233,8 +236,7 @@ const request = (f: Filters = {}) => ({
   status: f.statuses ?? null,
   start: f.start ?? null,
   end: f.end ?? null,
-  // The export writes names composed; the Windows Vietnamese layout types tone marks as separate characters.
-  search: f.search?.normalize("NFC") ?? null,
+  search: f.search ?? null,
   product_id: f.productIds ?? null,
   shop_id: f.shopIds ?? null,
 });

@@ -79,4 +79,8 @@ test("a product with and without its id is one product, in a LIVE and against vi
   const result = liveSessions(model([named, named, bare, { ...named, ...clip }, { ...named, ...clip }, { ...bare, ...clip }]), {});
   assert.deepEqual([result.sessions[0].products, result.sessions[0].best_product.actual_commission], [1, 30]);
   assert.deepEqual(result.compared.map(({ id, live, video }) => [id, live.orders, video.orders]), [["P", 3, 3]]);
+  // The same name at another shop is another product.
+  const elsewhere = { ...bare, shop_name: "Shop Hai" };
+  const sold = { ...named, ...clip, shop_name: "Shop Một" };
+  assert.deepEqual(liveSessions(model([elsewhere, elsewhere, elsewhere, sold, sold, sold]), {}).compared, []);
 });

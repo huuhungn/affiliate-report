@@ -51,7 +51,7 @@ function comparedProducts(lines: readonly Line[], productOf: (line: Line) => str
   const side = () => ({ contents: new Set<string>(), orders: new Set<number>(), actual_commission: 0 });
   const products = new Map<string, { name: string; live: ReturnType<typeof side>; video: ReturnType<typeof side> }>();
   for (const line of lines) {
-    const id = productOf(line) ?? line.product_name;
+    const id = productOf(line);
     const way = isLive(line) ? "live" : isVideo(line) ? "video" : null;
     if (id === null || way === null) continue;
     let product = products.get(id);
@@ -84,7 +84,7 @@ export function liveSessions(model: ReportModel, request: Request, top = 10): Li
     const dates = lines.flatMap((line) => line.order_date ?? []).sort();
     const products = new Map<string, { name: string; actual_commission: number }>();
     for (const line of lines) {
-      const id = productOf(line) ?? line.product_name;
+      const id = productOf(line);
       if (id === null) continue;
       const product = products.get(id) ?? { name: line.product_name ?? id, actual_commission: 0 };
       product.actual_commission += line.actual_commission;
