@@ -71,3 +71,16 @@ test("the lead is per content: a multiple cut to one decimal, none when close or
   assert.deepEqual(lead(100, -5), { side: "live", times: null });
   assert.equal(lead(0, -5), null);
 });
+
+test("a product with and without its id is one product, in a LIVE and against video", () => {
+  const named = { product_name: "Quạt", product_id: "P" };
+  const bare = { product_name: "  QUẠT ", product_id: null };
+  const clip = { content_type: "Video", content_id: "V1" };
+  const result = liveSessions(model([named, named, bare, { ...named, ...clip }, { ...named, ...clip }, { ...bare, ...clip }]), {});
+  assert.deepEqual([result.sessions[0].products, result.sessions[0].best_product.actual_commission], [1, 30]);
+  assert.deepEqual(result.compared.map(({ id, live, video }) => [id, live.orders, video.orders]), [["P", 3, 3]]);
+  // The same name at another shop is another product.
+  const elsewhere = { ...bare, shop_name: "Shop Hai" };
+  const sold = { ...named, ...clip, shop_name: "Shop Một" };
+  assert.deepEqual(liveSessions(model([elsewhere, elsewhere, elsewhere, sold, sold, sold]), {}).compared, []);
+});

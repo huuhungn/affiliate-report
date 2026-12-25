@@ -30,6 +30,12 @@ export function addNotice(notice: CloudNotice) {
   emit();
 }
 
+/** The session ended: every notice is about the user who left. */
+export function clearNotices() {
+  notices = [];
+  emit();
+}
+
 export function removeNotice(id: string) {
   if (!notices.some((item) => item.id === id)) return;
   notices = notices.filter((item) => item.id !== id);

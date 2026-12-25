@@ -32,8 +32,8 @@ function addDay(days: Map<string, StreakRow>, row: ReceiptRow, from: string, to:
   days.set(period, { period, orders: day.orders! + 1, actual_commission: day.actual_commission! + actual(row) });
 }
 
-/** `history` is every line's versions oldest first; from..to is the span the dashboard's records look at. */
-export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersion[]>, batchIds: ReadonlySet<string>, from: string, to: string): ImportReceipt {
+/** `history` is every line's versions oldest first; from..to and `accounts` are what the dashboard's records look at. */
+export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersion[]>, batchIds: ReadonlySet<string>, from: string, to: string, accounts?: ReadonlySet<string>): ImportReceipt {
   const touched = new Set<string>();
   const existed = new Set<string>();
   const settled = new Set<string>();
@@ -46,7 +46,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
   let ineligibleMoney = 0;
   for (const [key, versions] of history) {
     const first = versions.findIndex((version) => batchIds.has(version.batchId));
-    const order = `${key.split("|")[0]}|${versions[0].row.order_id}`;
+    const account = key.split("|")[0];
+    const order = `${account}|${versions[0].row.order_id}`;
     if (first !== 0) existed.add(order);
     let after = versions[versions.length - 1].row;
     let before: ReceiptRow | undefined = after;
@@ -70,6 +71,7 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
         ineligibleMoney += actual(before);
       }
     }
+    if (accounts && !accounts.has(account)) continue;
     addDay(daysAfter, after, from, to);
     if (before) addDay(daysBefore, before, from, to);
   }

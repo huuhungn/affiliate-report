@@ -12,6 +12,7 @@ import { videoPostedAt } from "@/lib/engine/video-date";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
 import {
+  matchesSearch,
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
   LIVE_URL,
@@ -146,11 +147,10 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     return () => { active = false; };
   }, [loadAttempt]);
 
-  const scoped = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase("vi");
-    return (items ?? []).filter((task) => (!account || task.account === account)
-      && (!needle || `${task.product_name} ${task.note ?? ""}`.toLocaleLowerCase("vi").includes(needle)));
-  }, [account, items, query]);
+  const scoped = useMemo(
+    () => (items ?? []).filter((task) => (!account || task.account === account) && matchesSearch(task, query)),
+    [account, items, query],
+  );
   const counts = urgencyCounts(scoped, now);
   const open = scoped.filter((task) => task.status !== "posted").sort(byPriority);
   const visibleOpen = filter === "open" ? open : filter === "done" ? [] : open.filter((task) => sampleUrgency(task, now) === filter);

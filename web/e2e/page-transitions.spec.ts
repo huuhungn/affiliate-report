@@ -105,6 +105,17 @@ test("page entry fades once; query and theme changes and focus keep the shell in
   expect(errors).toEqual([]);
 });
 
+test("signing out in another tab takes an open page to the login page", async ({ page, context }) => {
+  await signIn(page);
+  const other = await context.newPage();
+  await other.goto("/orders/");
+  await expect(other.locator(".workspace-frame")).toBeVisible();
+  await page.locator(".sidebar").getByRole("button", { name: "Đăng xuất", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\//);
+  await expect(other).toHaveURL(/\/login\//);
+  await expect(other.locator(".workspace-frame")).toHaveCount(0);
+});
+
 for (const mode of ["reduced", "motion-allowed"] as const) {
   test(`${mode}: navigation remains usable and logout clears the shell`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: mode === "reduced" ? "reduce" : "no-preference" });

@@ -330,7 +330,8 @@ export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
   const { accounts, start, end, statuses, search, productIds, shopIds } = q;
   const accountSet = accounts ? new Set(accounts) : null;
   const statusSet = statuses?.length ? new Set(statuses) : null;
-  const needle = search ? lower(pyStrip(String(search))) : null;
+  // Vietnamese tone marks can be typed or stored as separate characters.
+  const needle = search ? lower(pyStrip(String(search))).normalize("NFC") : null;
   const productSet = productIds?.length ? new Set(productIds) : null;
   const shopSet = shopIds?.length ? new Set(shopIds) : null;
   const dated = Boolean(start || end);
@@ -343,7 +344,7 @@ export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
     }
     if (needle !== null) {
       const fields = [line.order_id, line.sku_id, line.product_name, line.shop_name];
-      if (!fields.some((field) => field !== null && lower(field).includes(needle))) return false;
+      if (!fields.some((field) => field !== null && lower(field.normalize("NFC")).includes(needle))) return false;
     }
     if (productSet && !(line.product_id !== null && productSet.has(line.product_id))) return false;
     if (shopSet && !(line.shop_id !== null && shopSet.has(line.shop_id))) return false;

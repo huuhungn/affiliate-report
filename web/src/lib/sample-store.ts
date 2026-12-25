@@ -37,6 +37,15 @@ export function dropSample(id: SampleTask["id"]) {
   publishSamples((items ?? []).filter((item) => item.id !== id));
 }
 
+/** The session ended: the list, and any answer still on its way, belongs to the user who left. */
+export function clearSamples() {
+  version += 1;
+  items = null;
+  inflight = null;
+  answeredAt = 0;
+  listeners.forEach((listener) => listener());
+}
+
 /** Asks the server for the list, joining a request already on its way or reusing an answer just in. */
 export function fetchSamples(): Promise<readonly SampleTask[]> {
   if (inflight) return inflight;
