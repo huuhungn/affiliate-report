@@ -89,8 +89,8 @@ falls back to a signing key.
   `ACTION_CREATE_DOCUMENT` to the URI the user picks.
 - A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
 - The widget refreshes every 30 minutes (`updatePeriodMillis`), with no alarm, service or network of its
-  own. Its text follows the system font size only as far as the 110dp box holds; with a larger font the
-  product's name gives way to the amounts, the counts and the deadline.
+  own. Its text follows the system font size only as far as the 110dp box holds; with a larger font a widget
+  lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole.
 - The `widget` phase of the emulator smoke reads the widget from a preview activity only the `ci` flavor has,
   which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start) and uploads light,
   dark and large-font screenshots.

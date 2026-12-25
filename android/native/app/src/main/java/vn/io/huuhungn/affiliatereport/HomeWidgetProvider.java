@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -23,12 +24,19 @@ public class HomeWidgetProvider extends AppWidgetProvider {
     // labels share a narrow widget's width; the other lines have all of it.
     private static final float LABEL_SCALE = 1.1f;
     private static final float LINE_SCALE = 1.4f;
+    /** With a larger font every line needs about 125dp; a lower widget gives up the product's name. */
+    static final int ROOMY_DP = 130;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         synchronized (HomeWidgetProvider.class) { // or figures read just before a sign-out could be drawn just after it
-            manager.updateAppWidget(ids, views(context));
+            draw(context, manager, ids);
         }
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        onUpdate(context, manager, new int[] {id}); // resized: there may now be room for the product's name, or none
     }
 
     /** From the page: "" clears (sign-out), and a payload that cannot be read leaves the previous one. */
@@ -42,14 +50,24 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return; // a device without home screen widgets
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, HomeWidgetProvider.class));
-        if (ids.length > 0) manager.updateAppWidget(ids, views(context));
+        draw(context, manager, ids);
+    }
+
+    /** The launcher reports the height in landscape as the smallest and the one in portrait as the largest; 0 is unknown. */
+    private static void draw(Context context, AppWidgetManager manager, int[] ids) {
+        for (int id : ids) {
+            Bundle size = manager.getAppWidgetOptions(id);
+            manager.updateAppWidget(id, new RemoteViews(
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)),
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))));
+        }
     }
 
     private static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
-    static RemoteViews views(Context context) {
+    static RemoteViews views(Context context, int heightDp) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.home_widget);
         Intent open = new Intent(context, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
@@ -87,9 +105,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         HomeWidgetData.Sample nearest = data.nearest(now);
         int openSamples = nearest == null ? View.GONE : View.VISIBLE;
         views.setViewVisibility(R.id.widget_counts, openSamples);
-        // With a larger font there is no room for every line, and the product's name is the one to give up.
-        // shortcut: a taller widget drops it too; read the widget's size from its options if anyone misses it.
-        views.setViewVisibility(R.id.widget_sample, fontScale > 1f ? View.GONE : openSamples);
+        views.setViewVisibility(R.id.widget_sample, fontScale > 1f && heightDp < ROOMY_DP ? View.GONE : openSamples);
         text(views, R.id.widget_sample, 13, fontScale, LINE_SCALE);
         views.setViewVisibility(R.id.widget_deadline, openSamples);
         views.setViewVisibility(R.id.widget_calm, nearest == null ? View.VISIBLE : View.GONE);

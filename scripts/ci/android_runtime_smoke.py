@@ -286,7 +286,7 @@ def _assert_share(page: Page) -> dict:
 
 
 def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
-    """Opens the CI preview of the widget afresh and returns the text views of its two sizes, none of them cut."""
+    """Opens the CI preview of the widget afresh and returns the text views of its three sizes, none of them cut."""
     deadline = time.monotonic() + 60
     seen = "no dump"
     while time.monotonic() < deadline:
@@ -301,9 +301,9 @@ def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
             cells = {
                 cell.get("content-desc"): [node for node in cell.iter("node") if node.get("text")]
                 for cell in nodes
-                if cell.get("content-desc") in ("widget-4x2", "widget-narrow")
+                if cell.get("content-desc") in ("widget-4x2", "widget-narrow", "widget-tall")
             }
-            if report and len(cells) == 2:
+            if report and len(cells) == 3:
                 if report != f"font {scale} cut: none":
                     raise RuntimeError(f"The widget cuts text: {report}")
                 return cells
@@ -313,12 +313,14 @@ def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
     raise RuntimeError(f"The widget preview did not show at font scale {scale}: {seen[:2000]}")
 
 
-def _expect_widget(expected: list[str], scale: str = "1.0") -> None:
+def _expect_widget(expected: list[str], scale: str = "1.0", tall: list[str] | None = None) -> None:
+    """`tall` is what the taller size shows when it holds more than the others."""
     cells = _show_widget(scale)
     for name, nodes in cells.items():
         texts = [node.get("text") for node in nodes]
-        if texts != expected:
-            raise RuntimeError(f"{name} shows {texts!r}, expected {expected!r}")
+        wanted = tall if tall and name == "widget-tall" else expected
+        if texts != wanted:
+            raise RuntimeError(f"{name} shows {texts!r}, expected {wanted!r}")
 
 
 def _tap_widget(text: str) -> None:
@@ -461,14 +463,14 @@ def _assert_widget(page: Page, shots: Path) -> dict:
 
     send(json.dumps({**payload, "day": "2026-01-05", "samples": []}))
     _expect_widget(["Ngày 05/01", payload["dayAmount"], "Tháng 1", payload["monthAmount"], "Không còn mẫu nào phải trả"])
-    # A very large system font: the amounts, the counts and the deadline stay whole, the product's name goes.
+    # A very large system font: the amounts, the counts and the deadline stay whole, and a low widget drops the name.
     large = [text for text in shown if text != late["name"]]
     with _font_scale() as put:
         for scale in ("1.3", "2.0"):
             put(scale)
             _adb("shell", "am", "force-stop", PACKAGE)
             _send_widget(json.dumps(payload))
-            _expect_widget(large, scale)
+            _expect_widget(large, scale, shown)
             _screenshot(shots / f"widget-api{sdk}-font-{scale}.png")
         _send_widget(json.dumps({**payload, "samples": []}))
         _expect_widget([*shown[:4], "Không còn mẫu nào phải trả"], "2.0")

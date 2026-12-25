@@ -12,7 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * CI only: the provider's own RemoteViews at the 4x2 and the narrowest size, so the emulator smoke can read and
+ * CI only: the provider's own RemoteViews at the 4x2, the narrowest and a taller size, so the emulator smoke can read and
  * photograph them without a launcher. RemoteViews.apply enforces the allowed view classes, as a launcher does, and a tap
  * fires the widget's own PendingIntent. The first line reports the font scale and every line of text that does not fit.
  */
@@ -27,8 +27,9 @@ public class WidgetPreviewActivity extends Activity {
         TextView report = new TextView(this);
         report.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10);
         page.addView(report);
-        add(page, "widget-4x2", 250);
-        add(page, "widget-narrow", 180);
+        add(page, "widget-4x2", 250, 110);
+        add(page, "widget-narrow", 180, 110);
+        add(page, "widget-tall", 180, HomeWidgetProvider.ROOMY_DP);
         setContentView(page);
         page.postDelayed(() -> { // after the first layout and the relayout that sizing text to its box asks for
             StringBuilder cut = new StringBuilder();
@@ -57,12 +58,12 @@ public class WidgetPreviewActivity extends Activity {
         if (!whole) cut.append(' ').append(cell).append('/').append(getResources().getResourceEntryName(line.getId()));
     }
 
-    private void add(LinearLayout page, String name, int widthDp) {
+    private void add(LinearLayout page, String name, int widthDp, int heightDp) {
         float density = getResources().getDisplayMetrics().density;
         FrameLayout cell = new FrameLayout(this);
-        cell.setContentDescription(name); // how the smoke tells the two apart in a uiautomator dump
-        cell.addView(HomeWidgetProvider.views(this).apply(this, cell));
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(Math.round(widthDp * density), Math.round(110 * density));
+        cell.setContentDescription(name); // how the smoke tells them apart in a uiautomator dump
+        cell.addView(HomeWidgetProvider.views(this, heightDp).apply(this, cell));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(Math.round(widthDp * density), Math.round(heightDp * density));
         size.setMargins(Math.round(16 * density), Math.round(12 * density), 0, 0);
         page.addView(cell, size);
     }
