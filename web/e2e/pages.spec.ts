@@ -105,6 +105,15 @@ test("orders: only the list this width shows is in the page", async () => {
   await expect(table).toHaveCount(1);
 });
 
+test("orders: the first phone screen names the first order without scrolling", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(`/orders/?${sixtyDays()}`);
+  // Its code, status and product; the amounts of the card come after a scroll.
+  const product = (await page.locator(".orders-card-list .order-card").first().locator(".product-cell").boundingBox())!;
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  expect(product.y + product.height).toBeLessThanOrEqual(bar.y);
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {
@@ -215,7 +224,8 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
   // The receipt says what the new file changed for the creator, not only how many lines it had.
-  await expect(page.getByTestId("import-receipt")).toContainText("đơn mới");
+  // The file holds two new orders of 20,000 VND commission each.
+  await expect(page.getByTestId("import-receipt").getByRole("listitem")).toHaveText(["2 đơn mới", "Hoa hồng thực tế +40.000 ₫"]);
   await expect(start).toHaveCount(0);
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
 
@@ -778,6 +788,16 @@ test("a new workspace: every page names the next step and none counts accounts t
     await expect(fresh.getByRole("button", { name: "Thêm hàng mẫu" })).toHaveCount(0);
     await fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" }).click();
     await expect(fresh).toHaveURL(/\/accounts\/?$/);
+    // The Android app offers its reminders before the first sample is in.
+    await fresh.addInitScript(() => {
+      Object.assign(window, {
+        AffiliateReportAndroid: { runtimeInfo: () => JSON.stringify({ version: "3.0.0", legacyUnmigrated: false }) },
+        Capacitor: { Plugins: { LocalNotifications: { addListener: () => ({ remove: () => undefined }) } } },
+      });
+    });
+    await fresh.goto(new URL("/samples/", fresh.url()).href);
+    await expect(fresh.getByText("Chưa có hàng mẫu nào")).toBeVisible();
+    await expect(fresh.getByRole("switch", { name: "Nhắc trên điện thoại" })).not.toBeChecked();
   } finally {
     await fresh.context().close();
   }

@@ -25,8 +25,8 @@
 - One switch hides every amount on screen, for recordings and screenshots.
 - Imports ask for the account, accept dropped files and let a failed file be sent again. Each file lists its new
   and updated lines, status changes and the commission they moved; the whole upload sums them up in orders.
-- Orders: long names no longer push the money out of view, the toolbar takes one row and the first order fits
-  on a phone screen.
+- Orders: long names no longer push the money out of view, the toolbar takes one row and the first order starts
+  on the first phone screen.
 - KPI editing keeps typed values, groups digits, saves on Enter and can remove a KPI. A single account's own
   KPI now drives the dashboard.
 - A running period is compared with the same days of the period before, and the share of refused orders no
