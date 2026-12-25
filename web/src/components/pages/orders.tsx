@@ -276,7 +276,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           aria-busy={stale || undefined}
         >
           {orders.map((row, index) => (
-            <article className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
+            <div className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
               <div className={styles.mobileCardHead}>
                 <div><span className={styles.mobileEyebrow}>Mã đơn</span><strong>{row.order_id ?? row.sku_id ?? `Dòng ${index + 1}`}</strong></div>
                 <StatusBadge status={row.status} />
@@ -289,7 +289,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
                 <div><dt>Ngày</dt><dd>{formatDateTime(row.order_date)}</dd></div>
               </dl>
               <OrderDetails row={row} index={index} />
-            </article>
+            </div>
           ))}
           {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
         </div>

@@ -1089,7 +1089,6 @@ td, th {
 @media (max-width: 860px) {
   html { scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
   .cockpit-shell, .cockpit-shell.sidebar-collapsed { display: block; }
-  .command-trigger span, .command-trigger kbd { display: none; }
   .command-trigger { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
   .mobile-bottom-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 20px; }
   .segmented button { min-height: 44px; }

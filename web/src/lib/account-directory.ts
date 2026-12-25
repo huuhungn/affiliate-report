@@ -44,7 +44,7 @@ export function createAccountDirectory(accountItems: readonly AccountItem[] = []
       primary: displayName,
       secondary: code ? `Mã: ${code}` : null,
       inline,
-      accessibleName: code && displayName !== code ? `${displayName}, mã tài khoản ${code}` : displayName,
+      accessibleName: code && displayName !== code ? `${displayName}, mã: ${code}` : displayName,
       known: Boolean(item),
     });
   }
