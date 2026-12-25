@@ -48,6 +48,7 @@ import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
 import { removeNotice } from "./notices.ts";
+import { clearHomeWidget } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
 
 export { CloudError };
@@ -94,6 +95,7 @@ export function session(): Promise<Session> {
     const state = await currentUser(cloud);
     if (state.status === "signed-out") {
       void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
+      clearHomeWidget();
       throw new CloudError("Chưa đăng nhập đám mây.", 401);
     }
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);

@@ -49,6 +49,8 @@ require(
     'android:networkSecurityConfig="@xml/network_security_config"',
     "android.permission.REQUEST_INSTALL_PACKAGES",
     "androidx.core.content.FileProvider",
+    'android:name=".HomeWidgetProvider"',
+    "android.appwidget.action.APPWIDGET_UPDATE",
     # Sample reminders are inexact: the plugin's exact-alarm permission stays out of the APK.
     'android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"',
 )
@@ -67,6 +69,7 @@ require(
     'APP_ORIGIN = "https://localhost"',
     "setWebViewClient(",
     "public String runtimeInfo()",
+    "public void updateWidget(String payload)",
     "LegacyData.isUnmigrated(",
     # The page verifies the signed feed; the app checks the APK it downloads against it again.
     '"install-apk"',

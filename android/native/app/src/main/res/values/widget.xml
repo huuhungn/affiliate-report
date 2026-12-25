@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="widget_name">Hoa hồng &amp; hàng mẫu</string>
+    <string name="widget_description">Hoa hồng hôm nay, trong tháng và hàng mẫu cần trả.</string>
+    <string name="widget_open">Mở ứng dụng để xem số liệu</string>
+    <string name="widget_calm">Không còn mẫu nào phải trả</string>
+    <!-- Made-up figures for the widget picker only. -->
+    <string name="widget_preview_day">Hôm nay</string>
+    <string name="widget_preview_day_amount">1.250.000 ₫</string>
+    <string name="widget_preview_month">Tháng này</string>
+    <string name="widget_preview_month_amount">32.400.000 ₫</string>
+    <string name="widget_preview_counts">1 mẫu quá hạn · 2 còn ≤ 3 ngày</string>
+    <string name="widget_preview_sample">Son dưỡng môi</string>
+    <string name="widget_preview_deadline">Hạn 12:00 · 27/12</string>
+
+    <!-- The web app's tokens (web/src/app/globals.css): surface, ink, ink-soft and teal. -->
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_ink">#17201F</color>
+    <color name="widget_ink_soft">#5D6966</color>
+    <color name="widget_teal">#007985</color>
+    <dimen name="widget_radius">16dp</dimen>
+
+    <style name="WidgetLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/widget_ink_soft</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <!-- A fixed box the text shrinks into: an amount is never ellipsized in the middle of its digits. -->
+    <style name="WidgetAmount" tools:targetApi="26">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">26dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_teal</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9sp</item>
+        <item name="android:autoSizeMaxTextSize">20sp</item>
+    </style>
+    <!-- Shrinks on a narrow widget instead of losing the end of the sentence. -->
+    <style name="WidgetCounts" parent="WidgetLine" tools:targetApi="26">
+        <item name="android:layout_height">16dp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+    </style>
+    <style name="WidgetSample" parent="WidgetLine">
+        <item name="android:textColor">@color/widget_ink</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

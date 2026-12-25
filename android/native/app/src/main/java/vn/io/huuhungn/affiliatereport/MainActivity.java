@@ -213,6 +213,12 @@ public final class MainActivity extends BridgeActivity {
         public void shareImage(String pngBase64, String filename) {
             runOnUiThread(() -> handleShareImage(pngBase64, filename));
         }
+
+        // The home screen widget shows what the page computed (web/src/lib/home-widget.ts); "" clears it.
+        @JavascriptInterface
+        public void updateWidget(String payload) {
+            HomeWidgetProvider.save(getApplicationContext(), payload);
+        }
     }
 
     static String buildRuntimeInfo(String version, boolean legacyUnmigrated, String ciUpdateHost, String ciUpdatePublicKey) {

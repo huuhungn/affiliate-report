@@ -3,6 +3,8 @@ type AffiliateReportAndroidBridge = {
   runtimeInfo?: () => string;
   /** Opens the Android share sheet for a PNG given as base64 (APKs built after 2.5.0). */
   shareImage?: (pngBase64: string, filename: string) => void;
+  /** Keeps what the home screen widget shows; "" clears it (APKs built after 3.5.0). */
+  updateWidget?: (payload: string) => void;
 };
 
 /**
@@ -58,6 +60,13 @@ export function androidImageShare() {
   const bridge = androidBridge();
   const share = bridge?.shareImage;
   return typeof share === "function" ? (pngBase64: string, filename: string) => share.call(bridge, pngBase64, filename) : null;
+}
+
+/** The home screen widget's mailbox, or null outside the app (and in APKs without it). */
+export function androidHomeWidget() {
+  const bridge = androidBridge();
+  const update = bridge?.updateWidget;
+  return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
 }
 
 const messagePort = () => {

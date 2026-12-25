@@ -7,7 +7,10 @@ import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEv
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { ApiError, CurrentUser, exitApplication, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { androidHomeWidget } from "@/lib/android-native";
+import { updateHomeWidget } from "@/lib/home-widget";
+import { onApiRefresh } from "@/lib/use-api";
+import { ApiError, CurrentUser, exitApplication, loadDashboard, loginUrl, logout, ordersExportUrl, whenHistoryLoaded, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncReminders } from "@/lib/reminders";
@@ -19,7 +22,7 @@ import { CloudNotices } from "@/components/cloud-notices";
 import { LegacyDataNotice } from "@/components/legacy-data-notice";
 import { addNotice, removeNotice } from "@/lib/cloud/notices";
 import { useUrlFilters } from "@/components/filters";
-import { currentMonth, errorMessage, formatDay, previousMonth, roleLabel, wholeMonth } from "@/lib/format";
+import { currentMonth, errorMessage, firstDayOfMonth, formatDay, previousMonth, roleLabel, vietnamToday, wholeMonth } from "@/lib/format";
 import { orderIdQuery, orderSearchHref, periodHref } from "@/lib/filter-query";
 import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
@@ -119,6 +122,28 @@ function useSampleReminders() {
     if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
   }, [samples, now]);
   useEffect(() => onReminderTap(() => router.push("/samples")), [router]);
+  useHomeWidget(samples, vietnamToday(now.getTime()));
+}
+
+/** Android: keeps the home screen widget in step with the figures, the samples, the hidden amounts and the date. */
+function useHomeWidget(samples: ReturnType<typeof useSampleList>, today: string) {
+  const amountsHidden = useAmountsHidden();
+  const [dataRound, setDataRound] = useState(0);
+  useEffect(() => (androidHomeWidget() ? onApiRefresh(() => setDataRound((round) => round + 1)) : undefined), []);
+  useEffect(() => {
+    if (!samples || !androidHomeWidget()) return;
+    let current = true;
+    void (async () => {
+      await whenHistoryLoaded();
+      const commission = async (start: string) =>
+        (await loadDashboard({ start, end: today })).overview.find((row) => row.account === "ALL")?.actual_commission ?? 0;
+      const [dayCommission, monthCommission] = await Promise.all([commission(today), commission(firstDayOfMonth(today.slice(0, 7)))]);
+      if (current) updateHomeWidget({ day: today, dayCommission, monthCommission, samples });
+    })().catch(() => console.warn("The home screen widget was not updated."));
+    return () => {
+      current = false;
+    };
+  }, [samples, today, amountsHidden, dataRound]);
 }
 
 export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
