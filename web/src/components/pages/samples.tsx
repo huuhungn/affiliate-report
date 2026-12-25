@@ -434,7 +434,7 @@ function PostingTimeHint({ account, name }: { account: string; name: string }) {
   );
   const best = life?.best_daypart;
   if (!best) return null;
-  // Closed: the line stays one line, so the samples below hardly move; a press shows what it is based on.
+  // Closed: the line stays one line, so the samples below move little when it appears; a press shows what it is based on.
   return (
     <details className={styles.postingTime}>
       <summary>
@@ -443,8 +443,8 @@ function PostingTimeHint({ account, name }: { account: string; name: string }) {
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <p>
-        {name}: {integer.format(best.videos)} video đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {(Math.floor(best.lead * 10) / 10).toLocaleString("vi-VN")} lần {integer.format(best.others)} video đăng buổi khác.
-        {" "}Chỉ tính video đã có đơn; video hẹn giờ có thể mang giờ tải lên. Đây là số đã qua, không phải dự báo.{" "}
+        {name}: {integer.format(best.videos)} video đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {(Math.floor(best.lead * 10) / 10).toLocaleString("vi-VN")} lần mức giữa của {integer.format(best.others)} video đăng buổi khác.
+        {" "}Chỉ tính video đã có đơn, gồm cả đơn đang chờ; video hẹn giờ có thể mang giờ tải lên. Đây là số đã qua, không phải dự báo.{" "}
         <Link href={`/analytics?tab=commerce&account=${encodeURIComponent(account)}`}>Xem ở trang Phân tích, cuối tab Sản phẩm & nội dung</Link>
       </p>
     </details>

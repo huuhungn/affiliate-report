@@ -130,6 +130,18 @@ test("posting slots use the Vietnam weekday and hour, and say too few under thre
   assert.deepEqual(weekdays.map((slot) => slot.actual_commission), [20, null, null, null, null, null, null]);
 });
 
+test("the better part of the day belongs to the account that was asked for", () => {
+  const day = (n) => new Date(Date.UTC(2026, 9, 1 + n)).toISOString().slice(0, 10);
+  // A posts at 09:00 and 20:00 every day and its evenings earn three times as much; for B it is the other way round.
+  const month = (account, morning, evening) => Array.from({ length: 24 }, (_, n) => [["09", morning], ["20", evening]].map(([hour, commission], at) =>
+    sale(account, idAt(`${day(n)}T${hour}:00:00`, at), `${day(n)}T${hour}:30:00`, commission + n % 5))).flat();
+  const model = modelOf(["A", [...cover("A", "2026-10-01", "2026-12-30"), ...month("A", 100, 300)]], ["B", [...cover("B", "2026-10-01", "2026-12-30"), ...month("B", 300, 100)]]);
+  const best = (account) => videoLife(model, { account }, NOW).best_daypart;
+  assert.deepEqual(best(["A"]), { index: 3, videos: 24, others: 24, actual_commission: 302, lead: 302 / 102 });
+  assert.equal(best(["B"])?.index, 1);
+  assert.equal(best(["A", "B"]), null, "together they cancel out");
+});
+
 test("the range and status narrow the list, not the life of its videos, and an account is part of a video", () => {
   const id = idAt("2026-10-05T09:00:00");
   const model = modelOf(

@@ -259,10 +259,11 @@ const lives = new WeakMap<object, Map<string, VideoLife>>();
 export async function loadVideoLife(filters: Filters) {
   const m = await model();
   const asked = request(filters);
-  const key = JSON.stringify([asked, bangkokToday(Date.now())]);
+  const now = Date.now();
+  const key = JSON.stringify([asked, bangkokToday(now)]);
   const known = lives.get(m) ?? new Map<string, VideoLife>();
   lives.set(m, known);
-  const life = known.get(key) ?? videoLife(m, asked, Date.now());
+  const life = known.get(key) ?? videoLife(m, asked, now);
   known.set(key, life);
   return life;
 }

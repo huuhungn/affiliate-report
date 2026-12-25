@@ -602,10 +602,10 @@ test("samples: the part of the day that sold better is named for the account to 
   await open("/samples/?account=MEVABE.REVIEW");
   const hint = page.locator("details").filter({ hasText: "Buổi đăng từng bán tốt" });
   await expect(hint.locator("summary")).toContainText("Tối, 18–24 giờ");
-  // One closed line: the samples below it stay where they are.
+  // One closed line, so that the samples below it stay on the first screen.
   await expect(hint).not.toHaveAttribute("open", "");
   await hint.locator("summary").press("Enter");
-  await expect(hint.getByText(/^Mẹ và Bé .*: 1\d video đăng buổi này .* gấp \d(,\d)? lần 1\d video đăng buổi khác\./)).toBeVisible();
+  await expect(hint.getByText(/^Mẹ và Bé .*: 1\d video đăng buổi này .* gấp \d(,\d)? lần mức giữa của 1\d video đăng buổi khác\./)).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).include("details").analyze();
   expect(violations.map((violation) => violation.id)).toEqual([]);
   await hint.getByRole("link").click();

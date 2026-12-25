@@ -1,7 +1,7 @@
 // How long the videos keep earning and when the good ones were posted. Not part of the Python oracle.
 import { bangkokToday, importCoverage } from "./analytics.ts";
 import { addDays, compareText, dayNumber, filterLines, instant, median, weekday, type Line, type ReportModel } from "./report-model.ts";
-import { bestSlot, type BestSlot } from "./posting-time.ts";
+import { bestSlot, type BestSlot, type PostedVideo } from "./posting-time.ts";
 import { scope, type Request } from "./reports.ts";
 import { videoKey } from "./sample-earnings.ts";
 import { videoPostedAt } from "./video-date.ts";
@@ -99,6 +99,7 @@ export function videoLife(model: ReportModel, request: Request, nowMs: number, t
   const orderAges: number[] = [];
   const weekdays = Array.from({ length: 7 }, (): number[] => []);
   const dayparts = Array.from({ length: 4 }, (): number[] => []);
+  const posted: PostedVideo[] = [];
   let lifeVideos = 0;
   let datedCommission = 0;
   let lateCommission = 0;
@@ -143,7 +144,13 @@ export function videoLife(model: ReportModel, request: Request, nowMs: number, t
       horizon.forEach((sum, index) => { life[index] += sum; });
       for (const age of ages.values()) orderAges.push(age);
     }
-    if (known(LIFE_DAYS)) for (const slot of [weekdays[weekday(postedDay!)], dayparts[Math.floor(+posted_at!.slice(11, 13) / 6)]]) slot.push(sums[0] + sums[1]);
+    if (known(LIFE_DAYS)) {
+      const earned = sums[0] + sums[1];
+      const slot = Math.floor(+posted_at!.slice(11, 13) / 6);
+      weekdays[weekday(postedDay!)].push(earned);
+      dayparts[slot].push(earned);
+      posted.push({ slot, posted_at: posted_at!, earned });
+    }
 
     const viewed = filterLines(lines, query);
     const actual_commission = viewed.reduce((sum, line) => sum + line.actual_commission, 0);
@@ -165,7 +172,7 @@ export function videoLife(model: ReportModel, request: Request, nowMs: number, t
     left_out,
     weekdays: slotsOf(weekdays),
     dayparts: slotsOf(dayparts),
-    best_daypart: bestSlot(dayparts),
+    best_daypart: bestSlot(posted),
   };
 }
 
