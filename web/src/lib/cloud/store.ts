@@ -118,6 +118,7 @@ export class CloudStore {
   private readonly revisionListeners = new Set<() => void>();
   private revisionTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly unsubscribers: Unsubscribe[] = [];
+  disposed = false;
   private index: IndexDoc | null = null;
   private settingsDoc: SettingsDoc | null = null;
   /** A page was told that the first answer is missing, so it has to hear when that answer arrives. */
@@ -332,6 +333,7 @@ export class CloudStore {
   }
 
   dispose() {
+    this.disposed = true;
     clearTimeout(this.revisionTimer);
     this.unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
   }

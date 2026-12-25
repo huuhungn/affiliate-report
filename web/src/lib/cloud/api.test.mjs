@@ -9,13 +9,14 @@ const stubs = {
   "./app.ts": "export const openCloud = () => ({ auth: { currentUser: { uid: 'a' } }, db: {} });",
   "./auth.ts": "export const currentUser = async () => ({ status: 'ready', user: { uid: 'a' } }); export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
   "./store.ts": `export class CloudStore {
-    constructor() { this.uid = 'a'; }
+    disposed = false;
+    constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
     async settings() { return { accounts: {} }; }
     quotaLifted() { return false; }
     async loaded() { return { model: globalThis.__session.model }; }
-    dispose() {}
+    dispose() { this.disposed = true; }
   }`,
   "./devices.ts": "export const recordDevice = async () => {};",
   "../reminders.ts": "export const cancelReminders = async () => {}; export const resumeReminders = () => {};",
@@ -37,7 +38,7 @@ registerHooks({
 const { row } = await import("../engine/engine-testkit.mjs");
 const { buildReportModel } = await import("../engine/report-model.ts");
 const api = await import("./api.ts");
-const { cache, remember, rememberSince } = await import("../use-api.ts");
+const { cache, onApiRefresh, remember, rememberSince } = await import("../use-api.ts");
 const { fetchSamples, reloadSamples } = await import("../sample-store.ts");
 const { addNotice, getNotices } = await import("./notices.ts");
 const settle = () => new Promise((done) => setTimeout(done, 20));
@@ -59,6 +60,22 @@ test("a session ended from outside leaves no figures, samples or notices for the
   assert.deepEqual(getNotices(), []);
   world.loadSamples = async () => ({ items: [] });
   assert.deepEqual(await fetchSamples(), []);
+});
+
+test("an open page loads again when its session ends from outside, not during a sign-out in this tab", async () => {
+  let asked = 0;
+  const stop = onApiRefresh(() => { asked += 1; });
+  await api.loadCurrentUser();
+  world.auth(null);
+  await settle();
+  assert.equal(asked, 1);
+
+  await api.loadCurrentUser();
+  world.store.dispose(); // what signOutCloud does before it signs out
+  world.auth(null);
+  await settle();
+  assert.equal(asked, 1);
+  stop();
 });
 
 test("a sample list still on its way when the session ends is not shown to the next one", async () => {

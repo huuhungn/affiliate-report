@@ -33,7 +33,7 @@ import { contentDates, videoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
-import { invalidateApiCache } from "../use-api.ts";
+import { invalidateApiCache, refreshApi } from "../use-api.ts";
 import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
 import { currentUser, retryCacheClear, signOutCloud } from "./auth.ts";
@@ -118,9 +118,16 @@ export function session(): Promise<Session> {
       clearNotices();
       invalidateApiCache();
       void import("../sample-store").then((m) => m.clearSamples()).catch(() => undefined);
-      void current?.then((s) => (s.store === store ? resetSession() : undefined));
+      void current?.then((s) => {
+        if (s.store !== store) return;
+        const signingOut = store.disposed;
+        resetSession();
+        // An open page keeps drawing this user's figures until it asks again; without a user that leads to the login page.
+        // A sign-out in this tab goes there itself, and asking in the middle of it would reopen what it is closing.
+        if (!signingOut) refreshApi();
+      }).catch(() => undefined);
     });
-    store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));
+    store.onRevision(refreshApi);
     const ids = keptIds?.uid === uid ? keptIds.ids : new commands.SampleIds();
     keptIds = null;
     store.onSamples((items) => {
