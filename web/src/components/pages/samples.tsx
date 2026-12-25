@@ -7,7 +7,7 @@ import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sa
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type VideoEarnings, type VideoLife } from "@/lib/api";
-import { videoKey } from "@/lib/engine/sample-earnings";
+import { sampleResults, videoOf } from "@/lib/sample-results";
 import { videoPostedAt } from "@/lib/engine/video-date";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
@@ -312,6 +312,8 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             </section>
           ))}
 
+          {filter === "done" && posted.length && earnings && !earningsStale && !earningsError ? <SampleResults returned={posted} earnings={earnings} directory={directory} /> : null}
+
           {keeping.length && (filter === "open" || filter === "done") ? (
             <section className={styles.group} aria-labelledby="group-keeping">
               <h3 id="group-keeping" className={styles.groupHeading} data-urgency="keeping">
@@ -560,15 +562,53 @@ function accountSummary(entry: AccountPriority) {
   return parts.length ? parts.join(" · ") : `${entry.open} chưa gấp`;
 }
 
-const videoOf = (task: SampleTask) => {
-  const contentId = videoContentId(task.video_url);
-  return contentId && videoKey(task.account, contentId);
-};
-
 function earnedText(video: VideoEarnings | undefined) {
   if (!video) return "Chưa thấy đơn của video này trong các tệp đã nhập";
   if (!video.orders) return "Chỉ có đơn không đủ điều kiện";
   return `${integer.format(video.orders)} đơn · hoa hồng đã quyết toán ${formatMoney(video.settled_commission)}, đang chờ ${formatMoney(video.pending_commission)}${video.unknown_lines ? `, ${integer.format(video.unknown_lines)} dòng chưa rõ trạng thái` : ""}`;
+}
+
+/** Do the free samples pay: the videos of the returned samples in view, summed. */
+function SampleResults({ returned, earnings, directory }: { returned: SampleTask[]; earnings: Record<string, VideoEarnings>; directory: AccountDirectory }) {
+  const result = sampleResults(returned, earnings);
+  const severalAccounts = new Set(returned.map((task) => task.account)).size > 1;
+  const limits = [
+    result.unlinked ? `${integer.format(result.unlinked)} mẫu trả bằng LIVE hoặc không có link video đầy đủ nên không được tính.` : "",
+    result.unimported ? `${integer.format(result.unimported)} mẫu chưa thấy đơn của video trong các tệp đã nhập: chưa rõ, không phải bằng 0.` : "",
+    result.unknownLines ? `${integer.format(result.unknownLines)} dòng đơn chưa rõ trạng thái không được cộng.` : "",
+  ].filter(Boolean).join(" ");
+  return (
+    <section className={styles.results} aria-labelledby="results-heading">
+      <h3 id="results-heading" className={styles.groupHeading} data-urgency="later">Kết quả mẫu đã trả</h3>
+      {result.withData ? (
+        <dl className={styles.insights}>
+          <div><dt>Có số liệu đơn</dt><dd>{integer.format(result.withData)}/{integer.format(returned.length)} mẫu</dd></div>
+          <div><dt>Ra đơn</dt><dd>{integer.format(result.sold)} mẫu</dd></div>
+          <div><dt>Không có đơn đủ điều kiện</dt><dd>{integer.format(result.soldNothing)} mẫu</dd></div>
+          <div><dt>Hoa hồng đã quyết toán</dt><dd>{formatMoney(result.settled)}</dd></div>
+          <div><dt>Đang chờ</dt><dd>{formatMoney(result.pending)}</dd></div>
+          {result.average === null ? null : <div><dt>Trung bình mỗi mẫu (cả đang chờ)</dt><dd>{formatMoney(result.average)}</dd></div>}
+        </dl>
+      ) : <p className={styles.subtle}>Chưa mẫu đã trả nào có số liệu đơn của video.</p>}
+      {result.best.length ? (
+        <>
+          <h4 className={styles.accountsTitle}>Mẫu ra hoa hồng cao nhất (cả đang chờ)</h4>
+          <ol className={styles.accountList}>
+            {result.best.map(({ task, others, commission }) => (
+              <li key={task.id} className={styles.bestRow}>
+                <span className={styles.bestName}>
+                  {task.product_name}{others ? ` +${integer.format(others)} mẫu` : ""}
+                  {severalAccounts ? <AccountIdentity directory={directory} code={task.account} /> : null}
+                </span>
+                <strong>{formatMoney(commission)}</strong>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+      {limits ? <p className={styles.subtle}>{limits}</p> : null}
+    </section>
+  );
 }
 
 function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost, onEdit }: {

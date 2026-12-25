@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**See whether free samples pay.**
+
+- Samples: the returned list opens with what those videos earned: how many sold, settled and pending commission,
+  the average per sample and the best three. A video that returned several samples counts once; LIVE returns,
+  incomplete links and videos without imported orders are named as left out.
+
 ## v3.5.0 - 2026-12-25
 
 **A year at a glance, reminders outside the app, and pages that say what to do next.**

@@ -574,6 +574,12 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   await expect(page.getByRole("button", { name: "Lưu trữ Tech Daily" })).toBeVisible();
 });
 
+test("samples: what the returned ones paid is summed above their list", async () => {
+  await open("/samples/?account=SARAH.REIGN");
+  await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
+  await expect(page.getByRole("region", { name: "Kết quả mẫu đã trả" })).toContainText("số liệu đơn");
+});
+
 test("samples: a full video link fills the posting time until another one is chosen, a short link does not", async () => {
   await open("/samples/?account=SARAH.REIGN");
   await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
