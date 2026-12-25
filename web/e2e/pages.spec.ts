@@ -703,7 +703,9 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
 
 test("chart: a day takes a note on both pages, and the period before is drawn behind this one", async () => {
   const day = (ago: number) => new Date(Date.now() + 7 * 3_600_000 - ago * 86_400_000).toISOString().slice(0, 10);
-  const scope = `?start=${day(13)}&end=${day(0)}&account=MEVABE.REVIEW`;
+  // Thirty days with the note on the first one: at this width rounding puts that day a hair left of the axis.
+  const first = day(29);
+  const scope = `?start=${first}&end=${day(0)}&account=MEVABE.REVIEW`;
   await open(`/${scope}`);
   const legend = page.getByRole("group", { name: "Chú giải biểu đồ" });
   await expect(legend.getByText("Kỳ trước", { exact: true })).toBeVisible();
@@ -723,23 +725,23 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
   await page.keyboard.press("Escape");
   await expect(add).toBeFocused();
   await page.keyboard.press("Enter");
-  await dialog.getByLabel("Ngày", { exact: true }).fill(day(5));
+  await dialog.getByLabel("Ngày", { exact: true }).fill(first);
   await dialog.getByRole("button", { name: "Lưu ghi chú" }).click();
   await expect(dialog.getByText("Nhập nội dung ghi chú.")).toBeVisible();
   await dialog.getByLabel("Nội dung", { exact: true }).fill("Chạy quảng cáo");
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(add).toBeFocused();
-  const line = `${day(5).slice(8)}/${day(5).slice(5, 7)} · Chạy quảng cáo`;
+  const line = `${first.slice(8)}/${first.slice(5, 7)} · Chạy quảng cáo`;
   const notes = page.getByRole("list", { name: "Ghi chú trên biểu đồ" });
   await expect(notes.getByRole("listitem")).toHaveText([line]);
-  await expect(page.locator(`.recharts-wrapper [data-note="${day(5)}"]`)).toHaveCount(1);
+  await expect(page.locator(`.recharts-wrapper [data-note="${first}"]`)).toHaveCount(1);
   await expect(legend.getByText("Ghi chú", { exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // The same day again says what a save replaces; editing keeps the day and gives the focus back to its button.
   await add.click();
-  await dialog.getByLabel("Ngày", { exact: true }).fill(day(5));
+  await dialog.getByLabel("Ngày", { exact: true }).fill(first);
   await expect(dialog.getByText('Ngày này đã có ghi chú "Chạy quảng cáo".')).toBeVisible();
   await dialog.getByRole("button", { name: "Huỷ" }).click();
   const edit = notes.getByRole("button", { name: /^Sửa ghi chú ngày/ });

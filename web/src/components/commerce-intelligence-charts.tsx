@@ -202,11 +202,12 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           {/* The color of its series, dotted: apart from the solid received line and the dashed target steps, and lost in its own series where both are equal. */}
           {showPrevious ? <Area type="monotone" dataKey="previous_value" name="Kỳ trước" stroke={color} fill="none" strokeWidth={2} strokeDasharray="0.1 5" strokeLinecap="round" dot={isolatedDot(data, "previous_value", color, true)} activeDot={false} isAnimationActive={false} /> : null}
           {commission ? <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} isAnimationActive={false} /> : null}
-          {noted.map((row) => <ReferenceLine key={`note:${row.period}`} x={row.period} shape={noteMark(row.period)} />)}
-          {missed.map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} shape={missedMark(row.period)} />)}
+          {/* Marks are always of a drawn day. Without ifOverflow recharts drops one on the first day at some widths, where rounding puts it a hair left of the axis. */}
+          {noted.map((row) => <ReferenceLine key={`note:${row.period}`} x={row.period} ifOverflow="visible" shape={noteMark(row.period)} />)}
+          {missed.map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} ifOverflow="visible" shape={missedMark(row.period)} />)}
           {/* On a missed day the triangle is the commission point, so no dot peeks out from under it. */}
-          {isolatedRows(data, series.key).filter((row) => !missed.includes(row)).map((row) => <ReferenceDot key={`${series.key}:${row.period}`} x={row.period} y={Number(row[series.key])} shape={isolatedMark(row.period, color, 5)} />)}
-          {commission ? isolatedRows(data, "final_received").map((row) => <ReferenceDot key={`final_received:${row.period}`} x={row.period} y={Number(row.final_received)} shape={isolatedMark(row.period, "var(--chart-lime)", 2.5, true)} />) : null}
+          {isolatedRows(data, series.key).filter((row) => !missed.includes(row)).map((row) => <ReferenceDot key={`${series.key}:${row.period}`} x={row.period} y={Number(row[series.key])} ifOverflow="visible" shape={isolatedMark(row.period, color, 5)} />)}
+          {commission ? isolatedRows(data, "final_received").map((row) => <ReferenceDot key={`final_received:${row.period}`} x={row.period} y={Number(row.final_received)} ifOverflow="visible" shape={isolatedMark(row.period, "var(--chart-lime)", 2.5, true)} />) : null}
           {showTarget ? <Area type="step" dataKey="daily_target" name="Mục tiêu ngày" stroke="var(--text-muted)" fill="none" strokeWidth={1.5} strokeDasharray="6 4" dot={isolatedDot(data, "daily_target", "var(--text-muted)")} activeDot={false} isAnimationActive={false} /> : null}
         </AreaChart>
       </ResponsiveContainer>

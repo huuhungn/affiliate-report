@@ -19,6 +19,7 @@
   shown in the tooltip and listed under it, synced to your devices and shared by all accounts.
 - Restoring a backup compares each remembered column match by its own edit time, so a newer one in the cloud is
   no longer replaced.
+- Trend chart: the mark of a missed day no longer disappears from the first day at some screen widths.
 - Samples: a full TikTok video link fills in the posting time.
 - Samples: the Android app can remind you once a morning about samples that are due soon or late but can still
   be posted (off until you turn it on; it plans 14 days ahead, so open the app now and then). The Windows app and
