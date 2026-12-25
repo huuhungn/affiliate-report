@@ -91,3 +91,15 @@ test("a month record needs every earlier month imported in full, as on the dashb
   assert.equal(confirmRecordMonth(claimed, [...month("2026-03", 30, 2, 95), ...april]).recordMonth, null);
   assert.deepEqual(confirmRecordMonth(claimed, [...month("2026-03", 1, 31, 5), ...april]).recordMonth, claimed.recordMonth);
 });
+
+test("an archived account neither sets nor inflates a record", () => {
+  const lines = history(
+    ["a|1|x", ["old", row("1", 100, "pending", "2026-03-10T08:00:00")]],
+    ["a|0|x", ["old", row("0", 90, "pending", "2026-03-09T08:00:00")]],
+    ["gone|9|x", ["old", row("9", 500, "pending", "2026-03-11T08:00:00")]],
+    ["a|2|x", ["new", row("2", 200, "pending", "2026-03-12T08:00:00")]],
+  );
+  const result = importReceipt(lines, new Set(["new"]), "2026-01-01", "2026-12-31", new Set(["a"]));
+  assert.deepEqual(result.recordDay, { period: "2026-03-12", value: 200 });
+  assert.equal(result.changedLines, 1);
+});

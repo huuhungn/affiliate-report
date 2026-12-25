@@ -399,12 +399,12 @@ export async function loadImportChanges(rank: number): Promise<ImportChanges> {
 
 /** From the fold already in memory: no extra Firestore reads. Records look at the same twelve months as the dashboard card. */
 export async function loadImportReceipt(ranks: number[]): Promise<ImportReceipt> {
-  const { fold, batchOfRank } = await (await store()).loaded();
+  const { model: m, fold, batchOfRank } = await (await store()).loaded();
   const ids = new Set(ranks.map((rank) => batchOfRank.get(rank)).filter((id): id is string => id !== undefined));
   // A missing batch must not read as "nothing changed".
   if (ids.size !== ranks.length) throw new CloudError("Không tìm thấy lần nhập.", 404);
   const span = { start: `${monthsBack(11)}-01`, end: vietnamToday() };
-  const receipt = importReceipt(fold.history, ids, span.start, span.end);
+  const receipt = importReceipt(fold.history, ids, span.start, span.end, new Set(activeAccountCodes(m.settings)));
   return receipt.recordMonth ? confirmRecordMonth(receipt, (await loadAnalytics({ accounts: [], statuses: [], ...span })).trend) : receipt;
 }
 
