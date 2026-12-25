@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v3.6.0 - 2026-12-25
 
-**LIVE sessions now count, and the samples page says whether samples pay.**
+**LIVE sessions now count, the samples page says whether samples pay, and Android gets a home screen widget.**
 
 - Android: a home screen widget shows the commission of the latest day with orders and of its month, how many samples
   are overdue or due within 3 days and the nearest deadline; hidden amounts stay hidden, and signing out clears it.
