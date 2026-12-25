@@ -197,7 +197,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
             const text = tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref), commission);
             const note = noteOf.get(String(label));
             return note ? <>{text}<span className={styles.tooltipNote}>Ghi chú: {note}</span></> : text;
-          }} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
+          }} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)", paddingTop: 1, paddingBottom: 1 }} />
           <Area key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={color} fill={series.key === "final_received" ? "var(--chart-lime)" : "var(--chart-cyan-soft)"} fillOpacity={series.key === "final_received" ? 0.16 : undefined} strokeWidth={2.5} activeDot={{ r: 4 }} isAnimationActive={false} />
           {/* The color of its series, dotted: apart from the solid received line and the dashed target steps, and lost in its own series where both are equal. */}
           {showPrevious ? <Area type="monotone" dataKey="previous_value" name="Kỳ trước" stroke={color} fill="none" strokeWidth={2} strokeDasharray="0.1 5" strokeLinecap="round" dot={isolatedDot(data, "previous_value", color, true)} activeDot={false} isAnimationActive={false} /> : null}
