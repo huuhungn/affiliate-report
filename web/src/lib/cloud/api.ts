@@ -29,7 +29,7 @@ import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
 import { liveSessions } from "../engine/live-sessions.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { sampleShops, type ReturnedSample } from "../engine/sample-shops.ts";
-import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
+import { contentDates, videoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
@@ -38,6 +38,7 @@ import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
 import { currentUser, retryCacheClear, signOutCloud } from "./auth.ts";
 import * as commands from "./commands.ts";
+import { perModel } from "./per-model.ts";
 import { sheetToXlsx } from "./export-xlsx.ts";
 import { aliasMap } from "./column-aliases.ts";
 import { importFile, MAX_UPLOAD_BYTES, undoBatch, type Device } from "./importer.ts";
@@ -260,15 +261,20 @@ export async function loadOrderMonths(accounts: string[]) {
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
   const m = await model();
-  const report = analytics(m, { ...request(filters), like_for_like: true }, Date.now());
-  const result = { ...report, ...withPreviousDays(m, request(filters), report) } as unknown as AnalyticsResponse;
-  const dates = contentDates(m, result.content.map((row) => row.id));
-  return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
+  const asked = request(filters);
+  const now = Date.now();
+  return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
+    const report = analytics(m, { ...asked, like_for_like: true }, now);
+    const result = { ...report, ...withPreviousDays(m, asked, report) } as unknown as AnalyticsResponse;
+    const dates = contentDates(m, result.content.map((row) => row.id));
+    return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
+  });
 }
 
 export async function loadPayoutForecast(accounts: string[]) {
   const m = await model();
-  return payoutForecast(m, resolveAccounts(m.settings, accounts.length ? accounts : null), bangkokToday(Date.now()));
+  const today = bangkokToday(Date.now());
+  return perModel(m, ["payout-forecast", accounts, today], () => payoutForecast(m, resolveAccounts(m.settings, accounts.length ? accounts : null), today));
 }
 
 export async function loadCashflow(accounts: string[]) {
@@ -286,7 +292,8 @@ export async function loadSampleShops(returned: ReturnedSample[], sampleNames: s
 }
 
 export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {
-  return likelyReturns(await model(), samples, used);
+  const m = await model();
+  return perModel(m, ["likely-returns", samples, used], () => likelyReturns(m, samples, used));
 }
 
 export async function loadMovers(filters: Filters, previous: { start: string; end: string }) {
@@ -297,22 +304,17 @@ export async function loadProductDetail(filters: Filters, productId: string, pre
   return productDetail(await model(), request(filters), productId, previous);
 }
 
-const lives = new WeakMap<object, Map<string, VideoLife>>();
-/** Kept per model: it reads every imported line, and the Samples page asks again on each visit and each account. */
 export async function loadVideoLife(filters: Filters) {
   const m = await model();
   const asked = request(filters);
   const now = Date.now();
-  const key = JSON.stringify([asked, bangkokToday(now)]);
-  const known = lives.get(m) ?? new Map<string, VideoLife>();
-  lives.set(m, known);
-  const life = known.get(key) ?? videoLife(m, asked, now);
-  known.set(key, life);
-  return life;
+  return perModel(m, ["video-life", asked, bangkokToday(now)], () => videoLife(m, asked, now));
 }
 
 export async function loadLiveSessions(filters: Filters) {
-  return liveSessions(await model(), request(filters));
+  const m = await model();
+  const asked = request(filters);
+  return perModel(m, ["live-sessions", asked], () => liveSessions(m, asked));
 }
 
 export async function loadOrderHours(filters: Filters): Promise<OrderHoursResponse> {
