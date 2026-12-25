@@ -1,5 +1,10 @@
-// Zero-dependency: runs under `node --test` (AGENTS.md, format.ts). The coverage states come
+// Runs under `node --test` (AGENTS.md, format.ts). The coverage states come
 // from the API (reports._dense_day_trend); this file only maps them to text and chart geometry.
+
+import { formatMoney, formatShortDay } from "./format.ts";
+
+/** The days a note can sit on: imports are read from the same first day (engine/video-life.ts). */
+export const NOTE_DAYS = { first: "2016-01-01", last: "2099-12-31" } as const;
 
 /** The chart plots at most this many periods: the last ones of the range. */
 export const TREND_WINDOW = 30;
@@ -101,6 +106,13 @@ const count = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 /** An order count with its unit, as the tooltip says it; a not-imported day has none. */
 export function formatCount(value: number | null | undefined) {
   return value == null ? "—" : `${count.format(value)} đơn`;
+}
+
+/** The table cell of the "previous period" column: the drawn figure on the matching day, "—" when there is none. */
+export function previousText(row: { previous?: ({ period: string } & Record<TrendSeriesKey, number>) | null }, series: TrendSeries) {
+  if (!row.previous) return "—";
+  const value = row.previous[series.key];
+  return `${series.unit === "count" ? formatCount(value) : formatMoney(value)} (${formatShortDay(row.previous.period)})`;
 }
 
 /** Whether any row is a gap the chart leaves blank or a day missing an account. */

@@ -8,8 +8,8 @@ import { preferences } from "./settings-model.ts";
 const doc = (day_notes, prefs = {}) => ({ prefs: { ...prefs, day_notes } });
 
 test("only a day of the calendar is a day", () => {
-  assert.ok(isDay("2028-02-29"));
-  for (const bad of ["2026-02-29", "2026-02-30", "2026-13-01", "2026-00-10", "2026-1-1", "12/12/2026", "2026-12-12T00:00", "", "__proto__", null, 20261212]) assert.equal(isDay(bad), false, String(bad));
+  for (const good of ["2028-02-29", "2016-01-01", "2099-12-31"]) assert.ok(isDay(good), good);
+  for (const bad of ["2026-02-29", "2026-02-30", "2026-13-01", "2026-00-10", "2026-1-1", "0202-12-12", "2015-12-31", "2100-01-01", "12/12/2026", "2026-12-12T00:00", "", "__proto__", null, 20261212]) assert.equal(isDay(bad), false, String(bad));
 });
 
 test("a note is one trimmed field-path write of its day", () => {

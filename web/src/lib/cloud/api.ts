@@ -232,7 +232,7 @@ export async function loadOrderMonths(accounts: string[]) {
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
   const m = await model();
   const report = analytics(m, { ...request(filters), like_for_like: true }, Date.now());
-  const result = { ...report, trend: withPreviousDays(m, request(filters), report) } as unknown as AnalyticsResponse;
+  const result = { ...report, ...withPreviousDays(m, request(filters), report) } as unknown as AnalyticsResponse;
   const dates = contentDates(m, result.content.map((row) => row.id));
   return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
 }

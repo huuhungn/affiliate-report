@@ -2,7 +2,9 @@
 // JSON backup) writes, what a sample document may hold, which settings the cloud still lacks, how rows are compared and
 // when a verification report counts as passed. docs/FIRESTORE-ARCHITECTURE.md, "Migration of existing SQLite data".
 import { ORDER_COLUMNS, type OrderRow } from "../engine/fold.ts";
-import { accountPath, prefPath, targetPath, viewPath, type Path } from "./field-paths.ts";
+import { MAX_COLUMN_ALIASES, readAlias } from "./column-aliases.ts";
+import { MAX_DAY_NOTES, readDayNote } from "./day-notes.ts";
+import { accountPath, columnAliasPath, dayNotePath, prefPath, targetPath, viewPath, type Path } from "./field-paths.ts";
 import { CloudError, MAX_NAME_LENGTH, MAX_TEXT_LENGTH } from "./sample-model.ts";
 import { ACCOUNT_CODE_RE, MAX_VIEWS, checkMonth, checkTarget, nextOrder, sanitizeViewFilters, validateLayout, type SettingsDoc } from "./settings-model.ts";
 import type { EntryStats } from "./entries.ts";
@@ -249,11 +251,19 @@ export interface SettingsPlan {
   conflicts: string[];
 }
 
+/** Preferences that hold many entries, each saved on its own path with its own `at`, which `prefs.updated_at` does not follow. `read` returns an entry without its `at`, null when it is malformed. */
+const PREF_ENTRIES: Record<string, { max: number; path: (key: string) => Path; read: (key: string, item: unknown) => object | null }> = {
+  column_aliases: { max: MAX_COLUMN_ALIASES, path: columnAliasPath, read: readAlias },
+  day_notes: { max: MAX_DAY_NOTES, path: dayNotePath, read: (day, item) => { const note = readDayNote(day, item); return note && { text: note.text }; } },
+};
+const entriesOf = (map: unknown) => (typeof map === "object" && map !== null && !Array.isArray(map) ? Object.entries(map as Record<string, unknown>) : null);
+const editedAt = (item: unknown) => Number((item as { at?: unknown } | null | undefined)?.at) || 0;
+
 const epoch = (value: unknown) => (typeof value === "string" ? Date.parse(value) || 0 : 0);
 
 /**
  * What to write so the cloud settings hold the legacy ones. Per item the later edit wins: a target month compares the legacy
- * `sync_updated_at` with the cloud `at`, preferences compare `updated_at`, a view (same route and name) compares `updatedAt`.
+ * `sync_updated_at` with the cloud `at`, preferences compare `updated_at` (notes and column matches their own `at`, one by one), a view (same route and name) compares `updatedAt`.
  * An equal or newer cloud value is kept and listed. Accounts are never changed: a different name is listed.
  */
 export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "accounts" | "targets" | "pref" | "views">, referencedAccounts: readonly string[], nowMs: number, randomId: () => string, deletedAccounts: ReadonlySet<string> = new Set()): SettingsPlan {
@@ -324,6 +334,33 @@ export function planSettings(cloud: SettingsDoc, payload: Pick<Payload, "account
     let wrote = false;
     for (const [name, value] of Object.entries(payload.pref.values)) {
       if (name === "updated_at") continue;
+      if (Object.hasOwn(PREF_ENTRIES, name)) {
+        const { max, path, read } = PREF_ENTRIES[name];
+        const kept = new Map((entriesOf(have[name]) ?? []).filter(([key, item]) => read(key, item)));
+        const entries = entriesOf(value);
+        if (!entries) skipped.push(`pref ${name}`);
+        for (const [key, item] of entries ?? []) {
+          const entry = read(key, item);
+          const mine = kept.get(key);
+          const at = editedAt(item);
+          if (!entry || (!mine && kept.size >= max)) {
+            skipped.push(`pref ${name} ${key}`);
+            continue;
+          }
+          if (!mine) {
+            kept.set(key, item);
+            added.prefs++;
+          } else if (sameJson(read(key, mine), entry)) continue;
+          else if (at > editedAt(mine)) updated.prefs++;
+          else {
+            conflicts.push(`pref ${name} ${key}: giữ giá trị trên đám mây`);
+            continue;
+          }
+          writes.push([path(key), { ...entry, at: at || nowMs }]);
+          changed.push(`pref ${name} ${key}`);
+        }
+        continue;
+      }
       try {
         if (name === "dashboard_layout") validateLayout(value);
         else if (name === "theme" && !["system", "light", "dark"].includes(value as string)) throw new Error("theme");

@@ -19,7 +19,7 @@ import {
   useActiveTooltipLabel,
   useIsTooltipActive,
 } from "recharts";
-import { loadDayNotes, type AnalyticsBreakdownRow, type AnalyticsSummary, type AnalyticsTrendRow, type DayNote } from "@/lib/api";
+import { loadDayNotes, type AnalyticsBreakdownRow, type AnalyticsResponse, type AnalyticsSummary, type AnalyticsTrendRow, type DayNote } from "@/lib/api";
 import { formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
 import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, hasPreviousDay, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
 import { amountsHidden, HIDDEN_AMOUNT } from "@/lib/hide-amounts";
@@ -124,7 +124,7 @@ const TREND_TILES = "Số liệu trên biểu đồ xu hướng";
 // and selects the series the chart draws. Only actual commission keeps the received line, the daily
 // target and its missed days. The page holds the selected series, because a scope it has not loaded
 // yet remounts the chart: a filter change keeps it. Not persisted: every visit starts on actual commission.
-export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSeriesChange, writable }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string; seriesKey: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void; /** The user may add, change and remove the notes of days. */ writable: boolean }) {
+export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSeriesChange, previousRest, writable }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string; seriesKey: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void; previousRest: AnalyticsResponse["previous_rest"]; /** The user may add, change and remove the notes of days. */ writable: boolean }) {
   const series = TREND_SERIES.find((item) => item.key === seriesKey) ?? TREND_SERIES[0];
   const commission = series.key === "actual_commission";
   const count = series.unit === "count";
@@ -223,6 +223,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
       </Tabs.List>
       {/* The tiles total the whole range (the KPI cards' figures), so say when the chart draws less. */}
       {rows.length > data.length ? <p className={styles.windowNote}>{`Biểu đồ chỉ vẽ ${data.length} kỳ cuối, từ ${formatDay(data[0].period)}; số trên ô là tổng cả phạm vi.`}</p> : null}
+      {showPrevious && previousRest ? <p className={styles.windowNote}>{`Kỳ trước còn ${formatShortDay(previousRest.start)}${previousRest.end === previousRest.start ? "" : `–${formatShortDay(previousRest.end)}`}, có trong tổng so sánh nhưng không vẽ.`}</p> : null}
       {/* Not a tab stop of its own: the chart inside is the next one. */}
       <Tabs.Content ref={panel} value={series.key} tabIndex={-1}>{chart}</Tabs.Content>
       <DayNotes notes={notes.data ?? []} loadError={notes.error} days={data.map((row) => row.period)} writable={writable} />

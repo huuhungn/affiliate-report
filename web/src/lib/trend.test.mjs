@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, hasPreviousDay, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, hasPreviousDay, isIsolated, previousText, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -81,6 +81,14 @@ test("the previous line exists only when a drawn day has a matching day", () => 
   assert.equal(hasPreviousDay([{ previous: null }, { previous: { actual_commission: 0 } }]), true);
   assert.equal(hasPreviousDay([{ previous: null }, {}]), false);
   assert.equal(hasPreviousDay([]), false);
+});
+
+test("the previous column holds the figure the chart draws, with the matching day", () => {
+  const row = { previous: { period: "2026-11-12", actual_commission: 1000, actual_gmv: 20000, orders: 3, final_received: 0 } };
+  assert.deepEqual(TREND_SERIES.map((series) => [series.key, previousText(row, series).replace(/\s/g, " ")]), [
+    ["actual_commission", "1.000 ₫ (12/11)"], ["actual_gmv", "20.000 ₫ (12/11)"], ["orders", "3 đơn (12/11)"], ["final_received", "0 ₫ (12/11)"],
+  ]);
+  assert.equal(previousText({ previous: null }, TREND_SERIES[0]), "—");
 });
 
 test("the small day chart keeps unimported days apart from days without orders, and groups a long range", () => {

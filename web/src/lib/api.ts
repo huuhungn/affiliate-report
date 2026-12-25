@@ -386,6 +386,8 @@ export type AnalyticsResponse = {
     partial: boolean;
     missing: { account: string; start: string; end: string }[];
   } | null;
+  /** The last days of a longer previous month: in its totals, but beside no row of the trend. */
+  previous_rest?: { start: string; end: string } | null;
   target: {
     monthly_target: number | null;
     actual_commission: number;

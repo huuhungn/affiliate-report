@@ -708,17 +708,28 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
   const legend = page.getByRole("group", { name: "Chú giải biểu đồ" });
   await expect(legend.getByText("Kỳ trước", { exact: true })).toBeVisible();
   await page.locator(".recharts-wrapper").first().hover();
-  await expect(page.locator(".recharts-tooltip-wrapper").first()).toContainText(/Kỳ trước \(\d{2}\/\d{2}\)/);
+  const tooltip = page.locator(".recharts-tooltip-wrapper").first();
+  await expect(tooltip).toContainText(/Kỳ trước \(\d{2}\/\d{2}\) : [\d.]+\s₫/);
+  // The line, its tooltip and its table column follow the chosen figure.
+  await page.getByRole("tab", { name: /^Số đơn/ }).click();
+  await page.locator(".recharts-wrapper").first().hover();
+  await expect(tooltip).toContainText(/Kỳ trước \(\d{2}\/\d{2}\) : [\d.]+ đơn/);
+  await expect(page.getByRole("columnheader", { name: "Số đơn kỳ trước" })).toHaveCount(1);
   await expect(legend.getByText("Ghi chú", { exact: true })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Thêm ghi chú", exact: true }).click();
+  const add = page.getByRole("button", { name: "Thêm ghi chú", exact: true });
+  await add.click();
   const dialog = page.getByRole("dialog", { name: "Thêm ghi chú" });
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  await page.keyboard.press("Enter");
   await dialog.getByLabel("Ngày", { exact: true }).fill(day(5));
   await dialog.getByRole("button", { name: "Lưu ghi chú" }).click();
   await expect(dialog.getByText("Nhập nội dung ghi chú.")).toBeVisible();
   await dialog.getByLabel("Nội dung", { exact: true }).fill("Chạy quảng cáo");
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
+  await expect(add).toBeFocused();
   const line = `${day(5).slice(8)}/${day(5).slice(5, 7)} · Chạy quảng cáo`;
   const notes = page.getByRole("list", { name: "Ghi chú trên biểu đồ" });
   await expect(notes.getByRole("listitem")).toHaveText([line]);
@@ -726,12 +737,29 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
   await expect(legend.getByText("Ghi chú", { exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
+  // The same day again says what a save replaces; editing keeps the day and gives the focus back to its button.
+  await add.click();
+  await dialog.getByLabel("Ngày", { exact: true }).fill(day(5));
+  await expect(dialog.getByText('Ngày này đã có ghi chú "Chạy quảng cáo".')).toBeVisible();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  const edit = notes.getByRole("button", { name: /^Sửa ghi chú ngày/ });
+  await edit.click();
+  await page.getByRole("dialog", { name: /^Sửa ghi chú ngày/ }).getByLabel("Nội dung", { exact: true }).fill("Phiên live");
+  await page.keyboard.press("Enter");
+  await expect(notes.getByRole("listitem")).toHaveText([line.replace("Chạy quảng cáo", "Phiên live")]);
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await page.getByRole("dialog").getByLabel("Nội dung", { exact: true }).fill("Chạy quảng cáo");
+  await page.keyboard.press("Enter");
+  await expect(notes.getByRole("listitem")).toHaveText([line]);
+
   // Another account and another page show the same note.
   await open(`/analytics/${scope.replace("MEVABE.REVIEW", "SARAH.REIGN")}`);
   await expect(notes.getByRole("listitem")).toHaveText([line]);
   await notes.getByRole("button", { name: /^Xoá ghi chú ngày/ }).click();
   await expect(notes).toHaveCount(0);
   await expect(page.locator("[data-note]")).toHaveCount(0);
+  await expect(add).toBeFocused();
   await page.getByRole("button", { name: "Hoàn tác", exact: true }).click();
   await expect(notes.getByRole("listitem")).toHaveText([line]);
   await notes.getByRole("button", { name: /^Xoá ghi chú ngày/ }).click();

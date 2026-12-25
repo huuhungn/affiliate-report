@@ -15,7 +15,7 @@ function modelOf(days, account = "A") {
 }
 function trendOf(model, request, today) {
   const report = analytics(model, { ...request, like_for_like: true }, at(today));
-  return { report, trend: withPreviousDays(model, request, report) };
+  return { report, ...withPreviousDays(model, request, report) };
 }
 const pairs = (trend) => trend.map((item) => [item.period.slice(5), item.previous && item.previous.period.slice(5), item.previous && item.previous.actual_commission]);
 
@@ -38,11 +38,19 @@ test("the days add up to the previous total of the report, under the status filt
 
 test("a whole February stands beside the first 28 days of January, a whole March runs past the end of February", () => {
   const model = modelOf([["2026-01-01", 1], ["2026-01-28", 28], ["2026-01-31", 31], ["2026-02-01", 201], ["2026-02-28", 228], ["2026-03-01", 5], ["2026-03-31", 6]]);
-  const february = trendOf(model, { start: "2026-02-01", end: "2026-02-28" }, "2026-06-01").trend;
+  const { trend: february, previous_rest } = trendOf(model, { start: "2026-02-01", end: "2026-02-28" }, "2026-06-01");
   assert.equal(february.length, 28);
+  assert.deepEqual(previous_rest, { start: "2026-01-29", end: "2026-01-31" }, "in the totals of January, beside no day of February");
   assert.deepEqual([pairs(february)[0], pairs(february)[27]], [["02-01", "01-01", 1], ["02-28", "01-28", 28]]);
-  const march = trendOf(model, { start: "2026-03-01", end: "2026-03-31" }, "2026-06-01").trend;
+  const { trend: march, previous_rest: afterMarch } = trendOf(model, { start: "2026-03-01", end: "2026-03-31" }, "2026-06-01");
+  assert.equal(afterMarch, null);
   assert.deepEqual(pairs(march).slice(27), [["03-28", "02-28", 228], ["03-29", null, null], ["03-30", null, null], ["03-31", null, null]]);
+});
+
+test("a running month has no days left over, only days it has not reached yet", () => {
+  const model = modelOf([["2026-01-01", 1], ["2026-01-31", 31], ["2026-02-01", 201], ["2026-02-10", 210]]);
+  const { report, trend, previous_rest } = trendOf(model, { start: "2026-02-01", end: "2026-02-28" }, "2026-02-11");
+  assert.deepEqual([report.previous_period.range.end, trend.length, previous_rest], ["2026-01-10", 10, null]);
 });
 
 test("the chart window keeps each day beside its own match", () => {
@@ -53,10 +61,10 @@ test("the chart window keeps each day beside its own match", () => {
   assert.deepEqual([shown.length, shown[0], shown[29]], [30, ["10-21", "09-11", 11], ["11-19", "10-10", 40]]);
 });
 
-test("no line without a whole previous range: never imported, partly imported, by week, or an open range", () => {
+test("no line without a whole previous range: never imported, partly imported, by week, an open range, or a range past a year, whose empty days have no row", () => {
   const plain = (model, request, today = "2026-12-20") => {
     const report = analytics(model, { ...request, like_for_like: true }, at(today));
-    assert.deepEqual(withPreviousDays(model, request, report), report.trend);
+    assert.deepEqual(withPreviousDays(model, request, report), { trend: report.trend, previous_rest: null });
     return report.previous_period;
   };
   const range = { start: "2026-12-08", end: "2026-12-10" };
@@ -65,4 +73,7 @@ test("no line without a whole previous range: never imported, partly imported, b
   const whole = modelOf([["2026-12-05", 100], ["2026-12-10", 30]]);
   assert.equal(plain(whole, { ...range, group_by: "week" }).partial, false);
   assert.equal(plain(whole, { start: "2026-12-08" }), null);
+  const years = modelOf([["2024-01-01", 1], ["2025-01-02", 2], ["2025-06-01", 3], ["2026-01-02", 4]]);
+  assert.equal(plain(years, { start: "2025-01-02", end: "2026-01-03" }).partial, false);
+  assert.equal(trendOf(years, { start: "2025-01-02", end: "2026-01-02" }, "2026-12-20").trend[1].previous.actual_commission, 0, "366 days are still dense");
 });
