@@ -43,6 +43,21 @@ public final class MainActivityTest {
     }
 
     @Test
+    public void theDataOfAPageIsFoundWhereTheExportWritesIt() {
+        assertEquals("public/orders/__next.orders/__PAGE__.txt", MainActivity.payloadAsset("/orders/__next.orders.__PAGE__.txt"));
+        assertEquals("public/settings/cloud/__next.settings/cloud/__PAGE__.txt", MainActivity.payloadAsset("/settings/cloud/__next.settings.cloud.__PAGE__.txt"));
+        // Written as they are asked for.
+        assertNull(MainActivity.payloadAsset("/__next.__PAGE__.txt"));
+        assertNull(MainActivity.payloadAsset("/orders/__next._tree.txt"));
+        assertNull(MainActivity.payloadAsset("/orders/index.txt"));
+        assertNull(MainActivity.payloadAsset("/orders/"));
+        assertNull(MainActivity.payloadAsset(null));
+        // Nothing outside the export.
+        assertNull(MainActivity.payloadAsset("/../__next.orders.__PAGE__.txt"));
+        assertNull(MainActivity.payloadAsset("/orders/__next.orders...__PAGE__.txt"));
+    }
+
+    @Test
     public void runtimeInfoCarriesTheCiFeedOnlyWhenTheBuildHasOne() throws Exception {
         org.json.JSONObject release = new org.json.JSONObject(MainActivity.buildRuntimeInfo("3.2.0", true, "", ""));
         assertEquals("3.2.0", release.getString("version"));

@@ -58,10 +58,13 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class MainActivity extends BridgeActivity {
     // Capacitor serves the bundled Next.js export (assets/public) at this origin; there is no local server after 3.2.
     static final String APP_ORIGIN = "https://localhost";
+    private static final Pattern PAGE_PAYLOAD = Pattern.compile("((?:/[A-Za-z0-9_-]+)*/__next\\.[A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)\\.txt");
     private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
     private static final String PNG_MIME_TYPE = "image/png";
     private static final String SHARED_IMAGE_SOURCE = "summary-image";
@@ -241,6 +244,17 @@ public final class MainActivity extends BridgeActivity {
         return "public" + (value.endsWith("/") ? value : value + "/") + "index.html";
     }
 
+    /**
+     * The asset of a page's data for navigation inside the app, or null for any other path. Next.js asks for
+     * /orders/__next.orders.__PAGE__.txt but an export built on Windows, as the released one is, writes
+     * /orders/__next.orders/__PAGE__.txt. Unanswered, the page it opens can stay blank, menu included.
+     * affiliate_report/static_export.py does the same for the Windows app.
+     */
+    static String payloadAsset(String path) {
+        Matcher flat = PAGE_PAYLOAD.matcher(path == null ? "" : path);
+        return flat.matches() ? "public" + flat.group(1) + "/" + flat.group(2).replace('.', '/') + ".txt" : null;
+    }
+
     private WebResourceResponse interceptRequest(WebResourceRequest request) {
         Uri url = request.getUrl();
         if (!BuildConfig.CI_UPDATE_HOST.isEmpty() && BuildConfig.CI_UPDATE_HOST.equals(url.getHost())) {
@@ -248,10 +262,18 @@ public final class MainActivity extends BridgeActivity {
         }
         if (!"https".equals(url.getScheme()) || !"localhost".equals(url.getHost()) || url.getPort() != -1) return null;
         if (!"GET".equals(request.getMethod())) return null;
-        String asset = pageAsset(url.getPath());
-        if (asset == null) return null;
         Map<String, String> headers = new HashMap<>();
         headers.put("Cache-Control", "no-cache");
+        String payload = payloadAsset(url.getPath());
+        if (payload != null) {
+            try {
+                return new WebResourceResponse("text/plain", "utf-8", 200, "OK", headers, getAssets().open(payload));
+            } catch (IOException writtenFlat) {
+                return null; // Capacitor serves the name as it was asked for, or answers 404.
+            }
+        }
+        String asset = pageAsset(url.getPath());
+        if (asset == null) return null;
         try {
             return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers, getAssets().open(asset));
         } catch (IOException missing) {

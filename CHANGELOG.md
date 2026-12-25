@@ -47,6 +47,8 @@
   the order history, and imported data is unpacked in about half the time.
 - The app says when it is offline, waits for the first answer instead of offering a new setup, and offers a
   retry when a page fails to load.
+- Android: opening a page from the More sheet no longer leaves an empty screen; the data of a page, asked for ahead of
+  the tap, was not found in the app.
 
 ## v3.4.0 - 2026-12-18
 
