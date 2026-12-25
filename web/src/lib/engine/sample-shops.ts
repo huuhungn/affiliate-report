@@ -25,8 +25,33 @@ export interface SampleShop {
 }
 
 const counts = (line: Line) => !line.ineligible && (line.status === "settled" || line.status === "pending");
-const shopOf = (line: Line) => line.shop_id ?? line.shop_name;
 const byCommission = (a: { name: string; actual_commission: number }, b: { name: string; actual_commission: number }) => b.actual_commission - a.actual_commission || compareText(a.name, b.name);
+
+/**
+ * A shop is its `shop_id`; a line without one joins the only shop that carries its name, over every line of the model.
+ * A name two ids share credits neither.
+ */
+function shopIdentity(lines: readonly Line[]) {
+  const keys = new Map<string, string>();
+  const keyOf = (name: string) => keys.get(name) ?? keys.set(name, productNameKey(name)).get(name)!;
+  const byName = new Map<string, string | null>(); // null: shared by several ids
+  const names = new Map<string, string>();
+  for (const { shop_id, shop_name } of lines) {
+    if (shop_id === null || shop_name === null) continue;
+    if (!names.has(shop_id)) names.set(shop_id, shop_name);
+    const key = keyOf(shop_name);
+    const found = byName.get(key);
+    byName.set(key, found === undefined || found === shop_id ? shop_id : null);
+  }
+  const shopOf = ({ shop_id, shop_name }: Line): string | null => {
+    if (shop_id !== null) return shop_id;
+    if (shop_name === null) return null;
+    const key = keyOf(shop_name);
+    const found = byName.get(key);
+    return found === undefined ? `name:${key}` : found;
+  };
+  return { shopOf, names };
+}
 
 /**
  * `returned`: the samples in view. `sampleNames`: every sample of the viewed accounts, open or returned. `accounts`: the
@@ -41,6 +66,7 @@ export function sampleShops(model: ReportModel, returned: readonly ReturnedSampl
     wanted.set(key, (wanted.get(key) ?? 0) + 1);
   }
   const videos = new Set(returned.map((sample) => sample.video));
+  const { shopOf, names } = shopIdentity(model.lines);
   const shops = new Map<string, { name: string; commission: number; sold: Set<string> }>();
   for (const line of model.lines) {
     const shop = shopOf(line);
@@ -49,7 +75,7 @@ export function sampleShops(model: ReportModel, returned: readonly ReturnedSampl
     if (!videos.has(video)) continue;
     const key = keyOf(video, line.product_name);
     if (!wanted.has(key)) continue;
-    const found = shops.get(shop) ?? { name: line.shop_name ?? shop, commission: 0, sold: new Set<string>() };
+    const found = shops.get(shop) ?? { name: names.get(shop) ?? line.shop_name ?? shop, commission: 0, sold: new Set<string>() };
     found.commission += line.actual_commission;
     found.sold.add(key);
     shops.set(shop, found);

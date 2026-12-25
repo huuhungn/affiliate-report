@@ -58,3 +58,16 @@ test("other products of the shop: earned by the viewed accounts, no sample of th
   assert.deepEqual(shops(lines, [sample()], names, ["A"])[0].more, [{ name: "Quạt", actual_commission: 60 }, { name: "Nồi", actual_commission: 45 }, { name: "Bàn chải", actual_commission: 20 }]);
   assert.equal(shops(lines, [sample()], names)[0].more[0].name, "Mũ");
 });
+
+test("lines of one shop with and without an id are one shop under its name", () => {
+  const lines = [{ shop_name: null }, { shop_id: null, shop_name: "  nhà   XINH " }, {}, other("Nồi", 40, { shop_id: null }), other("Quạt", 60, { shop_name: null })];
+  const found = shops(lines);
+  assert.deepEqual(found.map(({ id, name, commission }) => ({ id, name, commission })), [{ id: "1", name: "Nhà Xinh", commission: 30 }]);
+  assert.deepEqual(found[0].more.map((product) => product.name), ["Quạt", "Nồi"]);
+  assert.deepEqual(shops([{ shop_id: null }, { shop_id: null, shop_name: "NHÀ XINH".normalize("NFD") }]).map(({ name, commission }) => [name, commission]), [["Nhà Xinh", 20]]);
+});
+
+test("two ids with one name stay apart and a line with only that name is credited to neither", () => {
+  const lines = [{}, { shop_id: "2", estimated_commission: 30 }, { shop_id: null, estimated_commission: 500 }, other("Nồi", 40, { shop_id: null })];
+  assert.deepEqual(shops(lines).map(({ id, commission, more }) => [id, commission, more.length]), [["2", 30, 0], ["1", 10, 0]]);
+});
