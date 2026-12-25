@@ -33,6 +33,7 @@
 .focusBreakdown span[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
 .nextUp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--urgency); }
 .nextText { display: grid; gap: 2px; min-width: 0; }
+.nextUp > button { flex: none; } /* Beside a long name the text gives way, not the button. */
 .nextLabel { color: var(--ink-soft); font-size: 0.72rem; font-weight: 800; }
 .nextText strong { overflow-wrap: anywhere; line-height: 1.35; }
 .nextMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 0.8rem; }
