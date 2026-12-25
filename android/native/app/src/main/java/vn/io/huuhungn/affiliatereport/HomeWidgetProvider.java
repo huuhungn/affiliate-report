@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -19,12 +20,23 @@ import java.util.Locale;
 public class HomeWidgetProvider extends AppWidgetProvider {
     private static final String PREFERENCES = "home-widget";
     private static final String PAYLOAD = "payload";
+    // The box holds 110dp at the smallest size, so text follows the system font size only this far. The day and month
+    // labels share a narrow widget's width; the other lines have all of it.
+    private static final float LABEL_SCALE = 1.1f;
+    private static final float LINE_SCALE = 1.4f;
+    /** With a larger font every line needs about 125dp; a lower widget gives up the product's name. */
+    static final int ROOMY_DP = 130;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         synchronized (HomeWidgetProvider.class) { // or figures read just before a sign-out could be drawn just after it
-            manager.updateAppWidget(ids, views(context));
+            draw(context, manager, ids);
         }
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        onUpdate(context, manager, new int[] {id}); // resized: there may now be room for the product's name, or none
     }
 
     /** From the page: "" clears (sign-out), and a payload that cannot be read leaves the previous one. */
@@ -38,14 +50,24 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return; // a device without home screen widgets
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, HomeWidgetProvider.class));
-        if (ids.length > 0) manager.updateAppWidget(ids, views(context));
+        draw(context, manager, ids);
+    }
+
+    /** The launcher reports the height in landscape as the smallest and the one in portrait as the largest; 0 is unknown. */
+    private static void draw(Context context, AppWidgetManager manager, int[] ids) {
+        for (int id : ids) {
+            Bundle size = manager.getAppWidgetOptions(id);
+            manager.updateAppWidget(id, new RemoteViews(
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)),
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))));
+        }
     }
 
     private static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
-    static RemoteViews views(Context context) {
+    static RemoteViews views(Context context, int heightDp) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.home_widget);
         Intent open = new Intent(context, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
@@ -53,11 +75,25 @@ public class HomeWidgetProvider extends AppWidgetProvider {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         views.setOnClickPendingIntent(android.R.id.background,
                 PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        Intent samples = new Intent(context, MainActivity.class)
+                .setAction(MainActivity.ACTION_OPEN_SAMPLES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        views.setOnClickPendingIntent(R.id.widget_samples,
+                PendingIntent.getActivity(context, 0, samples, PendingIntent.FLAG_IMMUTABLE));
+        float fontScale = context.getResources().getConfiguration().fontScale;
 
         HomeWidgetData data = HomeWidgetData.parse(preferences(context).getString(PAYLOAD, null));
         views.setViewVisibility(R.id.widget_open, data == null ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.widget_content, data == null ? View.GONE : View.VISIBLE);
+        text(views, R.id.widget_open, 14, fontScale, LINE_SCALE);
         if (data == null) return views;
+        text(views, R.id.widget_day_label, 12, fontScale, LABEL_SCALE);
+        text(views, R.id.widget_month_label, 12, fontScale, LABEL_SCALE);
+        // The counts and the amounts sit in boxes of fixed height, so they keep their size. Android 8+ sizes them itself
+        // and ignores this; 10dp keeps the whole counts sentence on a narrow widget on Android 7.
+        views.setTextViewTextSize(R.id.widget_counts, TypedValue.COMPLEX_UNIT_DIP, 10);
+        text(views, R.id.widget_deadline, 12, fontScale, LINE_SCALE);
+        text(views, R.id.widget_calm, 12, fontScale, LINE_SCALE);
 
         long now = System.currentTimeMillis();
         String dayLabel = data.dayLabel(now);
@@ -69,7 +105,8 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         HomeWidgetData.Sample nearest = data.nearest(now);
         int openSamples = nearest == null ? View.GONE : View.VISIBLE;
         views.setViewVisibility(R.id.widget_counts, openSamples);
-        views.setViewVisibility(R.id.widget_sample, openSamples);
+        views.setViewVisibility(R.id.widget_sample, fontScale > 1f && heightDp < ROOMY_DP ? View.GONE : openSamples);
+        text(views, R.id.widget_sample, 13, fontScale, LINE_SCALE);
         views.setViewVisibility(R.id.widget_deadline, openSamples);
         views.setViewVisibility(R.id.widget_calm, nearest == null ? View.VISIBLE : View.GONE);
         if (nearest != null) {
@@ -80,12 +117,17 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         return views;
     }
 
+    /** `size` in sp at normal font size, drawn in dp so that the system font size cannot push it past `limit`. */
+    private static void text(RemoteViews views, int id, float size, float fontScale, float limit) {
+        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, size * Math.min(fontScale, limit));
+    }
+
     private static void amount(RemoteViews views, int id, String label, String amount) {
         views.setTextViewText(id, amount);
         // "•••" is the page's hidden amount; a screen reader would spell the dots.
         views.setContentDescription(id, "Hoa hồng " + label.toLowerCase(Locale.ROOT) + ": "
                 + (amount.startsWith("•") ? "đã ẩn" : amount));
         // Android 8+ sizes the text to its box and ignores this; Android 7 would cut a long amount without it (74dp on a narrow widget).
-        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, Math.min(18f, 140f / amount.length()));
+        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, Math.min(18f, 140f / amount.length()));
     }
 }

@@ -9,6 +9,10 @@
   figures, samples, notices and the running LIVE of the previous user no longer show to the next one on the same device.
 - Search: orders, samples and the command palette find names typed with separate tone marks.
 - Speed: analytics, forecasts and LIVE sessions are worked out once until the data changes.
+- Android: tapping the samples part of the home screen widget opens the Samples page; tapping elsewhere still opens the
+  app.
+- Android: at larger system font sizes the widget keeps the amounts, the sample counts and the deadline whole; a widget
+  too low for every line leaves out the product name.
 
 ## v3.6.0 - 2026-12-25
 
