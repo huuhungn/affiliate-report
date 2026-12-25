@@ -19,8 +19,19 @@ export function remember(key: string, value: unknown) {
   while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
 }
 
+let emptied = 0;
+
 export function invalidateApiCache() {
+  emptied += 1;
   cache.clear();
+}
+
+/** `remember` for one load: an answer that arrives after the cache was emptied must not refill it. */
+export function rememberSince() {
+  const asked = emptied;
+  return (key: string, value: unknown) => {
+    if (asked === emptied) remember(key, value);
+  };
 }
 
 // Mounted hooks reload when the data changed underneath them (the cloud store saw another device's import or edit).
@@ -64,8 +75,9 @@ export function useApi<T>(key: string, load: () => Promise<T>, fallback: string,
     let active = true;
     void (async () => {
       try {
+        const keep = rememberSince();
         const data = await loadRef.current();
-        remember(key, data);
+        keep(key, data);
         if (active) setResult({ key, scope: scopeRef.current, data, error: "" });
       } catch (reason) {
         if (active) setResult({ key, scope: scopeRef.current, data: null, error: errorMessage(reason, fallback) });

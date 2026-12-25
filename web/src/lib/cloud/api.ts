@@ -33,6 +33,7 @@ import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
+import { invalidateApiCache } from "../use-api.ts";
 import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
 import { currentUser, retryCacheClear, signOutCloud } from "./auth.ts";
@@ -48,7 +49,7 @@ import { confirmRecordMonth, importReceipt, type ImportReceipt } from "../import
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
-import { removeNotice } from "./notices.ts";
+import { clearNotices, removeNotice } from "./notices.ts";
 import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
 
@@ -112,6 +113,10 @@ export function session(): Promise<Session> {
       // user who took over must not get that mark.
       if (!user) void cancelReminders();
       clearHomeWidget();
+      // Pages can change without a reload, so what this session kept in memory would show to the next user.
+      clearNotices();
+      invalidateApiCache();
+      void import("../sample-store").then((m) => m.clearSamples()).catch(() => undefined);
       void current?.then((s) => (s.store === store ? resetSession() : undefined));
     });
     store.onRevision(() => void import("../use-api").then((m) => m.refreshApi()).catch(() => undefined));

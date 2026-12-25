@@ -1,0 +1,74 @@
+// What one user's session leaves in memory must be gone once it ends, also when it is ended from outside the page.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
+
+const world = (globalThis.__session = { auth: null, samples: null, loadSamples: null });
+const stubs = {
+  "firebase/auth": "export const onAuthStateChanged = (_auth, listener) => { globalThis.__session.auth = listener; return () => {}; };",
+  "./app.ts": "export const openCloud = () => ({ auth: { currentUser: { uid: 'a' } }, db: {} });",
+  "./auth.ts": "export const currentUser = async () => ({ status: 'ready', user: { uid: 'a' } }); export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
+  "./store.ts": `export class CloudStore {
+    constructor() { this.uid = 'a'; }
+    onRevision() {}
+    onSamples(listener) { globalThis.__session.samples = listener; }
+    async settings() { return { accounts: {} }; }
+    quotaLifted() { return false; }
+    dispose() {}
+  }`,
+  "./devices.ts": "export const recordDevice = async () => {};",
+  "../reminders.ts": "export const cancelReminders = async () => {}; export const resumeReminders = () => {};",
+  "../home-widget.ts": "export const clearHomeWidget = () => {}; export const widgetCommission = async () => ({});",
+  "./commands.ts": `export class SampleIds {} export const reconcileOutbox = async () => {}; export const sampleList = (_ids, items) => items;
+    export const createView = 0, loadViews = 0;`,
+};
+const url = (code) => ({ url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true });
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "@/lib/api") return url("export const loadSamples = () => globalThis.__session.loadSamples();");
+    if (specifier === "../sample-store") return next("../sample-store.ts", context);
+    const parent = context.parentURL ?? "";
+    if (parent.endsWith("/cloud/api.ts") && Object.hasOwn(stubs, specifier) && specifier !== "./commands.ts") return url(stubs[specifier]);
+    return next(specifier, context);
+  },
+});
+
+const api = await import("./api.ts");
+const { cache, remember, rememberSince } = await import("../use-api.ts");
+const { fetchSamples, reloadSamples } = await import("../sample-store.ts");
+const { addNotice, getNotices } = await import("./notices.ts");
+const settle = () => new Promise((done) => setTimeout(done, 20));
+
+test("a session ended from outside leaves no figures, samples or notices for the next user", async () => {
+  await api.loadCurrentUser();
+  world.loadSamples = async () => ({ items: [{ id: 1, product_name: "Of the first user" }] });
+  await fetchSamples();
+  remember("dashboard", { commission: 1 });
+  const late = rememberSince(); // a report still being computed
+  addNotice({ id: "sample:1", tone: "danger", text: "Of the first user" });
+  world.samples([{ id: 2 }]); // a snapshot just before the end
+
+  world.auth(null);
+  late("analytics", { commission: 1 });
+  await settle();
+
+  assert.equal(cache.size, 0);
+  assert.deepEqual(getNotices(), []);
+  world.loadSamples = async () => ({ items: [] });
+  assert.deepEqual(await fetchSamples(), []);
+});
+
+test("a sample list still on its way when the session ends is not shown to the next one", async () => {
+  await api.loadCurrentUser();
+  let answer;
+  world.loadSamples = () => new Promise((done) => { answer = done; });
+  reloadSamples();
+  const first = fetchSamples();
+  world.auth({ uid: "b" });
+  await settle();
+  world.loadSamples = async () => ({ items: [{ id: 3 }] });
+  const second = fetchSamples();
+  answer({ items: [{ id: 1, product_name: "Of the first user" }] });
+  await first;
+  assert.deepEqual(await second, [{ id: 3 }]);
+});
