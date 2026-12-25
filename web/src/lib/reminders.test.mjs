@@ -77,6 +77,7 @@ function fakePhone() {
     schedule: async ({ notifications }) => {
       calls.push(`schedule ${notifications.length}`);
       assert.ok(notifications.every((item) => item.isExactNotification === false && !("every" in item.schedule)));
+      assert.ok(notifications.every((item) => item.largeBody === item.body), "the whole sentence can be read");
       phone.pending = [...without(phone.pending, notifications), ...notifications];
     },
     getDeliveredNotifications: async () => ({ notifications: phone.shown }),
@@ -154,6 +155,42 @@ test("Android: this morning's reminder survives nine o'clock and goes once its s
     assert.deepEqual(phone.shown.map(({ id }) => id), [late.id]);
     await syncReminders([{ ...tasks[0], status: "posted" }], nine);
     assert.deepEqual([phone.shown, phone.pending], [[], []]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a switch the WebView lost comes back while Android holds reminders; one switched off stays off", async () => {
+  const { phone } = fakePhone();
+  const key = "affiliate-report.sample-reminders";
+  const tasks = [sample(1, "2026-12-11T02:00:00Z")];
+  try {
+    const before = await import("./reminders.ts?before");
+    await before.setRemindersOn(true);
+    await before.syncReminders(tasks, NOW);
+    window.localStorage.removeItem(key); // the power went out
+    const ended = await import("./reminders.ts?ended"); // and the session was over at the next start
+    const held = phone.pending;
+    await ended.cancelReminders();
+    assert.equal(ended.remindersOn(), false, "the next account does not find it switched on");
+    assert.equal(phone.pending.length, 0);
+    phone.pending = held;
+    const after = await import("./reminders.ts?after");
+    await after.syncReminders(tasks, NOW);
+    assert.equal(after.remindersOn(), true);
+    assert.equal(phone.pending.length, 14);
+
+    await after.setRemindersOn(false);
+    const again = await import("./reminders.ts?again"); // closed before the cancel went through
+    await again.syncReminders(tasks, NOW);
+    assert.equal(again.remindersOn(), false);
+    assert.equal(phone.pending.length, 0);
+
+    window.localStorage.removeItem(key);
+    const fresh = await import("./reminders.ts?fresh"); // never switched on
+    await fresh.syncReminders(tasks, NOW);
+    assert.equal(fresh.remindersOn(), false);
+    assert.equal(phone.pending.length, 0);
   } finally {
     delete globalThis.window;
   }

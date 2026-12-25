@@ -33,6 +33,16 @@ export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
     return () => document.removeEventListener("visibilitychange", check);
   }, [plugin, on]);
 
+  // The first plan after the app opens can bring a lost switch back.
+  useEffect(() => {
+    let current = true;
+    if (plugin && !on) {
+      void syncReminders(items, new Date()).catch(() => undefined).then(() => { if (current) setOn(remindersOn()); });
+    }
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the box appears
+  }, []);
+
   async function toggle(next: boolean) {
     setBusy(true);
     setProblem("");

@@ -41,19 +41,22 @@ export function planDigests(tasks: readonly SampleTask[], now: Date): Digest[] {
 const SWITCH_KEY = "affiliate-report.sample-reminders";
 const CHANNEL = "sample-deadlines";
 
-export function remindersOn() {
+/** "1" on, "0" off, null never set or lost. */
+function storedSwitch() {
   try {
-    return window.localStorage.getItem(SWITCH_KEY) === "1";
+    return window.localStorage.getItem(SWITCH_KEY);
   } catch {
-    return false;
+    return "0"; // blocked storage: nothing was lost
   }
 }
+
+export const remindersOn = () => storedSwitch() === "1";
 
 /** Turning on asks Android for the permission first; "denied" leaves the switch off. */
 export async function setRemindersOn(on: boolean): Promise<"on" | "off" | "denied"> {
   const plugin = androidNotifications();
   if (!on || !plugin) {
-    window.localStorage.removeItem(SWITCH_KEY);
+    window.localStorage.setItem(SWITCH_KEY, "0");
     return "off";
   }
   if ((await plugin.requestPermissions()).display !== "granted") return "denied";
@@ -74,6 +77,11 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
   const plugin = androidNotifications();
   if (!plugin) return Promise.resolve();
   const run = queue.catch(() => undefined).then(async () => {
+    // A phone that lost power can lose what the WebView stored after that. Reminders Android still holds were never
+    // switched off, so the switch comes back instead of the reminders going without a word.
+    if (!applied && !signedOut && storedSwitch() === null && (await plugin.getPending()).notifications.length) {
+      window.localStorage.setItem(SWITCH_KEY, "1");
+    }
     const on = !signedOut && remindersOn();
     const digests = on ? planDigests(tasks, now) : [];
     const plan = JSON.stringify([on, digests]);
@@ -97,6 +105,7 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
           id,
           title,
           body,
+          largeBody: body, // Android cuts `body` at one line, even in an expanded notification
           channelId: CHANNEL,
           smallIcon: "ic_stat_sample",
           // Inexact on purpose: a few minutes late is fine and needs no alarm permission.
