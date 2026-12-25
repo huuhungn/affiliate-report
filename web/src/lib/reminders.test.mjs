@@ -38,7 +38,7 @@ test("the words are computed for the morning, the first sample is the nearest de
   assert.equal(first.title, "2 hàng mẫu cần trả");
   assert.equal(first.body, "Làm trước: Mẫu 1 · Còn 5 giờ 0 phút");
   const [late] = planDigests([sample(1, "2026-12-09T02:00:00Z")], NOW);
-  assert.equal(late.body, "Làm trước: Mẫu 1 · Quá hạn 1 ngày 0 giờ · Còn 27 ngày 0 giờ để đăng bù");
+  assert.equal(late.body, "Làm trước: Mẫu 1 · Quá hạn 1 ngày 0 giờ · Còn 27 ngày 0 giờ để trả bù");
 });
 
 test("the 28-day late window ends the reminders", () => {

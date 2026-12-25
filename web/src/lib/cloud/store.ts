@@ -22,6 +22,7 @@ import { buildReportModel, type ReportModel, type ReportSettings } from "../engi
 import { SchemaTooNew, assemble, assertKnownSchema, liveEntries, neededChunkIds, publicBatchIds, type LiveEntry, type ShardDoc } from "./entries.ts";
 import { addNotice, removeNotice } from "./notices.ts";
 import { countDoc, countQuery, countRead, type ReadKind } from "./meter.ts";
+import { LIVE_SESSION_KEY } from "../sample-live.ts";
 import { Outbox, SettingsJournal, type KeyValue } from "./outbox.ts";
 import { CloudError, type SampleDoc } from "./sample-model.ts";
 import { type SettingsDoc } from "./settings-model.ts";
@@ -79,7 +80,7 @@ const journalKey = (uid: string) => `ar.cloud.settingsJournal.${uid}`;
 
 /** Everything this device keeps in localStorage for a user; sign-out calls it even when no store was started. */
 export function clearLocalFor(storage: KeyValue, uid: string) {
-  [seenKey(uid), outboxKey(uid), journalKey(uid), `ar.cloud.sampleHistory.${uid}`].forEach((key) => storage.removeItem(key));
+  [seenKey(uid), outboxKey(uid), journalKey(uid), `ar.cloud.sampleHistory.${uid}`, LIVE_SESSION_KEY].forEach((key) => storage.removeItem(key));
 }
 
 export function memoryStorage(): KeyValue {

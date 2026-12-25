@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import Link from "next/link";
 import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
@@ -52,13 +52,13 @@ import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DateTimePicker } from "./sample-date-picker";
-import { LiveDialog, LiveRule, LiveSessionCard, MethodSwitch, useLiveSession, type LiveReturn } from "./sample-live";
+import { LiveDialog, LiveRule, LiveSessionCard, MET_LEGEND, MetHint, MethodSwitch, useLiveSession, type LiveReturn, type SampleChange } from "./sample-live";
 import { SampleReminders } from "./sample-reminders";
 import styles from "./samples.module.css";
 
 type Filter = "open" | SampleUrgency;
-/** `undo`: the samples as they were before the change the message tells about. */
-type Message = { tone: "success" | "danger"; text: string; undo?: SampleTask[] };
+/** `undo`: the returns the message tells about. */
+type Message = { tone: "success" | "danger"; text: string; undo?: SampleChange[] };
 
 const FILTERS: Filter[] = ["open", "overdue", "urgent", "soon", "later", "done"];
 const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa trả" };
@@ -97,6 +97,13 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const [returningLive, setReturningLive] = useState(false);
   const [live, setLive] = useLiveSession();
   const [undoing, setUndoing] = useState(false);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  // The control that led to the message is often gone with it; a closed dialog looks for its own first.
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => { if (document.activeElement === document.body) messageRef.current?.focus({ preventScroll: true }); }, 50);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   // Only videos with a full link can be matched.
   const videos = [...new Set((items ?? []).flatMap((task) => videoOf(task) ?? []))].sort();
@@ -144,22 +151,33 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
 
   const unreturned = items.filter((task) => task.status !== "posted");
 
-  function onLiveReturned({ before, done, failed, reason }: LiveReturn) {
-    upsertSamples(done);
+  function onLiveReturned({ done, failed, reason }: LiveReturn) {
+    upsertSamples(done.map(({ after }) => after));
     setReturningLive(false);
-    const saved = done.length ? `${done.length === 1 ? done[0].product_name : `${integer.format(done.length)} mẫu`}: đã đáp ứng tiêu chí qua LIVE.` : "";
-    if (failed.length) setMessage({ tone: "danger", text: `${saved} Chưa lưu được ${failed.map((task) => task.product_name).join(", ")}: ${errorMessage(reason, "hãy thử lại.")}`.trim(), undo: before });
-    else setMessage(saved ? { tone: "success", text: saved, undo: before } : null);
+    const saved = done.length ? `${done.length === 1 ? done[0].after.product_name : `${integer.format(done.length)} mẫu`}: đã đáp ứng tiêu chí qua LIVE.` : "";
+    if (failed.length) setMessage({ tone: "danger", text: `${saved} Chưa lưu được ${failed.map((task) => task.product_name).join(", ")}: ${errorMessage(reason, "hãy thử lại.")}`.trim(), undo: done });
+    else setMessage(saved ? { tone: "success", text: saved, undo: done } : null);
   }
 
-  async function undoReturn(before: SampleTask[]) {
+  async function undoReturn(changes: SampleChange[]) {
     setUndoing(true);
-    const undone = await Promise.allSettled(before.map((task) => updateSample(task.id, { status: "todo", video_url: task.video_url ?? "" })));
+    // Another device may have corrected the time or the link since: that edit is newer than this undo.
+    const same = ({ after }: SampleChange) => items?.some((task) => task.id === after.id && task.status === "posted" && task.posted_at === after.posted_at && task.video_url === after.video_url);
+    const undoable = changes.filter(same);
+    const changed = changes.length - undoable.length;
+    const undone = await Promise.allSettled(undoable.map(({ before }) => updateSample(before.id, { status: "todo", video_url: before.video_url ?? "" })));
     upsertSamples(undone.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : [])));
-    const left = before.filter((_, index) => undone[index].status === "rejected");
-    setMessage(left.length
-      ? { tone: "danger", text: `Chưa hoàn tác được ${left.map((task) => task.product_name).join(", ")}.`, undo: left }
-      : { tone: "success", text: `Đã chuyển ${before.length === 1 ? before[0].product_name : `${integer.format(before.length)} mẫu`} về chưa trả.` });
+    const left = undoable.filter((_, index) => undone[index].status === "rejected");
+    const back = undoable.length - left.length;
+    setMessage({
+      tone: left.length || changed ? "danger" : "success",
+      text: [
+        back ? `Đã chuyển ${changes.length === 1 ? changes[0].before.product_name : `${integer.format(back)} mẫu`} về chưa trả.` : "",
+        left.length ? `Chưa hoàn tác được ${left.map(({ before }) => before.product_name).join(", ")}.` : "",
+        changed ? `${integer.format(changed)} mẫu đã được sửa sau đó nên giữ nguyên.` : "",
+      ].filter(Boolean).join(" "),
+      undo: left,
+    });
     setUndoing(false);
   }
 
@@ -183,9 +201,9 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
         ) : <span className={styles.readOnly}>Chỉ xem</span>}
       </div>
 
-      {message ? <p className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}{message.undo?.length ? <> <Button tone="quiet" size="sm" loading={undoing} onClick={() => void undoReturn(message.undo ?? [])}>Hoàn tác</Button></> : null}</p> : null}
+      {message ? <p ref={messageRef} tabIndex={-1} className={styles.message} data-tone={message.tone} role={message.tone === "danger" ? "alert" : "status"}>{message.text}{message.undo?.length ? <> <Button tone="quiet" size="sm" loading={undoing} onClick={() => void undoReturn(message.undo ?? [])}>Hoàn tác</Button></> : null}</p> : null}
 
-      {live && writer && accounts.includes(live.account) ? <LiveSessionCard key={live.started_at} session={live} items={items} directory={directory} onChange={setLive} onReturned={onLiveReturned} /> : null}
+      {live && writer ? <LiveSessionCard key={live.started_at} session={live} items={items} directory={directory} onChange={setLive} onReturned={onLiveReturned} /> : null}
 
       {earningsError ? <p className={styles.message} role="status">{earningsError} <Button tone="quiet" onClick={retryEarnings}>Thử lại</Button></p> : null}
 
@@ -322,7 +340,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           onSaved={(task) => {
             upsertSamples([task]);
             setPosting(null);
-            const undo = posting.status === "posted" ? undefined : [posting];
+            const undo = posting.status === "posted" ? undefined : [{ before: posting, after: task }];
             setMessage(task.status !== "posted" || !task.posted_at
               ? { tone: "success", text: `${task.product_name}: chuyển về chưa trả.` }
               : viaLive(task) ? { tone: "success", text: `${task.product_name}: đã đáp ứng tiêu chí qua LIVE.`, undo }
@@ -444,7 +462,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             </div>
           ) : null}
         </dl>
-        {next ? <PostingTimeHint account={next.account} name={directory.label(next.account)} /> : null}
+        {next && !viaLive(next) ? <PostingTimeHint account={next.account} name={directory.label(next.account)} /> : null}
       </div>
 
       {priorities.length ? (
@@ -754,7 +772,7 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
       className={styles.wideDialog}
       footer={<>
         {task.status === "posted" ? (
-          <Button tone="quiet" className={styles.deleteButton} leading={<Undo2 size={16} aria-hidden="true" />} disabled={saving} onClick={() => void save({ status: "todo" })}>Chuyển về chưa trả</Button>
+          <Button tone="quiet" className={styles.deleteButton} leading={<Undo2 size={16} aria-hidden="true" />} disabled={saving} onClick={() => void save({ status: "todo", ...(live === viaLive(task) ? {} : { video_url: live ? LIVE_URL : "" }) })}>Chuyển về chưa trả</Button>
         ) : null}
         <Button onClick={onClose}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>{live ? "Lưu đã đáp ứng tiêu chí" : "Lưu giờ đăng"}</Button>
@@ -764,7 +782,8 @@ function PostedDialog({ task, now, onClose, onSaved }: { task: SampleTask; now: 
         <MethodSwitch label="Trả bằng" live={live} onLive={setLive} />
         {live ? <LiveRule /> : null}
         {/* The key opens the calendar on the month the link names. */}
-        <DateTimePicker key={linked} legend={live ? "LIVE kết thúc lúc" : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
+        <DateTimePicker key={linked} legend={live ? MET_LEGEND : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
+        {live ? <MetHint /> : null}
         {preview && keepUntil ? (
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
             <strong>{late > 0 ? `Trễ hạn ${spanText(late)}` : `Đúng hạn, sớm ${spanText(late)}`}</strong>

@@ -257,6 +257,7 @@
   .chip { flex: 1 1 auto; justify-content: space-between; }
   .headingActions, .liveMode { width: 100%; }
   .headingActions > button, .liveMode > button { flex: 1 1 auto; }
+  .liveTop > button { width: 100%; }
   .liveList li { grid-template-columns: minmax(0, 1fr) auto; }
   .liveName { grid-column: 1 / -1; }
   .nextUp { flex-direction: column; align-items: stretch; }

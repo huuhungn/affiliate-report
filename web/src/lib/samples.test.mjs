@@ -162,8 +162,8 @@ test("pasted names split by line with spaces collapsed and blanks dropped", () =
 
 test("an overdue sample shows TikTok's 28-day late-posting window, then that it closed", () => {
   const deadline = new Date(2026, 11, 14, 10, 0);
-  assert.equal(latePostText(deadline, NOW), "Còn 26 ngày 0 giờ để đăng bù");
-  assert.equal(latePostText(deadline, new Date(2027, 0, 11, 10, 0)), "Hết hạn đăng bù");
+  assert.equal(latePostText(deadline, NOW), "Còn 26 ngày 0 giờ để trả bù");
+  assert.equal(latePostText(deadline, new Date(2027, 0, 11, 10, 0)), "Hết hạn trả bù");
 });
 
 test("an account with five samples, none posted and one late, is flagged and ranked first", () => {

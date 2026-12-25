@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react";
-import { AlarmClock, Pin, Radio, ShieldCheck } from "lucide-react";
+import { AlarmClock, Check, Pin, Radio, ShieldCheck } from "lucide-react";
 import { sampleKeys, updateSample } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { errorMessage, integer } from "@/lib/format";
-import { bagTime, clockText, metAt, startSession, storedSession, storeSession, type LiveItem, type LiveSession } from "@/lib/sample-live";
+import { bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, type LiveItem, type LiveSession } from "@/lib/sample-live";
 import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN_MINUTES, LIVE_URL, localInputs, viaLive, type SampleTask } from "@/lib/samples";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
@@ -13,17 +13,18 @@ import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput } f
 import { DateTimePicker } from "./sample-date-picker";
 import styles from "./samples.module.css";
 
+/** A saved return, with the sample as it was before: what undoing it takes. */
+export type SampleChange = { before: SampleTask; after: SampleTask };
 /** Where the samples of one LIVE ended up: `failed` ones stay open. */
-export type LiveReturn = { before: SampleTask[]; done: SampleTask[]; failed: SampleTask[]; reason: unknown };
+export type LiveReturn = { done: SampleChange[]; failed: SampleTask[]; reason: unknown };
 
 /** Each is saved on its own, so one refused write does not cost the others. */
 async function returnOnLive(list: { task: SampleTask; at: number }[]): Promise<LiveReturn> {
   const saved = await Promise.allSettled(list.map(({ task, at }) => updateSample(task.id, { status: "posted", posted_at: new Date(at).toISOString(), video_url: LIVE_URL })));
-  const result: LiveReturn = { before: [], done: [], failed: [], reason: null };
+  const result: LiveReturn = { done: [], failed: [], reason: null };
   saved.forEach((outcome, index) => {
     if (outcome.status === "fulfilled") {
-      result.before.push(list[index].task);
-      result.done.push(outcome.value);
+      result.done.push({ before: list[index].task, after: outcome.value });
     } else {
       result.failed.push(list[index].task);
       result.reason = outcome.reason;
@@ -55,8 +56,18 @@ export function LiveRule() {
   );
 }
 
+/** Not the end of the LIVE: one that runs past the deadline still returned the sample in time. */
+export const MET_LEGEND = "Đủ điều kiện lúc";
+export const MetHint = () => <p className={styles.subtle}>Là lúc sản phẩm đủ {LIVE_MIN_MINUTES} phút trong giỏ và đã được ghim. Không nhớ rõ thì chọn giờ LIVE kết thúc.</p>;
+
 export function useLiveSession() {
   const [session, setSession] = useState(storedSession);
+  // Another tab may pin a sample, add one or end the LIVE.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => { if (event.key === LIVE_SESSION_KEY) setSession(storedSession()); };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   return [session, (next: LiveSession | null) => { storeSession(next); setSession(next); }] as const;
 }
 
@@ -99,8 +110,8 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
     event.preventDefault();
     if (!chosen.length) return setError("Chọn ít nhất một mẫu.");
     const endedAt = deadlineFromInputs(end.date, end.time);
-    if (!running && !endedAt) return setError("Chọn ngày và giờ LIVE kết thúc.");
-    if (!running && Date.parse(endedAt!) > now.getTime() + 5 * 60_000) return setError("Giờ LIVE không được ở tương lai.");
+    if (!running && !endedAt) return setError("Chọn ngày và giờ mẫu đủ điều kiện.");
+    if (!running && Date.parse(endedAt!) > now.getTime() + 5 * 60_000) return setError("Giờ đủ điều kiện không được ở tương lai.");
     setSaving(true);
     setError("");
     try {
@@ -123,7 +134,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
       footer={<>
         <Button disabled={saving} onClick={onClose}>Huỷ</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving}>
-          {running ? "Bắt đầu tính giờ" : "Lưu đã đáp ứng tiêu chí"}{chosen.length ? ` ${integer.format(chosen.length)} mẫu` : ""}
+          {running ? "Bắt đầu tính giờ" : "Lưu"}{chosen.length ? ` ${integer.format(chosen.length)} mẫu` : ""}
         </Button>
       </>}
     >
@@ -158,7 +169,10 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
         </fieldset>
         {running
           ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
-          : <DateTimePicker legend="LIVE kết thúc lúc" mode="posted" date={end.date} time={end.time} onDate={(date) => setEnd((current) => ({ ...current, date }))} onTime={(time) => setEnd((current) => ({ ...current, time }))} now={now} max={now} />}
+          : <>
+            <DateTimePicker legend={MET_LEGEND} mode="posted" date={end.date} time={end.time} onDate={(date) => setEnd((current) => ({ ...current, date }))} onTime={(time) => setEnd((current) => ({ ...current, time }))} now={now} max={now} />
+            <MetHint />
+          </>}
         {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}
       </form>
     </AppDialog>
@@ -199,7 +213,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
   return (
     <section className={styles.live} aria-labelledby="live-heading">
       <div className={styles.liveTop}>
-        <h3 id="live-heading"><span className={styles.liveDot} aria-hidden="true" />Đang LIVE<span className={styles.liveClock} role="timer">{clockText(now.getTime() - session.started_at)}</span></h3>
+        <h3><span className={styles.liveDot} aria-hidden="true" /><span id="live-heading">Đang LIVE</span><span className={styles.liveClock} role="timer">{clockText(now.getTime() - session.started_at)}</span></h3>
         <AccountIdentity directory={directory} code={session.account} />
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
@@ -222,7 +236,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
                     : <span>{leftMs ? `Trong giỏ, còn ${clockText(leftMs + 999)}` : `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim`}</span>}
                   <span className={styles.liveTrack} role="progressbar" aria-label={`Phút trong giỏ LIVE của ${task.product_name}`} aria-valuemin={0} aria-valuemax={LIVE_MIN_MINUTES} aria-valuenow={Math.floor(progress * LIVE_MIN_MINUTES)}><span style={{ transform: `scaleX(${progress})` }} /></span>
                 </div>
-                <button type="button" className={styles.pin} aria-pressed={item.pinned} aria-label={`Đã ghim ${task.product_name}`} onClick={() => put(key, { ...item, pinned: !item.pinned })}><Pin size={16} aria-hidden="true" />Đã ghim</button>
+                <button type="button" className={styles.pin} aria-pressed={item.pinned_at !== null} aria-label={`Đã ghim ${task.product_name}`} onClick={() => put(key, { ...item, pinned_at: item.pinned_at === null ? Date.now() : null })}>{item.pinned_at !== null ? <Check size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}Đã ghim</button>
               </li>
             );
           })}
@@ -231,14 +245,19 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
       {rest.length ? (
         <Field label="Thêm mẫu vào giỏ LIVE">
           {({ id }) => (
-            <NativeSelect id={id} value="" onChange={(event) => { if (event.target.value) put(event.target.value, { added_at: Date.now(), pinned: false }); }}>
+            <NativeSelect id={id} value="" onChange={(event) => { if (event.target.value) put(event.target.value, { added_at: Date.now(), pinned_at: null }); }}>
               <option value="">Chọn mẫu, giờ tính từ lúc thêm…</option>
               {rest.map(({ task, key }) => <option key={key} value={key}>{task.product_name}</option>)}
             </NativeSelect>
           )}
         </Field>
       ) : null}
-      {ending ? <EndLiveDialog startedAt={session.started_at} rows={rows} onClose={() => setEnding(false)} onDiscard={() => onChange(null)} onReturned={(result) => { onChange(null); onReturned(result); }} /> : null}
+      {ending ? <EndLiveDialog startedAt={session.started_at} rows={rows} onClose={() => setEnding(false)} onDiscard={() => onChange(null)} onReturned={(result) => {
+        // What could not be saved keeps its minutes and its pin for the next try.
+        if (result.failed.length) setEnding(false);
+        else onChange(null);
+        onReturned(result);
+      }} /> : null}
     </section>
   );
 }
@@ -255,6 +274,7 @@ function EndLiveDialog({ startedAt, rows, onClose, onDiscard, onReturned }: {
   const ran = Math.max(1, Math.floor((opened - startedAt) / 60_000));
   const [minutes, setMinutes] = useState(String(ran));
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const length = Number(minutes);
   const valid = Number.isInteger(length) && length >= 1 && length <= ran;
   // The LIVE often ended some time before anybody came back here to say so.
@@ -275,8 +295,13 @@ function EndLiveDialog({ startedAt, rows, onClose, onDiscard, onReturned }: {
       onOpenChange={(shown) => { if (!shown && !saving) onClose(); }}
       title="Kết thúc LIVE"
       description="Mẫu đủ điều kiện được lưu ngay, mẫu chưa đủ vẫn chờ trả."
-      footer={<>
-        <Button tone="quiet" className={styles.deleteButton} disabled={saving} onClick={onDiscard}>Bỏ phiên, không lưu</Button>
+      footer={confirmDiscard ? <>
+        {/* Not on the button just pressed: a double click must not discard. */}
+        <strong className={styles.deleteButton} role="status">Bỏ giờ và ghim của phiên này?</strong>
+        <Button key="keep" autoFocus onClick={() => setConfirmDiscard(false)}>Giữ lại</Button>
+        <Button key="discard" tone="danger" onClick={onDiscard}>Bỏ phiên</Button>
+      </> : <>
+        <Button tone="quiet" className={styles.deleteButton} disabled={saving} onClick={() => setConfirmDiscard(true)}>Bỏ phiên, không lưu</Button>
         <Button disabled={saving} onClick={onClose}>LIVE tiếp</Button>
         <Button tone="primary" type="submit" form={formId} loading={saving} disabled={!valid}>{met.length ? `Lưu ${integer.format(met.length)} mẫu` : "Kết thúc"}</Button>
       </>}
@@ -286,7 +311,7 @@ function EndLiveDialog({ startedAt, rows, onClose, onDiscard, onReturned }: {
           {({ id, describedBy, invalid }) => <TextInput id={id} type="number" inputMode="numeric" min={1} max={ran} value={minutes} aria-describedby={describedBy} aria-invalid={invalid} onChange={(event) => setMinutes(event.target.value)} />}
         </Field>
         <EndList icon={<ShieldCheck size={16} aria-hidden="true" />} title="Chuyển sang Đã đáp ứng tiêu chí" tone="done" names={met.map(({ task }) => task.product_name)} />
-        <EndList icon={<Radio size={16} aria-hidden="true" />} title="Chưa đủ, vẫn chờ trả" names={short.map(({ task, item }) => `${task.product_name}: ${[item.pinned ? "" : "chưa ghim", bagTime(item, end).leftMs ? `chưa đủ ${LIVE_MIN_MINUTES} phút` : ""].filter(Boolean).join(", ")}`)} />
+        <EndList icon={<Radio size={16} aria-hidden="true" />} title="Chưa đủ, vẫn chờ trả" names={short.map(({ task, item }) => `${task.product_name}: ${[item.pinned_at === null ? "chưa ghim" : "", bagTime(item, end).leftMs ? `chưa đủ ${LIVE_MIN_MINUTES} phút` : ""].filter(Boolean).join(", ")}`)} />
       </form>
     </AppDialog>
   );

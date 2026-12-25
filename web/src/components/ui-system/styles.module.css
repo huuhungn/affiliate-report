@@ -144,7 +144,7 @@
 .dialogHeader h2 { margin: 0; font-size: 1.12rem; letter-spacing: -.015em; }
 .dialogHeader p { max-width: 65ch; margin: var(--space-1) 0 0; color: var(--text-secondary); line-height: 1.5; }
 .dialogBody { margin-top: var(--space-4); }
-.dialogFooter { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+.dialogFooter { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
 /* The body scrolls, so the actions stay on screen under a long form. The padding keeps focus rings inside the scroll box. */
 .dialog { display: flex; flex-direction: column; }
 .dialog > .dialogHeader, .dialog > .dialogFooter { flex: 0 0 auto; }

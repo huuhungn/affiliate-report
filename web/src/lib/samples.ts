@@ -166,15 +166,15 @@ export function requiredDailyPace(tasks: readonly SampleTask[], now: Date) {
   return Math.ceil(pace);
 }
 
-/** "Còn 25 ngày 3 giờ để đăng bù" for an overdue sample, until TikTok's late-posting window closes. */
 /** Open, and either not yet due or still inside TikTok's 28-day late-posting window: worth a reminder. */
 export function stillPostable(task: Pick<SampleTask, "status" | "deadline_at">, now: Date) {
   return task.status !== "posted" && Date.parse(task.deadline_at) + LATE_POST_DAYS * DAY_MS > now.getTime();
 }
 
+/** "Còn 25 ngày 3 giờ để trả bù" for an overdue sample, until TikTok's late-posting window closes. */
 export function latePostText(deadline: Date, now: Date) {
   const left = deadline.getTime() + LATE_POST_DAYS * DAY_MS - now.getTime();
-  return left > 0 ? `Còn ${spanText(left)} để đăng bù` : "Hết hạn đăng bù";
+  return left > 0 ? `Còn ${spanText(left)} để trả bù` : "Hết hạn trả bù";
 }
 
 /** Positive when the video went up after the deadline. */

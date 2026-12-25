@@ -622,13 +622,13 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
   const dialog = page.getByRole("dialog", { name: "Trả mẫu bằng LIVE" });
   await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
-  await dialog.getByRole("button", { name: "Lưu đã đáp ứng tiêu chí" }).click();
+  await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
   await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
   await dialog.getByRole("checkbox", { name: /^Sách tô màu cho bé/ }).check();
   const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
   expect(violations.map((violation) => violation.id)).toEqual([]);
-  await dialog.getByRole("button", { name: "Lưu đã đáp ứng tiêu chí 2 mẫu" }).click();
+  await dialog.getByRole("button", { name: "Lưu 2 mẫu" }).click();
   await expect(dialog).toHaveCount(0);
 
   const message = page.getByRole("status").filter({ hasText: "2 mẫu: đã đáp ứng tiêu chí qua LIVE." });
@@ -644,6 +644,8 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await message.getByRole("button", { name: "Hoàn tác" }).click();
   await expect(page.getByText("Đã chuyển 2 mẫu về chưa trả.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toBeVisible();
+  // Back as it was before, not as a sample that waits for a LIVE.
+  await expect(page.getByText("Chờ LIVE")).toHaveCount(0);
 });
 
 test("samples: a running LIVE is timed per sample, survives a reload, and saves only what qualified", async () => {
@@ -664,7 +666,10 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
     const session = JSON.parse(localStorage.getItem(key)!);
     const back = 12 * 60_000;
     session.started_at -= back;
-    for (const item of Object.values<{ added_at: number }>(session.items)) item.added_at -= back;
+    for (const item of Object.values<{ added_at: number; pinned_at: number | null }>(session.items)) {
+      item.added_at -= back;
+      if (item.pinned_at) item.pinned_at -= back;
+    }
     localStorage.setItem(key, JSON.stringify(session));
   });
   await page.reload();
@@ -687,7 +692,23 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toHaveCount(0);
 });
 
-test("samples: a sample meant for a LIVE says so and is offered first for one", async () => {
+test("samples: a timed LIVE of an account that is gone can still be discarded, after a second press", async () => {
+  await open("/samples/");
+  await page.evaluate(() => localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - 60_000, items: {} })));
+  await page.reload();
+  const live = page.getByRole("region", { name: "Đang LIVE" });
+  await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
+  await end.getByRole("button", { name: "Bỏ phiên, không lưu" }).click();
+  await expect(end.getByRole("button", { name: "Giữ lại" })).toBeFocused();
+  await end.getByRole("button", { name: "Bỏ phiên", exact: true }).click();
+  await expect(live).toHaveCount(0);
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Đang LIVE, tính giờ" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("samples: a sample meant for a LIVE says so and is picked for one", async () => {
   await open("/samples/?account=MEVABE.REVIEW");
   await page.getByRole("button", { name: "Sửa Nồi chiên không dầu 6L" }).click();
   const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
