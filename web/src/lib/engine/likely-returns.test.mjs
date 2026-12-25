@@ -55,5 +55,9 @@ test("a LIVE is timed by its first order of the product, and the earlier of a vi
   const after = (text) => likelyReturns(model(lines), [{ ...sample, live_after_ms: at(text) }], [])[7];
   assert.equal(after("2026-12-14T20:06:00").content_id, video);
   assert.equal(after("2026-12-14T20:05:00").live, true);
+  // A video nobody can name returned another sample of the product: that holds back videos, not the LIVE.
+  const unnamed = { ...sample, video_after_ms: at("2026-12-16T00:00:00") };
+  assert.equal(likelyReturns(model(lines), [unnamed], [])[7].live, true);
+  assert.deepEqual(likelyReturns(model(lines.slice(0, 1)), [unnamed], []), {});
   assert.deepEqual(likelyReturns(model([{ content_id: "123", content_type: "LIVE", order_date: "2026-12-09 23:59:59" }]), [sample], []), {});
 });

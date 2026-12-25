@@ -756,6 +756,33 @@ test("samples: a video that already sold the product of an open sample is offere
   await expect(page.getByRole("button", { name: `Ghi nhận video đã trả ${product}` })).toBeVisible();
 });
 
+test("samples: a LIVE that already sold the product of an open sample is offered as its return, with the time of that order", async () => {
+  await open("/samples/?account=MEVABE.REVIEW");
+  const product = "Đèn ngủ cảm ứng";
+  const offer = page.getByRole("button", { name: `Ghi nhận LIVE đã trả ${product}`, exact: true });
+  await expect(offer).toBeVisible();
+  const said = await page.getByRole("listitem").filter({ has: offer }).getByText(/^Có vẻ đã trả/).innerText();
+  const [, time, day] = /LIVE có đơn đầu lúc (\d{2}:\d{2}) · (\d{2}\/\d{2}), đã có \d+ đơn/.exec(said)!;
+  await offer.click();
+  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  const chosen = dialog.locator("strong[aria-live]");
+  const source = dialog.getByText(/^Giờ lấy từ đơn đầu của sản phẩm trong buổi LIVE/);
+  await expect(dialog.getByRole("button", { name: "Livestream" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chosen).toHaveText(new RegExp(`^${time} · .*${day}/`));
+  await expect(source).toBeVisible();
+  // The time belongs to the LIVE: a video starts from now, as it does without the offer.
+  await dialog.getByRole("button", { name: "Video", exact: true }).click();
+  await expect(chosen).not.toHaveText(new RegExp(` · .*${day}/`));
+  await expect(source).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Livestream" }).click();
+  await expect(chosen).toHaveText(new RegExp(`^${time} · .*${day}/`));
+  await dialog.getByRole("button", { name: "Lưu đã đáp ứng tiêu chí" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${product}: ` })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(offer).toBeVisible();
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();

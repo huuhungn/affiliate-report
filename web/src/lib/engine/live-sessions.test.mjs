@@ -33,7 +33,9 @@ test("one row per LIVE of an account, newest first, with what it sold and the be
   assert.equal(found.total, 2);
   assert.equal(found.actual_commission, 50);
   assert.deepEqual(found.sessions.map((session) => session.account), ["B", "A"]);
-  assert.deepEqual(found.sessions[1], { account: "A", content_id: "L1", first_at: "2026-12-20 20:00:00", last_at: "2026-12-20 22:30:00", orders: 1, actual_commission: 40, products: 2, best_product: { name: "Quạt", actual_commission: 30 } });
-  assert.deepEqual(liveSessions(model(lines), {}, 1).sessions.length, 1);
+  assert.deepEqual(found.sessions[1], { account: "A", content_id: "L1", first_at: "2026-12-20 20:00:00", last_at: "2026-12-20 22:30:00", orders: 2, actual_commission: 40, products: 3, best_product: { name: "Quạt", actual_commission: 30 } });
+  assert.equal(liveSessions(model(lines), {}, 1).sessions.length, 1);
+  const [refused] = liveSessions(model([lines[2]]), {}).sessions;
+  assert.deepEqual([refused.orders, refused.actual_commission, refused.best_product], [1, 0, null]);
   assert.equal(liveSessions(model(lines), { account: ["A"], start: "2026-12-21", end: "2026-12-31" }).total, 0);
 });

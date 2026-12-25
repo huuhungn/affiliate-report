@@ -94,6 +94,7 @@
 
 /* What the returned samples paid, between hairlines on the page's own ground. */
 .results { display: grid; gap: 10px; min-width: 0; padding-block: 4px 12px; border-bottom: 1px solid var(--line); }
+.bestTitle { margin: 0; color: var(--ink-soft); font-size: 0.78rem; font-weight: 800; }
 .bestRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 7px 0; font-size: 0.86rem; }
 .bestRow strong { margin-left: auto; font-variant-numeric: tabular-nums; }
 .bestName { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; overflow-wrap: anywhere; }

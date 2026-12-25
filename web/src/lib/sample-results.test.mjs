@@ -46,3 +46,12 @@ test("a negative settled commission is summed and ranked like any other", () => 
   assert.deepEqual([result.settled, result.average], [-25, -25 / 3]);
   assert.deepEqual(result.best.map(({ commission }) => commission), [20, 5, -50]);
 });
+
+test("orders of unknown status only are no zero: the sample is in no average and not ranked", () => {
+  const samples = [sample(1), sample(2), sample(3), sample(4)];
+  const earnings = { "A|1": earned(1, 0, 0, 1), "A|2": earned(1, 0, 10), "A|3": earned(0, 0), "A|4": earned(1, 5) };
+  const result = sampleResults(samples, earnings);
+  assert.deepEqual([result.withData, result.sold, result.unknownLines, result.average], [4, 3, 1, 5]);
+  assert.deepEqual(result.best.map(({ commission }) => commission), [10, 5]);
+  assert.equal(sampleResults(samples.slice(0, 3), earnings).average, null);
+});

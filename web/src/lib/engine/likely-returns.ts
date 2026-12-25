@@ -8,9 +8,11 @@ export interface OpenSample {
   id: number;
   account: string;
   product_name: string;
-  /** When a video for this sample can have gone up. */
+  /** When a video or a LIVE can have returned this sample. */
   from_ms: number;
   to_ms: number;
+  /** A video that went up before this may be the unnamed one another sample of the product was returned with. */
+  video_after_ms?: number;
   /** A LIVE whose first order of the product is before this already returned a sample of it. */
   live_after_ms?: number;
 }
@@ -56,12 +58,12 @@ export function likelyReturns(model: ReportModel, samples: readonly OpenSample[]
       if (live) {
         // The id of a LIVE is no trusted time of it.
         at = lines.reduce((earliest, line) => (line.order_date === null ? earliest : Math.min(earliest, orderMs(line.order_date))), Infinity);
-        if (at < (sample.live_after_ms ?? 0)) continue;
       } else {
         const local = postedAt(content_id, lines);
         if (local !== null) at = Date.parse(`${local}+07:00`);
       }
-      if (!(at >= sample.from_ms && at <= sample.to_ms && at < first)) continue;
+      const after = (live ? sample.live_after_ms : sample.video_after_ms) ?? 0;
+      if (!(at >= sample.from_ms && at >= after && at <= sample.to_ms && at < first)) continue;
       first = at;
       found[sample.id] = { content_id, live, posted_at: new Date(at).toISOString(), orders: new Set(lines.map((line) => line.order_no)).size };
     }

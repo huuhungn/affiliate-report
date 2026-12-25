@@ -18,6 +18,8 @@ export function sampleResults(returned: readonly SampleTask[], earnings: Readonl
   let sold = 0;
   let unlinked = 0;
   let unimported = 0;
+  /** Samples whose video has orders of unknown status only: what they paid is not known, so they are in no average. */
+  let unclear = 0;
   for (const task of returned) {
     const key = videoOf(task);
     if (!key) { unlinked++; continue; }
@@ -25,6 +27,7 @@ export function sampleResults(returned: readonly SampleTask[], earnings: Readonl
     if (!video) { unimported++; continue; }
     withData++;
     if (video.orders) sold++;
+    if (video.unknown_lines && !video.settled_commission && !video.pending_commission) unclear++;
     const seen = videos.get(key);
     if (seen) seen.others++;
     else videos.set(key, { task, others: 0, video });
@@ -37,7 +40,8 @@ export function sampleResults(returned: readonly SampleTask[], earnings: Readonl
     pending += video.pending_commission;
     unknownLines += video.unknown_lines;
   }
-  const ranked = withData >= MIN_FOR_RANKING;
+  const known = withData - unclear;
+  const ranked = known >= MIN_FOR_RANKING;
   return {
     withData,
     sold,
@@ -47,11 +51,11 @@ export function sampleResults(returned: readonly SampleTask[], earnings: Readonl
     unknownLines,
     settled,
     pending,
-    average: ranked ? (settled + pending) / withData : null,
+    average: ranked ? (settled + pending) / known : null,
     best: ranked
       ? [...videos.values()]
-          .filter(({ video }) => video.orders)
           .map(({ task, others, video }) => ({ task, others, commission: video.settled_commission + video.pending_commission }))
+          .filter(({ commission }) => commission)
           .sort((a, b) => b.commission - a.commission)
           .slice(0, 3)
       : [],
