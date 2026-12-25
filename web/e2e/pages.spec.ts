@@ -66,7 +66,7 @@ for (const path of ROUTES) {
         running.forEach((item) => item.finish());
         return running.length;
       })).toBe(0);
-      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
       expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`), colorScheme).toEqual([]);
     }
   });
@@ -905,7 +905,7 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
   const dialog = page.getByRole("dialog", { name: "Tổng kết tháng" });
   const progress = dialog.getByRole("status").filter({ hasText: /^\d\/\d / });
   await expect(progress).toHaveText(/^1\/[2-6] Hoa hồng thực tế: .*\d\s₫$/);
-  const { violations } = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  const { violations } = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.map((violation) => violation.id)).toEqual([]);
 
   await page.keyboard.press("ArrowRight");
