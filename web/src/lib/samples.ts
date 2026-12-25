@@ -38,10 +38,19 @@ export const LATE_POST_DAYS = 28;
 /** TikTok may stop an account from requesting samples once it has this many with none fulfilled. */
 export const RESTRICT_MIN_SAMPLES = 5;
 
-/** When a video for this sample can have gone up: from its delivery, by TikTok's usual days, to the end of late posting. */
-export function returnWindow(task: Pick<SampleTask, "deadline_at" | "extended">) {
+/**
+ * When a video for this sample can have gone up: from its delivery, by TikTok's usual days, to the end of late posting.
+ * A sample of the same product returned without a full link took a video too: which one is unknown, so all up to the
+ * minute it was posted are left to it.
+ */
+export function returnWindow(task: SampleTask, all: readonly SampleTask[]) {
   const deadline = Date.parse(task.deadline_at);
-  return { from_ms: deadline - (SAMPLE_DAYS + (task.extended ? EXTENSION_DAYS : 0)) * DAY_MS, to_ms: deadline + LATE_POST_DAYS * DAY_MS };
+  const unnamed = samplesNamed(all, task.product_name, [task.account])
+    .filter((other) => other.status === "posted" && other.posted_at && !viaLive(other) && !videoContentId(other.video_url));
+  return {
+    from_ms: Math.max(deadline - (SAMPLE_DAYS + (task.extended ? EXTENSION_DAYS : 0)) * DAY_MS, ...unnamed.map((other) => Date.parse(other.posted_at!) + 60_000)),
+    to_ms: deadline + LATE_POST_DAYS * DAY_MS,
+  };
 }
 
 export type SampleStage = "open" | "keeping" | "met";

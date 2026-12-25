@@ -32,6 +32,7 @@ test("another product, account, kind of content or time is no return, and neithe
   none([{ content_id: video, account: "B" }]);
   none([{ content_id: video, content_type: "Trang trưng bày" }]);
   none([{ content_id: contentId("2026-12-09T23:59:59") }]);
+  none([{ content_id: contentId("2027-01-20T00:00:01"), order_date: "2027-01-21 09:00:00" }]);
   none([{ content_id: "123" }]);
   // Its id says it went up after its own order: not a posting time.
   none([{ content_id: contentId("2026-12-21T00:00:00") }]);

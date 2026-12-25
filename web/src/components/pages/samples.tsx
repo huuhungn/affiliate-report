@@ -116,15 +116,20 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
     "Không thể tải hoa hồng của video.",
     { keepScope: "sample-earnings" },
   );
-  const asked = (writer ? items ?? [] : []).filter((task) => task.status !== "posted")
-    .map((task) => ({ id: task.id, account: task.account, product_name: task.product_name, ...returnWindow(task) }));
+  const [asked, used] = useMemo(() => {
+    const all = writer ? items ?? [] : [];
+    return [
+      all.filter((task) => task.status !== "posted").map((task) => ({ id: task.id, account: task.account, product_name: task.product_name, ...returnWindow(task, all) })),
+      all.filter((task) => task.status === "posted").flatMap((task) => videoOf(task) ?? []).sort(),
+    ];
+  }, [items, writer]);
   // An extra like the posting time: nothing found and an error both show nothing.
-  const { data: likely } = useApi<Record<number, LikelyReturn>>(
-    `likely-returns:${JSON.stringify([asked, videos])}`,
+  const { data: likely, stale: likelyStale } = useApi<Record<number, LikelyReturn>>(
+    `likely-returns:${JSON.stringify([asked, used])}`,
     async () => {
       if (!asked.length) return {};
       await whenHistoryLoaded();
-      return loadLikelyReturns(asked, videos);
+      return loadLikelyReturns(asked, used);
     },
     "",
     { keepScope: "likely-returns" },
@@ -200,7 +205,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const addButton = writer && accounts.length ? (
     <Button tone="primary" leading={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(true)}>Thêm hàng mẫu</Button>
   ) : null;
-  const rowProps = { earnings, earningsStale, likely, now, directory, writer, onPost: post, onEdit: setEditing };
+  const rowProps = { earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost: post, onEdit: setEditing };
 
   return (
     <section className={styles.page} aria-labelledby="samples-heading">
@@ -566,12 +571,14 @@ function earnedText(video: VideoEarnings | undefined) {
   return `${integer.format(video.orders)} đơn · hoa hồng đã quyết toán ${formatMoney(video.settled_commission)}, đang chờ ${formatMoney(video.pending_commission)}${video.unknown_lines ? `, ${integer.format(video.unknown_lines)} dòng chưa rõ trạng thái` : ""}`;
 }
 
-function SampleRow({ task, earnings, earningsStale, likely, now, directory, writer, onPost, onEdit }: {
+function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, directory, writer, onPost, onEdit }: {
   task: SampleTask;
   earnings: Record<string, VideoEarnings> | null;
   /** Loading for a changed list: a video that is missing so far is not yet known to be without orders. */
   earningsStale: boolean;
   likely: Record<number, LikelyReturn> | null;
+  /** Still the answer for the list before the last change. */
+  likelyStale: boolean;
   now: Date;
   directory: AccountDirectory;
   writer: boolean;
@@ -600,7 +607,7 @@ function SampleRow({ task, earnings, earningsStale, likely, now, directory, writ
         {found && writer ? (
           <p className={styles.likely}>
             <span>Có vẻ đã trả: video đăng {timeOfDay(new Date(found.posted_at))} · {shortDate(new Date(found.posted_at))} đã có {integer.format(found.orders)} đơn của sản phẩm này.</span>
-            <Button size="sm" aria-label={`Ghi nhận video đã trả ${task.product_name}`} onClick={() => onPost(task, `https://www.tiktok.com/@_/video/${found.content_id}`)}>Ghi nhận</Button>
+            <Button size="sm" disabled={likelyStale} aria-label={`Ghi nhận video đã trả ${task.product_name}`} onClick={() => onPost(task, `https://www.tiktok.com/@_/video/${found.content_id}`)}>Ghi nhận</Button>
           </p>
         ) : null}
       </div>
