@@ -36,7 +36,9 @@ export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
   // The first plan after the app opens can bring a lost switch back.
   useEffect(() => {
     let current = true;
-    if (plugin && !on) syncReminders(items, new Date()).then(() => { if (current) setOn(remindersOn()); }).catch(() => undefined);
+    if (plugin && !on) {
+      void syncReminders(items, new Date()).catch(() => undefined).then(() => { if (current) setOn(remindersOn()); });
+    }
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the box appears
   }, []);

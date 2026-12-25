@@ -169,6 +169,12 @@ test("Android: a switch the WebView lost comes back while Android holds reminder
     await before.setRemindersOn(true);
     await before.syncReminders(tasks, NOW);
     window.localStorage.removeItem(key); // the power went out
+    const ended = await import("./reminders.ts?ended"); // and the session was over at the next start
+    const held = phone.pending;
+    await ended.cancelReminders();
+    assert.equal(ended.remindersOn(), false, "the next account does not find it switched on");
+    assert.equal(phone.pending.length, 0);
+    phone.pending = held;
     const after = await import("./reminders.ts?after");
     await after.syncReminders(tasks, NOW);
     assert.equal(after.remindersOn(), true);

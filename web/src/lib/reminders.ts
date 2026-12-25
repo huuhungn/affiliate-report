@@ -46,7 +46,7 @@ function storedSwitch() {
   try {
     return window.localStorage.getItem(SWITCH_KEY);
   } catch {
-    return null;
+    return "0"; // blocked storage: nothing was lost
   }
 }
 
