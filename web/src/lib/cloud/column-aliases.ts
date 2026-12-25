@@ -23,12 +23,18 @@ export const valid = (item: unknown): item is ColumnAlias => {
   return typeof header === "string" && header.length > 0 && header.length <= MAX_ALIAS_HEADER_CHARS && !POSITIONAL.test(header) && typeof field === "string" && FIELDS.has(field) && !FIELDS.has(header);
 };
 
+/** One stored match, or null when it fails validation or sits under another header's key. */
+export const readAlias = (key: string, item: unknown): ColumnAlias | null => (valid(item) && aliasKey(item.header) === key ? { header: item.header, field: item.field } : null);
+
 /** The stored matches, oldest first; an entry that fails validation or sits under another header's key is dropped. */
 export function storedAliases(settings: SettingsDoc): ColumnAlias[] {
   const map = settings.prefs?.column_aliases;
   if (!map || typeof map !== "object" || Array.isArray(map)) return [];
   return Object.entries(map as Record<string, unknown>)
-    .flatMap(([key, item]) => (valid(item) && aliasKey(item.header) === key ? [{ header: item.header, field: item.field, at: Number((item as { at?: unknown }).at) || 0 }] : []))
+    .flatMap(([key, item]) => {
+      const alias = readAlias(key, item);
+      return alias ? [{ ...alias, at: Number((item as { at?: unknown }).at) || 0 }] : [];
+    })
     .sort((a, b) => a.at - b.at || (a.header < b.header ? -1 : 1))
     .slice(-MAX_COLUMN_ALIASES)
     .map(({ header, field }) => ({ header, field }));

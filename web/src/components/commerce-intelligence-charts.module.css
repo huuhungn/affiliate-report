@@ -113,8 +113,28 @@
   content: "";
 }
 
+/* The list under the chart has the whole note; a phone tooltip must not outgrow the chart. */
+.tooltipNote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .legend span[data-series="received"]::before {
   background: var(--chart-lime);
+}
+
+/* Same dots as the previous period's line, in the color of the series it follows. */
+.legend span[data-series="previous"]::before {
+  height: 0;
+  border-top: 3px dotted var(--chart-cyan);
+  border-radius: 0;
+  background: none;
+}
+
+.legend span[data-series="received"] + span[data-series="previous"]::before {
+  border-top-color: var(--chart-lime);
 }
 
 /* Same dash and color as the target step line. */
@@ -132,6 +152,15 @@
   background: none;
   color: var(--chart-coral);
   content: "▼" / "";
+}
+
+/* The bubble drawn above a day with a note. */
+.legend span[data-series="note"]::before {
+  width: 10px;
+  height: 11px;
+  border-radius: 0;
+  background: var(--text-secondary);
+  clip-path: polygon(0 0, 100% 0, 100% 64%, 70% 64%, 50% 100%, 30% 64%, 0 64%);
 }
 
 @media (max-width: 420px) {

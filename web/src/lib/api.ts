@@ -4,6 +4,7 @@ import type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 import type { Cashflow } from "./engine/cashflow.ts";
 import type { PayoutForecast } from "./engine/payout-forecast.ts";
 import type { Mover, Movers } from "./engine/movers.ts";
+import type { PreviousDay } from "./engine/previous-days.ts";
 import type { ProductDetail } from "./engine/product-detail.ts";
 import type { VideoEarnings } from "./engine/sample-earnings.ts";
 import type { PostingSlot, VideoLife, VideoLifeRow } from "./engine/video-life.ts";
@@ -331,6 +332,8 @@ export type AnalyticsTrendRow = {
   daily_target?: number | null;
   target_met?: boolean | null;
   target_shortfall?: number | null;
+  /** The day at the same position of the period before, null past its end; missing when that period was not fully imported. */
+  previous?: PreviousDay | null;
 };
 
 export type AnalyticsBreakdownRow = {
@@ -383,6 +386,8 @@ export type AnalyticsResponse = {
     partial: boolean;
     missing: { account: string; start: string; end: string }[];
   } | null;
+  /** The last days of a longer previous month: in its totals, but beside no row of the trend. */
+  previous_rest?: { start: string; end: string } | null;
   target: {
     monthly_target: number | null;
     actual_commission: number;
@@ -967,6 +972,20 @@ export async function installUpdate(confirmation: string) {
 
 export async function loadUpdateProgress(signal?: AbortSignal) {
   return request<UpdateProgress>("/api/v1/admin/update/progress", { signal });
+}
+
+export type { DayNote } from "./cloud/day-notes.ts";
+
+export async function loadDayNotes() {
+  return viaCloud((cloud) => cloud.loadDayNotes());
+}
+
+export async function saveDayNote(day: string, text: string) {
+  return viaCloud((cloud) => cloud.saveDayNote(day, text));
+}
+
+export async function deleteDayNote(day: string) {
+  return viaCloud((cloud) => cloud.deleteDayNote(day));
 }
 
 export type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";

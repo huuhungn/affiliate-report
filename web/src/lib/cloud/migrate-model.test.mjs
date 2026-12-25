@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CloudError } from "./sample-model.ts";
+import { aliasKey } from "./column-aliases.ts";
+import { MAX_DAY_NOTES } from "./day-notes.ts";
 import { deletedAfterEdit, driftIsZero, findCuts, firstRowDifference, monthTotals, parsePayload, peerReasons, planSettings, problems, sameJson, sampleFields, sampleTombstones } from "./migrate-model.ts";
 
 const header = (counts = {}, extra = {}) => ({
@@ -121,6 +123,33 @@ test("settings: the later edit wins per item and what the cloud keeps is listed"
   const bad = planSettings({}, { ...base, targets: [{ t: "target", account: "A", month: "2026-13", value: 1, at: null }] }, ["A"], 1, () => "id");
   assert.deepEqual(bad.skipped, ["target A 2026-13"]);
   assert.deepEqual(planSettings({ accounts: { A: { displayName: "Alpha", displayOrder: 1, active: true } } }, base, ["A"], 1, () => "id", new Set(["A"])).conflicts.length, 1, "an account deleted in the old app but present in the cloud is listed");
+});
+
+test("notes and column matches are judged one by one, by their own edit time and not by updated_at", () => {
+  const header = "Hoa hồng mới";
+  const key = aliasKey(header);
+  const alias = (field, at) => ({ [key]: { header, field, at } });
+  const withPrefs = (prefs) => ({ ...base, accounts: [], targets: [], pref: { t: "pref", values: { ...prefs, updated_at: "2026-01-01T00:00:00Z" } } });
+  const plan = (cloud, backup) => {
+    const { writes, added, updated, conflicts, skipped, changed } = planSettings({ prefs: cloud }, withPrefs(backup), [], 1000, () => "id");
+    return { writes: writes.map(([path, value]) => [path.join("/"), value]), added: added.prefs, updated: updated.prefs, conflicts, skipped, changed };
+  };
+  const [older, newer] = ["2025-01-01T00:00:00Z", "2026-06-01T00:00:00Z"];
+  const note = (text, at) => ({ text, at });
+  for (const updated_at of [older, newer]) {
+    // Whichever side saved a preference last, each note follows its own time and one the backup does not know stays.
+    const mine = { updated_at, day_notes: { "2026-12-01": note("cloud", 9), "2026-12-02": note("cloud", 1), "2026-12-03": note("cloud", 5), "2026-12-04": note("same", 7) }, column_aliases: alias("GMV", 9) };
+    const got = plan(mine, { day_notes: { "2026-12-01": note("backup", 5), "2026-12-02": note("backup", 5), "2026-12-04": note("same", 8), "2026-12-05": note("added", 5), "2026-12-06": { text: "undated" } }, column_aliases: alias("Hoa hồng tiêu chuẩn", 5) });
+    assert.deepEqual(got.writes, [["prefs/day_notes/2026-12-02", note("backup", 5)], ["prefs/day_notes/2026-12-05", note("added", 5)], ["prefs/day_notes/2026-12-06", note("undated", 1000)]], updated_at);
+    assert.deepEqual([got.added, got.updated, got.skipped, got.conflicts.map((line) => line.split(":")[0])], [2, 1, [], ["pref day_notes 2026-12-01", `pref column_aliases ${key}`]]);
+  }
+  assert.deepEqual(plan({ column_aliases: alias("GMV", 1) }, { column_aliases: alias("Hoa hồng tiêu chuẩn", 5) }).writes, [[`prefs/column_aliases/${key}`, { header, field: "Hoa hồng tiêu chuẩn", at: 5 }]]);
+
+  const full = Object.fromEntries(Array.from({ length: MAX_DAY_NOTES }, (_, index) => [new Date(Date.UTC(2020, 0, 1 + index)).toISOString().slice(0, 10), note("x", 1)]));
+  const bad = plan({ day_notes: full }, { day_notes: { "2026-02-30": note("no such day", 1), "2026-12-01": note(" ", 1), "2026-12-02": null, "2026-12-03": note("one too many", 5), "2020-01-01": note("changed", 5) }, column_aliases: { wrong: { header, field: "GMV", at: 1 } } });
+  assert.deepEqual(bad.skipped, ["pref day_notes 2026-02-30", "pref day_notes 2026-12-01", "pref day_notes 2026-12-02", "pref day_notes 2026-12-03", "pref column_aliases wrong"]);
+  assert.deepEqual(bad.writes, [["prefs/day_notes/2020-01-01", note("changed", 5)]]);
+  assert.deepEqual([plan({}, { day_notes: "text" }).skipped, plan({ day_notes: { "2026-12-01": null } }, { day_notes: { "2026-12-01": note("a", 1) } }).added], [["pref day_notes"], 1]);
 });
 
 test("a saved view with the same route and name follows the later edit", () => {

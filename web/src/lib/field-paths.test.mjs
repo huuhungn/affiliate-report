@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { fieldPath } from "./cloud/write.ts";
-import { accountPath, batchPath, prefPath, shardRevPath, targetPath, viewPath } from "./cloud/field-paths.ts";
+import { accountPath, batchPath, dayNotePath, prefPath, shardRevPath, targetPath, viewPath } from "./cloud/field-paths.ts";
 
 const CODE = "SARAH.REIGN";
 
@@ -20,6 +20,7 @@ const cases = [
   ["targets.<account>.<month>", targetPath(CODE, "2026-12"), ["targets", CODE, "2026-12"]],
   ["targets.ALL.<month>", targetPath("ALL", "2026-12"), ["targets", "ALL", "2026-12"]],
   ["prefs.<name>", prefPath("theme"), ["prefs", "theme"]],
+  ["prefs.day_notes.<day>", dayNotePath("2026-12-12"), ["prefs", "day_notes", "2026-12-12"]],
   ["views.<id>", viewPath(`${CODE}.v1`), ["views", `${CODE}.v1`]],
   ["shards.<shardId>", shardRevPath(`${CODE}_2026`), ["shards", `${CODE}_2026`]],
   ["batches.<batchId>", batchPath(`${CODE}_b1.v2`), ["batches", `${CODE}_b1.v2`]],

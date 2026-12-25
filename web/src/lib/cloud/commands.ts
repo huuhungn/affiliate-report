@@ -5,7 +5,8 @@ import type { ColumnAlias } from "../engine/parser.ts";
 import type { AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
 import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
-import { accountPath, columnAliasPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
+import { dayNoteWrite, isDay, storedDayNotes } from "./day-notes.ts";
+import { accountPath, columnAliasPath, dayNotePath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
 import { DELETED, judge, settingsMatch, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
@@ -230,6 +231,21 @@ export async function forgetColumnAlias(store: CloudStore, header: string): Prom
   await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
 }
 
+// ---- notes on days of the trend chart ------------------------------------------------------------
+
+export const loadDayNotes = async (store: CloudStore) => storedDayNotes(await store.settings());
+
+/** One note per day: saving a day again replaces its text. */
+export async function saveDayNote(store: CloudStore, day: string, text: string): Promise<void> {
+  await editSettings(store, [dayNoteWrite(await store.settings(), day, text, Date.now())]);
+}
+
+export async function deleteDayNote(store: CloudStore, day: string): Promise<void> {
+  if (!isDay(day)) throw new CloudError("Chọn một ngày hợp lệ.");
+  const path = dayNotePath(day);
+  await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
+}
+
 export async function loadViews(store: CloudStore, route: SavedViewRoute) {
   const items = routeViews(await store.settings(), route);
   return { items, count: items.length };
@@ -396,7 +412,7 @@ async function reconcileSettings(store: CloudStore): Promise<void> {
       addNotice({
         id: `settings:${entry.id}`,
         tone: "danger",
-        text: "Một thay đổi về tài khoản, mục tiêu, chế độ xem đã lưu hoặc tuỳ chọn chưa được lưu lên máy chủ (hoặc đã bị thiết bị khác ghi đè). Hãy kiểm tra lại và làm lại nếu cần.",
+        text: "Một thay đổi về tài khoản, mục tiêu, chế độ xem đã lưu, ghi chú hoặc tuỳ chọn chưa được lưu lên máy chủ (hoặc đã bị thiết bị khác ghi đè). Hãy kiểm tra lại và làm lại nếu cần.",
       });
     }
     store.journal.ack(entry.id);

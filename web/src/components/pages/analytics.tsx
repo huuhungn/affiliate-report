@@ -6,17 +6,17 @@ import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, loadAnalytics, loadOrderHours, periodOrdersHref, rowOrdersHref, type KpiDefinition, type OrderHoursCell, type OrderHoursResponse } from "@/lib/api";
+import { AnalyticsBreakdownRow, AnalyticsDimensionRow, AnalyticsResponse, CurrentUser, loadAnalytics, loadOrderHours, periodOrdersHref, rowOrdersHref, type KpiDefinition, type OrderHoursCell, type OrderHoursResponse } from "@/lib/api";
 import { KpiHelp } from "@/components/kpi-help";
 import { UrlFilters } from "@/components/filters";
-import { LoadError, Skeleton, StateCard, StatusBadge } from "@/components/ui";
+import { LoadError, Skeleton, StateCard, StatusBadge, canWrite } from "@/components/ui";
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, receivedGapText, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
 import { MoversPanel } from "@/components/movers-panel";
 import { ProductSheet } from "@/components/product-sheet";
@@ -39,7 +39,7 @@ const StatusMixChart = dynamic(
 
 const TABS = ["finance", "accounts", "commerce", "hours", "settlement", "quality"];
 
-export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
+export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }: { user: CurrentUser; filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useNarrowViewport();
   // Held here and not in the tabs: changing a filter shows the skeleton, which unmounts them.
   const linkedTab = useSearchParams().get("tab") ?? "";
@@ -118,8 +118,8 @@ export function AnalyticsPage({ filters, directory, kpiDefinitions = {} }: { fil
               {hasCoverageGaps(data.trend) ? <p className={styles.interpretation}>{`Ngày trống là ngày chưa nhập tệp (${COVERAGE_ESTIMATE}).`}</p> : null}
               {neverImported ? <p className={styles.interpretation}>{`Chưa từng nhập: ${neverImported}`}</p> : null}
               <ChartEvidence compact={compact} summary="Mở biểu đồ và bảng dữ liệu theo thời gian">
-                {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} seriesKey={trendSeries} onSeriesChange={setTrendSeries} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
-                <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} />
+                {trendState === "plottable" ? <CommissionTrendChart rows={data.trend} totals={data.summary} periodHref={periodHref} seriesKey={trendSeries} onSeriesChange={setTrendSeries} previousRest={data.previous_rest} writable={canWrite(user)} /> : <p className={styles.empty}>{TREND_EMPTY_MESSAGE[trendState]}</p>}
+                <ChartDataTable rows={data.trend} periodHref={periodHref} label={directory.label} seriesKey={trendSeries} />
               </ChartEvidence>
             </section>
             <div className={styles.split}>
@@ -387,10 +387,12 @@ function orderHoursInterpretation(peaks: OrderHoursCell[], metric: OrderHoursMet
   return `${lead}: ${where} với ${value} trên tổng ${metric === "orders" ? `${integer.format(data.orders)} đơn` : formatMoney(data.actual_commission)}.${ties}`;
 }
 
-function ChartDataTable({ rows, periodHref, label }: { rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
+function ChartDataTable({ rows, periodHref, label, seriesKey }: { seriesKey: TrendSeriesKey; rows: AnalyticsResponse["trend"]; periodHref: (period: string) => string; label: (account: string) => string }) {
   const target = hasDailyTarget(rows);
+  // The chart draws one figure, so the column holds the same one.
+  const previous = hasPreviousDay(rows) ? TREND_SERIES.find((item) => item.key === seriesKey) : undefined;
   // A not-imported day shows "—" and no link: it has no orders to open, and 0 would be a claim.
-  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? formatDay(row.period) : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${formatDay(row.period)}`}>{formatDay(row.period)}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{target ? <><td>{formatMoney(row.daily_target)}</td><td>{row.target_met === false ? <span className={styles.missedGlyph} aria-hidden="true">▼ </span> : null}{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
+  return <details className={styles.dataDisclosure}><summary>Xem bảng dữ liệu biểu đồ</summary><div className={styles.tableWrap} role="region" aria-label="Bảng dữ liệu xu hướng" tabIndex={0}><table><caption className="sr-only">{`Dữ liệu hoa hồng và tiền đã nhận theo kỳ; độ phủ dữ liệu ${COVERAGE_ESTIMATE}`}</caption><thead><tr><th>Kỳ</th><th>Dữ liệu</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th>{previous ? <th>{`${previous.label} kỳ trước`}</th> : null}{target ? <><th>Mục tiêu ngày</th><th>Kết quả</th></> : null}<th>Đã nhận</th></tr></thead><tbody>{rows.map((row) => <tr key={row.period}><td>{row.coverage === "not_imported" ? formatDay(row.period) : <Link href={periodHref(row.period)} aria-label={`Xem đơn của kỳ ${formatDay(row.period)}`}>{formatDay(row.period)}</Link>}</td><td>{coverageText(row, label)}</td><td>{row.orders == null ? "—" : integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td>{previous ? <td>{previousText(row, previous)}</td> : null}{target ? <><td>{formatMoney(row.daily_target)}</td><td>{row.target_met === false ? <span className={styles.missedGlyph} aria-hidden="true">▼ </span> : null}{targetResultText(row)}</td></> : null}<td>{formatMoney(row.final_received)}</td></tr>)}</tbody></table></div></details>;
 }
 
 function ChartEvidence({ children, compact, summary }: { children: ReactNode; compact: boolean; summary: string }) {

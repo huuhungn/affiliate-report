@@ -387,6 +387,7 @@ test("compacted histories still verify and restore with every sample and total",
 test("a backup written from the cloud restores into an empty user with the same totals and sample counts", async () => {
   const c = await open();
   const original = await migrate(c, textOf("v2.9.1"));
+  await mod.commands.saveDayNote(c.store, "2026-12-12", "Flash sale");
   const backup = await cloudBackup(c.store, { appVersion: "test", device });
   const before = await state(c);
   await stop(c);
@@ -396,6 +397,7 @@ test("a backup written from the cloud restores into an empty user with the same 
   const restored = await state(empty);
   assert.deepEqual(Object.keys(restored.batches).sort(), Object.keys(before.batches).sort());
   assert.deepEqual(restored.samples, before.samples);
+  assert.deepEqual(await mod.commands.loadDayNotes(empty.store), [{ day: "2026-12-12", text: "Flash sale" }]);
   assert.equal(report.counts.samples.missing.length, 0);
   assert.deepEqual(report.totals, original.report.totals, "every account and month adds up to the same figures");
   assert.deepEqual(report.counts.samples.after, original.report.counts.samples.after, "open, posted and deleted samples are the same");

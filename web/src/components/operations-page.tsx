@@ -79,7 +79,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
         ? <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
         : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />
         : null}
-      {route === "analytics" ? <AnalyticsPage filters={nameOnlyAccount(filters, metaData.accounts)} directory={accountDirectory} kpiDefinitions={metaData.kpi_definitions} /> : null}
+      {route === "analytics" ? <AnalyticsPage user={user} filters={nameOnlyAccount(filters, metaData.accounts)} directory={accountDirectory} kpiDefinitions={metaData.kpi_definitions} /> : null}
       {route === "orders" ? <OrdersPage filters={filters} directory={accountDirectory} /> : null}
       {route === "imports" ? <ImportsPage user={user} accounts={metaData.accounts} directory={accountDirectory} maxUploadMb={metaData.max_upload_mb} /> : null}
       {route === "targets" ? <TargetsPage user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} /> : null}
