@@ -41,8 +41,8 @@ android {
         applicationId "vn.io.huuhungn.affiliatereport"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3004000
-        versionName "3.4.0"
+        versionCode 3005000
+        versionName "3.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "CI_UPDATE_HOST", '""'
         buildConfigField "String", "CI_UPDATE_RUNNER", '""'

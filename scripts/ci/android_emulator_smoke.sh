@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 api_level="${1:?Android API level is required}"
-apk="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.4.0-x86_64-debug.apk"
+apk="$GITHUB_WORKSPACE/candidate/AffiliateReport-v3.5.0-x86_64-debug.apk"
 feed="$GITHUB_WORKSPACE/candidate/update-feed"
 state="$RUNNER_TEMP/android-${api_level}-state.json"
 smoke() { python scripts/ci/android_runtime_smoke.py --state "$state" "$@"; }
