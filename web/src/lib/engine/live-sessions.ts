@@ -1,5 +1,6 @@
 // The LIVEs of the viewed range, seen through their orders, and LIVE against video. Not part of the Python oracle.
 import { MIN_COMPARE_ORDERS } from "../selling-lead.ts";
+import { identity } from "./identity.ts";
 import { compareText, filterLines, type Line, type ReportModel } from "./report-model.ts";
 import { scope, type Request } from "./reports.ts";
 import { videoKey } from "./sample-earnings.ts";
@@ -46,11 +47,11 @@ export interface LiveSessions {
   compared: ComparedProduct[];
 }
 
-function comparedProducts(lines: readonly Line[]): ComparedProduct[] {
+function comparedProducts(lines: readonly Line[], productOf: (line: Line) => string | null): ComparedProduct[] {
   const side = () => ({ contents: new Set<string>(), orders: new Set<number>(), actual_commission: 0 });
   const products = new Map<string, { name: string; live: ReturnType<typeof side>; video: ReturnType<typeof side> }>();
   for (const line of lines) {
-    const id = line.product_id ?? line.product_name;
+    const id = productOf(line) ?? line.product_name;
     const way = isLive(line) ? "live" : isVideo(line) ? "video" : null;
     if (id === null || way === null) continue;
     let product = products.get(id);
@@ -69,6 +70,7 @@ function comparedProducts(lines: readonly Line[]): ComparedProduct[] {
 
 export function liveSessions(model: ReportModel, request: Request, top = 10): LiveSessions {
   const viewed = filterLines(model.lines, scope(model, request).query);
+  const productOf = identity(model.lines, "product_id", "product_name");
   const lives = new Map<string, Line[]>();
   for (const line of viewed) {
     if (!isLive(line)) continue;
@@ -82,7 +84,7 @@ export function liveSessions(model: ReportModel, request: Request, top = 10): Li
     const dates = lines.flatMap((line) => line.order_date ?? []).sort();
     const products = new Map<string, { name: string; actual_commission: number }>();
     for (const line of lines) {
-      const id = line.product_id ?? line.product_name;
+      const id = productOf(line) ?? line.product_name;
       if (id === null) continue;
       const product = products.get(id) ?? { name: line.product_name ?? id, actual_commission: 0 };
       product.actual_commission += line.actual_commission;
@@ -100,5 +102,5 @@ export function liveSessions(model: ReportModel, request: Request, top = 10): Li
     };
   });
   sessions.sort((a, b) => compareText(b.first_at ?? "", a.first_at ?? "") || compareText(a.content_id, b.content_id) || compareText(a.account, b.account));
-  return { sessions: sessions.slice(0, top), total: sessions.length, actual_commission: sessions.reduce((sum, session) => sum + session.actual_commission, 0), compared: comparedProducts(viewed) };
+  return { sessions: sessions.slice(0, top), total: sessions.length, actual_commission: sessions.reduce((sum, session) => sum + session.actual_commission, 0), compared: comparedProducts(viewed, productOf) };
 }
