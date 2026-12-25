@@ -11,7 +11,7 @@ import { androidHomeWidget } from "@/lib/android-native";
 import { clearWhenHidden, updateHomeWidget } from "@/lib/home-widget";
 import { onApiRefresh } from "@/lib/use-api";
 import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
-import { stillPostable, urgencyCounts } from "@/lib/samples";
+import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncReminders } from "@/lib/reminders";
 import { useNow } from "@/lib/use-now";
@@ -199,7 +199,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
   actions.push({ key: "amounts", label: amountsAreHidden ? "Hiện số tiền" : "Ẩn số tiền", desc: "Che mọi số tiền trên màn hình khi quay video hoặc chia sẻ màn hình", icon: amountsAreHidden ? Eye : EyeOff, afterClose: () => setAmountsHidden(!amountsAreHidden) });
   if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
-  const matches = (entry: CommandEntry) => `${entry.label} ${entry.desc}`.toLocaleLowerCase("vi").includes(commandQuery.trim().toLocaleLowerCase("vi"));
+  const matches = (entry: CommandEntry) => productNameKey(`${entry.label} ${entry.desc}`).includes(productNameKey(commandQuery));
   const commandGroups = [
     { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId, searchParams.toString()) }] : []), ...actions.filter(matches)] },
     { title: "Trang", entries: pages.filter(matches) },
