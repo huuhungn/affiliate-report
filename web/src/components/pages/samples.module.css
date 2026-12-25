@@ -206,6 +206,7 @@
 .calendarGrid button:disabled { color: var(--ink-soft); opacity: 0.35; cursor: not-allowed; }
 .busy { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 0.66rem; font-weight: 800; line-height: 1; }
 .calendarGrid .busy { position: absolute; top: 2px; right: 2px; }
+.calendarGrid .busy::before { content: attr(data-count); }
 .calendarGrid button[aria-pressed="true"] .busy { background: var(--surface); color: var(--ink); }
 .pickerSide { display: grid; gap: 12px; align-content: start; }
 .timeField { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }

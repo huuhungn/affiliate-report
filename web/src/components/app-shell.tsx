@@ -301,8 +301,8 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
           <header className="cockpit-header">
             {heading}
             <div className="header-actions">
-              <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-label="Tìm nhanh" aria-keyshortcuts="Control+K Meta+K">
-                <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd>Ctrl K</kbd>
+              <button ref={commandTriggerRef} className={cn("command-trigger", styles.commandTrigger)} type="button" onClick={() => setCommandOpen(true)} aria-keyshortcuts="Control+K Meta+K">
+                <Search size={16} aria-hidden="true" /><span>Tìm nhanh</span><kbd aria-hidden="true">Ctrl K</kbd>
               </button>
               <button className={cn("command-trigger", styles.amountsToggle)} type="button" aria-pressed={amountsAreHidden} aria-label="Ẩn số tiền" title={amountsAreHidden ? "Đang ẩn số tiền. Bấm để hiện lại." : "Ẩn số tiền khi quay hoặc chia sẻ màn hình"} onClick={(event) => {
                 setAmountsHidden(!amountsAreHidden);

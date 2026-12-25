@@ -160,7 +160,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
   };
   const chart = (
     // recharts' accessibilityLayer moves the tooltip with the arrow keys; Enter opens the day it shows.
-    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onPointerDown={(event) => { touchedOn.current = event.pointerType === "touch" ? { shown: activeLabel.current } : null; }} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
+    <figure className={styles.chart} aria-labelledby={titleId} aria-describedby={descriptionId} onPointerDown={(event) => { touchedOn.current = event.pointerType === "touch" ? { shown: activeLabel.current } : null; }} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
       <figcaption id={titleId} className="sr-only">{series.title}</figcaption>
       <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${showTarget ? " Đường nét đứt là mục tiêu ngày; ngày chưa đạt có dấu tam giác chỉ xuống." : ""}${showPrevious ? " Đường chấm là kỳ trước, ngày đầu kỳ trước nằm cùng chỗ với ngày đầu kỳ này." : ""}${noted.length ? " Ngày có ghi chú có dấu ở mép trên." : ""}${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm sau biểu đồ.`}</p>
       <div className={styles.legend} role="group" aria-label="Chú giải biểu đồ">
@@ -248,7 +248,7 @@ export function StatusMixChart({ rows }: { rows: AnalyticsBreakdownRow[] }) {
   const descriptionId = useId();
   const data = rows.filter((row) => row.status).slice(0, 8).map((row) => ({ ...row, label: statusLabel(row.status) }));
   return (
-    <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId}>
+    <figure className={styles.chart} aria-labelledby={titleId} aria-describedby={descriptionId}>
       <figcaption id={titleId} className="sr-only">Quy mô GMV theo trạng thái đơn hàng</figcaption>
       <p id={descriptionId} className="sr-only">Biểu đồ thanh ngang so sánh GMV của tối đa tám trạng thái đơn hàng.</p>
       <ResponsiveContainer width="100%" height={Math.max(220, data.length * 42)}>

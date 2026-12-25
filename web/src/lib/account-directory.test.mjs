@@ -32,5 +32,5 @@ test("AccountDirectory exposes display name primary and code secondary", () => {
   const identity = directory.get("SHOP_A");
   assert.equal(identity.primary, "Gian hàng chính");
   assert.equal(identity.secondary, "Mã: SHOP_A");
-  assert.equal(identity.accessibleName, "Gian hàng chính, mã tài khoản SHOP_A");
+  assert.equal(identity.accessibleName, "Gian hàng chính, mã: SHOP_A");
 });

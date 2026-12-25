@@ -50,7 +50,9 @@
 
 @media (max-width: 860px) {
   .shell, .shell:global(.sidebar-collapsed) { display: block; }
-  .commandTrigger span, .commandTrigger kbd { display: none; }
+  .commandTrigger kbd { display: none; }
+  /* Still the name of the button. */
+  .commandTrigger span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .commandTrigger { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
   /* A long page title needs the room; quick search turns it on, and once on it stays in reach to turn off. */
   .amountsToggle[aria-pressed="false"] { display: none; }

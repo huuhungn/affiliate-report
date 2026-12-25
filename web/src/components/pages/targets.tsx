@@ -180,7 +180,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
           const removing = dirty && value === null;
           const suggestTotal = account === "ALL" && writable && accountsTotal > 0 && value !== accountsTotal && !busy;
           return (
-            <article className={`${styles.plannerRow} target-card`} key={account} role="row" data-mobile-active={mobileAccount === account}>
+            <div className={`${styles.plannerRow} target-card`} key={account} role="row" data-mobile-active={mobileAccount === account}>
               <div className={styles.accountCell} role="cell">
                 <div className={styles.accountIdentity}>
                   <span className={styles.targetIcon}><Target size={16} aria-hidden="true" /></span>
@@ -235,7 +235,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                 ) : null}
                 <small className={styles.rowMessage} role="status" data-tone={message?.tone}>{message?.text ?? ""}</small>
               </div>
-            </article>
+            </div>
           );
         })}
       </div>

@@ -118,7 +118,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
                     const busy = busyDays?.get(key) ?? 0;
                     // A deadline at the end of that day: tints the days that would start red or amber.
                     const tint = mode === "deadline" && key >= today ? deadlineUrgency(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59), now) : undefined;
-                    const label = `${longDate(day)}${key === today ? ", hôm nay" : ""}${busy ? `, đã có ${busy} hàng mẫu đến hạn` : ""}`;
+                    const label = `${day.getDate()} tháng ${day.getMonth() + 1} năm ${day.getFullYear()}, ${WEEKDAYS[day.getDay()]}${key === today ? ", hôm nay" : ""}${busy ? `, đã có ${busy} hàng mẫu đến hạn` : ""}`;
                     return (
                       <td key={key}>
                         <button
@@ -134,7 +134,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
                           onClick={() => { onDate(key); move(day, false); }}
                         >
                           <span>{day.getDate()}</span>
-                          {busy ? <span className={styles.busy} aria-hidden="true">{integer.format(busy)}</span> : null}
+                          {busy ? <span className={styles.busy} data-count={integer.format(busy)} aria-hidden="true" /> : null}
                         </button>
                       </td>
                     );
