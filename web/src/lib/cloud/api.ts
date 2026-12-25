@@ -440,7 +440,7 @@ export async function loadSamples(): Promise<ListResponse<SampleTask>> {
   return { items, count: items.length };
 }
 
-export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string }): Promise<ListResponse<SampleTask>> {
+export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string; live?: boolean }): Promise<ListResponse<SampleTask>> {
   const s = await session();
   const items = await commands.createSamples(s.store, s.ids, input);
   return { items, count: items.length };

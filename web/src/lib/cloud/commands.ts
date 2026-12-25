@@ -3,7 +3,7 @@
 import { Timestamp, deleteField, getDocFromServer, serverTimestamp, waitForPendingWrites } from "firebase/firestore";
 import type { ColumnAlias } from "../engine/parser.ts";
 import type { AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPreferences } from "../api.ts";
-import type { SampleTask } from "../samples.ts";
+import { LIVE_URL, type SampleTask } from "../samples.ts";
 import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
 import { dayNoteWrite, isDay, storedDayNotes } from "./day-notes.ts";
 import { accountPath, columnAliasPath, dayNotePath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
@@ -354,7 +354,7 @@ async function writeSample(store: CloudStore, id: string, fields: SampleFields, 
   }
 }
 
-export async function createSamples(store: CloudStore, ids: SampleIds, input: { account: string; product_names: string[]; deadline_at: string; note?: string }, now = Date.now()): Promise<SampleTask[]> {
+export async function createSamples(store: CloudStore, ids: SampleIds, input: { account: string; product_names: string[]; deadline_at: string; note?: string; live?: boolean }, now = Date.now()): Promise<SampleTask[]> {
   const settings = await store.settings();
   if (!settings.accounts?.[input.account]) throw new CloudError("Account access denied", 403);
   const names = input.product_names.filter((name) => name.trim()).map(cleanName);
@@ -364,7 +364,7 @@ export async function createSamples(store: CloudStore, ids: SampleIds, input: { 
   const note = cleanText(input.note, "Ghi chú");
   const made = names.map((name) => {
     const id = newSampleId();
-    const fields: SampleFields = { account: input.account, productName: name, deadlineAt, status: "todo", extended: false, videoUrl: null, note, postedAt: null, createdAt: now };
+    const fields: SampleFields = { account: input.account, productName: name, deadlineAt, status: "todo", extended: false, videoUrl: input.live ? LIVE_URL : null, note, postedAt: null, createdAt: now };
     return { id, fields, task: toSampleTask(ids.numberOf(id), applyFields({ account: input.account, status: "todo", clientUpdatedAt: { toMillis: () => now } }, fields)) };
   });
   await Promise.all(made.map(({ id, fields }) => writeSample(store, id, fields, now, true)));

@@ -8,7 +8,7 @@ import { AppDialog } from "@/components/ui-system";
 import { postedText } from "@/components/video-life-panel";
 import { formatDay, formatMoney, integer, percent } from "@/lib/format";
 import { useSampleList } from "@/lib/sample-store";
-import { countdownText, samplesNamed } from "@/lib/samples";
+import { countdownText, samplesNamed, sampleStage, STAGE_LABELS } from "@/lib/samples";
 import { dayColumns } from "@/lib/trend";
 import { useApi } from "@/lib/use-api";
 import { useNow } from "@/lib/use-now";
@@ -84,7 +84,7 @@ function Samples({ name, accounts, accountOf }: { name: string; accounts: readon
         {samples.map((task) => (
           <li key={task.id}>
             <div>
-              <strong>{task.status === "posted" ? "Đã đăng" : "Chưa đăng"}</strong>
+              <strong>{STAGE_LABELS[sampleStage(task, now)]}</strong>
               <small>{task.status === "posted" ? (task.posted_at ? new Date(task.posted_at).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }) : "") : countdownText(new Date(task.deadline_at), now)}{accountOf(task.account)}</small>
             </div>
           </li>

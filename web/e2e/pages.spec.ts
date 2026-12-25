@@ -576,8 +576,8 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
 
 test("samples: a full video link fills the posting time until another one is chosen, a short link does not", async () => {
   await open("/samples/?account=SARAH.REIGN");
-  await page.getByRole("button", { name: /đã đăng.*Nồi chiên không dầu 6L|Nồi chiên không dầu 6L.*đã đăng/i }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã đăng" });
+  await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
   const url = dialog.getByLabel(/^Link video/);
   const chosen = dialog.locator("strong[aria-live]");
   const opened = await chosen.innerText();
@@ -614,6 +614,116 @@ test("samples: the part of the day that sold better is named for the account to 
   await open("/samples/?account=SARAH.REIGN");
   await expect(page.getByText(/đơn · hoa hồng đã quyết toán/).first()).toBeVisible();
   await expect(hint).toHaveCount(0);
+});
+
+test("samples: a LIVE meets the criteria at once, for several samples together, and can be undone", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/samples/?account=TECH.DAILY");
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  const dialog = page.getByRole("dialog", { name: "Trả mẫu bằng LIVE" });
+  await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
+  await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
+  await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
+  await dialog.getByRole("checkbox", { name: /^Sách tô màu cho bé/ }).check();
+  const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+  await dialog.getByRole("button", { name: "Lưu 2 mẫu" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const message = page.getByRole("status").filter({ hasText: "2 mẫu: đã đáp ứng tiêu chí qua LIVE." });
+  await expect(message).toBeVisible();
+  // Straight to the finished ones: no three days to keep anything up.
+  const met = page.locator("details").filter({ hasText: /^Đã đáp ứng tiêu chí/ });
+  await met.locator("summary").click();
+  for (const name of ["Đèn ngủ cảm ứng", "Sách tô màu cho bé"]) {
+    const row = met.getByRole("listitem").filter({ hasText: name });
+    await expect(row).toContainText(/LIVE \d{2}:\d{2}/);
+    await expect(row.getByRole("progressbar")).toHaveCount(0);
+  }
+  await message.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(page.getByText("Đã chuyển 2 mẫu về chưa trả.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toBeVisible();
+  // Back as it was before, not as a sample that waits for a LIVE.
+  await expect(page.getByText("Chờ LIVE")).toHaveCount(0);
+});
+
+test("samples: a running LIVE is timed per sample, survives a reload, and saves only what qualified", async () => {
+  await open("/samples/?account=TECH.DAILY");
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  const dialog = page.getByRole("dialog", { name: "Trả mẫu bằng LIVE" });
+  await dialog.getByRole("button", { name: "Đang LIVE, tính giờ" }).click();
+  await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
+  await dialog.getByRole("checkbox", { name: /^Sách tô màu cho bé/ }).check();
+  await dialog.getByRole("button", { name: "Bắt đầu tính giờ 2 mẫu" }).click();
+  const live = page.getByRole("region", { name: /^Đang LIVE/ });
+  await expect(live.getByText("0/2 mẫu đã đáp ứng tiêu chí.", { exact: false })).toBeVisible();
+  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+
+  // Twelve minutes later, back on the page.
+  await page.evaluate(() => {
+    const key = "affiliate-report.sample-live";
+    const session = JSON.parse(localStorage.getItem(key)!);
+    const back = 12 * 60_000;
+    session.started_at -= back;
+    for (const item of Object.values<{ added_at: number; pinned_at: number | null }>(session.items)) {
+      item.added_at -= back;
+      if (item.pinned_at) item.pinned_at -= back;
+    }
+    localStorage.setItem(key, JSON.stringify(session));
+  });
+  await page.reload();
+  await expect(live.getByRole("listitem").filter({ hasText: "Đèn ngủ cảm ứng" })).toContainText("Đã đáp ứng tiêu chí");
+  await expect(live.getByRole("listitem").filter({ hasText: "Sách tô màu cho bé" })).toContainText("Đủ 10 phút, còn thiếu ghim");
+  const { violations } = await new AxeBuilder({ page }).include("section[aria-labelledby=live-heading]").analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+
+  await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
+  // The LIVE was over after nine minutes: nothing qualified after all.
+  await end.getByLabel("LIVE đã chạy (phút)").fill("9");
+  await expect(end.getByRole("button", { name: "Kết thúc", exact: true })).toBeVisible();
+  await end.getByLabel("LIVE đã chạy (phút)").fill("12");
+  await expect(end.getByText("Sách tô màu cho bé: chưa ghim")).toBeVisible();
+  await end.getByRole("button", { name: "Lưu 1 mẫu" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đèn ngủ cảm ứng: đã đáp ứng tiêu chí qua LIVE." })).toBeVisible();
+  await expect(live).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đánh dấu đã trả Sách tô màu cho bé" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toHaveCount(0);
+});
+
+test("samples: a timed LIVE of an account that is gone can still be discarded, after a second press", async () => {
+  await open("/samples/");
+  await page.evaluate(() => localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - 60_000, items: {} })));
+  await page.reload();
+  const live = page.getByRole("region", { name: "Đang LIVE" });
+  await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
+  await end.getByRole("button", { name: "Bỏ phiên" }).click();
+  await expect(end.getByRole("button", { name: "Giữ lại" })).toBeFocused();
+  await end.getByRole("button", { name: "Bỏ hẳn" }).click();
+  await expect(live).toHaveCount(0);
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Đang LIVE, tính giờ" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("samples: a sample meant for a LIVE says so and is picked for one", async () => {
+  await open("/samples/?account=MEVABE.REVIEW");
+  await page.getByRole("button", { name: "Sửa Nồi chiên không dầu 6L" }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByRole("button", { name: "Livestream" }).click();
+  await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Nồi chiên không dầu 6L" }).filter({ hasText: "Hạn" })).toContainText("Chờ LIVE");
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  await expect(page.getByRole("dialog").getByRole("checkbox", { name: /^Nồi chiên không dầu 6L/ })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).last().click();
+  const post = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  await expect(post.getByRole("button", { name: "Livestream" })).toHaveAttribute("aria-pressed", "true");
+  await expect(post.getByLabel(/^Link video/)).toHaveCount(0);
+  await post.getByRole("button", { name: "Huỷ" }).click();
 });
 
 test("samples: a posted video with a full link shows what it earned", async () => {

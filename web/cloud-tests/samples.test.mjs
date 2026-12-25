@@ -79,3 +79,18 @@ test("samples posted long ago still reach a new device, from the server once and
     again.dispose();
   }
 });
+
+test("a sample planned for a LIVE is taken by the rules, and so is its return and the undo of it", async () => {
+  const a = await open("samples-live");
+  const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Lamp"], deadline_at: DEADLINE, live: true }, NOW);
+  assert.equal(task.video_url, "https://www.tiktok.com/live");
+  assert.equal(task.status, "todo");
+  // Stored to the second.
+  const posted_at = new Date(Math.floor(NOW / 1000) * 1000).toISOString();
+  const returned = await updateSample(a.store, a.ids, task.id, { status: "posted", posted_at, video_url: task.video_url }, NOW + 1000);
+  assert.equal(returned.status, "posted");
+  assert.equal(Date.parse(returned.posted_at), Date.parse(posted_at));
+  const undone = await updateSample(a.store, a.ids, task.id, { status: "todo", video_url: "" }, NOW + 2000);
+  assert.equal(undone.status, "todo");
+  assert.equal(undone.video_url, null);
+});

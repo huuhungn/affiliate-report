@@ -40,7 +40,7 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
     title: "Vận hành",
     items: [
       { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], mobilePrimary: true },
-      { href: "/samples", label: "Hàng mẫu", desc: "Hạn lên video, đếm ngược", icon: Clapperboard },
+      { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard },
       { href: "/targets", label: "Mục tiêu", desc: "Chỉ tiêu ngày và mục tiêu tháng", icon: Target },
       { href: "/accounts", label: "Tài khoản", desc: "Thêm, sửa và lưu trữ", icon: CircleDollarSign, roles: ["owner"] },
     ],
@@ -92,13 +92,13 @@ function NavBadge({ count }: { count: number }) {
 
 function NavLink({ item, active, onClick, compact = false, iconOnly = false, badge = 0 }: { item: NavItem; active: boolean; onClick?: () => void; compact?: boolean; iconOnly?: boolean; badge?: number }) {
   const Icon = item.icon;
-  const name = badge ? `${item.label}, ${badge} cần đăng gấp` : item.label;
+  const name = badge ? `${item.label}, ${badge} cần trả gấp` : item.label;
   return (
     <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
       <Icon className="nav-icon" size={compact ? 20 : 18} aria-hidden="true" />
       <span><strong>{item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
       <NavBadge count={badge} />
-      {badge && !iconOnly ? <span className="sr-only">, {badge} cần đăng gấp</span> : null}
+      {badge && !iconOnly ? <span className="sr-only">, {badge} cần trả gấp</span> : null}
     </Link>
   );
 }
@@ -341,7 +341,7 @@ export function AppShell({ user, appVersion, runtimePlatform, heading, children,
         {primaryMobile.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} compact badge={badgeFor(item)} />)}
         <button ref={moreButtonRef} className="mobile-nav-link" type="button" aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={moreActive ? "page" : undefined} onClick={() => setMoreOpen(true)}>
           <MoreHorizontal size={20} aria-hidden="true" />
-          <span><strong>Thêm</strong>{moreUrgent ? <span className="sr-only">, {moreUrgent} hàng mẫu cần đăng gấp</span> : null}</span>
+          <span><strong>Thêm</strong>{moreUrgent ? <span className="sr-only">, {moreUrgent} hàng mẫu cần trả gấp</span> : null}</span>
           <NavBadge count={moreUrgent} />
         </button>
       </nav>
