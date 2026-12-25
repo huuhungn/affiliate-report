@@ -235,28 +235,54 @@ def _assert_reminder(page: Page) -> dict:
         print(f"Skipping the reminder: WebView Chrome {page.chrome} < {MIN_RENDER_CHROME}", file=sys.stderr)
         return {"reminder": "skipped"}
     title = f"ci-reminder-{secrets.token_hex(4)}"
+    body = f"{'A sentence longer than the one line Android gives a closed notification. ' * 2}{title}-end"
     page.wait_for("Boolean(window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications)")
     pending = page.evaluate(
-        "(async (title) => { const plugin = Capacitor.Plugins.LocalNotifications;"
+        "(async (title, body) => { const plugin = Capacitor.Plugins.LocalNotifications;"
         " await plugin.createChannel({ id: 'sample-deadlines', name: 'CI', importance: 3 });"
-        " await plugin.schedule({ notifications: [{ id: 20000, title, body: 'CI', channelId: 'sample-deadlines',"
+        " await plugin.schedule({ notifications: [{ id: 20000, title, body, largeBody: body, channelId: 'sample-deadlines',"
         " smallIcon: 'ic_stat_sample', isExactNotification: false,"
         " schedule: { at: new Date(Date.now() + 15000).toISOString(), allowWhileIdle: true } }] });"
-        f" return (await plugin.getPending()).notifications.length; }})({json.dumps(title)})"
+        f" return (await plugin.getPending()).notifications.length; }})({json.dumps(title)}, {json.dumps(body)})"
     )
     if pending != 1:
         raise RuntimeError(f"Expected one scheduled reminder, found {pending!r}")
     deadline = time.monotonic() + 240  # an inexact alarm may be late by most of its delay, more on a slow emulator
     while time.monotonic() < deadline:
-        if title in _adb("shell", "dumpsys", "notification", "--noredact"):
+        shown = _adb("shell", "dumpsys", "notification", "--noredact")
+        if title in shown:
+            if not any("android.bigText" in line and f"{title}-end" in line for line in shown.splitlines()):
+                raise RuntimeError("The expanded reminder does not hold its whole sentence")
             return {"reminder": "shown"}
         time.sleep(3)
     raise RuntimeError("The scheduled reminder never reached the notification shade")
 
 
+def _assert_share(page: Page) -> dict:
+    """An image drawn in the page, as the summary and the month recap are, opens Android's own share sheet."""
+    outcome = page.evaluate(
+        "new Promise((resolve) => {"
+        " window.addEventListener('affiliate-report-download-ready', () => resolve('ready'), { once: true });"
+        " window.addEventListener('affiliate-report-download-error', (event) => resolve(JSON.stringify(event.detail)), { once: true });"
+        " setTimeout(() => resolve('no answer'), 30000);"
+        " const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1920;"
+        " canvas.getContext('2d').fillRect(0, 0, 1080, 1920);"
+        " AffiliateReportAndroid.shareImage(canvas.toDataURL('image/png').split(',')[1], 'ci-recap.png'); })"
+    )
+    if outcome != "ready":
+        raise RuntimeError(f"The app did not share the image: {outcome}")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        activities = _adb("shell", "dumpsys", "activity", "activities")
+        if any("ResumedActivity" in line and "ChooserActivity" in line for line in activities.splitlines()):
+            return {"share": "sheet opened"}
+        time.sleep(2)
+    raise RuntimeError("Android's share sheet never came to the front")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.5.0")
     parser.add_argument("--legacy", choices=("yes", "no"), default="no", help="whether a v2.x database waits to move")
@@ -276,6 +302,8 @@ def main() -> None:
         result = _check(page, {**seeded, "version": args.expected_version, "legacy_unmigrated": legacy})
     elif args.phase == "reminder":
         result = _assert_reminder(page)
+    elif args.phase == "share":
+        result = _assert_share(page)
     else:
         result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
     print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))
