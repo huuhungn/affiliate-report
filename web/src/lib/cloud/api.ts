@@ -107,6 +107,9 @@ export function session(): Promise<Session> {
     const stopAuth = onAuthStateChanged(cloud.auth, (user) => {
       if (user?.uid === uid) return;
       stopAuth();
+      // As above. It also marks the session as ended, so figures still being computed cannot refill the widget; another
+      // user who took over must not get that mark.
+      if (!user) void cancelReminders();
       clearHomeWidget();
       void current?.then((s) => (s.store === store ? resetSession() : undefined));
     });
