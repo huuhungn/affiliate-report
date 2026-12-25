@@ -11,6 +11,8 @@
   incomplete links and videos without imported orders are named as left out.
 - Analytics: a LIVE section lists the latest ten sessions of the viewed range with their orders, commission,
   number of products and best product.
+- Analytics: below the LIVE sessions, products sold through both LIVEs and videos show which way earned more per
+  session or video with orders, for up to five products with at least three orders each way.
 
 ## v3.5.0 - 2026-12-25
 

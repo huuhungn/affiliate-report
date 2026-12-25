@@ -3,6 +3,7 @@ import test from "node:test";
 import { row } from "./engine-testkit.mjs";
 import { liveSessions } from "./live-sessions.ts";
 import { buildReportModel } from "./report-model.ts";
+import { sellingLead } from "../selling-lead.ts";
 import { isLive } from "./video-life.ts";
 
 function model(lines) {
@@ -38,4 +39,35 @@ test("one row per LIVE of an account, newest first, with what it sold and the be
   const [refused] = liveSessions(model([lines[2]]), {}).sessions;
   assert.deepEqual([refused.orders, refused.actual_commission, refused.best_product], [1, 0, null]);
   assert.equal(liveSessions(model(lines), { account: ["A"], start: "2026-12-21", end: "2026-12-31" }).total, 0);
+});
+
+const sold = (count, extra) => Array.from({ length: count }, () => ({ product_id: "P", ...extra }));
+const video = { content_type: "Video", content_id: "V" };
+
+test("a product is compared only with 3 distinct orders each way, contents counted per account", () => {
+  const lines = [...sold(3), ...sold(2, video), { product_id: "P", ...video, account: "B", status: "ineligible", estimated_commission: 99 }];
+  assert.deepEqual(liveSessions(model(lines), {}).compared, [{ id: "P", name: "Đèn ngủ", live: { contents: 1, orders: 3, actual_commission: 30 }, video: { contents: 2, orders: 3, actual_commission: 20 } }]);
+  assert.deepEqual(liveSessions(model(lines), { account: ["A"] }).compared, []);
+  assert.deepEqual(liveSessions(model([...sold(3), ...sold(3, { ...video, order: "one" })]), {}).compared, []);
+  assert.deepEqual(liveSessions(model([...sold(3), ...sold(3, { ...video, content_type: "Trang trưng bày" })]), {}).compared, []);
+});
+
+test("at most five products by total commission, ties by name", () => {
+  const lines = ["f", "e", "d", "c", "b", "a"].flatMap((id) => {
+    const extra = { product_id: id, product_name: id, estimated_commission: id === "d" ? 50 : 10 };
+    return [...sold(3, extra), ...sold(3, { ...extra, ...video })];
+  });
+  assert.deepEqual(liveSessions(model(lines), {}).compared.map((product) => product.id), ["d", "a", "b", "c", "e"]);
+});
+
+test("the lead is per content: a multiple cut to one decimal, none when close or a side earned nothing", () => {
+  const lead = (live, video, contents = 1) => sellingLead({ live: { contents: 1, orders: 3, actual_commission: live }, video: { contents, orders: 3, actual_commission: video } });
+  assert.deepEqual(lead(249, 100), { side: "live", times: 2.4 });
+  assert.deepEqual(lead(100, 480, 2), { side: "video", times: 2.4 });
+  assert.deepEqual(lead(119, 100), { side: null, times: null });
+  assert.deepEqual(lead(100, 100), { side: null, times: null });
+  assert.deepEqual(lead(120, 100), { side: "live", times: 1.2 });
+  assert.deepEqual(lead(0, 100), { side: "video", times: null });
+  assert.deepEqual(lead(100, -5), { side: "live", times: null });
+  assert.equal(lead(0, -5), null);
 });

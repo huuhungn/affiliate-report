@@ -377,6 +377,9 @@ test("analytics: videos show when they were posted, how long they earned, and to
   await expect(page.getByRole("heading", { name: "Buổi LIVE", exact: true })).toBeVisible();
   await expect(lives.getByRole("listitem")).toHaveCount(2);
   await expect(lives.getByRole("listitem").first()).toContainText(/\d+ đơn · \d+ sản phẩm.*Bán tốt nhất: /);
+  // The demo sells its products through LIVEs and videos alike.
+  await expect(page.getByRole("heading", { name: "LIVE so với video, theo sản phẩm" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "So sánh LIVE và video theo sản phẩm" }).getByRole("listitem").first()).toContainText(/Mỗi buổi LIVE có đơn: .*Mỗi video có đơn: /);
   // One account has three finished videos, spread over the week: no weekday or time of day is compared.
   await expect(page.getByText("Chưa có thứ hay buổi nào đủ video để so sánh.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Theo thứ" })).toHaveCount(0);
