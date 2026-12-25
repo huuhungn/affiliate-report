@@ -83,6 +83,19 @@ export function clearLocalFor(storage: KeyValue, uid: string) {
   [seenKey(uid), outboxKey(uid), journalKey(uid), `ar.cloud.sampleHistory.${uid}`, LIVE_SESSION_KEY].forEach((key) => storage.removeItem(key));
 }
 
+const OWNER_KEY = "ar.cloud.owner";
+
+/**
+ * The LIVE being run is kept per device, not per user. A sign-out removes it; a session ended from outside does not, so
+ * the same user finds it again, and another user must not.
+ */
+export function claimDevice(storage: KeyValue, uid: string) {
+  const last = storage.getItem(OWNER_KEY);
+  if (last === uid) return;
+  if (last !== null) storage.removeItem(LIVE_SESSION_KEY);
+  storage.setItem(OWNER_KEY, uid);
+}
+
 export function memoryStorage(): KeyValue {
   const map = new Map<string, string>();
   return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => void map.set(key, value), removeItem: (key) => void map.delete(key) };
@@ -121,6 +134,7 @@ export class CloudStore {
     this.db = db;
     this.uid = uid;
     this.storage = storage;
+    claimDevice(storage, uid);
     this.refs = refsFor(db, uid);
     this.outbox = new Outbox(storage, outboxKey(uid));
     this.journal = new SettingsJournal(storage, journalKey(uid));
