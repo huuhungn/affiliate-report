@@ -167,7 +167,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const accountLabels = filters.accounts.length ? filters.accounts.map((account) => directory.label(account)) : [directory.label("ALL")];
   const selectedLabel = accountLabels.join(" + ");
   const wholeScope = filters.accounts.length === 0 || filters.accounts.length === accounts.length;
-  const setup = { hasAccounts: accounts.length > 0, hasImports: history.length > 0, hasTarget: targets.length > 0 };
+  const setup = { hasAccounts: accounts.length > 0, hasImports: history.length > 0, hasTarget: targets.some((target) => target.account === "ALL" || accounts.includes(target.account)) };
 
   if (wholeScope && (!setup.hasAccounts || !setup.hasImports)) return <DashboardFirstRun user={user} setup={setup} />;
 
