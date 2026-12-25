@@ -28,7 +28,7 @@
         <item name="android:textColor">@color/widget_ink_soft</item>
         <item name="android:textSize">12sp</item>
     </style>
-    <!-- A fixed box the text shrinks into; at a very large font size dots show that digits are missing. -->
+    <!-- A fixed box the text shrinks into, in dp: a larger system font cannot make the box taller, only cut the text. -->
     <style name="WidgetAmount" tools:targetApi="26">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">26dp</item>
@@ -39,16 +39,16 @@
         <item name="android:textSize">18sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:autoSizeTextType">uniform</item>
-        <item name="android:autoSizeMinTextSize">9sp</item>
-        <item name="android:autoSizeMaxTextSize">20sp</item>
+        <item name="android:autoSizeMinTextSize">9dp</item>
+        <item name="android:autoSizeMaxTextSize">20dp</item>
     </style>
     <!-- Shrinks on a narrow widget instead of losing the end of the sentence. -->
     <style name="WidgetCounts" parent="WidgetLine" tools:targetApi="26">
         <item name="android:layout_height">16dp</item>
         <item name="android:textSize">11sp</item>
         <item name="android:autoSizeTextType">uniform</item>
-        <item name="android:autoSizeMinTextSize">9sp</item>
-        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:autoSizeMinTextSize">9dp</item>
+        <item name="android:autoSizeMaxTextSize">12dp</item>
     </style>
     <style name="WidgetSample" parent="WidgetLine">
         <item name="android:textColor">@color/widget_ink</item>

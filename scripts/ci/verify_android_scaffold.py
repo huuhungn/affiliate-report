@@ -70,6 +70,8 @@ require(
     "setWebViewClient(",
     "public String runtimeInfo()",
     "public void updateWidget(String payload)",
+    # A tap on the widget's samples lines: one fixed action, never a URL from the (exported) activity's intent.
+    "public boolean takeSamplesRequest()",
     "LegacyData.isUnmigrated(",
     # The page verifies the signed feed; the app checks the APK it downloads against it again.
     '"install-apk"',

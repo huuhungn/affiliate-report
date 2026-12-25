@@ -58,16 +58,25 @@
             </LinearLayout>
         </LinearLayout>
 
-        <TextView android:id="@+id/widget_counts" style="@style/WidgetCounts"  />
+        <!-- The samples part: tapping it opens the Samples page. -->
+        <LinearLayout
+            android:id="@+id/widget_samples"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-        <TextView android:id="@+id/widget_sample" style="@style/WidgetSample"  />
+            <TextView android:id="@+id/widget_counts" style="@style/WidgetCounts"  />
 
-        <TextView android:id="@+id/widget_deadline" style="@style/WidgetLine"  />
+            <TextView android:id="@+id/widget_sample" style="@style/WidgetSample"  />
 
-        <TextView
-            android:id="@+id/widget_calm"
-            style="@style/WidgetLine"
-            android:text="@string/widget_calm"
-            android:visibility="gone" />
+            <TextView android:id="@+id/widget_deadline" style="@style/WidgetLine"  />
+
+            <TextView
+                android:id="@+id/widget_calm"
+                style="@style/WidgetLine"
+                android:maxLines="2"
+                android:text="@string/widget_calm"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
