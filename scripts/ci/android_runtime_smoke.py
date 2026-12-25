@@ -146,6 +146,15 @@ def _assert_origin_and_routes(page: Page) -> None:
     # Each route is its own page of the export, not the root index.html of an SPA fallback.
     if len({body for _, _, body in pages}) != len(ROUTES):
         raise RuntimeError("Two routes served the same page: the per-route index.html is not used")
+    # What a tap on a menu item loads. The export writes these files under other names than Next.js asks for, and a
+    # page whose data is missing can open blank.
+    for route in ROUTES:
+        payload = route + ".".join(["__next", *filter(None, route.split("/")), "__PAGE__.txt"])
+        status, body = page.wait_for(
+            f"fetch({json.dumps(payload)}, {{ cache: 'no-store' }}).then(async (response) => [response.status, await response.text()])"
+        )
+        if status != 200 or not body or body.lstrip().startswith("<"):
+            raise RuntimeError(f"The page data {payload} failed: HTTP {status}")
     for missing in ("/no-such-page/", "/api/v1/meta", "/auth/me", "/health"):
         status = page.wait_for(f"fetch({json.dumps(missing)}, {{ cache: 'no-store' }}).then((response) => response.status)")
         if status != 404:
