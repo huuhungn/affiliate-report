@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-**LIVE sessions now count, for samples and in the figures.**
+**LIVE sessions now count, and the samples page says whether samples pay.**
 
 - Samples: a LIVE that already sold the product of an open sample is offered as its return, with the LIVE method
   and the time of its first order filled in; nothing is saved until you confirm.
+- Samples: the returned list opens with what those videos earned: how many sold, settled and pending commission,
+  the average per sample and the best three. A video that returned several samples counts once; LIVE returns,
+  incomplete links and videos without imported orders are named as left out.
 - Analytics: a LIVE section lists the latest ten sessions of the viewed range with their orders, commission,
   number of products and best product.
 
