@@ -1,0 +1,76 @@
+// Which shops' samples paid, and what else of those shops already sold. Not part of the Python oracle.
+import { productNameKey } from "../samples.ts";
+import { compareText, type Line, type ReportModel } from "./report-model.ts";
+import { videoKey } from "./sample-earnings.ts";
+
+const TOP_SHOPS = 3;
+const TOP_MORE = 3;
+
+/** A returned sample whose video has a full link; `video` is its `videoKey`. */
+export interface ReturnedSample {
+  video: string;
+  product_name: string;
+}
+
+export interface SampleShop {
+  id: string;
+  name: string;
+  /** Samples that sold through their video. */
+  samples: number;
+  commission: number;
+  /** Per sample that sold. */
+  average: number;
+  /** Other products of the shop that already earned and never were a sample, most first. */
+  more: { name: string; actual_commission: number }[];
+}
+
+const counts = (line: Line) => !line.ineligible && (line.status === "settled" || line.status === "pending");
+const shopOf = (line: Line) => line.shop_id ?? line.shop_name;
+const byCommission = (a: { name: string; actual_commission: number }, b: { name: string; actual_commission: number }) => b.actual_commission - a.actual_commission || compareText(a.name, b.name);
+
+/**
+ * `returned`: the samples in view. `sampleNames` and `accounts` are of the viewed accounts, every sample open or returned;
+ * no account = all of them. A shop is named by the order lines of a sample's own product under its video.
+ */
+export function sampleShops(model: ReportModel, returned: readonly ReturnedSample[], sampleNames: readonly string[], accounts: readonly string[]): SampleShop[] {
+  // Samples of one product returned with one video are one entry: its commission counts once.
+  const wanted = new Map<string, number>();
+  const keyOf = (video: string, name: string) => JSON.stringify([video, productNameKey(name)]);
+  for (const sample of returned) {
+    const key = keyOf(sample.video, sample.product_name);
+    wanted.set(key, (wanted.get(key) ?? 0) + 1);
+  }
+  const shops = new Map<string, { name: string; commission: number; sold: Set<string> }>();
+  for (const line of model.lines) {
+    const shop = shopOf(line);
+    if (shop === null || line.content_id === null || line.product_name === null || !counts(line)) continue;
+    const key = keyOf(videoKey(line.account, line.content_id), line.product_name);
+    if (!wanted.has(key)) continue;
+    const found = shops.get(shop) ?? { name: line.shop_name ?? shop, commission: 0, sold: new Set<string>() };
+    found.commission += line.actual_commission;
+    found.sold.add(key);
+    shops.set(shop, found);
+  }
+  const best = [...shops]
+    .filter(([, shop]) => shop.commission > 0)
+    .map(([id, { name, commission, sold }]) => {
+      const samples = [...sold].reduce((sum, key) => sum + wanted.get(key)!, 0);
+      return { id, name, samples, commission, average: commission / samples };
+    })
+    .sort((a, b) => b.average - a.average || b.commission - a.commission || compareText(a.name, b.name) || compareText(a.id, b.id))
+    .slice(0, TOP_SHOPS);
+
+  const sampled = new Set(sampleNames.map(productNameKey));
+  const viewed = new Set(accounts);
+  const others = new Map(best.map((shop) => [shop.id, new Map<string, { name: string; actual_commission: number }>()]));
+  for (const line of model.lines) {
+    const products = others.get(shopOf(line) ?? "");
+    if (!products || line.product_name === null || !counts(line) || (viewed.size && !viewed.has(line.account))) continue;
+    const key = productNameKey(line.product_name);
+    if (sampled.has(key)) continue;
+    const product = products.get(key) ?? { name: line.product_name, actual_commission: 0 };
+    product.actual_commission += line.actual_commission;
+    products.set(key, product);
+  }
+  return best.map((shop) => ({ ...shop, more: [...others.get(shop.id)!.values()].filter((product) => product.actual_commission > 0).sort(byCommission).slice(0, TOP_MORE) }));
+}

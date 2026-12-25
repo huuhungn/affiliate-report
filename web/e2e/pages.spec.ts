@@ -586,6 +586,11 @@ test("samples: what the returned ones paid is summed above their list", async ()
   await open("/samples/?account=SARAH.REIGN");
   await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
   await expect(page.getByRole("region", { name: "Kết quả mẫu đã trả" })).toContainText("số liệu đơn");
+  // The returned headphones are Tech Zone's; its colouring book is an open sample and is not offered as another product.
+  const shops = page.getByRole("region", { name: "Shop có mẫu ra hoa hồng tốt" });
+  await expect(shops).toContainText("Tech Zone Official");
+  await expect(shops).toContainText("Tai nghe bluetooth chống ồn pin 40 giờ");
+  await expect(shops).not.toContainText("Sách tô màu");
 });
 
 test("samples: a full video link fills the posting time until another one is chosen, a short link does not", async () => {

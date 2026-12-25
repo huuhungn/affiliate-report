@@ -28,6 +28,7 @@ import { productDetail } from "../engine/product-detail.ts";
 import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
 import { liveSessions } from "../engine/live-sessions.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
+import { sampleShops, type ReturnedSample } from "../engine/sample-shops.ts";
 import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
@@ -251,6 +252,10 @@ export async function loadCashflow(accounts: string[]) {
 
 export async function loadSampleEarnings(videos: string[]) {
   return sampleEarnings(await model(), videos);
+}
+
+export async function loadSampleShops(returned: ReturnedSample[], sampleNames: string[], accounts: string[]) {
+  return sampleShops(await model(), returned, sampleNames, accounts);
 }
 
 export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {

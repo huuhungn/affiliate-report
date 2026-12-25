@@ -6,7 +6,7 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type VideoEarnings, type VideoLife } from "@/lib/api";
+import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadSampleShops, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type SampleShop, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { sampleResults, videoOf } from "@/lib/sample-results";
 import { videoPostedAt } from "@/lib/engine/video-date";
 import { DAYPARTS } from "@/lib/posting-time";
@@ -313,6 +313,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           ))}
 
           {filter === "done" && posted.length && earnings && !earningsStale && !earningsError ? <SampleResults returned={posted} earnings={earnings} directory={directory} /> : null}
+          {filter === "done" && posted.length ? <SampleShops returned={posted} items={items} account={account} /> : null}
 
           {keeping.length && (filter === "open" || filter === "done") ? (
             <section className={styles.group} aria-labelledby="group-keeping">
@@ -607,6 +608,50 @@ function SampleResults({ returned, earnings, directory }: { returned: SampleTask
         </>
       ) : null}
       {limits ? <p className={styles.subtle}>{limits}</p> : null}
+    </section>
+  );
+}
+
+/** Where another sample is worth asking for: the shops whose samples paid. An extra: loading, nothing found and an error show nothing. */
+function SampleShops({ returned, items, account }: { returned: SampleTask[]; items: readonly SampleTask[]; account: string }) {
+  const asked = returned.flatMap((task) => {
+    const video = videoOf(task);
+    return video ? [{ video, product_name: task.product_name }] : [];
+  });
+  // Every sample of the viewed accounts, whatever the search: a product that ever was one is not offered as new.
+  const names = [...new Set(items.filter((task) => !account || task.account === account).map((task) => task.product_name))].sort();
+  const { data, error, stale } = useApi<SampleShop[]>(
+    `sample-shops:${JSON.stringify([asked, names, account])}`,
+    async () => {
+      if (!asked.length) return [];
+      await whenHistoryLoaded();
+      return loadSampleShops(asked, names, account ? [account] : []);
+    },
+    "",
+    { keepScope: "sample-shops" },
+  );
+  if (!data?.length || stale || error) return null;
+  return (
+    <section className={styles.results} aria-labelledby="shops-heading">
+      <h3 id="shops-heading" className={styles.groupHeading} data-urgency="later">Shop có mẫu ra hoa hồng tốt</h3>
+      <p className={styles.subtle}>Để cân nhắc khi xin thêm mẫu. Xếp theo hoa hồng trung bình mỗi mẫu ra đơn (đã quyết toán và đang chờ), chỉ tính đúng sản phẩm mẫu trong video trả mẫu. Báo cáo không biết shop còn gửi mẫu hay không.</p>
+      <ol className={styles.accountList}>
+        {data.map((shop) => (
+          <li key={shop.id} className={styles.bestRow}>
+            <span className={styles.bestName}>{shop.name}</span>
+            <strong>{formatMoney(shop.average)}/mẫu</strong>
+            <p className={styles.shopLine}>{integer.format(shop.samples)} mẫu ra đơn, tổng {formatMoney(shop.commission)}</p>
+            {shop.more.length ? (
+              <>
+                <p className={styles.shopLine}>Sản phẩm khác của shop đã ra hoa hồng, chưa có trong danh sách mẫu:</p>
+                <ul className={styles.shopMore}>
+                  {shop.more.map((product) => <li key={product.name}>{product.name} · {formatMoney(product.actual_commission)}</li>)}
+                </ul>
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
