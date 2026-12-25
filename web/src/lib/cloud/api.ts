@@ -23,6 +23,7 @@ import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
+import { withPreviousDays } from "../engine/previous-days.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { contentDates, videoLife, type VideoLife } from "../engine/video-life.ts";
@@ -169,6 +170,9 @@ export async function logout(force = false) {
 
 export const loadUiPreferences = async () => preferences(await (await store()).settings());
 export const saveUiPreferences = async (changes: Parameters<typeof commands.savePreferences>[1]) => commands.savePreferences(await store(), changes);
+export const loadDayNotes = async () => commands.loadDayNotes(await store());
+export const saveDayNote = async (day: string, text: string) => commands.saveDayNote(await store(), day, text);
+export const deleteDayNote = async (day: string) => commands.deleteDayNote(await store(), day);
 export const loadSavedViews = async (route: Parameters<typeof commands.loadViews>[1]) => commands.loadViews(await store(), route);
 export const createSavedView = async (changes: Parameters<typeof commands.createView>[1]) => commands.createView(await store(), changes);
 export const updateSavedView = async (id: number, changes: Parameters<typeof commands.updateView>[2]) => commands.updateView(await store(), id, changes);
@@ -227,7 +231,8 @@ export async function loadOrderMonths(accounts: string[]) {
 
 export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse> {
   const m = await model();
-  const result = analytics(m, { ...request(filters), like_for_like: true }, Date.now()) as unknown as AnalyticsResponse;
+  const report = analytics(m, { ...request(filters), like_for_like: true }, Date.now());
+  const result = { ...report, trend: withPreviousDays(m, request(filters), report) } as unknown as AnalyticsResponse;
   const dates = contentDates(m, result.content.map((row) => row.id));
   return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
 }

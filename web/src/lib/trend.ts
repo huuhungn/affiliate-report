@@ -76,6 +76,11 @@ export function hasDailyTarget(rows: { daily_target?: number | null }[]) {
   return rows.some((row) => row.daily_target != null);
 }
 
+/** Whether any row has a day of the previous period beside it, so its line, legend and table column are shown. */
+export function hasPreviousDay(rows: { previous?: object | null }[]) {
+  return rows.some((row) => row.previous != null);
+}
+
 /**
  * The series the KPI tiles above the trend chart switch between; the first is the default. Each key
  * is a field of both the API's trend rows and its summary, which gives the tile its range total.

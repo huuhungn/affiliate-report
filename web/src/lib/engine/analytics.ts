@@ -172,7 +172,7 @@ export type TrendRow = { period: string } & Record<(typeof TREND_VALUES)[number]
   target_shortfall?: number | null;
 };
 
-function trendRows(lines: readonly Line[], groupBy: string): TrendRow[] {
+export function trendRows(lines: readonly Line[], groupBy: string): TrendRow[] {
   const periods = new Map<string, Line[]>();
   for (const line of lines) {
     const when = line.day;

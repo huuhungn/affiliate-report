@@ -28,3 +28,19 @@ test("saving a new dashboard layout keeps the old wire layout and round-trips ac
   await mod.commands.savePreferences(b.store, { theme: "dark" });
   assert.deepEqual((await mod.commands.loadPreferences(b.store)).dashboard_layout, layout);
 });
+
+test("the note of a day reaches another client, outlives a preference write and is removed alone", async () => {
+  const { deleteDayNote, loadDayNotes, savePreferences, saveDayNote } = mod.commands;
+  const a = await client("notes-a");
+  clients.push(a);
+  await saveDayNote(a.store, "2026-12-12", " Flash sale ");
+  await saveDayNote(a.store, "2026-12-01", "Live");
+  const b = await client("notes-b");
+  clients.push(b);
+  await b.store.ready;
+  await savePreferences(b.store, { theme: "light" });
+  assert.deepEqual(await loadDayNotes(b.store), [{ day: "2026-12-01", text: "Live" }, { day: "2026-12-12", text: "Flash sale" }]);
+  await deleteDayNote(b.store, "2026-12-01");
+  assert.deepEqual(Object.keys((await b.store.settings()).prefs.day_notes), ["2026-12-12"]);
+  await assert.rejects(deleteDayNote(b.store, "2026-02-30"), { name: "CloudError" });
+});

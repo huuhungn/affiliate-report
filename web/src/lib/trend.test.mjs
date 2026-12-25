@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, hasPreviousDay, isIsolated, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -75,6 +75,12 @@ test("an order count says its unit, and a not-imported day says nothing", () => 
   assert.equal(formatCount(0), "0 đơn");
   assert.equal(formatCount(null), "—");
   assert.equal(formatCount(undefined), "—");
+});
+
+test("the previous line exists only when a drawn day has a matching day", () => {
+  assert.equal(hasPreviousDay([{ previous: null }, { previous: { actual_commission: 0 } }]), true);
+  assert.equal(hasPreviousDay([{ previous: null }, {}]), false);
+  assert.equal(hasPreviousDay([]), false);
 });
 
 test("the small day chart keeps unimported days apart from days without orders, and groups a long range", () => {

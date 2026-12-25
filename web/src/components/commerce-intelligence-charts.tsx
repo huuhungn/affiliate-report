@@ -11,6 +11,7 @@ import {
   CartesianGrid,
   Cell,
   ReferenceDot,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,10 +19,12 @@ import {
   useActiveTooltipLabel,
   useIsTooltipActive,
 } from "recharts";
-import type { AnalyticsBreakdownRow, AnalyticsSummary, AnalyticsTrendRow } from "@/lib/api";
+import { loadDayNotes, type AnalyticsBreakdownRow, type AnalyticsSummary, type AnalyticsTrendRow, type DayNote } from "@/lib/api";
 import { formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
-import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
+import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, hasPreviousDay, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
 import { amountsHidden, HIDDEN_AMOUNT } from "@/lib/hide-amounts";
+import { useApi } from "@/lib/use-api";
+import { DayNotes } from "./day-notes";
 import styles from "./commerce-intelligence-charts.module.css";
 
 // Intl.NumberFormat({notation: "compact"}) tự rút "tỷ" xuống còn đúng một chữ "T" — cách chữ
@@ -46,13 +49,16 @@ const tooltipStyle = {
   boxShadow: "var(--shadow-popover)",
 };
 
+/** `previous_value`: the drawn series on the matching day of the previous period. */
+type ChartRow = AnalyticsTrendRow & { previous_value: number | null };
+
 // Not-imported days are null, so each series breaks there instead of dropping to 0. A day with
 // no value on either side would draw nothing, so it gets a dot (data-period names its day).
-function isolatedDot(data: AnalyticsTrendRow[], key: "daily_target", color: string) {
+function isolatedDot(data: ChartRow[], key: "daily_target" | "previous_value", color: string, hollow = false) {
   const values = data.map((row) => row[key]);
   return function renderDot({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) {
     if (cx == null || cy == null || index == null || !isIsolated(values, index)) return null;
-    return <circle cx={cx} cy={cy} r={4} fill={color} data-period={data[index].period} />;
+    return <circle cx={cx} cy={cy} r={4} fill={hollow ? "var(--surface-primary)" : color} stroke={hollow ? color : undefined} strokeWidth={2} data-period={data[index].period} />;
   };
 }
 
@@ -66,7 +72,14 @@ function missedMark(period: string) {
   };
 }
 
-function isolatedRows(data: AnalyticsTrendRow[], key: TrendSeriesKey) {
+// A small note bubble above the plot, where no line, dot or missed triangle reaches.
+function noteMark(period: string) {
+  return function renderMark({ x1, y1, y2 }: { x1: number; y1: number; y2: number }) {
+    return <path d={`M${x1 - 5},${Math.min(y1, y2) - 17}h10v7h-3l-2,4l-2,-4h-3z`} fill="var(--text-secondary)" data-note={period} />;
+  };
+}
+
+function isolatedRows(data: ChartRow[], key: TrendSeriesKey) {
   const values = data.map((row) => row[key]);
   return data.filter((_, index) => isIsolated(values, index));
 }
@@ -81,8 +94,8 @@ function isolatedMark(period: string, color: string, radius: number, ringed = fa
   };
 }
 
-// In tooltip order: the target sits next to the commission it is compared with.
-const SERIES_NAMES: Record<string, string> = { actual_commission: "Hoa hồng", daily_target: "Mục tiêu ngày", final_received: "Đã nhận", actual_gmv: "GMV thực tế", orders: "Số đơn" };
+// In tooltip order, after the selected series: the previous period and the target sit next to what they are compared with.
+const SERIES_NAMES: Record<string, string> = { previous_value: "Kỳ trước", actual_commission: "Hoa hồng", daily_target: "Mục tiêu ngày", final_received: "Đã nhận", actual_gmv: "GMV thực tế", orders: "Số đơn" };
 const SERIES_ORDER = Object.keys(SERIES_NAMES);
 
 function tooltipLabel(label: string, row: AnalyticsTrendRow | undefined, clickable: boolean, target: boolean) {
@@ -111,13 +124,17 @@ const TREND_TILES = "Số liệu trên biểu đồ xu hướng";
 // and selects the series the chart draws. Only actual commission keeps the received line, the daily
 // target and its missed days. The page holds the selected series, because a scope it has not loaded
 // yet remounts the chart: a filter change keeps it. Not persisted: every visit starts on actual commission.
-export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSeriesChange }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string; seriesKey: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void }) {
+export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSeriesChange, writable }: { rows: AnalyticsTrendRow[]; totals: Pick<AnalyticsSummary, TrendSeriesKey>; periodHref?: (period: string) => string; seriesKey: TrendSeriesKey; onSeriesChange: (key: TrendSeriesKey) => void; /** The user may add, change and remove the notes of days. */ writable: boolean }) {
   const series = TREND_SERIES.find((item) => item.key === seriesKey) ?? TREND_SERIES[0];
   const commission = series.key === "actual_commission";
   const count = series.unit === "count";
   const color = series.key === "final_received" ? "var(--chart-lime)" : "var(--chart-cyan)";
-  const data = visibleTrend(rows);
+  const data: ChartRow[] = visibleTrend(rows).map((row) => ({ ...row, previous_value: row.previous?.[series.key] ?? null }));
   const showTarget = commission && hasDailyTarget(data);
+  const showPrevious = hasPreviousDay(data);
+  const notes = useApi<DayNote[]>("day-notes", loadDayNotes, "Không thể tải ghi chú.");
+  const noteOf = new Map((notes.data ?? []).map((note) => [note.day, note.text]));
+  const noted = data.filter((row) => noteOf.has(row.period));
   const missed = commission ? data.filter((row) => row.target_met === false) : [];
   const titleId = useId();
   const descriptionId = useId();
@@ -145,16 +162,19 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
     // recharts' accessibilityLayer moves the tooltip with the arrow keys; Enter opens the day it shows.
     <figure className={styles.chart} role="group" aria-labelledby={titleId} aria-describedby={descriptionId} onPointerDown={(event) => { touchedOn.current = event.pointerType === "touch" ? { shown: activeLabel.current } : null; }} onKeyDown={periodHref ? (event) => { if (event.key === "Enter") openPeriod(activeLabel.current); } : undefined}>
       <figcaption id={titleId} className="sr-only">{series.title}</figcaption>
-      <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${showTarget ? " Đường nét đứt là mục tiêu ngày; ngày chưa đạt có dấu tam giác chỉ xuống." : ""}${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm ngay sau biểu đồ.`}</p>
+      <p id={descriptionId} className="sr-only">{`Biểu đồ vùng hiển thị tối đa ${TREND_WINDOW} kỳ gần nhất; ngày chưa nhập để trống, không tính là 0.${showTarget ? " Đường nét đứt là mục tiêu ngày; ngày chưa đạt có dấu tam giác chỉ xuống." : ""}${showPrevious ? " Đường chấm là kỳ trước, ngày đầu kỳ trước nằm cùng chỗ với ngày đầu kỳ này." : ""}${noted.length ? " Ngày có ghi chú có dấu ở mép trên." : ""}${periodHref ? " Dùng phím mũi tên để chọn ngày, Enter để xem đơn." : ""} Bảng dữ liệu tương đương nằm sau biểu đồ.`}</p>
       <div className={styles.legend} role="group" aria-label="Chú giải biểu đồ">
-        {commission ? <><span data-series="commission">Hoa hồng thực tế</span><span data-series="received">Tiền đã nhận</span></> : <span data-series={series.key === "final_received" ? "received" : series.key}>{series.label}</span>}
+        <span data-series={series.key === "final_received" ? "received" : series.key}>{series.label}</span>
+        {showPrevious ? <span data-series="previous">Kỳ trước</span> : null}
+        {commission ? <span data-series="received">Tiền đã nhận</span> : null}
         {showTarget ? <span data-series="target">Mục tiêu ngày</span> : null}
         {missed.length ? <span data-series="missed">Chưa đạt</span> : null}
+        {noted.length ? <span data-series="note">Ghi chú</span> : null}
       </div>
       <ResponsiveContainer width="100%" height={286}>
         <AreaChart
           data={data}
-          margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
+          margin={{ top: noted.length ? 24 : 12, right: 8, left: 0, bottom: 4 }}
           accessibilityLayer
           throttledEvents={UNTHROTTLED_MOUSE}
           style={periodHref ? { cursor: "pointer" } : undefined}
@@ -167,9 +187,22 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           <YAxis tickFormatter={(value) => (count ? integer.format(Number(value)) : compactMoneyTick(Number(value)))} allowDecimals={!count} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           {/* filterNull off: a not-imported day must still open its tooltip to say so. */}
           {/* Wraps: a partial day's label names its missing accounts and must fit a 320px screen. */}
-          <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} itemSorter={(item) => SERIES_ORDER.indexOf(String(item.dataKey))} formatter={(value, _name, item) => [value == null ? "—" : count ? formatCount(Number(value)) : formatMoney(Number(value)), SERIES_NAMES[String(item.dataKey)]]} labelFormatter={(label, payload) => tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref), commission)} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
+          <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} itemSorter={(item) => (item.dataKey === series.key ? -1 : SERIES_ORDER.indexOf(String(item.dataKey)))} formatter={(value, _name, item) => {
+            const name = SERIES_NAMES[String(item.dataKey)];
+            const matched = item.dataKey === "previous_value" ? (item.payload as ChartRow).previous : undefined;
+            // Past the end of a shorter previous period there is no day to compare with, so no line about one.
+            if (matched === null) return null;
+            return [value == null ? "—" : count ? formatCount(Number(value)) : formatMoney(Number(value)), matched ? `${name} (${formatShortDay(matched.period)})` : name];
+          }} labelFormatter={(label, payload) => {
+            const text = tooltipLabel(String(label), payload?.[0]?.payload, Boolean(periodHref), commission);
+            const note = noteOf.get(String(label));
+            return note ? <>{text}<span className={styles.tooltipNote}>Ghi chú: {note}</span></> : text;
+          }} labelStyle={{ color: "var(--text-primary)" }} itemStyle={{ color: "var(--text-primary)" }} />
           <Area key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={color} fill={series.key === "final_received" ? "var(--chart-lime)" : "var(--chart-cyan-soft)"} fillOpacity={series.key === "final_received" ? 0.16 : undefined} strokeWidth={2.5} activeDot={{ r: 4 }} isAnimationActive={false} />
+          {/* The color of its series, dotted: apart from the solid received line and the dashed target steps, and lost in its own series where both are equal. */}
+          {showPrevious ? <Area type="monotone" dataKey="previous_value" name="Kỳ trước" stroke={color} fill="none" strokeWidth={2} strokeDasharray="0.1 5" strokeLinecap="round" dot={isolatedDot(data, "previous_value", color, true)} activeDot={false} isAnimationActive={false} /> : null}
           {commission ? <Area type="monotone" dataKey="final_received" name="Đã nhận" stroke="var(--chart-lime)" fill="transparent" strokeWidth={2} isAnimationActive={false} /> : null}
+          {noted.map((row) => <ReferenceLine key={`note:${row.period}`} x={row.period} shape={noteMark(row.period)} />)}
           {missed.map((row) => <ReferenceDot key={row.period} x={row.period} y={Number(row.actual_commission)} shape={missedMark(row.period)} />)}
           {/* On a missed day the triangle is the commission point, so no dot peeks out from under it. */}
           {isolatedRows(data, series.key).filter((row) => !missed.includes(row)).map((row) => <ReferenceDot key={`${series.key}:${row.period}`} x={row.period} y={Number(row[series.key])} shape={isolatedMark(row.period, color, 5)} />)}
@@ -192,6 +225,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
       {rows.length > data.length ? <p className={styles.windowNote}>{`Biểu đồ chỉ vẽ ${data.length} kỳ cuối, từ ${formatDay(data[0].period)}; số trên ô là tổng cả phạm vi.`}</p> : null}
       {/* Not a tab stop of its own: the chart inside is the next one. */}
       <Tabs.Content ref={panel} value={series.key} tabIndex={-1}>{chart}</Tabs.Content>
+      <DayNotes notes={notes.data ?? []} loadError={notes.error} days={data.map((row) => row.period)} writable={writable} />
     </Tabs.Root>
   );
 }

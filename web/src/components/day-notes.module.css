@@ -1,0 +1,65 @@
+.notes {
+  margin-top: 4px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.text {
+  min-width: 0;
+  padding-block: 8px;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.text time {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+/* The label starts where the list does; the button's own padding hangs outside. */
+.footer [data-add-note] {
+  margin-inline-start: calc(-1 * var(--space-4));
+}
+
+.status {
+  color: var(--status-success-text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.status[data-tone="danger"] {
+  color: var(--status-danger-text);
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+}
