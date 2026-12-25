@@ -30,7 +30,7 @@ export function planDigests(tasks: readonly SampleTask[], now: Date): Digest[] {
     if (!due.length) continue;
     const deadline = new Date(due[0].deadline_at);
     const left = deadline > at ? countdownText(deadline, at) : `${countdownText(deadline, at)} · ${latePostText(deadline, at)}`;
-    digests.push({ id: day, at, title: `${due.length} hàng mẫu cần lên video`, body: `Làm trước: ${due[0].product_name} · ${left}` });
+    digests.push({ id: day, at, title: `${due.length} hàng mẫu cần trả`, body: `Làm trước: ${due[0].product_name} · ${left}` });
   }
   return digests;
 }
@@ -57,7 +57,7 @@ export async function setRemindersOn(on: boolean): Promise<"on" | "off" | "denie
     return "off";
   }
   if ((await plugin.requestPermissions()).display !== "granted") return "denied";
-  await plugin.createChannel({ id: CHANNEL, name: "Hạn đăng video mẫu", importance: 3 });
+  await plugin.createChannel({ id: CHANNEL, name: "Hạn trả hàng mẫu", importance: 3 });
   window.localStorage.setItem(SWITCH_KEY, "1");
   applied = null; // the permission may have been taken back since this plan was last sent
   return "on";

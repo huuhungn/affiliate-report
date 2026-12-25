@@ -1,0 +1,60 @@
+// A LIVE running now, kept on this device: which samples are in its shopping bag, since when, and which were pinned.
+// Zero-dependency: runs under `node --test`.
+import { LIVE_MIN_MINUTES } from "./samples.ts";
+
+const NEEDED_MS = LIVE_MIN_MINUTES * 60_000;
+const KEY = "affiliate-report.sample-live";
+
+export type LiveItem = { added_at: number; pinned: boolean };
+/** Samples by their sync key: the numeric ids only hold until the page reloads. */
+export type LiveSession = { account: string; started_at: number; items: Record<string, LiveItem> };
+
+/** When the sample met TikTok's criteria, for a LIVE seen until `end`; null while the time or the pin is missing. */
+export function metAt(item: LiveItem, end: number): number | null {
+  const at = item.added_at + NEEDED_MS;
+  return item.pinned && at <= end ? at : null;
+}
+
+/** 0..1 of the minutes in the bag, and what is left of them. */
+export function bagTime(item: LiveItem, now: number) {
+  const elapsed = Math.max(0, now - item.added_at);
+  return { progress: Math.min(1, elapsed / NEEDED_MS), leftMs: Math.max(0, NEEDED_MS - elapsed) };
+}
+
+/** "9:05", "1:02:03" */
+export function clockText(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const parts = [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60];
+  const [first, ...rest] = parts[0] ? parts : parts.slice(1);
+  return [first, ...rest.map((part) => String(part).padStart(2, "0"))].join(":");
+}
+
+const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** Whatever is stored may be from another version or cut short: anything not a whole session is no session. */
+export function parseSession(raw: string | null): LiveSession | null {
+  try {
+    const { account, started_at, items } = JSON.parse(raw ?? "null") as LiveSession;
+    const whole = typeof account === "string" && isTime(started_at)
+      && Object.values(items).every((item) => isTime(item.added_at) && typeof item.pinned === "boolean");
+    return whole ? { account, started_at, items } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storedSession(): LiveSession | null {
+  try {
+    return parseSession(window.localStorage.getItem(KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Without storage the session still runs, until the page is reloaded. */
+export function storeSession(session: LiveSession | null) {
+  try {
+    if (session) window.localStorage.setItem(KEY, JSON.stringify(session));
+    else window.localStorage.removeItem(KEY);
+  } catch { /* private mode or a full disk */ }
+}

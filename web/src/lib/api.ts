@@ -898,7 +898,8 @@ export async function loadSamples() {
   return viaCloud((cloud) => cloud.loadSamples());
 }
 
-export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string }) {
+/** `live`: meant to be returned on LIVE. */
+export async function createSamples(input: { account: string; product_names: string[]; deadline_at: string; note?: string; live?: boolean }) {
   return viaCloud((cloud) => cloud.createSamples(input));
 }
 

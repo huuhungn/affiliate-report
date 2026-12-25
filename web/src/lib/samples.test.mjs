@@ -23,7 +23,10 @@ import {
   requiredDailyPace,
   sampleUrgency,
   samplesNamed,
+  sampleStage,
   urgencyCounts,
+  viaLive,
+  LIVE_URL,
 } from "./samples.ts";
 
 // Local times, so the tests hold in any time zone (CI runs in UTC, the owner in UTC+7).
@@ -198,4 +201,26 @@ test("samples of a product match its whole name only, whatever the case, spaces 
   const tasks = [sample(1, "Đèn ngủ cảm ứng"), sample(2, "  đèn  NGỦ cảm ứng ".normalize("NFD")), sample(3, "Đèn ngủ cảm ứng 2"), sample(4, "Đèn ngủ"), sample(5, "Đèn ngủ cảm ứng", "B")];
   assert.deepEqual(samplesNamed(tasks, "Đèn ngủ cảm ứng", []).map((task) => task.id), [5, 2, 1], "nearest deadline first");
   assert.deepEqual(samplesNamed(tasks, "Đèn ngủ cảm ứng", ["A"]).map((task) => task.id), [2, 1]);
+});
+
+test("a LIVE link marks a sample returned on LIVE, a video or any other site does not", () => {
+  for (const url of [LIVE_URL, "https://www.tiktok.com/@shop.vn/live", "https://m.tiktok.com/@shop/live?lang=vi", "https://www.tiktok.com/live/7551234"]) assert.equal(viaLive({ video_url: url }), true, url);
+  for (const url of [null, "", "https://www.tiktok.com/@live/video/755123", "https://www.tiktok.com/@shop/livestyle", "https://example.test/live", "https://eviltiktok.com/live"]) assert.equal(viaLive({ video_url: url }), false, String(url));
+});
+
+test("a LIVE meets the criteria at once, a video only after its three days", () => {
+  const posted = new Date(2026, 11, 16, 9, 0).toISOString();
+  const video = task(1, at(20), "posted", posted);
+  assert.equal(sampleStage(video, NOW), "keeping");
+  assert.equal(sampleStage(video, new Date(2026, 11, 19, 9, 0)), "met");
+  assert.equal(sampleStage({ ...video, video_url: LIVE_URL }, NOW), "met");
+  assert.equal(sampleStage({ ...task(1, at(20)), video_url: LIVE_URL }, NOW), "open");
+  // Marked posted by an old version, without a time: nothing left to wait for.
+  assert.equal(sampleStage(task(1, at(20), "posted"), NOW), "met");
+});
+
+test("samples waiting for a LIVE ask for no video", () => {
+  const live = { video_url: LIVE_URL };
+  assert.equal(requiredDailyPace([task(1, at(16)), { ...task(2, at(16)), ...live }, { ...task(3, at(16)), ...live }], NOW), 1);
+  assert.equal(requiredDailyPace([{ ...task(1, at(16)), ...live }], NOW), 0);
 });

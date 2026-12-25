@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { bagTime, clockText, metAt, parseSession } from "./sample-live.ts";
+
+const MIN = 60_000;
+
+test("a sample meets the criteria ten minutes after it went into the bag, once it was pinned", () => {
+  const item = { added_at: 5 * MIN, pinned: true };
+  assert.equal(metAt(item, 15 * MIN - 1), null);
+  assert.equal(metAt(item, 15 * MIN), 15 * MIN);
+  // Not the end of the LIVE: a deadline inside a long LIVE is still met on time.
+  assert.equal(metAt(item, 90 * MIN), 15 * MIN);
+  assert.equal(metAt({ ...item, pinned: false }, 90 * MIN), null);
+});
+
+test("the time in the bag stops at the ten minutes and never runs backwards", () => {
+  const item = { added_at: 0, pinned: false };
+  assert.deepEqual(bagTime(item, 4 * MIN), { progress: 0.4, leftMs: 6 * MIN });
+  assert.deepEqual(bagTime(item, 60 * MIN), { progress: 1, leftMs: 0 });
+  // The device clock was set back.
+  assert.deepEqual(bagTime(item, -MIN), { progress: 0, leftMs: 10 * MIN });
+});
+
+test("the clock shows hours only when there are any", () => {
+  assert.equal(clockText(65_400), "1:05");
+  assert.equal(clockText(3_723_000), "1:02:03");
+  assert.equal(clockText(-5), "0:00");
+});
+
+test("a stored LIVE is read back whole or not at all", () => {
+  const session = { account: "A", started_at: 1, items: { k: { added_at: 2, pinned: true } } };
+  assert.deepEqual(parseSession(JSON.stringify(session)), session);
+  for (const raw of [null, "", "{", "null", "[]", '{"account":"A","started_at":1}', '{"account":"A","started_at":"1","items":{}}', '{"account":"A","started_at":1,"items":{"k":{"pinned":true}}}', '{"account":"A","started_at":1,"items":{"k":null}}']) {
+    assert.equal(parseSession(raw), null, String(raw));
+  }
+});

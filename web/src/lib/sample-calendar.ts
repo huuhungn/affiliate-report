@@ -1,5 +1,5 @@
 // A calendar file of the sample deadlines, for reminders where the app cannot ring by itself. Runs under `node --test`.
-import { byPriority, stillPostable, type SampleTask } from "./samples.ts";
+import { byPriority, stillPostable, viaLive, type SampleTask } from "./samples.ts";
 
 const escapeText = (value: string) => value.normalize("NFC")
   .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n")
@@ -30,7 +30,7 @@ const icsTime = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, "");
  */
 export function sampleCalendar(tasks: readonly SampleTask[], now: Date, uidOf: (task: SampleTask) => string) {
   const events = tasks.filter((task) => stillPostable(task, now)).sort(byPriority).flatMap((task) => {
-    const summary = escapeText(`Hạn đăng video: ${task.product_name}`);
+    const summary = escapeText(`${viaLive(task) ? "Hạn LIVE trả mẫu" : "Hạn trả mẫu"}: ${task.product_name}`);
     const alarm = (before: string) => ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${summary}`, `TRIGGER:${before}`, "END:VALARM"];
     return [
       "BEGIN:VEVENT",

@@ -22,20 +22,30 @@ export const RED_DAYS = 3;
 export const AMBER_DAYS = 5;
 /** TikTok Shop's usual single extension of a sample deadline. */
 export const EXTENSION_DAYS = 7;
+/** TikTok wants the content within this many days of the delivery (Free Sample guide). */
+export const SAMPLE_DAYS = 14;
 /** A sample video counts once it stays up this many days after it was posted. */
 export const KEEP_LIVE_DAYS = 3;
+/** A LIVE counts at once when the product was in its bag for this long and pinned at least once (Manage Samples guide). */
+export const LIVE_MIN_MINUTES = 10;
+/**
+ * The link of a sample returned, or meant to be returned, on LIVE. A stored sample has no field for the way it is
+ * returned and firestore.rules takes no new one; this link says it on every device, in backups and to older versions.
+ */
+export const LIVE_URL = "https://www.tiktok.com/live";
 /** TikTok still counts a sample whose video goes up within this many days after the deadline (Free Sample guide). */
 export const LATE_POST_DAYS = 28;
 /** TikTok may stop an account from requesting samples once it has this many with none fulfilled. */
 export const RESTRICT_MIN_SAMPLES = 5;
 
-export const STATUS_LABELS: Record<SampleStatus, string> = { todo: "Chưa đăng", posted: "Đã đăng" };
+export type SampleStage = "open" | "keeping" | "met";
+export const STAGE_LABELS: Record<SampleStage, string> = { open: "Chưa trả", keeping: "Đang giữ video", met: "Đã đáp ứng tiêu chí" };
 export const URGENCY_LABELS: Record<SampleUrgency, string> = {
   overdue: "Quá hạn",
   urgent: `Còn ≤ ${RED_DAYS} ngày`,
   soon: `Còn ${RED_DAYS + 1}–${AMBER_DAYS} ngày`,
   later: `Còn > ${AMBER_DAYS} ngày`,
-  done: "Đã đăng",
+  done: "Đã trả",
 };
 
 const DAY_MS = 86_400_000;
@@ -143,11 +153,12 @@ export function urgencyCounts(tasks: readonly SampleTask[], now: Date) {
 
 /**
  * Fewest videos a day that still meets every open deadline, finishing in deadline order: for each deadline, the
- * videos due by then over the days left including today. Overdue ones count as due today.
+ * videos due by then over the days left including today. Overdue ones count as due today; one LIVE returns many
+ * samples, so those waiting for a LIVE need no video.
  */
 export function requiredDailyPace(tasks: readonly SampleTask[], now: Date) {
   const days = tasks
-    .filter((task) => task.status !== "posted")
+    .filter((task) => task.status !== "posted" && !viaLive(task))
     .map((task) => Math.max(0, calendarDaysLeft(new Date(task.deadline_at), now)))
     .sort((a, b) => a - b);
   let pace = 0;
@@ -197,6 +208,17 @@ export function keepState(postedAt: string, now: Date): KeepState {
     until,
     leftMs: Math.max(0, until.getTime() - now.getTime()),
   };
+}
+
+/** Returned on LIVE, or still open and meant for one. */
+export function viaLive(task: Pick<SampleTask, "video_url">) {
+  return /^https?:\/\/(?:[\w-]+\.)*tiktok\.com\/(?:@[^/?#]+\/)?live(?:[/?#]|$)/i.test(task.video_url ?? "");
+}
+
+/** TikTok's "criteria met" comes at once after a LIVE, and for a video only after its 3 days up. */
+export function sampleStage(task: Pick<SampleTask, "status" | "posted_at" | "video_url">, now: Date): SampleStage {
+  if (task.status !== "posted") return "open";
+  return task.posted_at && !viaLive(task) && keepState(task.posted_at, now).keeping ? "keeping" : "met";
 }
 
 export type AccountPriority = {
