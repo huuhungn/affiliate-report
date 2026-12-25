@@ -4,12 +4,12 @@ import type { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton } from "@/components/ui";
 import { formatDay, formatMoney, integer, percent } from "@/lib/format";
 import { WEEKDAYS } from "@/lib/order-hours";
+import { DAYPARTS } from "@/lib/posting-time";
 import { COVERAGE_ESTIMATE } from "@/lib/trend";
 import { useApi } from "@/lib/use-api";
 import styles from "./video-life-panel.module.css";
 
 const WINDOWS = ["7 ngày đầu", "Ngày 8–30"];
-const DAYPARTS = ["Đêm, 0–6 giờ", "Sáng, 6–12 giờ", "Chiều, 12–18 giờ", "Tối, 18–24 giờ"];
 
 export function postedText(postedAt: string | null) {
   return postedAt ? `Đăng ${formatDay(postedAt.slice(0, 10))}` : "Chưa rõ ngày đăng";

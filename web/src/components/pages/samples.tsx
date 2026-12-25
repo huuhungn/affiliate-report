@@ -6,10 +6,12 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
-import { createSamples, deleteSample, loadSampleEarnings, updateSample, type CurrentUser, type VideoEarnings } from "@/lib/api";
+import { createSamples, deleteSample, loadSampleEarnings, loadVideoLife, updateSample, whenHistoryLoaded, type CurrentUser, type VideoEarnings } from "@/lib/api";
 import { videoKey } from "@/lib/engine/sample-earnings";
 import { videoPostedAt } from "@/lib/engine/video-date";
+import { bestSlot, DAYPARTS, type BestSlot } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
+import { useNarrowViewport } from "@/lib/use-media-query";
 import {
   EXTENSION_DAYS,
   KEEP_LIVE_DAYS,
@@ -177,6 +179,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             onPost={writer ? setPosting : undefined}
             now={now}
             directory={directory}
+            severalAccounts={accounts.length > 1}
           />
 
           {/* Set up once, so it comes after what has to be done today. */}
@@ -314,7 +317,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   );
 }
 
-function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedAccount, onAccount, onPost, now, directory }: {
+function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedAccount, onAccount, onPost, now, directory, severalAccounts }: {
   open: SampleTask[];
   keeping: number;
   pace: number;
@@ -326,6 +329,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
   onPost?: (task: SampleTask) => void;
   now: Date;
   directory: AccountDirectory;
+  severalAccounts: boolean;
 }) {
   const hot = counts.overdue + counts.urgent;
   // Past the late-posting window a video saves nothing any more, so it is not the one to make first.
@@ -384,6 +388,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
             <dd>{onTime.posted ? `${integer.format(onTime.onTime)}/${integer.format(onTime.posted)} video` : "Chưa có"}</dd>
           </div>
         </dl>
+        {next ? <PostingTimeHint account={selectedAccount} merged={severalAccounts && !selectedAccount} /> : null}
       </div>
 
       {priorities.length ? (
@@ -415,6 +420,37 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** When past videos earned clearly more. An extra: no answer yet, no clear answer and an error all show nothing. */
+function PostingTimeHint({ account, merged }: { account: string; merged: boolean }) {
+  const { data: best } = useApi<BestSlot | null>(
+    `posting-time:${account}`,
+    async () => {
+      // Computed over every imported line (about 0.1 s for 20,000 on a desktop): the samples are painted first.
+      await whenHistoryLoaded();
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      return bestSlot((await loadVideoLife({ accounts: account ? [account] : [] })).dayparts);
+    },
+    "",
+  );
+  // On a phone the line stays one line, so the samples below hardly move; a tap shows what it is based on.
+  const narrow = useNarrowViewport();
+  if (!best) return null;
+  return (
+    <details className={styles.postingTime} open={!narrow}>
+      <summary>
+        <span>Buổi nên đăng</span>
+        <strong>{DAYPARTS[best.index]}</strong>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <p>
+        {integer.format(best.videos)} video cũ đăng buổi này ra mức giữa {formatMoney(best.actual_commission)} hoa hồng mỗi video trong 30 ngày đầu, gấp {best.lead.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần buổi đứng thứ hai.
+        {merged ? " Nhiều tài khoản gộp chung." : ""} Đây là số đã qua, không phải dự báo.{" "}
+        <Link href={`/analytics?tab=commerce${account ? `&account=${encodeURIComponent(account)}` : ""}`}>Xem mục Vòng đời video</Link>
+      </p>
+    </details>
   );
 }
 

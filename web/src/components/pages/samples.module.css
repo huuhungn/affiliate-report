@@ -41,6 +41,19 @@
 .insights dt { color: var(--ink-soft); font-size: 0.74rem; font-weight: 700; }
 .insights dd { margin: 0; font-size: 0.98rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 
+/* Same label and value as the figures above it, on one line. */
+.postingTime { font-size: 0.8rem; line-height: 1.5; }
+.postingTime summary { position: relative; display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 28px; list-style: none; cursor: pointer; }
+.postingTime summary::-webkit-details-marker { display: none; }
+/* A thumb-sized target without a taller line. */
+.postingTime summary::before { content: ""; position: absolute; inset: -7px 0; }
+.postingTime summary span { color: var(--ink-soft); font-size: 0.74rem; font-weight: 700; }
+.postingTime summary strong { font-size: 0.98rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.postingTime summary svg { color: var(--ink-soft); }
+.postingTime[open] summary svg { transform: rotate(180deg); }
+.postingTime p { max-width: 68ch; margin: 2px 0 0; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.postingTime a { color: var(--teal); font-weight: 700; }
+
 .accountsPanel { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .accountsTitle { margin: 0; color: var(--ink-soft); font-size: 0.78rem; font-weight: 800; }
 .accountsToggle { display: none; }
