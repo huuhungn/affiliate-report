@@ -322,6 +322,11 @@ export function productNamesFromText(text: string) {
 
 export const productNameKey = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 
+/** The samples page's search box, over the product name and the note. */
+export function matchesSearch(task: Pick<SampleTask, "product_name" | "note">, query: string) {
+  return productNameKey(`${task.product_name} ${task.note ?? ""}`).includes(productNameKey(query));
+}
+
 /** Samples of a product, by its whole name: samples are typed by hand and carry no product id, and a near match may be another product. */
 export function samplesNamed(tasks: readonly SampleTask[], productName: string, accounts: readonly string[]) {
   const key = productNameKey(productName);

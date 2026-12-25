@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  matchesSearch,
   accountPriorities,
   calendarDaysLeft,
   countdownText,
@@ -248,4 +249,10 @@ test("a video can be the return of a sample from 14 days before its deadline, 21
   // A LIVE already counted for the product is left to that sample, up to the minute it was saved with.
   assert.equal(returnWindow(open, [open]).live_after_ms, 0);
   assert.equal(returnWindow(open, [open, { ...returned, video_url: LIVE_URL }]).live_after_ms, Date.parse(at(10, 9, 31)));
+});
+
+test("the search finds a name typed with combining tone marks, other case or spacing", () => {
+  const task = { product_name: "Đèn  ngủ cảm ứng", note: "Gửi lại" };
+  for (const query of ["", "  đèn ngủ ", "CẢM ỨNG".normalize("NFD"), "gửi".normalize("NFD")]) assert.equal(matchesSearch(task, query), true, query);
+  assert.equal(matchesSearch(task, "quạt"), false);
 });

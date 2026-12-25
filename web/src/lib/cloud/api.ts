@@ -226,7 +226,8 @@ const request = (f: Filters = {}) => ({
   status: f.statuses ?? null,
   start: f.start ?? null,
   end: f.end ?? null,
-  search: f.search ?? null,
+  // The export writes names composed; the Windows Vietnamese layout types tone marks as separate characters.
+  search: f.search?.normalize("NFC") ?? null,
   product_id: f.productIds ?? null,
   shop_id: f.shopIds ?? null,
 });

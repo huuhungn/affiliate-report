@@ -1,4 +1,4 @@
-// What one user's session leaves in memory must be gone once it ends, also when it is ended from outside the page.
+// The cloud api with Firebase and the store stubbed: what a session leaves in memory, and what a request passes on.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
@@ -14,6 +14,7 @@ const stubs = {
     onSamples(listener) { globalThis.__session.samples = listener; }
     async settings() { return { accounts: {} }; }
     quotaLifted() { return false; }
+    async loaded() { return { model: globalThis.__session.model }; }
     dispose() {}
   }`,
   "./devices.ts": "export const recordDevice = async () => {};",
@@ -33,6 +34,8 @@ registerHooks({
   },
 });
 
+const { row } = await import("../engine/engine-testkit.mjs");
+const { buildReportModel } = await import("../engine/report-model.ts");
 const api = await import("./api.ts");
 const { cache, remember, rememberSince } = await import("../use-api.ts");
 const { fetchSamples, reloadSamples } = await import("../sample-store.ts");
@@ -71,4 +74,11 @@ test("a sample list still on its way when the session ends is not shown to the n
   answer({ items: [{ id: 1, product_name: "Of the first user" }] });
   await first;
   assert.deepEqual(await second, [{ id: 3 }]);
+});
+
+test("the order search matches a name typed with combining tone marks", async () => {
+  const rows = [row("A|1|S-1", 0, { product_name: "Đèn ngủ" })];
+  const meta = { id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" };
+  world.model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
+  assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 1);
 });
