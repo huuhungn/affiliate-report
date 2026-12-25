@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.5.0 - 2026-12-25
 
 **A year at a glance, reminders outside the app, and pages that say what to do next.**
 
