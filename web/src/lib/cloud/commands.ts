@@ -464,15 +464,23 @@ export function sampleList(ids: SampleIds, records: readonly (SampleDoc & { id: 
 // ---- outbox after a restart ----------------------------------------------------------------------
 
 /** A settings write the last run left unacknowledged: either the server holds it now, or the user is told it is not there. */
+/** Waits for the queued writes; false when some still have no answer after ACK_WAIT_MS. */
+const writesAnswered = (store: CloudStore) =>
+  Promise.race([waitForPendingWrites(store.db).then(() => true, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ACK_WAIT_MS))]);
+
 async function reconcileSettings(store: CloudStore): Promise<void> {
   const entries = store.journal.list();
   if (!entries.length || !online()) return;
-  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  const mark = store.journal.added.length;
+  if (!(await writesAnswered(store))) return; // still sending: nothing is lost yet, so judge on a later check
   const snap = await getDocFromServer(store.refs.settings).catch(() => null);
   if (!snap) return; // offline again: try on the next start
   countDoc("settings", snap);
+  const left = new Set(store.journal.list().map((entry) => entry.id));
+  const during = store.journal.added.slice(mark);
   for (const [index, entry] of entries.entries()) {
-    if (!settingsMatch(snap.data(), entry, entries.slice(index + 1))) {
+    if (!left.has(entry.id)) continue; // its own write answered meanwhile, and reported a refusal itself
+    if (!settingsMatch(snap.data(), entry, [...entries.slice(index + 1), ...during])) {
       addNotice({
         id: `settings:${entry.id}`,
         tone: "danger",
@@ -529,11 +537,13 @@ export async function reconcileOutbox(store: CloudStore): Promise<void> {
   }
   const pending: OutboxEntry[] = store.outbox.pending();
   if (!pending.length || !online()) return;
-  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  await writesAnswered(store);
   for (const entry of pending) {
     const snap = await getDocFromServer(store.refs.sample(entry.id)).catch(() => null);
     if (!snap) return; // offline again: try on the next start
     countDoc("samples", snap);
+    // The wait is long enough for another edit of the same sample: that one is answered by its own write.
+    if (store.outbox.pending().find((item) => item.id === entry.id)?.clientUpdatedAt !== entry.clientUpdatedAt) continue;
     const verdict = judge(entry, serverSample(snap.data()));
     if (verdict.kind === "match") store.outbox.ack(entry.id, entry.clientUpdatedAt);
     else if (verdict.kind === "rejected") {

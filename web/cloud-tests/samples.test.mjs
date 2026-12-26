@@ -148,8 +148,9 @@ test("a write refused while the app was away is reported when the connection com
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => connected });
   try {
     let runs = 0;
-    const pending = c.store.outbox.pending.bind(c.store.outbox);
-    c.store.outbox.pending = () => (runs++, pending());
+    // No KPI or settings edit is queued here, so each run reads the settings journal exactly once.
+    const journal = c.store.journal.list.bind(c.store.journal);
+    c.store.journal.list = () => (runs++, journal());
     const events = new EventTarget();
     mod.commands.reconcileOnReconnect(c.store, events);
     await new Promise((resolve) => setTimeout(resolve, 300));
