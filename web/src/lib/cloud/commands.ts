@@ -41,10 +41,10 @@ import {
   type SettingsDoc,
   type StoredView,
 } from "./settings-model.ts";
-import { SCHEMA } from "./entries.ts";
+import { SCHEMA, assertKnownSchema } from "./entries.ts";
 import { newAttemptId, newSampleId } from "./ids.ts";
 import { quotaResetText, type CloudStore } from "./store.ts";
-import { createBatch, setMergedFields, updateFields, type Segments } from "./write.ts";
+import { createBatch, runTx, setMergedFields, updateFields, type Segments } from "./write.ts";
 
 /** How long an online write may take to be acknowledged before the call returns and the SDK keeps retrying it. */
 export const ACK_WAIT_MS = 6000;
@@ -117,6 +117,27 @@ async function editSettings(store: CloudStore, writes: readonly (readonly [Path,
   await journaled(store, all, () => setMergedFields(store.refs.settings, nest(all), all.map(([path]) => path as Segments)));
 }
 
+/**
+ * A bulk or overwriting settings edit: it is decided on what the server holds now, so it needs the network and is never
+ * queued, where replaying it later would undo newer edits.
+ */
+async function editSettingsOnline<T>(store: CloudStore, action: string, plan: (settings: SettingsDoc) => { writes: readonly (readonly [Path, unknown])[]; result: T }): Promise<T> {
+  const offline = new CloudError(`${action} cần có mạng. Hãy kiểm tra kết nối rồi thử lại.`, 503);
+  if (!online()) throw offline;
+  const result = await runTx(store.db, async (tx) => {
+    const data = (await tx.get(store.refs.settings)).data() as SettingsDoc | undefined;
+    assertKnownSchema(data);
+    const planned = plan(data ?? {});
+    if (planned.writes.length) tx.updateFields(store.refs.settings, [...planned.writes, [["schema"], SCHEMA] as const].map(([path, value]) => [path as Segments, value] as const));
+    return planned.result;
+  }).catch((error) => {
+    throw transient(error) ? offline : mapWriteError(error);
+  });
+  // The page reloads from the cache right after, and a transaction does not write there.
+  await getDocFromServer(store.refs.settings).then((snap) => countDoc("settings", snap), () => undefined);
+  return result;
+}
+
 // ---- accounts ------------------------------------------------------------------------------------
 
 export async function createAccount(store: CloudStore, changes: { code: string; display_name: string; display_order?: number | null }): Promise<AccountItem> {
@@ -172,15 +193,18 @@ export async function deleteTarget(store: CloudStore, rawAccount: string, month:
 }
 
 export async function copyPreviousTargets(store: CloudStore, month: string) {
-  const settings = await store.settings();
   checkMonth(month);
   const from = previousMonth(month);
-  const targets = settings.targets ?? {};
-  const source = Object.keys(targets).filter((account) => (account === "ALL" || settings.accounts?.[account]) && targets[account][from]).sort();
-  const kept = source.filter((account) => targets[account][month]);
-  const copied = source.filter((account) => !targets[account][month]);
-  if (copied.length) await editSettings(store, copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const));
-  return { month, from_month: from, copied: copied.map((account) => ({ account, daily_target_commission: Math.trunc(targets[account][from].value) })), kept };
+  return editSettingsOnline(store, "Chép KPI", (settings) => {
+    const targets = settings.targets ?? {};
+    const source = Object.keys(targets).filter((account) => (account === "ALL" || settings.accounts?.[account]) && targets[account][from]).sort();
+    const kept = source.filter((account) => targets[account][month]);
+    const copied = source.filter((account) => !targets[account][month]);
+    return {
+      writes: copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const),
+      result: { month, from_month: from, copied: copied.map((account) => ({ account, daily_target_commission: Math.trunc(targets[account][from].value) })), kept },
+    };
+  });
 }
 
 export const listTargets = async (store: CloudStore, month: string, accounts?: string[]) => {
@@ -291,20 +315,20 @@ export async function createView(store: CloudStore, changes: { route: SavedViewR
 }
 
 export async function updateView(store: CloudStore, viewId: number, changes: { name?: string; filters?: Record<string, unknown>; is_default?: boolean }): Promise<SavedReportView> {
-  const settings = await store.settings();
   const id = String(viewId);
-  const current = settings.views?.[id];
-  if (!current) throw new CloudError("Không tìm thấy chế độ xem.", 404);
-  const next: StoredView = { ...current, updatedAt: Date.now() };
-  if (changes.name !== undefined) {
-    next.name = changes.name.trim();
-    if (!next.name) throw new CloudError("Tên chế độ xem là bắt buộc.");
-    if (duplicateName(settings, current.route, next.name, id)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
-  }
-  if (changes.filters !== undefined) next.filters = sanitizeViewFilters(current.route, changes.filters, true);
-  if (changes.is_default !== undefined) next.isDefault = Boolean(changes.is_default);
-  await editSettings(store, [[viewPath(id), next], ...(next.isDefault ? clearDefaults(settings, current.route, id) : [])]);
-  return viewItem(id, next);
+  return editSettingsOnline(store, "Ghi đè chế độ xem", (settings) => {
+    const current = settings.views?.[id];
+    if (!current) throw new CloudError("Không tìm thấy chế độ xem.", 404);
+    const next: StoredView = { ...current, updatedAt: Date.now() };
+    if (changes.name !== undefined) {
+      next.name = changes.name.trim();
+      if (!next.name) throw new CloudError("Tên chế độ xem là bắt buộc.");
+      if (duplicateName(settings, current.route, next.name, id)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
+    }
+    if (changes.filters !== undefined) next.filters = sanitizeViewFilters(current.route, changes.filters, true);
+    if (changes.is_default !== undefined) next.isDefault = Boolean(changes.is_default);
+    return { writes: [[viewPath(id), next], ...(next.isDefault ? clearDefaults(settings, current.route, id) : [])], result: viewItem(id, next) };
+  });
 }
 
 export async function deleteView(store: CloudStore, viewId: number) {
