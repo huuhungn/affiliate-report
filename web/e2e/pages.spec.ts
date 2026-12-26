@@ -108,6 +108,43 @@ test("orders: the whole order code shows on a laptop, and each account code stay
   }
 });
 
+test("filters: the phone sheet keeps Apply in view and names no month for a custom range", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(`/orders/?${sixtyDays()}`);
+  await page.locator(".filter-toggle").click();
+  const month = page.getByLabel("Tháng báo cáo");
+  await expect(month).toHaveValue("");
+  await expect(month).toHaveAccessibleDescription(/^Tuỳ chọn/);
+  const apply = page.getByRole("button", { name: "Áp dụng bộ lọc" });
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  // The bar spans the sheet, so no option scrolls past beside it and stays pressable there.
+  const sheet = page.locator(".filter-body.is-open");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const inner = await sheet.evaluate((node) => node.clientWidth);
+    expect((await sheet.locator(".filter-actions").boundingBox())!.width, `bar at ${width}px`).toBeGreaterThanOrEqual(inner - 1);
+  }
+  // What Apply refuses is said inside the sheet, not behind it.
+  await page.getByRole("checkbox", { name: "Tất cả tài khoản" }).uncheck();
+  await apply.click();
+  await expect(page.getByRole("alert").filter({ hasText: "ít nhất một tài khoản" })).toBeInViewport({ ratio: 1 });
+  await month.fill("2026-03");
+  await expect(month).toHaveValue("2026-03");
+  await expect(month).toHaveAccessibleDescription("");
+  // Typed dates carry their month with them: a whole April is April, not the March picked above.
+  const from = page.getByLabel("Từ ngày");
+  const to = page.getByLabel("Đến ngày");
+  await from.fill("2026-04-01");
+  await to.fill("2026-04-30");
+  await expect(month).toHaveValue("2026-04");
+  // A range over two months names none, and is filed under the month it ends in.
+  await to.fill("2026-05-02");
+  await expect(month).toHaveValue("");
+  await page.getByRole("checkbox", { name: "Tất cả tài khoản" }).check();
+  await apply.click();
+  await expect(page).toHaveURL(/month=2026-05/);
+});
+
 test("orders: only the list this width shows is in the page", async () => {
   await open("/orders/");
   const table = page.locator(".orders-table");

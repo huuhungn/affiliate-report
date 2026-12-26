@@ -81,9 +81,8 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   }
   const monthStart = draft.month ? firstDayOfMonth(draft.month) : "";
   const monthEnd = draft.month ? lastDayOfMonth(draft.month) : "";
-  // Cross-month ranges ("30 ngày", the jump to the imported range) must stay submittable, so the
-  // month only bounds the date inputs while the range sits inside it.
-  const monthBounds = Boolean(draft.month) && draft.start >= monthStart && draft.end <= monthEnd;
+  // The picker names a month only when the range is that month; a custom range leaves it empty.
+  const wholeMonthShown = draft.start === monthStart && draft.end === monthEnd;
   const allAccountsSelected = accounts.length > 0 && draft.accounts.length === accounts.length;
   const allStatusesSelected = statuses.length > 0 && draft.statuses.length === statuses.length;
   // The closed bar says what the numbers below are filtered by, so it reads the applied scope and never the open draft.
@@ -112,6 +111,14 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
     setDraft(nextDraft);
     setFiltersOpen(false);
     router.push(buildFilterHref(pathname, nextDraft, accounts, statuses));
+  }
+
+  /** The month follows the end date, so a range is never filed under the month picked before it. */
+  function setDate(key: "start" | "end", value: string) {
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      return next.end ? { ...next, month: next.end.slice(0, 7) } : next;
+    });
   }
 
   function toggle(list: "accounts" | "statuses", value: string) {
@@ -172,22 +179,23 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
           <input
             id="target-month"
             type="month"
-            value={draft.month}
-            required
+            value={wholeMonthShown ? draft.month : ""}
+            aria-describedby={wholeMonthShown ? undefined : "custom-range"}
             onChange={(event) => {
               const next = event.target.value;
               if (!next) return;
               setDraft((current) => ({ ...current, month: next, start: firstDayOfMonth(next), end: lastDayOfMonth(next) }));
             }}
           />
+          {wholeMonthShown ? null : <small id="custom-range">Tuỳ chọn theo ngày</small>}
         </div>
         <div className="field compact">
           <label htmlFor="start-date">Từ ngày</label>
-          <input id="start-date" type="date" value={draft.start} min={monthBounds ? monthStart : undefined} max={draft.end || monthEnd || undefined} onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))} />
+          <input id="start-date" type="date" value={draft.start} max={draft.end || monthEnd || undefined} onChange={(event) => setDate("start", event.target.value)} />
         </div>
         <div className="field compact">
           <label htmlFor="end-date">Đến ngày</label>
-          <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} max={monthBounds ? monthEnd : undefined} onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))} />
+          <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} onChange={(event) => setDate("end", event.target.value)} />
         </div>
         {showSearch ? (
           <div className="field compact">
@@ -228,11 +236,12 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
           </fieldset>
         ) : null}
         <div className="filter-actions">
+          {/* In the sheet, beside the button that raised it: below the form it sat behind the sheet. */}
+          {error ? <p className="filter-error" role="alert">{error}</p> : null}
           <button className="primary" type="submit">Áp dụng bộ lọc</button>
           <button type="button" onClick={reset}>Đặt lại</button>
         </div>
       </div>
-      {error ? <p className="filter-error" role="alert">{error}</p> : null}
     </form>
   );
 }
