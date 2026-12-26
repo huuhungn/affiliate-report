@@ -28,6 +28,7 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./analytics.module.css";
+import { LiveReminderControl } from "./live-reminder";
 
 const CommissionTrendChart = dynamic(
   () => import("@/components/commerce-intelligence-charts").then((module) => module.CommissionTrendChart),
@@ -179,7 +180,7 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
         {/* Radix mounts only the open tab, so the hour grid is fetched when this tab is shown. */}
         <Tabs.Content value="hours" className={styles.tabPanel}>
           {panel === "hours" ? <>
-            <OrderHoursStudio filters={filters} compact={compact} />
+            <OrderHoursStudio filters={filters} directory={directory} compact={compact} />
           </> : null}
         </Tabs.Content>
 
@@ -297,7 +298,7 @@ const ORDER_HOURS_METRICS: { value: OrderHoursMetric; label: string }[] = [
   { value: "actual_commission", label: "Hoa hồng thực tế" },
 ];
 
-function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: boolean }) {
+function OrderHoursStudio({ filters, directory, compact }: { filters: UrlFilters; directory: AccountDirectory; compact: boolean }) {
   const [metric, setMetric] = useState<OrderHoursMetric>("orders");
   const { data, error, loading, retry } = useApi<OrderHoursResponse>(
     `order-hours:${JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])}`,
@@ -357,6 +358,10 @@ function OrderHoursStudio({ filters, compact }: { filters: UrlFilters; compact: 
       {data.orders ? <>
         <p className={styles.interpretation}>{orderHoursInterpretation(peaks, metric, data)}</p>
         <p className={styles.footnote}>{`Theo giờ ghi trong tệp xuất TikTok.${data.no_time.orders ? ` ${integer.format(data.no_time.orders)} đơn không có giờ đặt nên không nằm trong lưới (${formatMoney(data.no_time.actual_commission)} hoa hồng thực tế).` : ""}`}</p>
+      </> : null}
+      {/* Outside the condition: a reminder already set must stay removable when the filters leave no orders. */}
+      <LiveReminderControl accounts={filters.accounts} cells={data.cells} directory={directory} />
+      {data.orders ? <>
         {overflowing ? <p className={styles.heatHint}>{`Kéo ngang trong bảng để xem đủ ${compact ? "7 ngày" : "24 giờ"}.`}</p> : null}
         <div ref={wrapRef} className={styles.heatWrap} role="region" aria-label={caption} tabIndex={0}>
           <table className={styles.heatTable} data-metric={metric} data-layout={compact ? "hours-down" : "hours-across"}>

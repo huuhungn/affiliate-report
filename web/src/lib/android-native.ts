@@ -203,9 +203,10 @@ export function androidApkInstall() {
 /** The part of @capacitor/local-notifications the page uses, as Capacitor injects it: the package is never imported. */
 export type LocalNotificationsPlugin = {
   checkPermissions: () => Promise<{ display: string }>;
+  checkExactNotificationSetting: () => Promise<{ exact_alarm: string }>;
   requestPermissions: () => Promise<{ display: string }>;
   createChannel: (channel: { id: string; name: string; importance: number }) => Promise<void>;
-  getPending: () => Promise<{ notifications: Array<{ id: number }> }>;
+  getPending: () => Promise<{ notifications: Array<{ id: number; title?: string; body?: string; extra?: unknown }> }>;
   cancel: (options: { notifications: Array<{ id: number }> }) => Promise<void>;
   schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
   getDeliveredNotifications: () => Promise<{ notifications: Array<{ id: number; tag?: string; title?: string; body?: string }> }>;

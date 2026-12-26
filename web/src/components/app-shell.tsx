@@ -14,7 +14,7 @@ import { onApiRefresh } from "@/lib/use-api";
 import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
-import { onReminderTap, syncReminders } from "@/lib/reminders";
+import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
@@ -114,14 +114,18 @@ function useUrgentSampleCount() {
   return counts.overdue + counts.urgent;
 }
 
-/** Android: keeps the phone's reminders in step with the samples and opens what a tap outside the app asks for. */
-function useSampleReminders() {
+/** Android: keeps the phone's reminders in step with the samples and accounts and opens what a tap outside the app asks for. */
+function useSampleReminders(accounts: MetaResponse["account_items"] | undefined) {
   const samples = useSampleList();
   const now = useNow(60_000);
   const router = useRouter();
   useEffect(() => {
     if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
   }, [samples, now]);
+  useEffect(() => {
+    // Without the list, the LIVE reminders Android holds are left as they are.
+    if (accounts) void syncLiveReminders(accounts, now).catch(() => console.warn("LIVE reminders were not scheduled."));
+  }, [accounts, now]);
   useEffect(() => {
     const offReminder = onReminderTap(() => router.push("/samples"));
     const offRequest = onAppOpenRequest((path) => router.push(path));
@@ -154,10 +158,10 @@ function useHomeWidget(samples: ReturnType<typeof useSampleList>, today: string)
   }, [samples, today, amountsHidden, dataRound]);
 }
 
-export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
+export function AppShell({ user, accountItems, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; accountItems?: MetaResponse["account_items"]; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
   const pathname = usePathname();
   const groups = useMemo(() => allowedItems(user), [user]);
-  useSampleReminders();
+  useSampleReminders(accountItems);
   const allItems = groups.flatMap((group) => group.items);
   const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));

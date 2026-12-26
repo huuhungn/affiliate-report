@@ -532,6 +532,64 @@
   flex: 0 1 auto;
 }
 
+.liveReminder {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-block: 1px solid var(--line);
+}
+
+.liveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.liveSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.liveSwitch input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--teal);
+}
+
+.liveRow select {
+  min-height: 42px;
+  font-variant-numeric: tabular-nums;
+}
+
+.liveReminder p,
+.liveNote {
+  max-width: 75ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.liveNote {
+  margin-top: 12px;
+}
+
+.liveReminder .liveProblem {
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+  font-weight: 650;
+}
+
 .heatHint {
   margin: 10px 0 0;
   color: var(--text-secondary);
