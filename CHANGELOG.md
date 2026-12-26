@@ -1,7 +1,27 @@
 # Changelog
 
-## Unreleased
+## v3.8.0 - 2026-12-27
 
+**A race against your own best month, and a dashboard that starts with what to do today.**
+
+- Race (new page): this month runs against your own best or last month, day by day, with orders still waiting counted at
+  the share of older orders you kept. It also shows what one video is usually worth, the orders placed while you sleep,
+  a dream fund that settled commission fills, and milestones; an import that passes one says so.
+- Streaks: one day off in any seven days no longer ends a streak.
+- Dashboard: a card at the top says what to do today: samples to return, the last day against what the month needs per
+  day, and the part of the day that sells best.
+- Dashboard: without a common target, what is left is counted from the accounts that have their own. A surplus on one
+  account no longer hides the shortfall of another, and the slow-pace alert covers this case too.
+- Dashboard: copying the summary, saving its image and the month recap are in one share menu.
+- Phone: Samples is in the bottom bar with its urgent count. The headline figures of the dashboard, the first sample and
+  the first order fit the first screen.
+- Imports: files picked together are imported oldest export first; an undone file imported again keeps its place, so
+  newer figures win; the receipt counts only the lines the upload changed.
+- Imports: a stalled import ends with a message, and one that was committed before the connection dropped counts as done.
+- Several devices: a device whose clock is slow can edit and undo samples, waiting writes are checked again when the
+  connection returns, and backdated returns show everywhere.
+- Saved views: an overwritten or deleted view can be taken back.
+- Restore: says which undone imports and deleted samples it leaves out.
 - Android: a running LIVE counts down to its ten minutes in a notification, so TikTok can stay in front, and says when
   the time is up and how many samples are not pinned yet.
 - Android: each home screen widget can show one account or all of them, and is drawn again as soon as the font size or
