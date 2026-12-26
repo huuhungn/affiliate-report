@@ -55,7 +55,7 @@ export function ThemePreferences({ value, onChange }: { value: Theme; onChange: 
         <div>
           <p className={`section-label ${styles.sectionLabel}`}>Cá nhân hóa</p>
           <h2 id="appearance-heading">Chế độ màu</h2>
-          <p>Tuỳ chọn được lưu theo người dùng và chỉ đặt tại Cài đặt để tránh đổi nhầm khi đang vận hành.</p>
+          <p>Lựa chọn được lưu theo tài khoản, đăng nhập trên máy khác vẫn giữ nguyên.</p>
         </div>
         <span aria-live="polite">{saving ? "Đang lưu…" : "Tự động lưu"}</span>
       </div>
