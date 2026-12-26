@@ -126,6 +126,8 @@ export class CloudStore {
   /** A page was told that the first answer is missing, so it has to hear when that answer arrives. */
   private awaitingFirstAnswer = false;
   private sampleRecords = new Map<string, SampleRecord>();
+  /** A sample listener ended on an error: what it last listed stays on screen but no longer follows any change. */
+  private samplesFrozen = false;
   private sampleListeners = new Set<(items: SampleRecord[]) => void>();
   private readonly decoded = new Map<string, ChunkRow[] | null>();
   private cache: { shards: string; settings: string; folded: Promise<Loaded>; loaded: Promise<Loaded> } | null = null;
@@ -291,7 +293,13 @@ export class CloudStore {
                 }
               },
               (error) => {
+                this.samplesFrozen = true;
                 this.fail(error);
+                // Anything else (a missing index, once) would leave part of the samples out without a word.
+                if (!this.failure && !this.quotaSpent()) {
+                  console.error(`The "${name}" samples stopped loading.`, error);
+                  addNotice({ id: "samples", tone: "danger", text: "Không tải được một phần danh sách hàng mẫu nên có thể thiếu mẫu. Hãy tải lại trang; nếu vẫn thấy thông báo này, báo cho chủ ứng dụng." });
+                }
                 resolve();
               },
             ),
@@ -330,8 +338,19 @@ export class CloudStore {
     return () => this.sampleListeners.delete(listener);
   }
 
-  sample(id: string): SampleRecord | undefined {
-    return this.sampleRecords.get(id);
+  /** One sample: as listed, else read by its id. A sample on screen must stay editable even when no listener holds it. */
+  async sample(id: string): Promise<SampleRecord | undefined> {
+    const listed = this.sampleRecords.get(id);
+    if (listed && !this.samplesFrozen) return listed;
+    let snap: DocumentSnapshot;
+    try {
+      snap = await this.fetch(this.refs.sample(id));
+    } catch (error) {
+      if (listed) return listed;
+      throw error;
+    }
+    countDoc("samples", snap);
+    return snap.exists() ? { id, ...(snap.data() as Omit<SampleRecord, "id">) } : undefined;
   }
 
   dispose() {

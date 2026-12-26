@@ -928,6 +928,11 @@ export async function updateSample(id: number, changes: Partial<Pick<SampleTask,
   return viaCloud((cloud) => cloud.updateSample(id, changes));
 }
 
+/** Puts a deleted sample back; it gets a new id. */
+export async function restoreSample(task: SampleTask) {
+  return viaCloud((cloud) => cloud.restoreSample(task));
+}
+
 export async function deleteSample(id: number) {
   return viaCloud((cloud) => cloud.deleteSample(id));
 }

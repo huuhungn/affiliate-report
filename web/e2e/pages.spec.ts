@@ -662,7 +662,7 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
     await expect(row.getByRole("progressbar")).toHaveCount(0);
   }
   await message.getByRole("button", { name: "Hoàn tác" }).click();
-  await expect(page.getByText("Đã chuyển 2 mẫu về chưa trả.")).toBeVisible();
+  await expect(page.getByText("Đã hoàn tác 2 mẫu.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toBeVisible();
   // Back as it was before, not as a sample that waits for a LIVE.
   await expect(page.getByText("Chờ LIVE")).toHaveCount(0);
@@ -707,6 +707,19 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await expect(end.getByText("Sách tô màu cho bé: chưa ghim")).toBeVisible();
   await end.getByRole("button", { name: "Lưu 1 mẫu" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đèn ngủ cảm ứng: đã đáp ứng tiêu chí qua LIVE." })).toBeVisible();
+  await expect(live).toHaveCount(0);
+  // Ended by mistake: the samples are open again and the LIVE runs on, its minutes and pins kept.
+  await page.getByRole("button", { name: "Hoàn tác", exact: true }).click();
+  await expect(live.getByRole("listitem").filter({ hasText: "Đèn ngủ cảm ứng" })).toContainText("Đã đáp ứng tiêu chí");
+  await expect(live.getByRole("listitem").filter({ hasText: "Sách tô màu cho bé" })).toContainText("Đủ 10 phút, còn thiếu ghim");
+  // The pin taken off and put back keeps its time: the sample still met the criteria at ten minutes, not now.
+  const pinned = () => page.evaluate(() => Object.values<{ pinned_at: number | null }>(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!).items).find((item) => item.pinned_at)?.pinned_at);
+  const before = await pinned();
+  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  expect(await pinned()).toBe(before);
+  await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  await end.getByRole("button", { name: "Lưu 1 mẫu" }).click();
   await expect(live).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Đánh dấu đã trả Sách tô màu cho bé" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đánh dấu đã trả Đèn ngủ cảm ứng" })).toHaveCount(0);
@@ -790,6 +803,72 @@ test("samples: a LIVE that already sold the product of an open sample is offered
   await expect(offer).toHaveCount(0);
   await page.getByRole("status").getByRole("button", { name: "Hoàn tác" }).click();
   await expect(offer).toBeVisible();
+});
+
+test("samples: every step pressed by mistake can be taken back from its message", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/samples/?account=TECH.DAILY");
+  const name = "Đèn bàn thử hoàn tác";
+  const undo = page.getByRole("status").getByRole("button", { name: "Hoàn tác" });
+  const undone = page.getByRole("status").filter({ hasText: `Đã hoàn tác ${name}.` });
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Sửa ${name}`, exact: true }) });
+  const add = async () => {
+    await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+    await dialog.getByLabel(/^Tên sản phẩm/).fill(name);
+    await dialog.getByRole("button", { name: /^Nhận hàng hôm nay/ }).click();
+    await dialog.getByLabel(/^Ghi chú/).fill("màu xanh");
+    await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
+    await expect(row).toHaveCount(1);
+  };
+
+  await add();
+  await undo.click();
+  await expect(undone).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await add();
+
+  // Edited: the old note is back.
+  await page.getByRole("button", { name: `Sửa ${name}`, exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByLabel(/^Ghi chú/).fill("nhầm");
+  await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(row).toContainText("nhầm");
+  await undo.click();
+  await expect(row).toContainText("màu xanh");
+
+  // Returned, then moved back from the row's own dialog, then that is taken back too.
+  await row.getByRole("button", { name: `Đánh dấu đã trả ${name}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await page.getByRole("button", { name: `Sửa giờ trả của ${name}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Chuyển về chưa trả" }).click();
+  await expect(row.getByRole("button", { name: `Đánh dấu đã trả ${name}` })).toBeVisible();
+  // The message, with its button, stays in view however far down the list the row was.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(undo).toBeInViewport();
+  await undo.click();
+  await expect(page.getByRole("button", { name: `Sửa giờ trả của ${name}` })).toBeVisible();
+
+  // Deleted: back as it was, still returned.
+  await page.getByRole("button", { name: `Sửa ${name}`, exact: true }).click();
+  await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+  await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+  await expect(row).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+  await undo.click();
+  await expect(undone).toBeVisible();
+  await expect(page.getByRole("button", { name: `Sửa giờ trả của ${name}` })).toBeVisible();
+  await expect(row).toContainText("màu xanh");
+  await page.getByRole("button", { name: "Đóng thông báo" }).click();
+  await expect(undone).toHaveCount(0);
+  await expect(page.locator("#samples-heading")).toBeFocused();
+
+  // Leaves the shared data as it was.
+  await page.getByRole("button", { name: `Sửa ${name}`, exact: true }).click();
+  await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+  await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+  await expect(row).toHaveCount(0);
 });
 
 test("samples: a posted video with a full link shows what it earned", async () => {

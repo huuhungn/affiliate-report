@@ -91,6 +91,15 @@
 
 .message { margin: 0; padding: 9px 12px; border-radius: var(--radius-control); background: var(--success-soft); color: var(--success-text); font-size: 0.86rem; font-weight: 650; overflow-wrap: anywhere; }
 .message[data-tone="danger"] { background: var(--danger-soft); color: var(--danger-strong); }
+/* In view wherever the page is scrolled: the row just pressed may be far down, and so is the wish to undo it. Fixed, since
+   nothing sticks inside .cockpit-main (its overflow makes it a scroll container). */
+.saved { position: fixed; z-index: var(--z-nav); bottom: calc(24px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 8px; width: min(560px, calc(100vw - 20px)); padding-block: 6px; padding-right: 6px; border: 1px solid var(--success-line); box-shadow: 0 4px 8px rgba(31, 26, 20, 0.16); transform: translateX(-50%); }
+.saved[data-tone="danger"] { border-color: var(--danger); }
+.saved > span { flex: 1 1 auto; min-width: 0; }
+.saved > button { flex: none; white-space: nowrap; }
+/* Room to scroll the last rows out from under it. */
+.page:has(> .saved) { padding-bottom: 96px; }
+.savedClose { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: inherit; }
 
 /* What the returned samples paid, between hairlines on the page's own ground. */
 .results { display: grid; gap: 10px; min-width: 0; padding-block: 4px 12px; border-bottom: 1px solid var(--line); }
@@ -277,4 +286,9 @@
   .focus { gap: 10px; padding: 12px; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
+}
+
+@media (max-width: 860px) {
+  /* Above the bottom navigation. */
+  .saved { bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
