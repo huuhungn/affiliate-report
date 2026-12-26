@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HEAT_STEPS, WEEKDAYS, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells } from "./order-hours.ts";
+import { HEAT_STEPS, WEEKDAYS, bestOrderHour, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells } from "./order-hours.ts";
 
 test("weekdays run Monday first like the API", () => {
   assert.equal(WEEKDAYS.length, 7);
@@ -47,4 +47,11 @@ test("the grid shows money in one unit: thousands, or millions from 10 million",
   assert.equal(moneyInUnit(40_000, 1_000_000), "<0,1");
   assert.equal(moneyInUnit(-20_000, 1_000_000), ">-0,1");
   assert.equal(moneyInUnit(60_000, 1_000_000), "0,1");
+});
+
+test("the best hour adds the whole week up, the earliest on a tie, and is silent without orders", () => {
+  const cell = (hour, orders) => ({ hour, orders });
+  assert.deepEqual(bestOrderHour([cell(20, 2), cell(9, 3), cell(20, 2), cell(21, 4)]), { hour: 20, orders: 4, total: 11 });
+  assert.equal(bestOrderHour([cell(0, 0), cell(23, 0)]), null);
+  assert.equal(bestOrderHour([]), null);
 });

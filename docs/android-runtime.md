@@ -17,9 +17,24 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   (`web/src/lib/home-widget.ts`; `""` clears it on sign-out). `HomeWidgetProvider` keeps that payload in
   private preferences and draws it; the day's label and the sample counts are worked out at each draw.
   A tap on the samples lines sends one fixed action to `MainActivity`, which holds it until a signed-in
-  page takes it (`AffiliateReportAndroid.takeSamplesRequest()`) and opens Samples; nothing else of an
+  page takes it (`AffiliateReportAndroid.takeOpenRequest()`) and opens Samples; nothing else of an
   intent is read, and a recreated activity (unless it still waits for a sign-in) or a reopening from recents
-  does not ask again.
+  does not ask again. The app icon's shortcuts "Hàng mẫu" and "Nhập tệp" (`res/xml/shortcuts.xml`, Android 7.1+) use
+  the same request. Android starts a static shortcut in a fresh task, so a running page loads again and
+  a form not saved yet is lost.
+  Each widget shows all accounts or one (`WidgetConfigActivity`, offered at placement where the launcher asks and on
+  a long press from Android 12; placing needs no choice). The payload carries each account's name and figures, by the
+  last day of its own orders, and each sample's account; a payload without them still draws. The choice is kept per
+  widget id as the account code, which shows nowhere without a payload, so sign-out leaves it; `onDeleted` drops it.
+  A chosen account that is removed or archived shows all accounts under the label "Tất cả tài khoản".
+- The LIVE countdown: the page passes the running LIVE's counts to `AffiliateReportAndroid.updateLiveTimer`
+  (`web/src/lib/sample-live.ts`; `""` ends it: LIVE ended or discarded, sign-out, ended session). `LiveTimer` posts an
+  ongoing notification whose chronometer counts down to the moment the sample added last has had its 10 minutes, so
+  every one in the bag has (a sample added later moves the time), and at that time one alert with the number still
+  unpinned. It names no product. A tap opens Samples like the widget's samples lines. The notification permission is
+  asked for only when a LIVE is started; refused, nothing changes on the page. A time that passed while no alarm was
+  waiting (the app closed, the phone restarted) never alerts afterwards. A restart drops the notification and the alarm
+  and nothing listens for the boot: opening the app before the time brings both back.
 
 After 3.2 the app runs at `https://localhost` instead of the loopback server on port 8765. A WebView keeps
 storage per origin, so people sign in once more after that update and the page downloads its
@@ -84,17 +99,24 @@ falls back to a signing key.
 - The manifest requests `INTERNET` and `REQUEST_INSTALL_PACKAGES`. `@capacitor/local-notifications` adds
   `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`; its `SCHEDULE_EXACT_ALARM` is removed on
   purpose, because the sample reminder is one inexact alarm a morning (`web/src/lib/reminders.ts`, at most 14
-  days ahead, rebuilt when the app opens or the samples change).
+  days ahead, rebuilt when the app opens or the samples change). Its cleanup leaves notifications tagged
+  `live-timer` alone.
+- The LIVE alert uses `USE_EXACT_ALARM` (granted at install from Android 13; Google Play would restrict it, the app is
+  sideloaded), so nobody is sent to settings. Android 7-11 need no permission for an exact alarm. Android 12 has
+  neither, so its alert is inexact and may ring minutes late.
 - Cleartext traffic is denied; only the `ci` flavor may reach the runner at `127.0.0.1`.
 - HTML file inputs use Android's system document picker; Excel files are saved with
   `ACTION_CREATE_DOCUMENT` to the URI the user picks.
 - A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
 - The widget refreshes every 30 minutes (`updatePeriodMillis`), with no alarm, service or network of its
-  own. Its text follows the system font size only as far as the 110dp box holds; with a larger font a widget
-  lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole.
+  own, and again each time the app is resumed or its configuration changes, so a new font size, theme or language
+  does not wait for that. Its text follows the system font size only as far as the 110dp box holds; with a larger font a widget
+  lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole. A widget of
+  one account spends a 14dp line on its name, drops the product's name below 145dp and there scales no line past 1.1.
 - The `widget` phase of the emulator smoke reads the widget from a preview activity only the `ci` flavor has,
-  which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start) and uploads light,
-  dark and large-font screenshots.
+  which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start), sets a real widget id to
+  one account on the settings screen and uploads light, dark, large-font and account screenshots. The `live` phase
+  posts the LIVE countdown through the bridge, waits for its alert in `dumpsys notification` and clears it.
 - Android Back navigates WebView history, then backgrounds the app at the root.
 
 ## Official references

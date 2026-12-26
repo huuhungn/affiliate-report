@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
 import { CloudError } from "@/lib/cloud/sample-model";
 import { parsePayload } from "@/lib/cloud/migrate-model";
-import { onWidgetSamplesTap } from "@/lib/home-widget";
+import { onAppOpenRequest } from "@/lib/home-widget";
 
 import styles from "./page.module.css";
 
@@ -46,9 +46,9 @@ export default function CloudDataPage() {
   useEffect(() => () => started.current?.store.dispose(), []);
   const working = useRef(false);
   const onWorking = (busy: boolean) => { working.current = busy; };
-  // No app shell here: without this a tap on the Android widget would wait and move the next page instead. During a
-  // restore or an erase it is dropped: leaving would hide the result, or the sign-in the erase asks for.
-  useEffect(() => onWidgetSamplesTap(() => { if (!working.current) router.push("/samples"); }), [router]);
+  // No app shell here: without this a tap on the Android widget or notification would wait and move the next page instead.
+  // During a restore or an erase it is dropped: leaving would hide the result, or the sign-in the erase asks for.
+  useEffect(() => onAppOpenRequest((path) => { if (!working.current) router.push(path); }), [router]);
 
   return (
     <main className="auth-shell">

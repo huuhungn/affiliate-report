@@ -4,4 +4,6 @@
     <string name="title_activity_main">Affiliate Report</string>
     <string name="package_name">vn.io.huuhungn.affiliatereport</string>
     <string name="custom_url_scheme">vn.io.huuhungn.affiliatereport</string>
+    <string name="shortcut_samples">Hàng mẫu</string>
+    <string name="shortcut_imports">Nhập tệp</string>
 </resources>

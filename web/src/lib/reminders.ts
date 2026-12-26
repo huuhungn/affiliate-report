@@ -1,5 +1,7 @@
-// Phone notifications about sample deadlines, planned and scheduled on the device with no server. Runs under `node --test`.
+// Phone notifications about sample deadlines and LIVE hours, planned and scheduled on the device with no server. Runs under `node --test`.
 import { androidNotifications } from "./android-native.ts";
+import type { AccountItem } from "./api.ts";
+import { hourRange } from "./order-hours.ts";
 import { byPriority, countdownText, latePostText, RED_DAYS, stillPostable, type SampleTask } from "./samples.ts";
 
 const HOUR_MS = 3_600_000;
@@ -40,6 +42,10 @@ export function planDigests(tasks: readonly SampleTask[], now: Date): Digest[] {
 /** Per device, not per account: it is this phone that rings. */
 const SWITCH_KEY = "affiliate-report.sample-reminders";
 const CHANNEL = "sample-deadlines";
+/** Reminders carry no tag. The LIVE countdown (LiveTimer.java) tags its notifications, and the cleanup leaves them alone. */
+const LIVE_TIMER_TAG = "live-timer";
+/** The sample plan's ids are Vietnam day numbers; it must leave every other notification of the app alone. */
+const isSample = (id: number) => id < 100_000;
 
 /** "1" on, "0" off, null never set or lost. */
 function storedSwitch() {
@@ -82,7 +88,7 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
   const run = queue.catch(() => undefined).then(async () => {
     // A phone that lost power can lose what the WebView stored after that. Reminders Android still holds were never
     // switched off, so the switch comes back instead of the reminders going without a word.
-    if (!applied && !signedOut && storedSwitch() === null && (await plugin.getPending()).notifications.length) {
+    if (!applied && !signedOut && storedSwitch() === null && (await plugin.getPending()).notifications.some(({ id }) => isSample(id))) {
       window.localStorage.setItem(SWITCH_KEY, "1");
     }
     const on = !signedOut && remindersOn();
@@ -95,13 +101,12 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
     // This morning's own: Android may deliver it some minutes after nine, and it can stay on screen while it is true.
     const day = vietnamDay(now.getTime());
     const today = on ? planDigests(tasks, new Date(morning(day).getTime() - 1)).find(({ id }) => id === day) : undefined;
-    const pending = (await plugin.getPending()).notifications.filter(({ id }) => id !== today?.id || digests[0]?.id === id);
+    const pending = (await plugin.getPending()).notifications.filter(({ id }) => isSample(id) && (id !== today?.id || digests[0]?.id === id));
     if (pending.length) await plugin.cancel({ notifications: pending.map(({ id }) => ({ id })) });
-    if (on) {
-      const shown = (await plugin.getDeliveredNotifications()).notifications;
-      const outdated = shown.filter(({ id, title, body }) => id !== today?.id || title !== today.title || body !== today.body);
-      if (outdated.length) await plugin.removeDeliveredNotifications({ notifications: outdated.map(({ id, tag }) => ({ id, tag })) });
-    } else await plugin.removeAllDeliveredNotifications(); // they name products, so none stay after sign-out
+    // Signed out, none stay: they name products and accounts. A running LIVE's countdown is the app's own to clear.
+    const shown = (await plugin.getDeliveredNotifications()).notifications.filter(({ tag }) => tag !== LIVE_TIMER_TAG);
+    const outdated = signedOut ? shown : shown.filter(({ id, title, body }) => isSample(id) && (id !== today?.id || title !== today.title || body !== today.body));
+    if (outdated.length) await plugin.removeDeliveredNotifications({ notifications: outdated.map(({ id, tag }) => ({ id, tag })) });
     if (digests.length) {
       await plugin.schedule({
         notifications: digests.map(({ id, at, title, body }) => ({
@@ -123,10 +128,146 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
   return run;
 }
 
-/** Sign-out: nothing stays scheduled or on screen. Never blocks the sign-out. */
+// ---- LIVE reminders ------------------------------------------------------------------------------
+
+/** One a day for each account the seller chose; `account` "" stands for all of them together. */
+export type LiveReminder = { account: string; hour: number };
+
+const LIVE_KEY = "affiliate-report.live-reminders";
+const LIVE_CHANNEL = "live-slots";
+const LIVE_LEAD_MS = 15 * 60_000;
+const LIVE_ID = 900_000_000;
+const isLive = (id: number) => id >= LIVE_ID && id < LIVE_ID + 1_000;
+
+/** Drops whatever is not a reminder: the list comes from storage or from what Android holds. */
+const reminderList = (value: unknown): LiveReminder[] => (Array.isArray(value) ? value : []).filter((item): item is LiveReminder =>
+  typeof item?.account === "string" && Number.isInteger(item.hour) && item.hour >= 0 && item.hour < 24);
+
+/** null never set or lost. */
+function storedLive(): LiveReminder[] | null {
+  try {
+    const raw = window.localStorage.getItem(LIVE_KEY);
+    return raw === null ? null : reminderList(JSON.parse(raw));
+  } catch {
+    return []; // blocked or damaged storage
+  }
+}
+
+const storeLive = (list: readonly LiveReminder[]) => window.localStorage.setItem(LIVE_KEY, JSON.stringify(list));
+
+export const liveReminders = () => storedLive() ?? [];
+
+/** `null` removes the account's reminder; an hour asks Android for the permission first, "denied" changes nothing. */
+export async function setLiveReminder(account: string, hour: number | null): Promise<"on" | "off" | "denied"> {
+  const plugin = androidNotifications();
+  const list = liveReminders();
+  if (hour === null || !plugin) {
+    storeLive(list.filter((item) => item.account !== account));
+    return "off";
+  }
+  if ((await plugin.requestPermissions()).display !== "granted") return "denied";
+  await plugin.createChannel({ id: LIVE_CHANNEL, name: "Nhắc giờ LIVE", importance: 3 });
+  const found = list.findIndex((item) => item.account === account);
+  list[found < 0 ? list.length : found] = { account, hour };
+  storeLive(list);
+  liveApplied = null;
+  return "on";
+}
+
+/**
+ * A repeating notification per reminder, 15 minutes before its hour in Vietnam. An account that is archived or gone has
+ * none; a renamed one rings under its new name.
+ */
+export function planLiveReminders(list: readonly LiveReminder[], accounts: readonly Pick<AccountItem, "code" | "display_name" | "active">[], now: Date) {
+  return list.flatMap((reminder, index) => {
+    const { account, hour } = reminder;
+    const item = accounts.find((one) => one.code === account && one.active);
+    if (account && !item) return [];
+    // With one account left the page always names it, so an "all accounts" reminder could no longer be switched off.
+    if (!account && accounts.filter((one) => one.active).length < 2) return [];
+    let at = vietnamDay(now.getTime()) * DAY_MS + hour * HOUR_MS - LIVE_LEAD_MS - VIETNAM_OFFSET_MS;
+    if (at <= now.getTime()) at += DAY_MS;
+    // Android reads `on` in the phone's own zone, so the Vietnam moment is put on the phone's clock.
+    const clock = new Date(at);
+    return [{
+      id: LIVE_ID + index,
+      title: item ? `Sắp đến giờ LIVE: ${item.display_name.trim() || account}` : "Sắp đến giờ LIVE",
+      body: `Chuẩn bị LIVE cho khung ${hourRange(hour)}.`,
+      on: { hour: clock.getHours(), minute: clock.getMinutes() },
+      extra: { account, hour },
+    }];
+  });
+}
+
+/** The live plan Android holds as this page last left it; null when unknown. */
+let liveApplied: string | null = null;
+
+/** Brings Android's LIVE reminders in line with the stored list; shares the queue of the sample plan. */
+export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | "display_name" | "active">[], now: Date): Promise<void> {
+  const plugin = androidNotifications();
+  if (!plugin) return Promise.resolve();
+  const run = queue.catch(() => undefined).then(async () => {
+    const held = async () => (await plugin.getPending()).notifications.filter(({ id }) => isLive(id)).sort((a, b) => a.id - b.id);
+    // As the sample switch: a list the WebView lost comes back from what Android still holds.
+    if (!signedOut && liveApplied === null && storedLive() === null) {
+      const lost = reminderList((await held()).map(({ extra }) => extra));
+      if (lost.length) storeLive(lost);
+    }
+    const planned = signedOut ? [] : planLiveReminders(liveReminders(), accounts, now);
+    const plan = JSON.stringify(planned);
+    if (plan === liveApplied) return;
+    const before = liveApplied === null ? null : new Set((JSON.parse(liveApplied) as typeof planned).map((item) => JSON.stringify(item)));
+    liveApplied = null;
+    // Shown ones go before the cancel: the plugin keeps a record of one that is still on screen.
+    const shown = (await plugin.getDeliveredNotifications()).notifications.filter(({ id, title, body }) =>
+      isLive(id) && !planned.some((item) => item.id === id && item.title === title && item.body === body));
+    if (shown.length) await plugin.removeDeliveredNotifications({ notifications: shown.map(({ id, tag }) => ({ id, tag })) });
+    const pending = await held();
+    const gone = pending.filter(({ id }) => !planned.some((item) => item.id === id));
+    if (gone.length) await plugin.cancel({ notifications: gone.map(({ id }) => ({ id })) });
+    // An inexact alarm (Android 12) can arrive late: sending one again within an hour of its time would move it to tomorrow.
+    const dueNow = (hour: number) => (now.getTime() + VIETNAM_OFFSET_MS + LIVE_LEAD_MS - hour * HOUR_MS) % DAY_MS < HOUR_MS;
+    const known = (item: (typeof planned)[number]) => before?.has(JSON.stringify(item));
+    // Held back for now: Android's record of one can outlive its alarm (a force stop), so it is sent again once the hour is over.
+    const wait = planned.filter((item) => !known(item) && dueNow(item.extra.hour)
+      && pending.some(({ id, title, body }) => id === item.id && title === item.title && body === item.body));
+    const send = planned.filter((item) => !known(item) && !wait.includes(item));
+    if (send.length) {
+      if ((await plugin.checkPermissions()).display !== "granted") return;
+      // On time where Android already allows it (below 12, and 13 on). On Android 12 asking for it would open its settings.
+      const isExactNotification = (await plugin.checkExactNotificationSetting()).exact_alarm === "granted";
+      await plugin.schedule({
+        notifications: send.map(({ id, title, body, on, extra }) => ({
+          id,
+          title,
+          body,
+          largeBody: body,
+          extra,
+          channelId: LIVE_CHANNEL,
+          smallIcon: "ic_stat_sample",
+          isExactNotification,
+          schedule: { on, allowWhileIdle: true },
+        })),
+      });
+    }
+    liveApplied = JSON.stringify(planned.filter((item) => !wait.includes(item)));
+  });
+  queue = run;
+  return run;
+}
+
+/** Sign-out: nothing stays scheduled or on screen, and the LIVE reminders are forgotten. Never blocks the sign-out. */
 export function cancelReminders() {
   signedOut = true;
-  return syncReminders([], new Date()).catch(() => undefined);
+  liveApplied = null;
+  try {
+    // An empty list, not a removed one, so nothing Android still records brings them back.
+    if (androidNotifications()) storeLive([]);
+  } catch {
+    // blocked storage: there is nothing stored to forget
+  }
+  const now = new Date();
+  return Promise.allSettled([syncLiveReminders([], now), syncReminders([], now)]).then(() => undefined);
 }
 
 export function resumeReminders() {

@@ -285,18 +285,28 @@ def _assert_share(page: Page) -> dict:
     raise RuntimeError("Android's share sheet never came to the front")
 
 
-def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
+def _dump() -> list[ElementTree.Element]:
+    """The nodes of what is on screen; raises while Android cannot say."""
+    _adb("shell", "rm", "-f", WIDGET_DUMP)
+    _adb("shell", "uiautomator", "dump", WIDGET_DUMP)  # exits 0 even when it fails, then the file is missing
+    return list(ElementTree.fromstring(_adb("exec-out", "cat", WIDGET_DUMP)).iter("node"))
+
+
+def _tap(node: ElementTree.Element) -> None:
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    _adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def _show_widget(scale: str = "1.0", widget: int = 0) -> dict[str, list[ElementTree.Element]]:
     """Opens the CI preview of the widget afresh and returns the text views of its three sizes, none of them cut."""
     deadline = time.monotonic() + 60
     seen = "no dump"
     while time.monotonic() < deadline:
         # Again in every round: a new font scale reaches the app a moment after the setting changes.
-        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity")
-        _adb("shell", "rm", "-f", WIDGET_DUMP)
-        _adb("shell", "uiautomator", "dump", WIDGET_DUMP)  # exits 0 even when it fails, then the file is missing
+        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity", "--ei", "widget", str(widget))
         try:
-            seen = _adb("exec-out", "cat", WIDGET_DUMP)
-            nodes = list(ElementTree.fromstring(seen).iter("node"))
+            nodes = _dump()
+            seen = str([node.get("text") for node in nodes if node.get("text")])
             report = next((n.get("text") for n in nodes if n.get("text", "").startswith(f"font {scale} cut:")), None)
             cells = {
                 cell.get("content-desc"): [node for node in cell.iter("node") if node.get("text")]
@@ -313,9 +323,9 @@ def _show_widget(scale: str = "1.0") -> dict[str, list[ElementTree.Element]]:
     raise RuntimeError(f"The widget preview did not show at font scale {scale}: {seen[:2000]}")
 
 
-def _expect_widget(expected: list[str], scale: str = "1.0", tall: list[str] | None = None) -> None:
+def _expect_widget(expected: list[str], scale: str = "1.0", tall: list[str] | None = None, widget: int = 0) -> None:
     """`tall` is what the taller size shows when it holds more than the others."""
-    cells = _show_widget(scale)
+    cells = _show_widget(scale, widget)
     for name, nodes in cells.items():
         texts = [node.get("text") for node in nodes]
         wanted = tall if tall and name == "widget-tall" else expected
@@ -325,9 +335,7 @@ def _expect_widget(expected: list[str], scale: str = "1.0", tall: list[str] | No
 
 def _tap_widget(text: str) -> None:
     """Taps a line of the 4x2 preview, which sends the widget's own PendingIntent as a launcher would."""
-    node = next(node for node in _show_widget()["widget-4x2"] if node.get("text") == text)
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-    _adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    _tap(next(node for node in _show_widget()["widget-4x2"] if node.get("text") == text))
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         activities = _adb("shell", "dumpsys", "activity", "activities")
@@ -353,7 +361,7 @@ def _font_scale():
             _adb("shell", "settings", "delete", "system", "font_scale")
 
 
-def _send_widget(payload: str) -> None:
+def _send_widget(payload: str, method: str = "updateWidget") -> None:
     """Brings the app to the front, on the signed-out login page, and sends from there.
 
     A new font size recreates the activity some time after the setting changes, and the new page would clear what the old
@@ -366,7 +374,37 @@ def _send_widget(payload: str) -> None:
         if page.evaluate("location.pathname") != "/login/":
             page.open("/login/")
         page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
-    page.evaluate(f"AffiliateReportAndroid.updateWidget({json.dumps(payload)}), true")
+    page.evaluate(f"AffiliateReportAndroid.{method}({json.dumps(payload)}), true")
+
+
+def _live_notifications(wanted: str, timeout: float = 60) -> None:
+    """Waits until the app's posted LIVE notifications hold `wanted`, or, for "", until none is left."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        dump = _adb("shell", "dumpsys", "notification", "--noredact")
+        posted = any("NotificationRecord(" in line and f"pkg={PACKAGE}" in line and "tag=live-timer" in line for line in dump.splitlines())
+        if (posted and wanted in dump) if wanted else not posted:
+            return
+        time.sleep(2)
+    raise RuntimeError(f"The LIVE notifications never showed {wanted!r}" if wanted else "The LIVE notification stayed")
+
+
+def _assert_live_timer(shots: Path) -> dict:
+    """A started LIVE posts the countdown, its alarm rings on time and ending it takes both away."""
+    sdk = int(_adb("shell", "getprop", "ro.build.version.sdk"))
+    if sdk >= 33:
+        _adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    at = (int(_adb("shell", "date", "+%s")) + 40) * 1000
+    _send_widget(json.dumps({"at": at, "minutes": 10, "samples": 3, "unpinned": 2}), "updateLiveTimer")
+    _live_notifications("3 mẫu trong giỏ · 2 chưa ghim", 30)
+    shots.mkdir(parents=True, exist_ok=True)
+    _adb("shell", "cmd", "statusbar", "expand-notifications")
+    _screenshot(shots / f"live-countdown-api{sdk}.png")
+    _adb("shell", "cmd", "statusbar", "collapse")
+    _live_notifications("Còn 2/3 mẫu chưa ghim.", 120)  # exact on both images, so well inside this
+    _send_widget("", "updateLiveTimer")
+    _live_notifications("")
+    return {"live_timer": "counted down and rang"}
 
 
 def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict:
@@ -376,8 +414,8 @@ def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict
     ("cold"; the preview has already started the process), and a recreated activity does not repeat it. Going on to
     /samples/ after sign-in is the web's half (web/e2e/pages.spec.ts).
     """
-    def take(page: Page) -> bool:
-        return page.wait_for("[AffiliateReportAndroid.takeSamplesRequest()]")[0]
+    def take(page: Page) -> str:
+        return page.wait_for("[AffiliateReportAndroid.takeOpenRequest()]")[0]
 
     _adb("shell", "am", "force-stop", PACKAGE)
     for start in ("warm", "cold"):
@@ -390,7 +428,7 @@ def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict
             if page.chrome >= MIN_RENDER_CHROME:
                 # Signed out, the login page still comes first, after a cold start included.
                 page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
-            if take(page) is not asks or take(page):
+            if take(page) != ("samples" if asks else "") or take(page):
                 raise RuntimeError(f"A {start} tap on {line!r} left the wrong request for the page")
     # The activity still holds the intent of the last tap; a new font size recreates it, which must not ask again.
     page.evaluate("window.ciBeforeRecreation = true")
@@ -411,6 +449,71 @@ def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict
             raise RuntimeError("A recreated activity asked for the samples again")
     _adb("shell", "am", "force-stop", PACKAGE)  # the restored size recreates the activity; start afresh instead
     return {"widget_tap": "checked"}
+
+
+def _wait_for_text(wanted, start: tuple[str, ...]) -> list[ElementTree.Element]:
+    """Runs `start` until a text `wanted` accepts is on screen, and returns the screen's nodes."""
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        _adb("shell", "am", "start", "-W", *start)
+        try:
+            nodes = _dump()
+            if any(wanted(node.get("text", "")) for node in nodes):
+                return nodes
+        except (subprocess.CalledProcessError, ElementTree.ParseError):
+            pass
+        time.sleep(2)
+    raise RuntimeError(f"The screen of {start!r} did not show")
+
+
+def _assert_widget_account(payload: dict, shots: Path, sdk: int) -> None:
+    """A real widget id set to one account on the settings screen; then that account disappears."""
+    _adb("shell", "appwidget", "grantbind", "--package", PACKAGE, "--user", "0")
+    name = "Shop Mẹ Bé Hà Nội"
+    account = {"code": "CIA", "name": name, "day": "2026-01-05", "dayAmount": "765.432 ₫", "monthAmount": "8.765.432 ₫"}
+    own = {**payload["samples"][1], "account": "CIA"}
+    with_account = {**payload, "samples": [payload["samples"][0], own], "accounts": [account]}
+    _send_widget(json.dumps(with_account))
+    nodes = _wait_for_text(lambda text: text.startswith("widget "), ("--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity", "--ez", "bind", "true"))
+    widget = int(next(node.get("text") for node in nodes if node.get("text", "").startswith("widget ")).split()[1])
+    row = f"{name} — CIA"
+    settings = ("--activity-clear-task", "-a", "android.appwidget.action.APPWIDGET_CONFIGURE", "-n", f"{PACKAGE}/.WidgetConfigActivity", "--ei", "appWidgetId", str(widget))
+    nodes = _wait_for_text(lambda text: text == row, settings)
+    _screenshot(shots / f"widget-api{sdk}-settings.png")
+    _tap(next(node for node in nodes if node.get("text") == row))
+    shown = [name, "Ngày 05/01", account["dayAmount"], "Tháng 1", account["monthAmount"], "0 mẫu quá hạn · 1 còn ≤ 3 ngày",
+             "Hạn " + datetime.fromtimestamp(own["at"] / 1000, VIETNAM).strftime("%H:%M · %d/%m")]
+    _expect_widget(shown, widget=widget)
+    _screenshot(shots / f"widget-api{sdk}-account.png")
+    with _font_scale() as put:
+        for scale in ("1.3", "2.0"):
+            put(scale)
+            _adb("shell", "am", "force-stop", PACKAGE)
+            _expect_widget(shown, scale, widget=widget)
+            _screenshot(shots / f"widget-api{sdk}-account-font-{scale}.png")
+    _adb("shell", "am", "force-stop", PACKAGE)
+    _send_widget(json.dumps({**payload, "accounts": [], "samples": []}))
+    _expect_widget(["Tất cả tài khoản", "Hôm nay", payload["dayAmount"], f"Tháng {int(payload['day'][5:7])}", payload["monthAmount"], "Không còn mẫu nào phải trả"], widget=widget)
+
+
+def _assert_shortcuts() -> dict:
+    """Android knows both app shortcuts, and the intent of each leaves its own request for the page."""
+    if int(_adb("shell", "getprop", "ro.build.version.sdk")) < 25:
+        return {"shortcuts": "none before Android 7.1"}
+    dump = _adb("shell", "dumpsys", "shortcut")
+    for page, action in (("samples", "OPEN_SAMPLES"), ("imports", "OPEN_IMPORTS")):
+        if f"id={page}," not in dump:
+            raise RuntimeError(f"Android does not know the {page} shortcut")
+        # From a cold start, as the launcher starts a static shortcut: in a task of its own.
+        _adb("shell", "am", "force-stop", PACKAGE)
+        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-a", f"{PACKAGE}.{action}", "-n", f"{PACKAGE}/.MainActivity")
+        view = Page()
+        if view.chrome >= MIN_RENDER_CHROME:
+            view.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
+        asked = view.wait_for("[AffiliateReportAndroid.takeOpenRequest()]")[0]
+        if asked != page:
+            raise RuntimeError(f"The {page} shortcut left {asked!r} for the page")
+    return {"shortcuts": "checked"}
 
 
 def _screenshot(path: Path) -> None:
@@ -444,7 +547,7 @@ def _assert_widget(page: Page, shots: Path) -> dict:
         "1 mẫu quá hạn · 1 còn ≤ 3 ngày", late["name"], deadline,
     ]
     send(json.dumps(payload))
-    send("{not a payload")  # keeps the previous one
+    send("{not a payload")  # keeps the previous one, which has no accounts, as one kept by an older version
 
     shots.mkdir(parents=True, exist_ok=True)
     sdk = int(_adb("shell", "getprop", "ro.build.version.sdk"))
@@ -476,6 +579,7 @@ def _assert_widget(page: Page, shots: Path) -> dict:
         _expect_widget([*shown[:4], "Không còn mẫu nào phải trả"], "2.0")
         _send_widget("")
         _expect_widget(["Mở ứng dụng để xem số liệu"], "2.0")
+    _assert_widget_account(payload, shots, sdk)
     result = _assert_widget_tap(json.dumps(payload), deadline, payload["dayAmount"])
     _send_widget("")
     _expect_widget(["Mở ứng dụng để xem số liệu"])
@@ -484,7 +588,7 @@ def _assert_widget(page: Page, shots: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live", "shortcuts"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.7.0")
     parser.add_argument("--shots", type=Path, default=Path("widget-shots"), help="where the widget screenshots go")
@@ -509,6 +613,10 @@ def main() -> None:
         result = _assert_share(page)
     elif args.phase == "widget":
         result = _assert_widget(page, args.shots)
+    elif args.phase == "shortcuts":
+        result = _assert_shortcuts()
+    elif args.phase == "live":
+        result = _assert_live_timer(args.shots)
     else:
         result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
     print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))

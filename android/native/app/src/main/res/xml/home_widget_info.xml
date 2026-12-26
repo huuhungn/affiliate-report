@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 4x2 cells, down to 3x2 (70dp * cells - 30dp). The description, cell size and previewLayout are read from API 31 on. -->
+<!-- Placing one needs no settings (all accounts); Android 12+ offers them again on a long press. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:configure="vn.io.huuhungn.affiliatereport.WidgetConfigActivity"
     android:description="@string/widget_description"
     android:initialLayout="@layout/home_widget"
     android:minHeight="110dp"
@@ -13,4 +16,6 @@
     android:targetCellHeight="2"
     android:targetCellWidth="4"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    tools:targetApi="28" />

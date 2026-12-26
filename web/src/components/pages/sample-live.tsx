@@ -6,7 +6,7 @@ import { sampleKeys, updateSample } from "@/lib/api";
 import type { SampleEdit } from "@/lib/sample-undo";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { errorMessage, integer } from "@/lib/format";
-import { bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, togglePin, type LiveItem, type LiveSession, type Unpinned } from "@/lib/sample-live";
+import { allowLiveTimer, bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, togglePin, type LiveItem, type LiveSession, type Unpinned } from "@/lib/sample-live";
 import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN_MINUTES, LIVE_URL, localInputs, viaLive, type SampleTask } from "@/lib/samples";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
@@ -117,6 +117,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
       if (!running) return onReturned(await returnOnLive(chosen.map((task) => ({ task, at: Date.parse(endedAt!) }))));
       const keyOf = await sampleKeys();
       onStart(startSession(account, chosen.flatMap((task) => keyOf(task.id) ?? [])));
+      void allowLiveTimer();
     } catch (reason) {
       setError(errorMessage(reason, "Không thể bắt đầu tính giờ."));
       setSaving(false);
@@ -214,7 +215,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
     <section className={styles.live} aria-labelledby="live-heading">
       <div className={styles.liveTop}>
         <h3><span className={styles.liveDot} aria-hidden="true" /><span id="live-heading">Đang LIVE</span><span className={styles.liveClock} role="timer">{clockText(now.getTime() - session.started_at)}</span></h3>
-        <AccountIdentity directory={directory} code={session.account} />
+        <AccountIdentity directory={directory} code={session.account} markArchived />
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
       <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>

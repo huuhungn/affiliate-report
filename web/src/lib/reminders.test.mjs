@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cancelReminders, onReminderTap, planDigests, REMINDER_DAYS, resumeReminders, setRemindersOn, syncReminders } from "./reminders.ts";
+import { cancelReminders, liveReminders, onReminderTap, planDigests, planLiveReminders, REMINDER_DAYS, resumeReminders, setLiveReminder, setRemindersOn, syncLiveReminders, syncReminders } from "./reminders.ts";
 
 const sample = (id, deadline_at, extra = {}) => ({ id, account: "A", product_name: `Mẫu ${id}`, deadline_at, status: "todo", extended: false, video_url: null, note: null, posted_at: null, ...extra });
 // 08:00 on 10 December 2026 in Vietnam.
@@ -65,24 +65,24 @@ test("at most one a morning for 14 mornings, with an id that stays with the day"
 /** The plugin over a phone that only remembers; `phone.pending` and `phone.shown` are what Android holds. */
 function fakePhone() {
   const calls = [];
-  const phone = { pending: [], shown: [], tapped: undefined, allowed: "granted" };
+  const phone = { pending: [], shown: [], tapped: undefined, allowed: "granted", exact: "granted" };
   const store = new Map();
   const without = (list, gone) => list.filter(({ id }) => !gone.some((item) => item.id === id));
   const plugin = {
     checkPermissions: async () => ({ display: phone.allowed }),
+    checkExactNotificationSetting: async () => ({ exact_alarm: phone.exact }),
     requestPermissions: async () => ({ display: phone.allowed }),
     createChannel: async () => {},
-    getPending: async () => ({ notifications: phone.pending.map(({ id }) => ({ id })) }),
+    getPending: async () => ({ notifications: phone.pending.map(({ id, title, body, extra }) => ({ id, title, body, extra })) }),
     cancel: async ({ notifications }) => { calls.push(`cancel ${notifications.length}`); phone.pending = without(phone.pending, notifications); },
     schedule: async ({ notifications }) => {
       calls.push(`schedule ${notifications.length}`);
-      assert.ok(notifications.every((item) => item.isExactNotification === false && !("every" in item.schedule)));
+      assert.ok(notifications.every((item) => item.isExactNotification === (Boolean(item.schedule.on) && phone.exact === "granted") && !("every" in item.schedule)));
       assert.ok(notifications.every((item) => item.largeBody === item.body), "the whole sentence can be read");
       phone.pending = [...without(phone.pending, notifications), ...notifications];
     },
     getDeliveredNotifications: async () => ({ notifications: phone.shown }),
     removeDeliveredNotifications: async ({ notifications }) => { calls.push(`remove ${notifications.length}`); phone.shown = without(phone.shown, notifications); },
-    removeAllDeliveredNotifications: async () => { calls.push("clear shade"); phone.shown = []; },
     addListener: (event, listener) => { phone.tapped = listener; return { remove: () => { phone.tapped = undefined; } }; },
   };
   globalThis.window = {
@@ -104,12 +104,14 @@ test("Android: each change cancels and schedules again; sign-out and switching o
     assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "schedule 14"]);
     await cancelReminders();
     await syncReminders(tasks, NOW); // a list still on screen after sign-out
-    assert.deepEqual(calls.splice(0), ["cancel 14", "clear shade"]);
+    assert.deepEqual(calls.splice(0), ["cancel 14"]);
     resumeReminders();
     await syncReminders(tasks, NOW);
     assert.equal(await setRemindersOn(false), "off");
+    phone.shown = [{ ...phone.pending[0], tag: undefined }, { id: 900_000_000, title: "LIVE", body: "" }];
     await syncReminders(tasks, NOW);
-    assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "clear shade"]);
+    assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "remove 1"]);
+    assert.deepEqual(phone.shown.map(({ id }) => id), [900_000_000]);
     phone.allowed = "denied";
     assert.equal(await setRemindersOn(true), "denied");
     let opened = 0;
@@ -192,6 +194,199 @@ test("Android: a switch the WebView lost comes back while Android holds reminder
     assert.equal(fresh.remindersOn(), false);
     assert.equal(phone.pending.length, 0);
   } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: the LIVE countdown's notifications survive the reminders' cleanup, switched on or off", async () => {
+  const { phone } = fakePhone();
+  try {
+    const live = { id: 1, tag: "live-timer", title: "Đang LIVE", body: "" };
+    phone.shown = [live, { id: 20000, title: "yesterday", body: "" }];
+    await setRemindersOn(true);
+    await syncReminders([sample(1, "2026-12-11T02:00:00Z")], NOW);
+    assert.deepEqual(phone.shown, [live]);
+    await cancelReminders();
+    assert.deepEqual([phone.shown, phone.pending], [[live], []]);
+    resumeReminders();
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+const SHOPS = [{ code: "A", display_name: "Shop A", active: true }, { code: "B", display_name: "Shop B", active: true }];
+const LIVE_KEY = "affiliate-report.live-reminders";
+const ids = (list) => list.map(({ id }) => id).sort((a, b) => a - b);
+const clock = (at) => ({ hour: new Date(at).getHours(), minute: new Date(at).getMinutes() });
+
+test("a LIVE reminder rings 15 minutes before its hour in Vietnam, on the phone's own clock", () => {
+  const zone = process.env.TZ;
+  try {
+    for (const name of ["Asia/Ho_Chi_Minh", "UTC", "America/Los_Angeles", "Asia/Kathmandu"]) {
+      process.env.TZ = name;
+      const [evening, midnight] = planLiveReminders([{ account: "A", hour: 20 }, { account: "", hour: 0 }], SHOPS, NOW);
+      assert.deepEqual(evening.on, clock("2026-12-10T12:45:00Z"), name); // 19:45 in Vietnam
+      assert.deepEqual(midnight.on, clock("2026-12-10T16:45:00Z"), name); // 23:45 the evening before 00:00
+      assert.equal(evening.title, "Sắp đến giờ LIVE: Shop A");
+      assert.equal(evening.body, "Chuẩn bị LIVE cho khung 20:00–20:59.");
+      assert.equal(midnight.title, "Sắp đến giờ LIVE");
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("an archived or unknown account has no LIVE reminder, a renamed one rings under its new name", () => {
+  const list = [{ account: "A", hour: 20 }, { account: "B", hour: 9 }, { account: "gone", hour: 8 }];
+  const plan = planLiveReminders(list, [{ ...SHOPS[0], display_name: "Tên mới" }, { ...SHOPS[1], active: false }], NOW);
+  assert.deepEqual(plan.map(({ title }) => title), ["Sắp đến giờ LIVE: Tên mới"]);
+  assert.deepEqual(planLiveReminders([{ account: "", hour: 20 }], [SHOPS[0]], NOW), [], "one account: the page cannot show this one");
+});
+
+test("Android: one repeating LIVE reminder per account, apart from the sample plan", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const tasks = [sample(1, "2026-12-11T02:00:00Z")];
+    resumeReminders();
+    await setRemindersOn(true);
+    await syncReminders(tasks, NOW);
+    assert.equal(await setLiveReminder("A", 20), "on");
+    assert.equal(await setLiveReminder("B", 9), "on");
+    await syncLiveReminders(SHOPS, NOW);
+    await syncLiveReminders(SHOPS, new Date(NOW.getTime() + 60_000)); // the same plan is not sent twice
+    assert.deepEqual(calls.splice(0), ["schedule 14", "schedule 2"]);
+    const live = phone.pending.filter(({ id }) => id >= 900_000_000);
+    assert.ok(live.every((item) => item.schedule.on && item.schedule.allowWhileIdle && !item.schedule.at));
+    assert.ok(live.every((item) => item.isExactNotification), "on time where Android allows it");
+
+    // Neither plan cancels the other's notifications, pending or shown.
+    phone.shown = [{ ...live[0], tag: undefined }];
+    await syncReminders([...tasks, sample(2, "2026-12-11T03:00:00Z")], NOW);
+    assert.deepEqual(calls.splice(0), ["cancel 14", "schedule 14"]);
+    assert.equal(phone.pending.length, 16);
+    assert.equal(phone.shown.length, 1);
+
+    assert.equal(await setLiveReminder("B", null), "off");
+    await syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(calls.splice(0), ["cancel 1"]);
+    assert.equal(phone.pending.length, 15);
+    await syncLiveReminders([{ ...SHOPS[0], active: false }], NOW); // archived
+    assert.deepEqual(calls.splice(0), ["remove 1", "cancel 1"]);
+    assert.equal(phone.pending.length, 14);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a LIVE reminder whose record outlived its alarm is armed again once its hour is over", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const app = await import("./reminders.ts?forcestop");
+    await app.setLiveReminder("A", 20); // rings at 19:45 in Vietnam
+    await app.syncLiveReminders(SHOPS, NOW);
+    const next = await import("./reminders.ts?afterforcestop");
+    calls.length = 0;
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T12:50:00Z")); // 19:50: a late one may still be on its way
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T12:51:00Z"));
+    assert.deepEqual(calls, []);
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T13:46:00Z"));
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T13:47:00Z"));
+    assert.deepEqual(calls, ["schedule 1"]);
+    assert.equal(phone.pending.length, 1);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android 12: a LIVE reminder never opens the exact alarm settings", async () => {
+  const { phone } = fakePhone();
+  try {
+    phone.exact = "denied";
+    const app = await import("./reminders.ts?android12");
+    await app.setLiveReminder("A", 20);
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(phone.pending.map((item) => item.isExactNotification), [false]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: LIVE reminders do not bring the sample switch back", async () => {
+  const { phone } = fakePhone();
+  try {
+    const app = await import("./reminders.ts?liveonly");
+    await app.setLiveReminder("A", 20);
+    await app.syncLiveReminders(SHOPS, NOW);
+    await app.syncReminders([sample(1, "2026-12-11T02:00:00Z")], NOW);
+    assert.equal(app.remindersOn(), false);
+    assert.deepEqual(ids(phone.pending), [900_000_000]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a permission refused sets no LIVE reminder, one taken back is not asked for again", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const app = await import("./reminders.ts?livedenied");
+    phone.allowed = "denied";
+    assert.equal(await app.setLiveReminder("A", 20), "denied");
+    assert.deepEqual(app.liveReminders(), []);
+    phone.allowed = "granted";
+    await app.setLiveReminder("A", 20);
+    phone.allowed = "denied";
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(calls, []);
+    phone.allowed = "granted";
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(calls, ["schedule 1"]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a LIVE list the WebView lost comes back; one still on its way is not moved to tomorrow", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const before = await import("./reminders.ts?livebefore");
+    await before.setLiveReminder("A", 20);
+    await before.syncLiveReminders(SHOPS, NOW);
+    window.localStorage.removeItem(LIVE_KEY); // the power went out
+    calls.length = 0;
+    const after = await import("./reminders.ts?liveafter");
+    // 19:50 in Vietnam: the 19:45 alarm is inexact and may still be on its way.
+    await after.syncLiveReminders(SHOPS, new Date("2026-12-10T12:50:00Z"));
+    assert.deepEqual(after.liveReminders(), [{ account: "A", hour: 20 }]);
+    assert.deepEqual(calls, []);
+    assert.equal(phone.pending.length, 1);
+    const later = await import("./reminders.ts?livelater");
+    await later.syncLiveReminders(SHOPS, new Date("2026-12-10T14:00:00Z"));
+    assert.deepEqual(calls, ["schedule 1"]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: sign-out and an ended session remove the LIVE reminders for good", async () => {
+  const { phone } = fakePhone();
+  try {
+    resumeReminders();
+    await setLiveReminder("A", 20);
+    await syncLiveReminders(SHOPS, NOW);
+    const held = phone.pending[0];
+    phone.shown = [{ ...held, tag: undefined }];
+    await cancelReminders();
+    assert.deepEqual([phone.pending, phone.shown, liveReminders()], [[], [], []]);
+    await syncLiveReminders(SHOPS, NOW); // a page still open after sign-out
+    assert.equal(phone.pending.length, 0);
+    // Android may keep a record of one that was on screen: the next session must not take it back.
+    phone.pending = [held];
+    const next = await import("./reminders.ts?livenext");
+    await next.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual([phone.pending, next.liveReminders()], [[], []]);
+  } finally {
+    resumeReminders();
     delete globalThis.window;
   }
 });

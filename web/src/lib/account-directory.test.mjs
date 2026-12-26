@@ -34,3 +34,10 @@ test("AccountDirectory exposes display name primary and code secondary", () => {
   assert.equal(identity.secondary, "Mã: SHOP_A");
   assert.equal(identity.accessibleName, "Gian hàng chính, mã: SHOP_A");
 });
+
+test("AccountDirectory marks an archived account and keeps it out of the choices", () => {
+  const withArchived = createAccountDirectory([{ code: "OLD", display_name: "Old shop", active: false, display_order: 1 }]);
+  assert.equal(withArchived.get("OLD").archived, true);
+  assert.equal(directory.get("SHOP_A").archived, false);
+  assert.deepEqual(withArchived.accounts, []);
+});

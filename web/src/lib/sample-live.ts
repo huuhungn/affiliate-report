@@ -1,5 +1,6 @@
 // A LIVE running now, kept on this device: which samples are in its shopping bag, since when, and which were pinned.
 // Zero-dependency: runs under `node --test`.
+import { androidLiveTimer, androidNotifications } from "./android-native.ts";
 import { LIVE_MIN_MINUTES } from "./samples.ts";
 
 const NEEDED_MS = LIVE_MIN_MINUTES * 60_000;
@@ -13,6 +14,15 @@ export type LiveSession = { account: string; started_at: number; items: Record<s
 /** Every sample goes into the bag as the LIVE starts; one added later gets its own time. */
 export function startSession(account: string, keys: readonly string[], now = Date.now()): LiveSession {
   return { account, started_at: now, items: Object.fromEntries(keys.map((key) => [key, { added_at: now, pinned_at: null }])) };
+}
+
+/**
+ * A deleted sample that is put back is a new record with a new sync key: it takes over the old one's place in the bag.
+ * Null when the old key is not in this session.
+ */
+export function moveItem(session: LiveSession, from: string | undefined, to: string | undefined): LiveSession | null {
+  const { [from ?? ""]: item, ...items } = session.items;
+  return item && to ? { ...session, items: { ...items, [to]: item } } : null;
 }
 
 /**
@@ -75,4 +85,55 @@ export function storeSession(session: LiveSession | null) {
     if (session) window.localStorage.setItem(LIVE_SESSION_KEY, JSON.stringify(session));
     else window.localStorage.removeItem(LIVE_SESSION_KEY);
   } catch { /* private mode or a full disk */ }
+  syncLiveTimer(session);
+}
+
+/**
+ * What the Android app's countdown notification counts to: the moment the sample added last has had its minutes, so that
+ * every one in the bag has. No names, it shows on the lock screen. "" ends it.
+ */
+export function liveTimerPayload(session: LiveSession | null, open: ReadonlySet<string> | null = openKeys) {
+  // A sample returned or deleted on its own stays in the session, so that undoing it puts it back in the bag.
+  const items = Object.entries(session?.items ?? {}).filter(([key]) => open?.has(key) ?? true).map(([, item]) => item);
+  if (!items.length) return "";
+  return JSON.stringify({
+    at: Math.max(...items.map((item) => item.added_at)) + NEEDED_MS,
+    minutes: LIVE_MIN_MINUTES,
+    samples: items.length,
+    unpinned: items.filter((item) => item.pinned_at === null).length,
+  });
+}
+
+/** The sync keys of the samples still to return; null until the list is loaded. */
+let openKeys: ReadonlySet<string> | null = null;
+/** What the app was last told, so that a countdown the seller swiped away does not come back with the next page. */
+let sentTimer: string | null = null;
+
+export function setOpenSampleKeys(keys: ReadonlySet<string>) {
+  openKeys = keys;
+  syncLiveTimer(storedSession());
+}
+
+/** Keeps that notification in step. Outside the app, and in APKs without it, nothing happens. */
+export function syncLiveTimer(session: LiveSession | null, again = false) {
+  try {
+    const payload = liveTimerPayload(session);
+    if (payload === sentTimer && !again) return;
+    androidLiveTimer()?.(payload);
+    sentTimer = payload;
+  } catch {
+    // The app refused the call: the LIVE goes on.
+  }
+}
+
+/** Asks for the notification permission as a LIVE starts, the one moment the question makes sense. */
+export async function allowLiveTimer() {
+  const plugin = androidLiveTimer() && androidNotifications();
+  if (!plugin) return;
+  try {
+    // What was sent before the answer was dropped by Android, so it goes again.
+    if ((await plugin.requestPermissions()).display === "granted") syncLiveTimer(storedSession(), true);
+  } catch {
+    // No notification; the LIVE goes on.
+  }
 }

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on the app's icon (Android 7.1+). Each sends one fixed action that MainActivity holds for a signed-in page. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_samples"
+        android:shortcutId="samples"
+        android:shortcutShortLabel="@string/shortcut_samples">
+        <intent
+            android:action="vn.io.huuhungn.affiliatereport.OPEN_SAMPLES"
+            android:targetClass="vn.io.huuhungn.affiliatereport.MainActivity"
+            android:targetPackage="vn.io.huuhungn.affiliatereport" />
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_imports"
+        android:shortcutId="imports"
+        android:shortcutShortLabel="@string/shortcut_imports">
+        <intent
+            android:action="vn.io.huuhungn.affiliatereport.OPEN_IMPORTS"
+            android:targetClass="vn.io.huuhungn.affiliatereport.MainActivity"
+            android:targetPackage="vn.io.huuhungn.affiliatereport" />
+    </shortcut>
+</shortcuts>

@@ -53,6 +53,7 @@ import { maintainAfterImport } from "./compact.ts";
 import { clearNotices, removeNotice } from "./notices.ts";
 import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
+import { syncLiveTimer } from "../sample-live.ts";
 
 export { CloudError };
 
@@ -96,9 +97,18 @@ export function session(): Promise<Session> {
     await retryCacheClear();
     const cloud = openCloud();
     const state = await currentUser(cloud);
+    // A restart after the quota reset: the auth listener belongs to the stopped session and cannot reach this one, so a
+    // user who left or changed meanwhile is handled here, or the open page keeps the old figures or an error.
+    if (keptIds && state.status !== "ready") {
+      keptIds = null;
+      refreshApi();
+    } else if (keptIds && state.status === "ready" && keptIds.uid !== state.user.uid) {
+      globalThis.location?.reload();
+    }
     if (state.status === "signed-out") {
       void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
       clearHomeWidget();
+      syncLiveTimer(null); // the stored LIVE stays: the same user's next page shows its countdown again
       throw new CloudError("Chưa đăng nhập đám mây.", 401);
     }
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);
@@ -114,6 +124,7 @@ export function session(): Promise<Session> {
       // user who took over must not get that mark.
       if (!user) void cancelReminders();
       clearHomeWidget();
+      syncLiveTimer(null);
       // Pages can change without a reload, so what this session kept in memory would show to the next user.
       clearNotices();
       invalidateApiCache();
@@ -170,9 +181,9 @@ const reportSettings = (settings: Awaited<ReturnType<CloudStore["settings"]>>) =
 
 export async function loadMeta() {
   const settings = await (await store()).settings();
-  const items = accountItems(settings.accounts).filter((item) => item.active);
+  const items = accountItems(settings.accounts); // archived ones too: their samples are still listed, under their names
   return {
-    accounts: items.map((item) => item.code),
+    accounts: items.filter((item) => item.active).map((item) => item.code),
     account_items: items,
     statuses: STATUSES,
     max_upload_mb: MAX_UPLOAD_BYTES / 1024 / 1024,
@@ -255,10 +266,12 @@ export async function loadWidgetCommission(today: string) {
   const m = await model();
   let kept = widgetTotals.get(m);
   if (kept?.today !== today) {
-    kept = { today, totals: widgetCommission(today, async (range) => {
-      const { items, data_range } = overview(m, request(range));
+    // The names as the pages show them (account-directory).
+    const accounts = activeAccountCodes(m.settings).map((code) => ({ code, name: m.settings.accounts[code].displayName?.trim() || code }));
+    kept = { today, totals: widgetCommission(today, async (range, only) => {
+      const { items, data_range } = overview(m, request({ ...range, accounts: only }));
       return { overview: items, dataRange: data_range };
-    }) };
+    }, accounts) };
     widgetTotals.set(m, kept);
   }
   return kept.totals;

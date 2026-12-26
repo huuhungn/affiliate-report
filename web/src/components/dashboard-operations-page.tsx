@@ -34,6 +34,7 @@ export function DashboardOperationsPage() {
   return (
     <AppShell
       user={user}
+      accountItems={metaData.account_items}
       appVersion={metaData.app_version ?? ""}
       runtimePlatform={metaData.runtime_platform}
       collapsed={preferences.sidebar_collapsed}

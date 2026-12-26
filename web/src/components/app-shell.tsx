@@ -7,13 +7,14 @@ import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEv
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { androidHomeWidget } from "@/lib/android-native";
-import { clearWhenHidden, onWidgetSamplesTap, updateHomeWidget } from "@/lib/home-widget";
+import { androidHomeWidget, androidLiveTimer } from "@/lib/android-native";
+import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-widget";
+import { setOpenSampleKeys } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
-import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, sampleKeys, type MetaResponse } from "@/lib/api";
 import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
-import { onReminderTap, syncReminders } from "@/lib/reminders";
+import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
@@ -113,8 +114,8 @@ function useUrgentSampleCount() {
   return counts.overdue + counts.urgent;
 }
 
-/** Android: keeps the phone's reminders in step with the samples and opens them when one, or the widget's lines, is tapped. */
-function useSampleReminders() {
+/** Android: keeps the phone's reminders in step with the samples and accounts and opens what a tap outside the app asks for. */
+function useSampleReminders(accounts: MetaResponse["account_items"] | undefined) {
   const samples = useSampleList();
   const now = useNow(60_000);
   const router = useRouter();
@@ -122,15 +123,27 @@ function useSampleReminders() {
     if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
   }, [samples, now]);
   useEffect(() => {
-    const open = () => router.push("/samples");
-    const offReminder = onReminderTap(open);
-    const offWidget = onWidgetSamplesTap(open);
+    // Without the list, the LIVE reminders Android holds are left as they are.
+    if (accounts) void syncLiveReminders(accounts, now).catch(() => console.warn("LIVE reminders were not scheduled."));
+  }, [accounts, now]);
+  useEffect(() => {
+    const offReminder = onReminderTap(() => router.push("/samples"));
+    const offRequest = onAppOpenRequest((path) => router.push(path));
     return () => {
       offReminder();
-      offWidget();
+      offRequest();
     };
   }, [router]);
   useHomeWidget(samples, vietnamToday(now.getTime()));
+  // Android: a LIVE kept from an earlier run of the app gets its countdown back, for the samples still to return.
+  useEffect(() => {
+    if (!samples || !androidLiveTimer()) return;
+    let current = true;
+    void sampleKeys().then((keyOf) => {
+      if (current) setOpenSampleKeys(new Set(samples.filter((task) => task.status !== "posted").flatMap((task) => keyOf(task.id) ?? [])));
+    }, () => undefined);
+    return () => { current = false; };
+  }, [samples]);
 }
 
 /** Android: keeps the home screen widget in step with the figures, the samples, the hidden amounts and the date. */
@@ -152,10 +165,10 @@ function useHomeWidget(samples: ReturnType<typeof useSampleList>, today: string)
   }, [samples, today, amountsHidden, dataRound]);
 }
 
-export function AppShell({ user, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
+export function AppShell({ user, accountItems, appVersion, runtimePlatform, heading, children, collapsed = false, onCollapsedChange }: { user: CurrentUser; accountItems?: MetaResponse["account_items"]; appVersion?: string; runtimePlatform?: MetaResponse["runtime_platform"]; heading?: ReactNode; children: ReactNode; collapsed?: boolean; onCollapsedChange?: (collapsed: boolean) => Promise<void> }) {
   const pathname = usePathname();
   const groups = useMemo(() => allowedItems(user), [user]);
-  useSampleReminders();
+  useSampleReminders(accountItems);
   const allItems = groups.flatMap((group) => group.items);
   const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));

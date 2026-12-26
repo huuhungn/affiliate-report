@@ -5,8 +5,10 @@ type AffiliateReportAndroidBridge = {
   shareImage?: (pngBase64: string, filename: string) => void;
   /** Keeps what the home screen widget shows; "" clears it (APKs built after 3.5.0). */
   updateWidget?: (payload: string) => void;
-  /** True once after a tap on the widget's samples lines (APKs built after 3.6.0). */
-  takeSamplesRequest?: () => boolean;
+  /** Keeps the running LIVE's countdown notification; "" ends it (APKs built after 3.7.0). */
+  updateLiveTimer?: (payload: string) => void;
+  /** The page a widget tap, notification or app shortcut asked for, once; "" is none (APKs built after 3.7.0). */
+  takeOpenRequest?: () => string;
 };
 
 /**
@@ -71,10 +73,17 @@ export function androidHomeWidget() {
   return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
 }
 
-/** Asks the app for a waiting widget tap on the samples lines, or null outside the app (and in APKs without it). */
-export function androidSamplesRequest() {
+/** The LIVE countdown notification's mailbox, or null outside the app (and in APKs without it). */
+export function androidLiveTimer() {
   const bridge = androidBridge();
-  const take = bridge?.takeSamplesRequest;
+  const update = bridge?.updateLiveTimer;
+  return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
+}
+
+/** Asks the app for the page a tap outside it asked for, or null outside the app (and in APKs without it). */
+export function androidOpenRequest() {
+  const bridge = androidBridge();
+  const take = bridge?.takeOpenRequest;
   return typeof take === "function" ? () => take.call(bridge) : null;
 }
 
@@ -194,14 +203,14 @@ export function androidApkInstall() {
 /** The part of @capacitor/local-notifications the page uses, as Capacitor injects it: the package is never imported. */
 export type LocalNotificationsPlugin = {
   checkPermissions: () => Promise<{ display: string }>;
+  checkExactNotificationSetting: () => Promise<{ exact_alarm: string }>;
   requestPermissions: () => Promise<{ display: string }>;
   createChannel: (channel: { id: string; name: string; importance: number }) => Promise<void>;
-  getPending: () => Promise<{ notifications: Array<{ id: number }> }>;
+  getPending: () => Promise<{ notifications: Array<{ id: number; title?: string; body?: string; extra?: unknown }> }>;
   cancel: (options: { notifications: Array<{ id: number }> }) => Promise<void>;
   schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
   getDeliveredNotifications: () => Promise<{ notifications: Array<{ id: number; tag?: string; title?: string; body?: string }> }>;
   removeDeliveredNotifications: (options: { notifications: Array<{ id: number; tag?: string }> }) => Promise<void>;
-  removeAllDeliveredNotifications: () => Promise<void>;
   addListener: (event: "localNotificationActionPerformed", listener: () => void) => { remove: () => unknown };
 };
 

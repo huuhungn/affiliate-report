@@ -53,6 +53,17 @@ require(
     "android.appwidget.action.APPWIDGET_UPDATE",
     # Sample reminders are inexact: the plugin's exact-alarm permission stays out of the APK.
     'android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"',
+    # The LIVE countdown's alarm: granted at install on Android 13+, never a trip to settings.
+    'android:name="android.permission.USE_EXACT_ALARM"',
+    'android:name=".LiveTimer"',
+    'android:name=".WidgetConfigActivity"',
+    'android:name="android.app.shortcuts"',
+)
+# One widget, one account: set when placed or later, never needed.
+require(
+    "android/native/app/src/main/res/xml/home_widget_info.xml",
+    'android:configure="vn.io.huuhungn.affiliatereport.WidgetConfigActivity"',
+    'android:widgetFeatures="reconfigurable|configuration_optional"',
 )
 require("android/native/app/capacitor.build.gradle", "implementation project(':capacitor-local-notifications')")
 require(
@@ -70,8 +81,9 @@ require(
     "setWebViewClient(",
     "public String runtimeInfo()",
     "public void updateWidget(String payload)",
-    # A tap on the widget's samples lines: one fixed action, never a URL from the (exported) activity's intent.
-    "public boolean takeSamplesRequest()",
+    "public void updateLiveTimer(String payload)",
+    # A widget tap or app shortcut: fixed actions, never a URL from the (exported) activity's intent.
+    "public String takeOpenRequest()",
     "LegacyData.isUnmigrated(",
     # The page verifies the signed feed; the app checks the APK it downloads against it again.
     '"install-apk"',
@@ -96,6 +108,11 @@ on_create = re.search(r"public void onCreate\(.*?\n    }\n", main_activity, re.S
 # Shared images older than a day go when the app starts, not only at the next share.
 if not on_create or "pruneSharedImages(" not in on_create.group(0):
     raise SystemExit("MainActivity.onCreate must prune expired shared images")
+# A new font size, theme or language reaches the widgets when the app is next in front, not half an hour later.
+for hook in ("onResume", "onConfigurationChanged"):
+    body = re.search(rf"public void {hook}\(.*?\n    }}\n", main_activity, re.S)
+    if not body or "HomeWidgetProvider.redraw(" not in body.group(0):
+        raise SystemExit(f"MainActivity.{hook} must redraw the home screen widgets")
 share_image = re.search(r"private void handleShareImage\(.*?\n    }\n", main_activity, re.S)
 # Queued behind an APK download, a share would outlast the page's wait and open after it gave up.
 if not share_image or "shareExecutor.execute(" not in share_image.group(0) or "shareExecutor.execute(() -> pruneSharedImages(" not in on_create.group(0):

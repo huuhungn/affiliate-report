@@ -8,6 +8,7 @@ export type AccountIdentity = Readonly<{
   inline: string;
   accessibleName: string;
   known: boolean;
+  archived: boolean;
 }>;
 
 export type AccountDirectory = Readonly<{
@@ -25,6 +26,7 @@ const ALL_ACCOUNT: AccountIdentity = Object.freeze({
   inline: "Tất cả tài khoản",
   accessibleName: "Tất cả tài khoản",
   known: true,
+  archived: false,
 });
 
 export function createAccountDirectory(accountItems: readonly AccountItem[] = [], accountCodes: readonly string[] = []): AccountDirectory {
@@ -46,6 +48,7 @@ export function createAccountDirectory(accountItems: readonly AccountItem[] = []
       inline,
       accessibleName: code && displayName !== code ? `${displayName}, mã: ${code}` : displayName,
       known: Boolean(item),
+      archived: item?.active === false,
     });
   }
 

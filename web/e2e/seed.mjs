@@ -1,4 +1,6 @@
 // Fills the Firebase emulator with made-up shops: `node e2e/seed.mjs empty|one|many [scale]`. Never touches a real project.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import writeXlsxFile from "write-excel-file/universal-single-thread";
 import { client, mod, resetEmulators, stop } from "../cloud-tests/harness.mjs";
 
@@ -114,6 +116,26 @@ async function workbook(prefix, days, perDay, extra = []) {
   const headers = mod.parser.EXPECTED_HEADERS;
   const sheet = [headers.map((value) => ({ value })), ...rows.map((row) => headers.map((name) => ({ value: row[name] ?? "", type: String })))];
   return new Uint8Array(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
+}
+
+// The committed rules let one email in. "second" adds another to the running emulator for the two-user browser test and
+// keeps the first user's data; every other run puts the committed rules back.
+const SECOND = "second@example.test";
+const rules = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
+const widened = rules.replace("return ['", `return ['${createHash("sha256").update(SECOND).digest("hex").toUpperCase()}', '`);
+const uploaded = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${process.env.GCLOUD_PROJECT}:securityRules`, {
+  method: "PUT",
+  body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content: scenario === "second" ? widened : rules }] } }),
+});
+if (!uploaded.ok) throw new Error(`rules upload failed: ${uploaded.status} ${await uploaded.text()}`);
+
+if (scenario === "second") {
+  const other = await client("second", SECOND);
+  await createAccount(other.store, { code: "SHOP.KHAC", display_name: "Shop người khác", display_order: 1 });
+  await createSamples(other.store, other.ids, { account: "SHOP.KHAC", product_names: ["Mẫu của người thứ hai"], deadline_at: new Date(now + 5 * DAY).toISOString() });
+  await stop(other);
+  console.log("seeded", scenario);
+  process.exit(0);
 }
 
 await resetEmulators();
