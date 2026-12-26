@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## v3.7.0 - 2026-12-26
+
+**Returned samples are back, and every step on the Samples page can be undone.**
 
 - Samples: returned samples load again. The live project lacked the index their query needs, so a sample left the list
   as soon as it was marked returned and correcting or undoing it said it was not found.
 - Samples: adding, editing, returning, moving back to unreturned and deleting can each be undone from the message, which
-  now stays in view while scrolling. Undoing the end of a timed LIVE starts it again with its minutes and pins.
+  now stays in view at the bottom of the screen. Undoing the end of a timed LIVE starts it again with its minutes and pins.
 - Samples: a list that stops loading says so instead of leaving samples out silently.
 - Samples and LIVE: a shop or product whose lines sometimes lack its id counts once, under its name.
 - Imports: the record day and month shown after an import look at active accounts only, like the dashboard.
