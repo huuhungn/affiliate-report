@@ -53,6 +53,7 @@ Mobile is a first-class composition, not the desktop grid stacked into one colum
 
 - Dashboard: Today Pulse, target/forecast/pace, action alerts, trend, account contribution, settlement and freshness.
 - Analytics: tabs for Tài chính, Account, Sản phẩm & Nội dung, Đối soát, Chất lượng dữ liệu and Giờ đặt (hour x weekday grid).
+- Race (Đường đua): the seller against their own past, never against another account. One loud surface, the month's cumulative commission against a dashed ghost of the best month (or last month), with one large sentence; then what a video is worth, money made overnight, one dream fund filling a jar and the lifetime commission ladder (next step only). Information, not instructions; no threat of loss; thin data gets a sentence, not a figure; hidden amounts hide every number on the page.
 - Orders: sticky filter/action toolbar, saved views, column choice, desktop table and mobile cards.
 - Imports: Account -> Files -> Queue review -> Upload, with progress and per-file outcomes.
 - Targets: account/ALL planner, prior-month comparison, copy previous target and safe inline edit.
@@ -83,7 +84,7 @@ The production dashboard remains Momentum Canvas. External references are used a
 - Dialogs, sheets, menus, tabs and command palette support full keyboard navigation and focus restoration.
 - Status is expressed with text/icon as well as color.
 - Charts provide title, description and an equivalent data table.
-- Motion lasts 120-220 ms, uses opacity/transform only and respects `prefers-reduced-motion`.
+- Motion lasts 120-220 ms, uses opacity/transform only and respects `prefers-reduced-motion`. One exception: the race line draws itself once in about 900 ms (stroke-dashoffset), not at all with reduced motion.
 
 ## Responsive acceptance
 

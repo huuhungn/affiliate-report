@@ -17,14 +17,43 @@ test("month trends have no day to count and stay empty", () => {
   assert.equal(streakModel([row("2026-03", 5), row("2026-04", 6)]).status, "empty");
 });
 
-test("a gap day ends a streak and the longest run wins over the current one", () => {
+test("two days without orders end a streak and the longest run wins over the current one", () => {
   const model = streakModel([
-    row("2026-03-01", 1), row("2026-03-02", 1), row("2026-03-03", 1), row("2026-03-04", 0),
-    row("2026-03-05", 2), row("2026-03-06", 2),
+    row("2026-03-01", 1), row("2026-03-02", 1), row("2026-03-03", 1), row("2026-03-04", 0), row("2026-03-05", 0),
+    row("2026-03-06", 2), row("2026-03-07", 2),
   ]);
   assert.equal(model.status, "ready");
   assert.deepEqual(model.longestStreak, { length: 3, start: "2026-03-01", end: "2026-03-03" });
-  assert.deepEqual(model.currentStreak, { length: 2, start: "2026-03-05", end: "2026-03-06" });
+  assert.deepEqual(model.currentStreak, { length: 2, start: "2026-03-06", end: "2026-03-07" });
+});
+
+test("one day without orders in 7 is a rest day: it keeps the streak and is not counted in it", () => {
+  const model = streakModel([row("2026-03-01", 1), row("2026-03-02", 0), row("2026-03-03", 1), row("2026-03-04", 1)]);
+  assert.deepEqual(model.currentStreak, { length: 3, start: "2026-03-01", end: "2026-03-04" });
+  // Still alive while the rest day is the latest day.
+  const resting = streakModel([row("2026-03-01", 1), row("2026-03-02", 1), row("2026-03-03", 0)]);
+  assert.deepEqual(resting.currentStreak, { length: 2, start: "2026-03-01", end: "2026-03-02" });
+});
+
+test("a second rest day ends the streak inside the same 7 days and is allowed from the 8th", () => {
+  const days = (rests) => Array.from({ length: 12 }, (_, i) => row(`2026-03-${String(i + 1).padStart(2, "0")}`, rests.includes(i + 1) ? 0 : 1));
+  // Rest days 2 and 8 are 6 days apart: both inside March 2-8, so the streak goes on from March 3.
+  assert.deepEqual(streakModel(days([2, 8])).currentStreak, { length: 9, start: "2026-03-03", end: "2026-03-12" });
+  // Rest days 2 and 9 are 7 days apart: no 7 days hold both.
+  assert.deepEqual(streakModel(days([2, 9])).currentStreak, { length: 10, start: "2026-03-01", end: "2026-03-12" });
+});
+
+test("a second rest day restarts the streak after the previous one, so older data never shortens it", () => {
+  const rows = [..."x-xxx-xxxxxxxxxxxxxx"].map((mark, at) => row(`2026-03-${String(at + 1).padStart(2, "0")}`, mark === "x" ? 1 : 0));
+  assert.deepEqual(streakModel(rows).currentStreak, { length: 17, start: "2026-03-03", end: "2026-03-20" });
+  assert.deepEqual(streakModel(rows.slice(2)).currentStreak, streakModel(rows).currentStreak);
+});
+
+test("a never-imported day is not a rest day", () => {
+  for (const unknown of [[row("2026-03-03", null)], []]) {
+    const model = streakModel([row("2026-03-01", 1), row("2026-03-02", 1), ...unknown, row("2026-03-04", 1)]);
+    assert.deepEqual(model.currentStreak, { length: 1, start: "2026-03-04", end: "2026-03-04" });
+  }
 });
 
 test("sparse rows skip empty days, so a missing calendar day also ends a streak", () => {
@@ -44,8 +73,8 @@ test("a never-imported day ends a streak but trailing unknown days do not move t
 });
 
 test("a streak that ended before the latest day is not current", () => {
-  const model = streakModel([row("2026-03-01", 1), row("2026-03-02", 1), row("2026-03-03", 1), row("2026-03-04", 0)]);
-  assert.equal(model.latestDay, "2026-03-04");
+  const model = streakModel([row("2026-03-01", 1), row("2026-03-02", 1), row("2026-03-03", 1), row("2026-03-04", 0), row("2026-03-05", 0)]);
+  assert.equal(model.latestDay, "2026-03-05");
   assert.equal(model.currentStreak, null);
   assert.equal(model.longestStreak.length, 3);
 });

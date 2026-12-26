@@ -1,8 +1,9 @@
 // Zero-dependency: runs under `node --test` (AGENTS.md, trend.ts). Streaks and personal records come from the
 // day rows the dashboard already loads (analytics.trend), so they follow the same account, status and range scope.
 //
-// A day counts toward a streak when it has at least one order (orders > 0). A day with no orders, and a day
-// that was never imported (orders null), both end a streak: the second one cannot prove an order happened.
+// A day counts toward a streak when it has at least one order (orders > 0). Rest day: one day known to have no orders
+// in any 7 days in a row neither ends a streak nor counts toward its length; a second one within those 7 ends it.
+// A day that was never imported (orders null, or no row) always ends a streak: it cannot prove anything.
 // Ties: a record shared by several days or months is attributed to the earliest one, so a record is "new"
 // only when the latest day (or month) is strictly better than everything before it.
 
@@ -19,13 +20,16 @@ export type StreakModel =
       status: "ready";
       /** The latest day that has data (a never-imported day has none); the current streak is counted up to it. */
       latestDay: string;
-      /** Consecutive order days ending on latestDay; 0 when latestDay itself had no orders. */
+      /** The streak still alive on latestDay, which may itself be a rest day; null when it has ended. */
       currentStreak: StreakRun | null;
       longestStreak: StreakRun;
       bestCommissionDay: StreakRecord | null;
       bestCommissionMonth: StreakRecord | null;
       bestOrdersDay: StreakRecord | null;
     };
+
+/** A streak survives one day without orders in any this many days in a row. */
+export const REST_WINDOW_DAYS = 7;
 
 /** Fewer order days than this is not enough to call anything a streak or a record. */
 export const MIN_ACTIVE_DAYS = 2;
@@ -50,15 +54,42 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
   if (active.length < MIN_ACTIVE_DAYS) return { status: "empty", activeDays: active.length };
 
   const runs: StreakRun[] = [];
-  for (const row of active) {
-    const last = runs[runs.length - 1];
-    if (last && dayNumber(last.end) + 1 === dayNumber(row.period)) {
-      last.length += 1;
-      last.end = row.period;
-    } else runs.push({ length: 1, start: row.period, end: row.period });
+  /** The run still alive on the day before `next`; null once it has ended. */
+  let alive: StreakRun | null = null;
+  let restDay = -Infinity;
+  /** The order days since `restDay`: where the streak goes on from when a second missed day falls inside the window. */
+  let after: StreakRun | null = null;
+  let next = 0;
+  for (const row of known) {
+    const day = dayNumber(row.period);
+    if (day !== next) alive = null;
+    next = day + 1;
+    if (row.orders! > 0) {
+      if (alive) {
+        alive.length += 1;
+        alive.end = row.period;
+        if (after) {
+          after.length += 1;
+          after.end = row.period;
+        } else after = { length: 1, start: row.period, end: row.period };
+      } else {
+        runs.push((alive = { length: 1, start: row.period, end: row.period }));
+        restDay = -Infinity;
+        after = null;
+      }
+    } else if (alive) {
+      if (day - restDay >= REST_WINDOW_DAYS) restDay = day;
+      else {
+        alive = after;
+        if (after) {
+          runs.push(after);
+          restDay = day;
+        }
+      }
+      after = null;
+    }
   }
   const latest = known[known.length - 1];
-  const lastRun = runs[runs.length - 1];
   const longestStreak = runs.reduce((top, run) => (run.length > top.length ? run : top));
 
   const dayRecord = (value: (row: StreakRow) => number): StreakRecord | null => {
@@ -83,7 +114,7 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
   return {
     status: "ready",
     latestDay: latest.period,
-    currentStreak: lastRun.end === latest.period ? lastRun : null,
+    currentStreak: alive,
     longestStreak,
     bestCommissionDay: dayRecord((row) => row.actual_commission ?? 0),
     bestCommissionMonth: topMonth && { ...topMonth, isNew: topMonth.period === latestMonth && fullEarlierMonths },

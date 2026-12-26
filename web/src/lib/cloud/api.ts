@@ -209,6 +209,9 @@ export const saveUiPreferences = async (changes: Parameters<typeof commands.save
 export const loadDayNotes = async () => commands.loadDayNotes(await store());
 export const saveDayNote = async (day: string, text: string) => commands.saveDayNote(await store(), day, text);
 export const deleteDayNote = async (day: string) => commands.deleteDayNote(await store(), day);
+export const loadDreamFund = async () => commands.loadDreamFund(await store());
+export const saveDreamFund = async (fund: Parameters<typeof commands.saveDreamFund>[1]) => commands.saveDreamFund(await store(), fund);
+export const deleteDreamFund = async () => commands.deleteDreamFund(await store());
 export const loadSavedViews = async (route: Parameters<typeof commands.loadViews>[1]) => commands.loadViews(await store(), route);
 export const createSavedView = async (changes: Parameters<typeof commands.createView>[1]) => commands.createView(await store(), changes);
 export const updateSavedView = async (id: number, changes: Parameters<typeof commands.updateView>[2]) => commands.updateView(await store(), id, changes);
@@ -254,6 +257,8 @@ const request = (f: Filters = {}) => ({
 
 const model = async () => (await (await store()).loaded()).model;
 export const whenHistoryLoaded = async () => void (await model());
+/** For a page that computes its own figures, so their code stays in that page's chunk. */
+export const loadReportModel = model;
 
 export async function loadDashboard(filters: Filters) {
   const result = overview(await model(), request(filters));

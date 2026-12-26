@@ -77,7 +77,7 @@ export function StreaksCard({ model, days: rows, filters, error, onRetry }: { mo
             </section>
           </div>
           <p className={styles.trendNote}>
-            Một ngày tính vào chuỗi khi có ít nhất 1 đơn; ngày không có đơn hoặc chưa nhập dữ liệu làm đứt chuỗi. Tính đến ngày có dữ liệu gần nhất ({formatDay(model.latestDay)}), theo tài khoản và trạng thái đang lọc. Kỷ lục xét trong 12 tháng gần nhất, không phụ thuộc khoảng ngày đang xem.
+            Một ngày tính vào chuỗi khi có ít nhất 1 đơn. Ngày nghỉ: mỗi 7 ngày liền được một ngày không có đơn mà chuỗi không đứt (ngày đó không tính vào độ dài); ngày chưa nhập dữ liệu vẫn làm đứt chuỗi. Tính đến ngày có dữ liệu gần nhất ({formatDay(model.latestDay)}), theo tài khoản và trạng thái đang lọc. Kỷ lục xét trong 12 tháng gần nhất, không phụ thuộc khoảng ngày đang xem.
           </p>
           <CommissionCalendar rows={rows} recordDay={model.bestCommissionDay?.period} dayHref={(date) => periodOrdersHref(date, "day", { accounts: filters.accounts, statuses: filters.statuses })} />
         </>

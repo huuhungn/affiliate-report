@@ -6,7 +6,8 @@ import type { AccountItem, SavedReportView, SavedViewRoute, TargetRow, UiPrefere
 import { LIVE_URL, type SampleTask } from "../samples.ts";
 import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
 import { dayNoteWrite, isDay, storedDayNotes } from "./day-notes.ts";
-import { accountPath, columnAliasPath, dayNotePath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
+import { dreamFundWrite, storedDreamFund, FUND_KEY, type DreamFund } from "./dream-fund.ts";
+import { accountPath, columnAliasPath, dayNotePath, dreamFundPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
 import { DELETED, judge, settingsMatch, type OutboxEntry, type SampleFields, type ServerSample } from "./outbox.ts";
@@ -243,6 +244,19 @@ export async function saveDayNote(store: CloudStore, day: string, text: string):
 export async function deleteDayNote(store: CloudStore, day: string): Promise<void> {
   if (!isDay(day)) throw new CloudError("Chọn một ngày hợp lệ.");
   const path = dayNotePath(day);
+  await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
+}
+
+// ---- the dream fund of the race page --------------------------------------------------------------
+
+export const loadDreamFund = async (store: CloudStore) => storedDreamFund(await store.settings());
+
+export async function saveDreamFund(store: CloudStore, fund: DreamFund): Promise<void> {
+  await editSettings(store, [dreamFundWrite(fund, Date.now(), await loadDreamFund(store))]);
+}
+
+export async function deleteDreamFund(store: CloudStore): Promise<void> {
+  const path = dreamFundPath(FUND_KEY);
   await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
 }
 

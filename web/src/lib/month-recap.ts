@@ -169,6 +169,8 @@ function dayPanels(input: RecapInput): [bestDay: RecapPanel | null, streak: Reca
   const { bestCommissionDay: best, longestStreak: { length, start, end } } = model;
   const day = best && `${WEEKDAYS[(new Date(`${best.period}T00:00:00Z`).getUTCDay() + 6) % 7]}, ${format.formatDay(best.period)}`;
   const orders = trend.find((row) => row.period === best?.period)?.orders ?? 0;
+  // The run may hold rest days (streaks.ts), which its length does not count.
+  const rests = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 + 1 - length;
   return [
     best && {
       id: "best-day",
@@ -183,7 +185,7 @@ function dayPanels(input: RecapInput): [bestDay: RecapPanel | null, streak: Reca
       value: length,
       unit: "count",
       suffix: " ngày",
-      sentence: `Từ ${format.formatDay(start)} đến ${format.formatDay(end)}, ngày nào cũng có đơn.`,
+      sentence: `Từ ${format.formatDay(start)} đến ${format.formatDay(end)}, ${rests ? `chỉ nghỉ ${rests} ngày mà chuỗi không đứt` : "ngày nào cũng có đơn"}.`,
       // A day nobody imported ends a streak, because nothing proves an order on it.
       note: partlyImported(input) ? "Tháng còn ngày chưa nhập nên chuỗi thật có thể dài hơn." : undefined,
     } : null,

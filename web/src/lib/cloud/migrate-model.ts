@@ -4,7 +4,8 @@
 import { ORDER_COLUMNS, type OrderRow } from "../engine/fold.ts";
 import { MAX_COLUMN_ALIASES, readAlias } from "./column-aliases.ts";
 import { MAX_DAY_NOTES, readDayNote } from "./day-notes.ts";
-import { accountPath, columnAliasPath, dayNotePath, prefPath, targetPath, viewPath, type Path } from "./field-paths.ts";
+import { FUND_KEY, readDreamFund } from "./dream-fund.ts";
+import { accountPath, columnAliasPath, dayNotePath, dreamFundPath, prefPath, targetPath, viewPath, type Path } from "./field-paths.ts";
 import { CloudError, MAX_NAME_LENGTH, MAX_TEXT_LENGTH } from "./sample-model.ts";
 import { ACCOUNT_CODE_RE, MAX_VIEWS, checkMonth, checkTarget, nextOrder, sanitizeViewFilters, validateLayout, type SettingsDoc } from "./settings-model.ts";
 import type { EntryStats } from "./entries.ts";
@@ -253,6 +254,7 @@ export interface SettingsPlan {
 
 /** Preferences that hold many entries, each saved on its own path with its own `at`, which `prefs.updated_at` does not follow. `read` returns an entry without its `at`, null when it is malformed. */
 const PREF_ENTRIES: Record<string, { max: number; path: (key: string) => Path; read: (key: string, item: unknown) => object | null }> = {
+  dream_fund: { max: 1, path: dreamFundPath, read: (key, item) => (key === FUND_KEY ? readDreamFund(item) : null) },
   column_aliases: { max: MAX_COLUMN_ALIASES, path: columnAliasPath, read: readAlias },
   day_notes: { max: MAX_DAY_NOTES, path: dayNotePath, read: (day, item) => { const note = readDayNote(day, item); return note && { text: note.text }; } },
 };
