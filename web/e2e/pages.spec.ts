@@ -413,6 +413,16 @@ test("dashboard: everything that sends the figures sits behind one button, by ke
   await expect(menu).toHaveCount(0);
   await expect(share).toBeFocused();
 
+  // A choice to hide the names holds after the menu closes and the page reloads its figures: sharing again keeps them.
+  const hideNames = menu.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" });
+  await share.click();
+  await hideNames.check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tháng trước", exact: true }).click();
+  await share.click();
+  await expect(hideNames).toBeChecked();
+  await page.keyboard.press("Escape");
+
   await share.click();
   await menu.getByRole("button", { name: "Sao chép tóm tắt" }).click();
   await expect(menu).toHaveCount(0);

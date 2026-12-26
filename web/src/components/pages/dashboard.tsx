@@ -149,6 +149,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const compactDashboard = useNarrowViewport();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
 
+  // Held here: the share menu takes the summary image away when it closes, and this page when it loads.
+  const hideNames = useState(false);
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
@@ -224,7 +226,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         recap={{ accounts: scope.accounts, selectedAccounts: filters.accounts, accountLabels, accountLabel: directory.label, statusFiltered: filters.statuses.length > 0 }}
         freshness={analytics.data_quality.account_freshness}
       >
-        <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
+        <SummaryImage hideNamesState={hideNames} scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
       </ShareMenu>
     </div>
   );
