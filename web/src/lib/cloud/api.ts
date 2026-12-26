@@ -96,6 +96,14 @@ export function session(): Promise<Session> {
     await retryCacheClear();
     const cloud = openCloud();
     const state = await currentUser(cloud);
+    // A restart after the quota reset: the auth listener belongs to the stopped session and cannot reach this one, so a
+    // user who left or changed meanwhile is handled here, or the open page keeps the old figures or an error.
+    if (keptIds && state.status !== "ready") {
+      keptIds = null;
+      refreshApi();
+    } else if (keptIds && state.status === "ready" && keptIds.uid !== state.user.uid) {
+      globalThis.location?.reload();
+    }
     if (state.status === "signed-out") {
       void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
       clearHomeWidget();

@@ -7,14 +7,14 @@ const world = (globalThis.__session = { auth: null, samples: null, loadSamples: 
 const stubs = {
   "firebase/auth": "export const onAuthStateChanged = (_auth, listener) => { globalThis.__session.auth = listener; return () => {}; };",
   "./app.ts": "export const openCloud = () => ({ auth: { currentUser: { uid: 'a' } }, db: {} });",
-  "./auth.ts": "export const currentUser = async () => ({ status: 'ready', user: { uid: 'a' } }); export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
+  "./auth.ts": "export const currentUser = async () => (globalThis.__session.starting?.(), globalThis.__session.signedOut) ? { status: 'signed-out' } : { status: 'ready', user: { uid: globalThis.__session.uid ?? 'a' } }; export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
   "./store.ts": `export class CloudStore {
     disposed = false;
     constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
     async settings() { return { accounts: {} }; }
-    quotaLifted() { return false; }
+    quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
     async loaded() { return { model: globalThis.__session.model }; }
     dispose() { this.disposed = true; }
   }`,
@@ -83,6 +83,43 @@ test("an open page loads again when its session ends from outside, not during a 
   await settle();
   assert.deepEqual([asked, reloads], [1, 1]);
   delete globalThis.location;
+  stop();
+});
+
+test("a session revoked while the store restarts after the quota reset takes the open page to sign-in", async () => {
+  let asked = 0;
+  const stop = onApiRefresh(() => { asked += 1; });
+  await api.loadCurrentUser();
+  world.quotaLifted = true;
+  world.starting = () => {
+    world.starting = null;
+    world.signedOut = true;
+    world.auth(null); // the new store has no listener yet, only the stopped one does
+  };
+  await assert.rejects(api.loadCurrentUser(), { status: 401 }); // the next call of an open page starts a new store
+  await settle();
+  assert.equal(asked, 1);
+
+  await assert.rejects(api.loadCurrentUser(), { status: 401 }); // the reload it asked for must not ask again
+  assert.equal(asked, 1);
+  world.signedOut = false;
+  api.resetSession();
+
+  let reloads = 0;
+  globalThis.location = { reload() { reloads += 1; } };
+  world.quotaLifted = false;
+  await api.loadCurrentUser();
+  world.quotaLifted = true;
+  world.starting = () => {
+    world.starting = null;
+    world.quotaLifted = false;
+    world.uid = "b"; // another user signed in in another tab during the restart
+  };
+  await api.loadCurrentUser();
+  assert.equal(reloads, 1);
+  delete globalThis.location;
+  delete world.uid;
+  api.resetSession();
   stop();
 });
 
