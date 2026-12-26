@@ -286,6 +286,17 @@ test("race: the dream fund is kept across a reload, edited, removed and put back
   await dialog.getByRole("button", { name: "Lưu quỹ" }).click();
   await expect(card).toContainText("Đầy hũ rồi!");
   await expect(card.getByRole("button", { name: "Đặt món tiếp theo" })).toBeVisible();
+  await expect(card.locator("svg[data-cheer]")).toHaveCount(1);
+  // Renamed and read on another device (nothing kept in this one): it has cheered already.
+  await card.getByRole("button", { name: "Sửa quỹ" }).click();
+  await dialog.getByLabel("Món bạn muốn").fill("Ốp điện thoại");
+  await dialog.getByLabel("Giá (₫)").fill("1.000");
+  await dialog.getByRole("button", { name: "Lưu quỹ" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("tiktok-affiliate-fund-full"));
+  await open("/race/");
+  await expect(card).toContainText("Đầy hũ rồi!");
+  await expect(card.locator("svg[data-cheer]")).toHaveCount(0);
 
   await card.getByRole("button", { name: "Xoá quỹ" }).click();
   await expect(card.getByRole("status").filter({ hasText: "Đã xoá quỹ" })).toBeVisible();

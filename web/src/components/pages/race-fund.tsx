@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type RefObject } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { LoadError } from "@/components/ui";
 import { AppDialog, Button, Field, IconButton, TextInput } from "@/components/ui-system";
@@ -14,20 +14,6 @@ import { refreshApi, useApi } from "@/lib/use-api";
 import styles from "./race.module.css";
 
 type Message = { tone: "success" | "danger"; text: string; /** The fund just removed, one press away from coming back. */ removed?: DreamFund };
-
-const CELEBRATED = "tiktok-affiliate-fund-full";
-
-/** True once per device for one full fund, so the jar cheers only the first time it is seen full. */
-function firstTimeFull(fund: DreamFund) {
-  const key = `${fund.since}|${fund.price}|${fund.name}`;
-  try {
-    if (window.localStorage.getItem(CELEBRATED) === key) return false;
-    window.localStorage.setItem(CELEBRATED, key);
-  } catch {
-    // Storage is blocked: it cheers again next time.
-  }
-  return true;
-}
 
 /** A jar filled from the bottom; the figures are in the text beside it, so the drawing says nothing on its own. */
 function Jar({ share, cheer }: { share: number; cheer: boolean }) {
@@ -93,7 +79,7 @@ export function FundSection({ model, accounts, writable }: { model: ReportModel;
       {!fund.data ? (
         fund.error ? <LoadError inline message={fund.error} onRetry={fund.retry} /> : <p className={styles.note} role="status">Đang tải quỹ…</p>
       ) : item ? (
-        <FundBody key={`${item.since}|${item.price}|${item.name}`} item={item} model={model} accounts={accounts} next={writable && !locked ? (event) => open(event, null) : undefined} />
+        <FundBody key={`${item.since}|${item.price}|${item.name}`} item={item} model={model} accounts={accounts} writable={writable} next={writable && !locked ? (event) => open(event, null) : undefined} />
       ) : (
         <div className={styles.fundBody}>
           <Jar share={0} cheer={false} />
@@ -123,10 +109,15 @@ export function FundSection({ model, accounts, writable }: { model: ReportModel;
   );
 }
 
-function FundBody({ item, model, accounts, next }: { item: DreamFund; model: ReportModel; accounts: readonly string[]; next?: (event: MouseEvent<HTMLElement>) => void }) {
+function FundBody({ item, model, accounts, writable, next }: { item: DreamFund; model: ReportModel; accounts: readonly string[]; writable: boolean; next?: (event: MouseEvent<HTMLElement>) => void }) {
   const progress = fundProgress(model, accounts, item, vietnamToday());
   const full = progress.left === 0;
-  const [cheer] = useState(() => full && firstTimeFull(item));
+  // The jar cheers once; only someone who can record that sees it.
+  const [cheer] = useState(() => full && writable && !item.cheered);
+  useEffect(() => {
+    // A failed save only means the jar cheers again next time.
+    if (cheer && !item.cheered) saveDreamFund({ ...item, cheered: true }).then(refreshApi, () => {});
+  }, [cheer, item]);
   const share = progress.saved / item.price;
   const percent = Math.min(100, Math.floor(share * 100));
   return (
@@ -145,7 +136,7 @@ function FundBody({ item, model, accounts, next }: { item: DreamFund; model: Rep
             <p>Đã có {formatMoney(progress.saved)} trên {formatMoney(item.price)}{amountsHidden() ? "" : ` (${percent}%)`}.</p>
             <p>
               {progress.fullOn ? <>Với nhịp 30 ngày quyết toán gần nhất (đến {formatDay(progress.paceTo)}), đầy vào khoảng <strong>{formatDay(progress.fullOn)}</strong>.</>
-                : progress.perDay === null ? "Chưa có tiền quyết toán trong dữ liệu nên chưa đoán được ngày đầy."
+                : progress.perDay === null ? "Chưa có tiền quyết toán trong 30 ngày gần đây nên chưa đoán được ngày đầy."
                 : "Với nhịp 30 ngày quyết toán gần nhất, còn hơn hai năm mới đầy."}
             </p>
           </>
@@ -176,7 +167,9 @@ function FundDialog({ fund, restoreFocusRef, onClose, onSaved }: { fund: DreamFu
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const next = { name: name.trim(), price: parseDraft(price) ?? 0, since };
+    const next: DreamFund = { name: name.trim(), price: parseDraft(price) ?? 0, since };
+    // A new name keeps the cheer; a new price or start day is a new jar to fill.
+    if (fund?.cheered && fund.price === next.price && fund.since === next.since) next.cheered = true;
     setBusy(true);
     setError("");
     try {

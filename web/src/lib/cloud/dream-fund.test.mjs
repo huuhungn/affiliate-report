@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dreamFundWrite, storedDreamFund } from "./dream-fund.ts";
+import { dreamFundWrite, readDreamFund, storedDreamFund } from "./dream-fund.ts";
 import { planSettings } from "./migrate-model.ts";
 
 const fund = { name: "Điện thoại mới", price: 30_000_000, since: "2026-12-01" };
@@ -29,4 +29,11 @@ test("restoring a backup adds the fund, keeps the newer one and skips a broken o
   const kept = plan(stored({ ...fund, name: "Xe máy", at: 9 }), stored({ ...fund, at: 5 }));
   assert.deepEqual([kept.writes, kept.conflicts.length], [[], 1]);
   assert.deepEqual(plan({}, stored({ ...fund, price: -1, at: 5 })).skipped, ["pref dream_fund current"]);
+});
+
+test("the cheer of a full jar is kept with the fund", () => {
+  const fund = { name: "Xe máy", price: 1000, since: "2026-12-01", cheered: true };
+  assert.deepEqual(readDreamFund(fund), fund);
+  assert.equal(dreamFundWrite(fund, 1)[1].cheered, true);
+  assert.equal("cheered" in readDreamFund({ ...fund, cheered: false }), false);
 });
