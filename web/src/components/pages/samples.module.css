@@ -9,7 +9,7 @@
 .page [data-urgency="keeping"] { --urgency: var(--status-info-border); --urgency-soft: var(--status-info-bg); --urgency-text: var(--status-info-text); }
 .page [data-urgency="done"], .wideDialog [data-urgency="done"] { --urgency: var(--success-line); --urgency-soft: var(--success-soft); --urgency-text: var(--success-text); }
 
-.heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.heading { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .headingActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .heading h2 { margin: 0 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
@@ -291,9 +291,10 @@
 }
 
 @media (max-width: 520px) {
-  .heading { flex-direction: column; gap: 10px; }
-  .heading h2 { margin: 0; }
-  .heading .subtle { display: none; }
+  /* The page title and the filter counts below already say both, so the first sample moves up. */
+  .heading { flex-direction: column; gap: 0; }
+  .heading > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .focusBreakdown { display: none; }
   .legend { display: block; }
   .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .item { grid-template-columns: minmax(0, 1fr); }
@@ -308,8 +309,6 @@
   .nextUp { gap: 8px; padding-left: 10px; }
   .focus { gap: 10px; padding: 12px; }
   .focusMain { gap: 8px; }
-  .focusBreakdown { gap: 4px; }
-  .focusBreakdown span { padding-inline: 7px; font-size: 0.74rem; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
 }
