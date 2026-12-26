@@ -9,6 +9,7 @@ import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { androidHomeWidget } from "@/lib/android-native";
 import { clearWhenHidden, onWidgetSamplesTap, updateHomeWidget } from "@/lib/home-widget";
+import { storedSession, syncLiveTimer } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
 import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
 import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
@@ -131,6 +132,8 @@ function useSampleReminders() {
     };
   }, [router]);
   useHomeWidget(samples, vietnamToday(now.getTime()));
+  // Android: a LIVE kept from an earlier run of the app gets its countdown back.
+  useEffect(() => syncLiveTimer(storedSession()), []);
 }
 
 /** Android: keeps the home screen widget in step with the figures, the samples, the hidden amounts and the date. */

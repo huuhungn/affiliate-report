@@ -82,7 +82,6 @@ function fakePhone() {
     },
     getDeliveredNotifications: async () => ({ notifications: phone.shown }),
     removeDeliveredNotifications: async ({ notifications }) => { calls.push(`remove ${notifications.length}`); phone.shown = without(phone.shown, notifications); },
-    removeAllDeliveredNotifications: async () => { calls.push("clear shade"); phone.shown = []; },
     addListener: (event, listener) => { phone.tapped = listener; return { remove: () => { phone.tapped = undefined; } }; },
   };
   globalThis.window = {
@@ -104,12 +103,12 @@ test("Android: each change cancels and schedules again; sign-out and switching o
     assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "schedule 14"]);
     await cancelReminders();
     await syncReminders(tasks, NOW); // a list still on screen after sign-out
-    assert.deepEqual(calls.splice(0), ["cancel 14", "clear shade"]);
+    assert.deepEqual(calls.splice(0), ["cancel 14"]);
     resumeReminders();
     await syncReminders(tasks, NOW);
     assert.equal(await setRemindersOn(false), "off");
     await syncReminders(tasks, NOW);
-    assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14", "clear shade"]);
+    assert.deepEqual(calls.splice(0), ["schedule 14", "cancel 14"]);
     phone.allowed = "denied";
     assert.equal(await setRemindersOn(true), "denied");
     let opened = 0;
@@ -191,6 +190,22 @@ test("Android: a switch the WebView lost comes back while Android holds reminder
     await fresh.syncReminders(tasks, NOW);
     assert.equal(fresh.remindersOn(), false);
     assert.equal(phone.pending.length, 0);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: the LIVE countdown's notifications survive the reminders' cleanup, switched on or off", async () => {
+  const { phone } = fakePhone();
+  try {
+    const live = { id: 1, tag: "live-timer", title: "Đang LIVE", body: "" };
+    phone.shown = [live, { id: 20000, title: "yesterday", body: "" }];
+    await setRemindersOn(true);
+    await syncReminders([sample(1, "2026-12-11T02:00:00Z")], NOW);
+    assert.deepEqual(phone.shown, [live]);
+    await cancelReminders();
+    assert.deepEqual([phone.shown, phone.pending], [[live], []]);
+    resumeReminders();
   } finally {
     delete globalThis.window;
   }

@@ -53,6 +53,7 @@ import { maintainAfterImport } from "./compact.ts";
 import { clearNotices, removeNotice } from "./notices.ts";
 import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
+import { syncLiveTimer } from "../sample-live.ts";
 
 export { CloudError };
 
@@ -99,6 +100,7 @@ export function session(): Promise<Session> {
     if (state.status === "signed-out") {
       void cancelReminders(); // the session ended while the app was closed: nothing left to remind about
       clearHomeWidget();
+      syncLiveTimer(null); // the stored LIVE stays: the same user's next page shows its countdown again
       throw new CloudError("Chưa đăng nhập đám mây.", 401);
     }
     if (state.status !== "ready") throw new CloudError("Hãy xác minh email của bạn (bấm liên kết trong thư Firebase gửi) rồi đăng nhập lại.", 401);
@@ -114,6 +116,7 @@ export function session(): Promise<Session> {
       // user who took over must not get that mark.
       if (!user) void cancelReminders();
       clearHomeWidget();
+      syncLiveTimer(null);
       // Pages can change without a reload, so what this session kept in memory would show to the next user.
       clearNotices();
       invalidateApiCache();

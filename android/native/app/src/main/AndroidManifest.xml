@@ -38,6 +38,11 @@
                 android:resource="@xml/home_widget_info" />
         </receiver>
 
+        <!-- The alarm at the end of a LIVE's countdown. -->
+        <receiver
+            android:name=".LiveTimer"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -55,4 +60,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The local notifications plugin declares it; the daily reminder is inexact and must not ask for exact alarms. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <!-- Android 13+ grants it at install, with no trip to settings: the LIVE countdown's alert must ring on time.
+         Allowed because the app is sideloaded; Google Play restricts it to alarm and calendar apps. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 </manifest>

@@ -353,7 +353,7 @@ def _font_scale():
             _adb("shell", "settings", "delete", "system", "font_scale")
 
 
-def _send_widget(payload: str) -> None:
+def _send_widget(payload: str, method: str = "updateWidget") -> None:
     """Brings the app to the front, on the signed-out login page, and sends from there.
 
     A new font size recreates the activity some time after the setting changes, and the new page would clear what the old
@@ -366,7 +366,37 @@ def _send_widget(payload: str) -> None:
         if page.evaluate("location.pathname") != "/login/":
             page.open("/login/")
         page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
-    page.evaluate(f"AffiliateReportAndroid.updateWidget({json.dumps(payload)}), true")
+    page.evaluate(f"AffiliateReportAndroid.{method}({json.dumps(payload)}), true")
+
+
+def _live_notifications(wanted: str, timeout: float = 60) -> None:
+    """Waits until the app's posted LIVE notifications hold `wanted`, or, for "", until none is left."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        dump = _adb("shell", "dumpsys", "notification", "--noredact")
+        posted = any("NotificationRecord(" in line and f"pkg={PACKAGE}" in line and "tag=live-timer" in line for line in dump.splitlines())
+        if (posted and wanted in dump) if wanted else not posted:
+            return
+        time.sleep(2)
+    raise RuntimeError(f"The LIVE notifications never showed {wanted!r}" if wanted else "The LIVE notification stayed")
+
+
+def _assert_live_timer(shots: Path) -> dict:
+    """A started LIVE posts the countdown, its alarm rings on time and ending it takes both away."""
+    sdk = int(_adb("shell", "getprop", "ro.build.version.sdk"))
+    if sdk >= 33:
+        _adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    at = (int(_adb("shell", "date", "+%s")) + 40) * 1000
+    _send_widget(json.dumps({"at": at, "minutes": 10, "samples": 3, "unpinned": 2}), "updateLiveTimer")
+    _live_notifications("3 mẫu trong giỏ · 2 chưa ghim", 30)
+    shots.mkdir(parents=True, exist_ok=True)
+    _adb("shell", "cmd", "statusbar", "expand-notifications")
+    _screenshot(shots / f"live-countdown-api{sdk}.png")
+    _adb("shell", "cmd", "statusbar", "collapse")
+    _live_notifications("Còn 2/3 mẫu chưa ghim.", 120)  # exact on both images, so well inside this
+    _send_widget("", "updateLiveTimer")
+    _live_notifications("")
+    return {"live_timer": "counted down and rang"}
 
 
 def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict:
@@ -484,7 +514,7 @@ def _assert_widget(page: Page, shots: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.7.0")
     parser.add_argument("--shots", type=Path, default=Path("widget-shots"), help="where the widget screenshots go")
@@ -509,6 +539,8 @@ def main() -> None:
         result = _assert_share(page)
     elif args.phase == "widget":
         result = _assert_widget(page, args.shots)
+    elif args.phase == "live":
+        result = _assert_live_timer(args.shots)
     else:
         result = _install_update(page, "installer" if args.phase == "install-update" else "refused")
     print(json.dumps({"phase": args.phase, **result}, ensure_ascii=False, sort_keys=True))

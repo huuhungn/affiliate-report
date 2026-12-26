@@ -248,6 +248,12 @@ public final class MainActivity extends BridgeActivity {
             HomeWidgetProvider.save(getApplicationContext(), payload);
         }
 
+        // The running LIVE's countdown notification (web/src/lib/sample-live.ts); "" ends it.
+        @JavascriptInterface
+        public void updateLiveTimer(String payload) {
+            LiveTimer.apply(getApplicationContext(), payload);
+        }
+
         @JavascriptInterface
         public boolean takeSamplesRequest() {
             return samplesRequested.getAndSet(false);

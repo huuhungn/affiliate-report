@@ -5,6 +5,8 @@ type AffiliateReportAndroidBridge = {
   shareImage?: (pngBase64: string, filename: string) => void;
   /** Keeps what the home screen widget shows; "" clears it (APKs built after 3.5.0). */
   updateWidget?: (payload: string) => void;
+  /** Keeps the running LIVE's countdown notification; "" ends it (APKs built after 3.7.0). */
+  updateLiveTimer?: (payload: string) => void;
   /** True once after a tap on the widget's samples lines (APKs built after 3.6.0). */
   takeSamplesRequest?: () => boolean;
 };
@@ -68,6 +70,13 @@ export function androidImageShare() {
 export function androidHomeWidget() {
   const bridge = androidBridge();
   const update = bridge?.updateWidget;
+  return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
+}
+
+/** The LIVE countdown notification's mailbox, or null outside the app (and in APKs without it). */
+export function androidLiveTimer() {
+  const bridge = androidBridge();
+  const update = bridge?.updateLiveTimer;
   return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
 }
 
@@ -201,7 +210,6 @@ export type LocalNotificationsPlugin = {
   schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
   getDeliveredNotifications: () => Promise<{ notifications: Array<{ id: number; tag?: string; title?: string; body?: string }> }>;
   removeDeliveredNotifications: (options: { notifications: Array<{ id: number; tag?: string }> }) => Promise<void>;
-  removeAllDeliveredNotifications: () => Promise<void>;
   addListener: (event: "localNotificationActionPerformed", listener: () => void) => { remove: () => unknown };
 };
 

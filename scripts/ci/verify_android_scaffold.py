@@ -53,6 +53,9 @@ require(
     "android.appwidget.action.APPWIDGET_UPDATE",
     # Sample reminders are inexact: the plugin's exact-alarm permission stays out of the APK.
     'android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"',
+    # The LIVE countdown's alarm: granted at install on Android 13+, never a trip to settings.
+    'android:name="android.permission.USE_EXACT_ALARM"',
+    'android:name=".LiveTimer"',
 )
 require("android/native/app/capacitor.build.gradle", "implementation project(':capacitor-local-notifications')")
 require(
@@ -70,6 +73,7 @@ require(
     "setWebViewClient(",
     "public String runtimeInfo()",
     "public void updateWidget(String payload)",
+    "public void updateLiveTimer(String payload)",
     # A tap on the widget's samples lines: one fixed action, never a URL from the (exported) activity's intent.
     "public boolean takeSamplesRequest()",
     "LegacyData.isUnmigrated(",

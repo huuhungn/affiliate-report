@@ -653,7 +653,8 @@ def test_android_candidate_is_signed_once_and_promoted_by_exact_sha():
     assert emulator_smoke.count("smoke --phase persist") >= 2
     assert emulator_smoke.index("--phase seed") < emulator_smoke.index("--phase persist")
     assert 'android_runtime_smoke.py --phase persist --state "$state"' in upgrade_smoke
-    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget")' in runtime_smoke
+    assert 'choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live")' in runtime_smoke
+    assert "smoke --phase live" in emulator_smoke  # the LIVE countdown, posted and rung on a real image
     assert "snapshot != expected" in runtime_smoke
     # The widget is read back from the provider's own RemoteViews, by an activity only the ci flavor has.
     assert "smoke --phase widget" in emulator_smoke and "path: artifacts/widget/*.png" in android

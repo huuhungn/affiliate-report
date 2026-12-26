@@ -40,6 +40,8 @@ export function planDigests(tasks: readonly SampleTask[], now: Date): Digest[] {
 /** Per device, not per account: it is this phone that rings. */
 const SWITCH_KEY = "affiliate-report.sample-reminders";
 const CHANNEL = "sample-deadlines";
+/** Reminders carry no tag. The LIVE countdown (LiveTimer.java) tags its notifications, and this cleanup leaves them alone. */
+const LIVE_TIMER_TAG = "live-timer";
 
 /** "1" on, "0" off, null never set or lost. */
 function storedSwitch() {
@@ -97,11 +99,10 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
     const today = on ? planDigests(tasks, new Date(morning(day).getTime() - 1)).find(({ id }) => id === day) : undefined;
     const pending = (await plugin.getPending()).notifications.filter(({ id }) => id !== today?.id || digests[0]?.id === id);
     if (pending.length) await plugin.cancel({ notifications: pending.map(({ id }) => ({ id })) });
-    if (on) {
-      const shown = (await plugin.getDeliveredNotifications()).notifications;
-      const outdated = shown.filter(({ id, title, body }) => id !== today?.id || title !== today.title || body !== today.body);
-      if (outdated.length) await plugin.removeDeliveredNotifications({ notifications: outdated.map(({ id, tag }) => ({ id, tag })) });
-    } else await plugin.removeAllDeliveredNotifications(); // they name products, so none stay after sign-out
+    // Switched off or signed out, `today` is undefined: they name products, so none stay.
+    const shown = (await plugin.getDeliveredNotifications()).notifications;
+    const outdated = shown.filter(({ id, tag, title, body }) => tag !== LIVE_TIMER_TAG && (id !== today?.id || title !== today.title || body !== today.body));
+    if (outdated.length) await plugin.removeDeliveredNotifications({ notifications: outdated.map(({ id, tag }) => ({ id, tag })) });
     if (digests.length) {
       await plugin.schedule({
         notifications: digests.map(({ id, at, title, body }) => ({

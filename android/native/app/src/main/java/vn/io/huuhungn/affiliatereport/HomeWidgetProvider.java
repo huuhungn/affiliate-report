@@ -67,6 +67,14 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
+    /** Opens the app on Samples: the widget's samples lines and the LIVE notification. */
+    static PendingIntent openSamples(Context context) {
+        Intent samples = new Intent(context, MainActivity.class)
+                .setAction(MainActivity.ACTION_OPEN_SAMPLES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(context, 0, samples, PendingIntent.FLAG_IMMUTABLE);
+    }
+
     static RemoteViews views(Context context, int heightDp) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.home_widget);
         Intent open = new Intent(context, MainActivity.class)
@@ -75,11 +83,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         views.setOnClickPendingIntent(android.R.id.background,
                 PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
-        Intent samples = new Intent(context, MainActivity.class)
-                .setAction(MainActivity.ACTION_OPEN_SAMPLES)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        views.setOnClickPendingIntent(R.id.widget_samples,
-                PendingIntent.getActivity(context, 0, samples, PendingIntent.FLAG_IMMUTABLE));
+        views.setOnClickPendingIntent(R.id.widget_samples, openSamples(context));
         float fontScale = context.getResources().getConfiguration().fontScale;
 
         HomeWidgetData data = HomeWidgetData.parse(preferences(context).getString(PAYLOAD, null));

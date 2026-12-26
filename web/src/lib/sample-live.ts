@@ -1,5 +1,6 @@
 // A LIVE running now, kept on this device: which samples are in its shopping bag, since when, and which were pinned.
 // Zero-dependency: runs under `node --test`.
+import { androidLiveTimer, androidNotifications } from "./android-native.ts";
 import { LIVE_MIN_MINUTES } from "./samples.ts";
 
 const NEEDED_MS = LIVE_MIN_MINUTES * 60_000;
@@ -75,4 +76,41 @@ export function storeSession(session: LiveSession | null) {
     if (session) window.localStorage.setItem(LIVE_SESSION_KEY, JSON.stringify(session));
     else window.localStorage.removeItem(LIVE_SESSION_KEY);
   } catch { /* private mode or a full disk */ }
+  syncLiveTimer(session);
+}
+
+/**
+ * What the Android app's countdown notification counts to: the moment the sample added last has had its minutes, so that
+ * every one in the bag has. No names, it shows on the lock screen. "" ends it.
+ */
+export function liveTimerPayload(session: LiveSession | null) {
+  const items = Object.values(session?.items ?? {});
+  if (!items.length) return "";
+  return JSON.stringify({
+    at: Math.max(...items.map((item) => item.added_at)) + NEEDED_MS,
+    minutes: LIVE_MIN_MINUTES,
+    samples: items.length,
+    unpinned: items.filter((item) => item.pinned_at === null).length,
+  });
+}
+
+/** Keeps that notification in step. Outside the app, and in APKs without it, nothing happens. */
+export function syncLiveTimer(session: LiveSession | null) {
+  try {
+    androidLiveTimer()?.(liveTimerPayload(session));
+  } catch {
+    // The app refused the call: the LIVE goes on.
+  }
+}
+
+/** Asks for the notification permission as a LIVE starts, the one moment the question makes sense. */
+export async function allowLiveTimer() {
+  const plugin = androidLiveTimer() && androidNotifications();
+  if (!plugin) return;
+  try {
+    // What was sent before the answer was dropped by Android, so it goes again.
+    if ((await plugin.requestPermissions()).display === "granted") syncLiveTimer(storedSession());
+  } catch {
+    // No notification; the LIVE goes on.
+  }
 }
