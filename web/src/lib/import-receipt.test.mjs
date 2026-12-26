@@ -10,7 +10,7 @@ const receipt = (lines, batches) => importReceipt(lines, new Set(batches), "2026
 
 test("an upload that changed nothing has nothing to report", () => {
   const result = receipt(history(["a|1|x", ["old", row("1", 100)]]), ["new"]);
-  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, recordDay: null, recordMonth: null, milestone: null });
+  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, recordDay: null, recordMonth: null, milestone: null });
 });
 
 test("new orders count orders, not lines, and a new line of a known order is not a new order", () => {
@@ -109,4 +109,20 @@ test("an upload that takes lifetime commission past a step names the highest one
   const result = receipt(history(["a|1|x", ["old", before]], ["a|2|x", ["new", row("2", 9_500_000)]]), ["new"]);
   assert.equal(result.milestone, 10_000_000);
   assert.equal(receipt(history(["a|1|x", ["old", before]], ["a|2|x", ["new", row("2", 50_000)]]), ["new"]).milestone, null);
+});
+
+test("settled lines an upload put back to pending are counted with the money they take away", () => {
+  const result = receipt(
+    history(
+      ["a|1|x", ["mid", row("1", 100, "settled", undefined, 90)], ["late", row("1", 100)]],
+      ["a|1|y", ["mid", row("1", 50, "settled", undefined, 45)], ["late", row("1", 50)]],
+      // Put back by one file of the upload and settled again by the next: nothing is lost.
+      ["a|2|x", ["old", row("2", 10, "settled", undefined, 9)], ["late", row("2", 10)], ["later", row("2", 10, "settled", undefined, 9)]],
+      // A newer import still wins over the upload's version: nothing on screen changed.
+      ["a|3|x", ["old", row("3", 10, "settled", undefined, 9)], ["late", row("3", 10)], ["newer", row("3", 10, "settled", undefined, 9)]],
+    ),
+    ["late", "later"],
+  );
+  assert.equal(result.unsettledOrders, 1);
+  assert.equal(result.unsettledMoney, 135);
 });

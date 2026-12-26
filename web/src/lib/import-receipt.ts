@@ -17,6 +17,9 @@ export type ImportReceipt = {
   ineligibleOrders: number;
   /** Actual commission those lines had before this upload. */
   ineligibleMoney: number;
+  /** Orders whose settled lines this upload put back to pending, and the received money that took off the reports. */
+  unsettledOrders: number;
+  unsettledMoney: number;
   /** A best day or month that beats every one there was before this upload; null when it made none. */
   recordDay: Pick<StreakRecord, "period" | "value"> | null;
   recordMonth: Pick<StreakRecord, "period" | "value"> | null;
@@ -41,6 +44,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
   const existed = new Set<string>();
   const settled = new Set<string>();
   const ineligible = new Set<string>();
+  const unsettled = new Set<string>();
+  let unsettledMoney = 0;
   const daysBefore = new Map<string, StreakRow>();
   const daysAfter = new Map<string, StreakRow>();
   let changedLines = 0;
@@ -75,6 +80,11 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
         ineligible.add(order);
         ineligibleMoney += actual(before);
       }
+      // Only when the upload's version is the one on screen: a newer import may still say settled.
+      if (before?.status === "settled" && after.status === "pending" && batchIds.has(versions[versions.length - 1].batchId)) {
+        unsettled.add(order);
+        unsettledMoney += (before.final_received ?? 0) - (after.final_received ?? 0);
+      }
     }
     if (accounts && !accounts.has(account)) continue;
     // Over every imported day, not only from..to: milestones are lifetime.
@@ -106,6 +116,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     commissionChange,
     ineligibleOrders: ineligible.size,
     ineligibleMoney,
+    unsettledOrders: unsettled.size,
+    unsettledMoney,
     recordDay,
     recordMonth,
     milestone: milestonePassed(lifetimeBefore, lifetimeAfter),

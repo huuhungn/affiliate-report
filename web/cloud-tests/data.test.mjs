@@ -102,6 +102,34 @@ test("undo propagates to a second client and removes the chunks", async () => {
   assert.deepEqual((await adminList(`users/${a.uid}/chunks`)).filter((id) => id.startsWith(`${batchId}~`)), []);
 });
 
+// The place in the history decides which file wins: an older export imported again must not become the newest.
+test("an undone file imported again keeps its place in the history", async () => {
+  const a = clients[0];
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-sample.xlsx", bytes: fixture("affiliate_orders_e2e-sample.xlsx"), device };
+  const first = await importFile(a.store, input);
+  const placed = await batchEntry(a, first.batchId);
+  await undoBatch(a.store, first.batchId);
+  await importFile(a.store, input);
+  const again = await batchEntry(a, first.batchId);
+  assert.equal(again.state, "committed");
+  assert.equal(again.order, placed.order);
+  assert.equal(again.importedAt.toMillis(), placed.importedAt.toMillis());
+  // A retry after a failed attempt finds a pending entry that still carries the place.
+  await undoBatch(a.store, first.batchId);
+  const shards = await a.store.readShards(await a.store.serverIndex());
+  const [, doc] = [...shards].find(([, item]) => item.batches?.[first.batchId]);
+  const base = { ...doc.batches[first.batchId] };
+  for (const key of ["state", "staleAttempts", "importedAt", "order"]) delete base[key];
+  const { runTx } = await import("../src/lib/cloud/write.ts");
+  for (const attempt of ["lost-attempt", "second-attempt"]) {
+    await runTx(a.store.db, (tx) => mod.importer.claimStep(tx, a.store, { account: "SARAH.REIGN", batchId: first.batchId, attemptId: attempt, clock: Date.now(), base: { ...base, attemptId: attempt }, repair: false }));
+  }
+  a.store.invalidate();
+  assert.equal((await batchEntry(a, first.batchId)).order, placed.order);
+  await importFile(a.store, input);
+  assert.equal((await batchEntry(a, first.batchId)).order, placed.order);
+});
+
 test("the account id SARAH.REIGN survives targets and renames (dots are never a field path)", async () => {
   const a = clients[0];
   await saveTarget(a.store, "SARAH.REIGN", "2026-12", 1234);

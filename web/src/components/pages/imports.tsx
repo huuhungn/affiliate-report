@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
-import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, visibleRejectedRows } from "@/lib/api";
+import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, oldestExportFirst, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
 import { LoadedImportChanges, LoadedImportReceipt } from "@/components/import-change-summary";
 import { ImportOverlapWarning } from "@/components/import-overlap-warning";
@@ -312,7 +312,10 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     const newBatches: number[] = [];
     let newFiles = 0;
     let newRows = 0;
-    for (const [index, file] of queued.entries()) {
+    // Oldest export first: the last import wins, and picking order says nothing about which file is newer.
+    const ordered = queued.length > 1 ? await oldestExportFirst(queued).catch(() => queued) : queued;
+    setFileQueue(ordered);
+    for (const [index, file] of ordered.entries()) {
       setCurrentFile(file.name);
       setMessage(`Đang xử lý tệp ${integer.format(index + 1)}/${integer.format(queued.length)}: ${file.name}`);
       if (!EXPORT_FILENAME_RE.test(file.name)) {

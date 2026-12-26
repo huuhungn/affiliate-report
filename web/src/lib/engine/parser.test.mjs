@@ -17,6 +17,7 @@ import {
   EXPECTED_HEADERS,
   FILENAME_REJECT_MESSAGE,
   HEADER_ALIASES,
+  exportRecency,
   ID_FIELDS,
   INT_FIELDS,
   MAX_IMPORT_ROWS,
@@ -228,3 +229,14 @@ test("oracle: filename verdicts equal Python's", () => {
     t.diagnostic(`${goldenFiles.length} fixtures, ${rowsCompared} rows compared`);
   });
 }
+
+test("an export is dated by its latest settlement, then its latest order, so older files sort first", () => {
+  const table = (...rows) => ({ header: ["Ngày đặt hàng", "Ngày quyết toán hoa hồng"], rawHeader: [], dataRows: rows });
+  const unsettled = table(["20/03/2026 08:00:00", ""], ["not a date", ""]);
+  const early = table(["01/03/2026 08:00:00", "15/03/2026 08:00:00"]);
+  const later = table(["01/03/2026 08:00:00", "02/04/2026 08:00:00"]);
+  const longer = table(["05/03/2026 08:00:00", "15/03/2026 08:00:00"]);
+  const keys = [later, longer, unsettled, early].map(exportRecency);
+  assert.deepEqual([...keys].sort(), [unsettled, early, longer, later].map(exportRecency));
+  assert.equal(exportRecency({ header: [], rawHeader: [], dataRows: [["x"]] }).trim(), "");
+});

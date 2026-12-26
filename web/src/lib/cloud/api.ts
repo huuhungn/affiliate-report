@@ -18,7 +18,7 @@ import type {
   UploadResponse,
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
+import { exportRecency, loadExport, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
@@ -481,6 +481,21 @@ export async function loadOrderVersions(businessKey: string): Promise<ListRespon
 export const forgetColumnAlias = async (header: string) => commands.forgetColumnAlias((await session()).store, header);
 
 /** `chooseColumns` is asked when a renamed file lacks required columns (after the duplicate check); null cancels the import. */
+/** Files picked together, oldest export first, so the newest one wins (exportRecency). Unreadable ones fail at import. */
+export async function oldestExportFirst(files: File[]): Promise<File[]> {
+  const dated: { file: File; key: string }[] = [];
+  for (const file of files) { // one at a time: each may be 20 MB
+    let key = "";
+    try {
+      if (file.size <= MAX_UPLOAD_BYTES) key = exportRecency(await loadExport(new Uint8Array(await file.arrayBuffer())));
+    } catch {
+      // The import reports why this file cannot be read.
+    }
+    dated.push({ file, key });
+  }
+  return dated.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((item) => item.file);
+}
+
 export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>): Promise<UploadResponse> {
   const s = await session();
   const columnAliases = aliasMap(await commands.loadColumnAliases(s.store));
