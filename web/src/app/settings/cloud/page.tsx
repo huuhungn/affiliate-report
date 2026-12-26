@@ -7,7 +7,7 @@ import { LegacyDataNotice } from "@/components/legacy-data-notice";
 import { ConfirmDialog } from "@/components/ui";
 import { Alert, Button, Field, TextInput } from "@/components/ui-system";
 import { CloudError } from "@/lib/cloud/sample-model";
-import { parsePayload } from "@/lib/cloud/migrate-model";
+import { parsePayload, restoreGaps } from "@/lib/cloud/migrate-model";
 import { onAppOpenRequest } from "@/lib/home-widget";
 
 import styles from "./page.module.css";
@@ -105,13 +105,14 @@ function BackupPanel({ connect, onWorking }: { connect: () => Promise<Started | 
       const session = await connect();
       if (!session) return null;
       const { restoreBackup } = (await sdk())[4];
-      const { report, problems } = await restoreBackup(session.store, file.text, { device: session.device });
-      if (problems.length) return { tone: "danger", title: "Khôi phục xong nhưng có chỗ chưa khớp", text: problems };
+      const { report, problems, deletedSamples } = await restoreBackup(session.store, file.text, { device: session.device });
+      const gaps = restoreGaps(report.engine.undone, deletedSamples);
+      if (problems.length) return { tone: "danger", title: "Khôi phục xong nhưng có chỗ chưa khớp", text: [...problems, ...gaps] };
       const samples = report.counts.samples;
       return {
-        tone: "success",
-        title: "Đã khôi phục và đối chiếu khớp",
-        text: [`${integer(report.counts.batches.exported)} lần nhập · hàng mẫu cần làm ${integer(samples.after.todo)}, đã đăng ${integer(samples.after.posted)}, đã xoá ${integer(samples.after.deleted)}.`],
+        tone: gaps.length ? "info" : "success",
+        title: gaps.length ? "Đã khôi phục, còn mục không tự quay lại" : "Đã khôi phục và đối chiếu khớp",
+        text: [`${integer(report.counts.batches.exported)} lần nhập · hàng mẫu cần làm ${integer(samples.after.todo)}, đã đăng ${integer(samples.after.posted)}, đã xoá ${integer(samples.after.deleted)}.`, ...gaps],
       };
     });
 

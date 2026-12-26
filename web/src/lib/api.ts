@@ -1042,6 +1042,10 @@ export async function forgetColumnAlias(header: string) {
   return viaCloud((cloud) => cloud.forgetColumnAlias(header));
 }
 
+export async function oldestExportFirst(files: File[]) {
+  return viaCloud((cloud) => cloud.oldestExportFirst(files));
+}
+
 export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>) {
   return viaCloud((cloud) => cloud.uploadExport(account, file, chooseColumns));
 }

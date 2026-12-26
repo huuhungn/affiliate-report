@@ -144,6 +144,9 @@ export class SettingsJournal {
     this.key = key;
   }
 
+  /** Everything put through this instance, answered or not: a check that began earlier counts it as later. */
+  readonly added: SettingsEntry[] = [];
+
   list(): SettingsEntry[] {
     try {
       const parsed = JSON.parse(this.storage.getItem(this.key) ?? "[]");
@@ -159,6 +162,7 @@ export class SettingsJournal {
   }
 
   put(entry: SettingsEntry) {
+    this.added.push(entry);
     this.save([...this.list(), entry].slice(-50)); // shortcut: only the newest 50 unacknowledged edits are remembered
   }
 

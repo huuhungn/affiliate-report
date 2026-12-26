@@ -33,7 +33,7 @@ import {
   type SampleLine,
 } from "./migrate-model.ts";
 import { CloudError, type SampleDoc } from "./sample-model.ts";
-import type { SettingsDoc } from "./settings-model.ts";
+import { MAX_ACCOUNTS, type SettingsDoc } from "./settings-model.ts";
 import type { CloudStore } from "./store.ts";
 import { runTx, setWhole, type FieldWrite, type Segments } from "./write.ts";
 
@@ -62,6 +62,8 @@ export interface MigrateOptions {
 export interface MigrationOutcome {
   report: MigrationReport;
   problems: string[];
+  /** Samples the file holds that stay deleted in the cloud. */
+  deletedSamples: number;
 }
 
 const dayOf = (row: OrderRow) => row.order_date?.slice(0, 10) ?? null;
@@ -323,6 +325,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
   const deletions = sampleTombstones(payload);
   const notSent = new Set(samples.cuts.filter((cut) => cut.blocked || !cut.accepted).map((cut) => cut.id));
   const gap = (id: string, what: string) => samples.differences.push(`${id}: ${what}`);
+  let deletedSamples = 0; // held live by the file, deleted in the cloud: the tombstone stays
   const check = (id: string, doc: SampleDoc | undefined, editedAt: number, expected: Record<string, unknown> | null) => {
     if (!doc) return void (samples.missing.includes(id) || samples.missing.push(id));
     const newer = doc.clientUpdatedAt.toMillis() > editedAt;
@@ -333,6 +336,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
       }
       return;
     }
+    if (doc.status === "deleted" && expected.status !== "deleted") deletedSamples++;
     if (doc.status === "deleted" || newer) return void samples.keptCloud.push(id);
     for (const [name, want] of Object.entries(expected)) {
       const have = name === "deadlineAt" || name === "postedAt" || name === "createdAt" ? toMillisOrNull(doc[name as "deadlineAt"]) : ((doc as unknown as Record<string, unknown>)[name] ?? null);
@@ -348,6 +352,7 @@ async function verify(store: CloudStore, payload: Payload, opts: MigrateOptions,
   const known = new Set(payload.samples.map((line) => line.id));
   for (const [id, at] of deletions) if (!known.has(id) && SAMPLE_ID_RE.test(id)) check(id, cloud.get(id), at, null);
   await opts.onStep?.("verified");
+  return deletedSamples;
 }
 
 function emptyReport(payload: Payload): MigrationReport {
@@ -424,6 +429,7 @@ export async function runMigration(store: CloudStore, payload: Payload, opts: Mi
     const cloud = (snap.data() ?? {}) as SettingsDoc;
     assertKnownSchema(cloud);
     const planned = planSettings(cloud, payload, accounts, now(), opts.randomId ?? (() => crypto.randomUUID()), deletedAccounts);
+    if (Object.keys(cloud.accounts ?? {}).length + planned.added.accounts > MAX_ACCOUNTS) throw new CloudError(`Chỉ lưu được tối đa ${MAX_ACCOUNTS} account, nên chưa thêm được account nào từ tệp.`, 409);
     if (planned.writes.length) {
       const writes = [...planned.writes, [["schema"], SCHEMA] as const];
       if (snap.exists()) tx.updateFields(store.refs.settings, writes.map(([path, value]) => [path as Segments, value] as FieldWrite));
@@ -437,11 +443,11 @@ export async function runMigration(store: CloudStore, payload: Payload, opts: Mi
   await uploadBatches(store, payload, opts, report.counts.batches);
   Object.assign(report.counts.samples, await uploadSamples(store, payload, opts, report.counts.samples));
 
-  await verify(store, payload, opts, report, accounts);
+  const deletedSamples = await verify(store, payload, opts, report, accounts);
   const found = problems(report);
   await setWhole(store.refs.migration(opts.device.deviceId), { ...reportDoc(report, found), verifiedAt: serverTimestamp() });
   store.invalidate();
-  return { report, problems: found };
+  return { report, problems: found, deletedSamples };
 }
 
 // ---- JSON backup of the cloud data -----------------------------------------------------------------

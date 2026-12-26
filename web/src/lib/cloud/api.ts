@@ -18,7 +18,7 @@ import type {
   UploadResponse,
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import type { ColumnAlias, ColumnPlan } from "../engine/parser.ts";
+import { exportRecency, loadExport, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
@@ -50,6 +50,7 @@ import { confirmRecordMonth, importReceipt, type ImportReceipt } from "../import
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
+import { COMPACTION_AGE_MS } from "./compaction-plan.ts";
 import { clearNotices, removeNotice } from "./notices.ts";
 import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
@@ -148,7 +149,7 @@ export function session(): Promise<Session> {
       // The nav badge, dashboard and samples page share one list (sample-store.ts); keep it live.
       void import("../sample-store").then((m) => m.publishSamples(commands.sampleList(ids, items))).catch(() => undefined);
     });
-    void commands.reconcileOutbox(store).catch(() => undefined);
+    commands.reconcileOnReconnect(store);
     const device = deviceIdentity();
     void store.settings().then(() => recordDevice(store, device,
       typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent) ? "android" : "web",
@@ -481,12 +482,40 @@ export async function loadOrderVersions(businessKey: string): Promise<ListRespon
 export const forgetColumnAlias = async (header: string) => commands.forgetColumnAlias((await session()).store, header);
 
 /** `chooseColumns` is asked when a renamed file lacks required columns (after the duplicate check); null cancels the import. */
+/**
+ * Files picked together, oldest export first, so the newest one wins (exportRecency). If one cannot be dated they keep
+ * the picked order: guessing would put it first or last. Unreadable ones fail at import, wherever they stand.
+ */
+export async function oldestExportFirst(files: File[]): Promise<File[]> {
+  const columnAliases = aliasMap(await commands.loadColumnAliases(await store()));
+  const dated: { file: File; key: string }[] = [];
+  for (const file of files) { // one at a time: each may be 20 MB
+    let key = "";
+    try {
+      if (file.size <= MAX_UPLOAD_BYTES) {
+        const recency = exportRecency(await loadExport(new Uint8Array(await file.arrayBuffer())), columnAliases);
+        if (recency === null) return files;
+        key = recency;
+      }
+    } catch {
+      // The import reports why this file cannot be read.
+    }
+    dated.push({ file, key });
+  }
+  return dated.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((item) => item.file);
+}
+
 export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>): Promise<UploadResponse> {
   const s = await session();
   const columnAliases = aliasMap(await commands.loadColumnAliases(s.store));
   const outcome = await importFile(s.store, { account, filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), device: s.device, columnAliases, chooseColumns });
-  const rank = (await s.store.loaded()).rankOf.get(outcome.batchId);
-  void maintainAfterImport(s.store, account, s.device);
+  // The import has landed: a connection lost right after it must not read as a failed upload.
+  const loaded = await s.store.loaded().catch(() => null);
+  const rank = loaded?.rankOf.get(outcome.batchId);
+  // A re-imported undone file keeps its old place; compacting it now would take away the way to undo it again.
+  // shortcut: the next upload to this account compacts it, keep a mark on the entry if the undo must outlast that.
+  const keptOldPlace = !outcome.duplicate && loaded?.input.batches.some((batch) => batch.id === outcome.batchId && batch.order < Date.now() - COMPACTION_AGE_MS);
+  if (!keptOldPlace) void maintainAfterImport(s.store, account, s.device);
   // Only after the import landed, and never for a duplicate: its matches were not read here.
   const saved = outcome.rememberable.length ? await commands.saveColumnAliases(s.store, outcome.rememberable).then(() => true, () => false) : false;
   const remembered = new Set(outcome.rememberable.map((item) => item.header));

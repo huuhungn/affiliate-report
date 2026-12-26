@@ -6,6 +6,7 @@ import { CloudError } from "./sample-model.ts";
 export const STATUSES = ["settled", "ineligible", "pending", "unknown"];
 export const ACCOUNT_CODE_RE = /^[A-Z0-9_.-]{1,64}$/;
 export const MAX_VIEWS = 200;
+export const MAX_ACCOUNTS = 200; // firestore.rules, meta/settings
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DASHBOARD_WIDGETS = ["today_pulse", "target_progress", "action_alerts", "trend", "streaks", "account_contribution", "settlement", "data_freshness", "recent_imports"];
 // Widgets added after schema 1 shipped: a layout stored before them lacks them and gets them back, right after "trend".

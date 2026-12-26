@@ -504,6 +504,33 @@ export async function readXlsx(
 }
 
 /** `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. */
+/**
+ * A sort key for how far an export has got: its latest settlement date, then its latest order date. A later export of the
+ * same range never has an earlier one, so files picked together are imported in this order. Null when the file cannot be
+ * dated: a date column is missing (renamed and not matched yet) or both are empty.
+ * shortcut: ranges that only overlap, or changes with no settlement date, can tie or sort wrong; the upload receipt warns.
+ */
+export function exportRecency(table: ExportTable, remembered?: ColumnAliases): string | null {
+  const { columns } = renameColumns(table, remembered);
+  const latest = (name: string) => {
+    const at = columns.indexOf(name);
+    if (at < 0) return null;
+    let best = "";
+    for (const cells of table.dataRows) {
+      try {
+        const date = parseDate(cells[at]);
+        if (date && date > best) best = date;
+      } catch (error) {
+        if (!(error instanceof ValueError)) throw error;
+      }
+    }
+    return best.padEnd(19); // a space sorts before any digit, so no settlement yet is the oldest
+  };
+  const settled = latest("Ngày quyết toán hoa hồng");
+  const ordered = latest("Ngày đặt hàng");
+  return settled === null || ordered === null || !(settled + ordered).trim() ? null : settled + ordered;
+}
+
 export function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases): { rows: ImportRow[]; warnings: string[] } {
   const { dataRows } = table;
   const { columns } = renameColumns(table, remembered, confirmed);

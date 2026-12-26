@@ -12,12 +12,15 @@ const stubs = {
     disposed = false;
     constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
+    onDispose() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
-    async settings() { return { accounts: globalThis.__session.accounts ?? {} }; }
+    async settings() { return { accounts: globalThis.__session.accounts ?? {}, prefs: globalThis.__session.prefs }; }
     quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
-    async loaded() { return { model: globalThis.__session.model }; }
+    async loaded() { return { model: globalThis.__session.model, rankOf: new Map(), input: { batches: globalThis.__session.batches ?? [] } }; }
     dispose() { this.disposed = true; }
   }`,
+  "./importer.ts": "export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; export const importFile = async () => globalThis.__session.outcome; export const undoBatch = 0;",
+  "./compact.ts": "export const maintainAfterImport = async () => { globalThis.__session.compactions++; };",
   "./devices.ts": "export const recordDevice = async () => {};",
   "../reminders.ts": "export const cancelReminders = async () => {}; export const resumeReminders = () => {};",
   "../home-widget.ts": "export const clearHomeWidget = () => {}; export const widgetCommission = async () => ({});",
@@ -41,6 +44,7 @@ const api = await import("./api.ts");
 const { cache, onApiRefresh, remember, rememberSince } = await import("../use-api.ts");
 const { fetchSamples, reloadSamples } = await import("../sample-store.ts");
 const { addNotice, getNotices } = await import("./notices.ts");
+const { aliasKey } = await import("./column-aliases.ts");
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 test("a session ended from outside leaves no figures, samples or notices for the next user", async () => {
@@ -152,4 +156,40 @@ test("an archived account keeps its name for the samples that still list it, and
   delete world.accounts;
   assert.deepEqual(meta.accounts, ["LIVE_ONE"]);
   assert.deepEqual(meta.account_items.map((item) => [item.display_name, item.active]), [["Live", true], ["Old shop", false]]);
+});
+
+// Picked files go oldest export first. A date column TikTok renamed must not make the newest file look the oldest.
+test("picked files are ordered by their dates, reading renamed date columns, and left alone when one has none", async () => {
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const exportFile = async (name, header, settled) => {
+    const sheet = [["Ngày đặt hàng", header], ["01/03/2026 08:00:00", settled]].map((cells) => cells.map((value) => ({ value, type: String })));
+    return new File([await (await writeXlsxFile(sheet).toBlob()).arrayBuffer()], name);
+  };
+  const older = await exportFile("older.xlsx", "Ngày quyết toán hoa hồng", "15/03/2026 08:00:00");
+  const newer = await exportFile("newer.xlsx", "Ngày TT", "02/04/2026 08:00:00");
+  const names = async (files) => (await api.oldestExportFirst(files)).map((file) => file.name);
+
+  assert.deepEqual(await names([older, newer]), ["older.xlsx", "newer.xlsx"], "an unknown column gives no date: the picked order stays");
+  world.prefs = { column_aliases: { [aliasKey("Ngày TT")]: { header: "Ngày TT", field: "Ngày quyết toán hoa hồng", at: 1 } } };
+  try {
+    assert.deepEqual(await names([newer, older]), ["older.xlsx", "newer.xlsx"]);
+    // An unreadable file fails at import, wherever it stands, and does not stop the others being ordered.
+    assert.deepEqual(await names([newer, new File(["nothing"], "broken.xlsx"), older]), ["broken.xlsx", "older.xlsx", "newer.xlsx"]);
+  } finally {
+    delete world.prefs;
+  }
+});
+
+// Compacting right away would fold the batch into a snapshot, which cannot be undone.
+test("a re-import that kept a place older than the compaction age is not compacted right away", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  world.outcome = { batchId: "b", duplicate: false, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, rejectedRows: [], warnings: [], columnMatches: [], rememberable: [] };
+  world.compactions = 0;
+  const upload = async (order) => {
+    world.batches = [{ id: "b", order }];
+    await api.uploadExport("A", new File(["x"], "a.xlsx"));
+    return world.compactions;
+  };
+  assert.equal(await upload(Date.now() - 91 * day), 0);
+  assert.equal(await upload(Date.now() - 89 * day), 1);
 });

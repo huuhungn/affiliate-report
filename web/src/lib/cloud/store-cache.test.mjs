@@ -48,3 +48,47 @@ test("the LIVE being run is found again by its user and by no other", () => {
   claimDevice(storage, "b");
   assert.equal(storage.getItem(LIVE_SESSION_KEY), null);
 });
+
+// The index can announce a new revision while the shard can only be read from the cache (the connection just dropped).
+test("a model built from a stale cached shard is rebuilt once the network is back", async () => {
+  let stale = true;
+  let reads = 0;
+  const store = Object.assign(Object.create(CloudStore.prototype), {
+    ready: Promise.resolve(), failure: null, cache: null, storage: memoryStorage(), uid: "u", index: { shards: { A_2026: 2 } }, settingsDoc: settings("Một", 5),
+    refs: { shard: (id) => id }, quotaSpent: () => false, seenKey: () => "seen",
+    fetch: async () => (reads++, { exists: () => true, metadata: { fromCache: stale }, data: () => shards.get("A_2026") }),
+    entryRows: async (item) => rows[item.id],
+  });
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+  try {
+    await store.loaded();
+    await store.loaded();
+    assert.equal(reads, 1, "offline, the stale fold is reused");
+  } finally {
+    delete navigator.onLine;
+  }
+  stale = false;
+  await store.loaded();
+  assert.equal(reads, 2);
+  await store.loaded();
+  assert.equal(reads, 2, "a fresh fold stays cached");
+});
+
+test("the connection coming back announces a revision only when a stale shard was folded", () => {
+  const events = new EventTarget();
+  const stops = [];
+  let announced = 0;
+  const store = Object.assign(Object.create(CloudStore.prototype), { cache: null, announceRevision: () => announced++, onDispose: (stop) => stops.push(stop) });
+  store.watchConnection(events);
+  const online = () => events.dispatchEvent(new Event("online"));
+  online();
+  store.cache = { stale: { shard: false } };
+  online();
+  assert.equal(announced, 0);
+  store.cache.stale.shard = true;
+  online();
+  assert.equal(announced, 1);
+  stops.forEach((stop) => stop());
+  online();
+  assert.equal(announced, 1, "an ended session stops listening");
+});

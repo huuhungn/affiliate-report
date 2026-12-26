@@ -44,12 +44,17 @@ export function ImportChangeSummary({ changes }: { changes: ImportChanges }) {
 
 /** One upload's changes in the creator's terms: orders and money rather than lines. */
 export function ImportReceiptSummary({ receipt }: { receipt: ImportReceipt }) {
-  const { changedLines, newOrders, settledOrders, settledMoney, commissionChange, ineligibleOrders, ineligibleMoney, recordDay, recordMonth, milestone } = receipt;
+  const { changedLines, newOrders, settledOrders, settledMoney, commissionChange, ineligibleOrders, ineligibleMoney, recordDay, recordMonth, milestone, unsettledOrders, unsettledMoney } = receipt;
   const nothingElse = !newOrders && !settledOrders && !commissionChange && !ineligibleOrders && !recordDay && !recordMonth;
   return (
     <div className={`${styles.changeSummary} ${styles.receipt}`} data-testid="import-receipt">
       {!changedLines ? <p><strong>Không có gì thay đổi</strong>: mọi dòng trong tệp đã có trong dữ liệu.</p> : (
         <>
+          {unsettledOrders ? (
+            <p className={styles.changeError}>
+              <strong>{integer.format(unsettledOrders)} đơn đã quyết toán quay lại chờ quyết toán</strong> · tiền đã nhận giảm {formatMoney(unsettledMoney)}. Có thể tệp này cũ hơn dữ liệu đang có: hãy hoàn tác lần nhập này (nút Hoàn tác, hoặc ở mục Các lần nhập gần đây) để lấy lại.
+            </p>
+          ) : null}
           <p><strong>Lần nhập này thay đổi gì</strong></p>
           <ul className={styles.changeLines}>
             {newOrders ? <li><strong>{integer.format(newOrders)} đơn mới</strong></li> : null}

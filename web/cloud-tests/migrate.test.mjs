@@ -405,6 +405,26 @@ test("a backup written from the cloud restores into an empty user with the same 
   await stop(empty);
 });
 
+test("a restore counts the undone imports and deleted samples it leaves alone", async () => {
+  const c = await open();
+  try {
+    await migrate(c, textOf("v2.9.1"));
+    const backup = await cloudBackup(c.store, { appVersion: "test", device });
+    const clean = await restoreBackup(c.store, backup, { device });
+    assert.equal(clean.deletedSamples, 0);
+    assert.deepEqual(clean.report.engine.undone, []);
+    await mod.importer.undoBatch(c.store, (await c.store.loaded()).live[0].id);
+    const [live] = mod.commands.sampleList(c.ids, await c.store.samples());
+    await mod.commands.deleteSample(c.store, c.ids, live.id);
+    const { problems, report, deletedSamples } = await restoreBackup(c.store, backup, { device });
+    assert.deepEqual(problems, []);
+    assert.equal(report.engine.undone.length, 1);
+    assert.equal(deletedSamples, 1);
+  } finally {
+    await stop(c);
+  }
+});
+
 test("backup refuses a history changed after the local model was loaded", async () => {
   const c = await open();
   try {

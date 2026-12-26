@@ -24,6 +24,7 @@ import {
   type SampleDoc,
 } from "./sample-model.ts";
 import {
+  MAX_ACCOUNTS,
   MAX_VIEWS,
   accountItem,
   checkMonth,
@@ -41,10 +42,10 @@ import {
   type SettingsDoc,
   type StoredView,
 } from "./settings-model.ts";
-import { SCHEMA } from "./entries.ts";
+import { SCHEMA, assertKnownSchema } from "./entries.ts";
 import { newAttemptId, newSampleId } from "./ids.ts";
 import { quotaResetText, type CloudStore } from "./store.ts";
-import { createBatch, setMergedFields, updateFields, type Segments } from "./write.ts";
+import { createBatch, runTx, setMergedFields, updateFields, type Segments } from "./write.ts";
 
 /** How long an online write may take to be acknowledged before the call returns and the SDK keeps retrying it. */
 export const ACK_WAIT_MS = 6000;
@@ -117,12 +118,34 @@ async function editSettings(store: CloudStore, writes: readonly (readonly [Path,
   await journaled(store, all, () => setMergedFields(store.refs.settings, nest(all), all.map(([path]) => path as Segments)));
 }
 
+/**
+ * A bulk or overwriting settings edit: it is decided on what the server holds now, so it needs the network and is never
+ * queued, where replaying it later would undo newer edits.
+ */
+async function editSettingsOnline<T>(store: CloudStore, action: string, plan: (settings: SettingsDoc) => { writes: readonly (readonly [Path, unknown])[]; result: T }): Promise<T> {
+  const offline = new CloudError(`${action} cần có mạng. Hãy kiểm tra kết nối rồi thử lại.`, 503);
+  if (!online()) throw offline;
+  const result = await runTx(store.db, async (tx) => {
+    const data = (await tx.get(store.refs.settings)).data() as SettingsDoc | undefined;
+    assertKnownSchema(data);
+    const planned = plan(data ?? {});
+    if (planned.writes.length) tx.updateFields(store.refs.settings, [...planned.writes, [["schema"], SCHEMA] as const].map(([path, value]) => [path as Segments, value] as const));
+    return planned.result;
+  }).catch((error) => {
+    throw transient(error) ? offline : mapWriteError(error);
+  });
+  // The page reloads from the cache right after, and a transaction does not write there.
+  await getDocFromServer(store.refs.settings).then((snap) => countDoc("settings", snap), () => undefined);
+  return result;
+}
+
 // ---- accounts ------------------------------------------------------------------------------------
 
 export async function createAccount(store: CloudStore, changes: { code: string; display_name: string; display_order?: number | null }): Promise<AccountItem> {
   const settings = await store.settings();
   const code = normalizeCode(changes.code);
   if (settings.accounts?.[code]) throw new CloudError("Account đã tồn tại.", 409);
+  if (Object.keys(settings.accounts ?? {}).length >= MAX_ACCOUNTS) throw new CloudError(`Chỉ lưu được tối đa ${MAX_ACCOUNTS} account.`, 409);
   const account = {
     displayName: cleanDisplayName(changes.display_name, code),
     displayOrder: changes.display_order == null ? nextOrder(settings.accounts ?? {}) : Math.trunc(changes.display_order),
@@ -172,15 +195,18 @@ export async function deleteTarget(store: CloudStore, rawAccount: string, month:
 }
 
 export async function copyPreviousTargets(store: CloudStore, month: string) {
-  const settings = await store.settings();
   checkMonth(month);
   const from = previousMonth(month);
-  const targets = settings.targets ?? {};
-  const source = Object.keys(targets).filter((account) => (account === "ALL" || settings.accounts?.[account]) && targets[account][from]).sort();
-  const kept = source.filter((account) => targets[account][month]);
-  const copied = source.filter((account) => !targets[account][month]);
-  if (copied.length) await editSettings(store, copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const));
-  return { month, from_month: from, copied: copied.map((account) => ({ account, daily_target_commission: Math.trunc(targets[account][from].value) })), kept };
+  return editSettingsOnline(store, "Chép KPI", (settings) => {
+    const targets = settings.targets ?? {};
+    const source = Object.keys(targets).filter((account) => (account === "ALL" || settings.accounts?.[account]) && targets[account][from]).sort();
+    const kept = source.filter((account) => targets[account][month]);
+    const copied = source.filter((account) => !targets[account][month]);
+    return {
+      writes: copied.map((account) => [targetPath(account, month), { value: targets[account][from].value, at: Date.now() }] as const),
+      result: { month, from_month: from, copied: copied.map((account) => ({ account, daily_target_commission: Math.trunc(targets[account][from].value) })), kept },
+    };
+  });
 }
 
 export const listTargets = async (store: CloudStore, month: string, accounts?: string[]) => {
@@ -291,20 +317,20 @@ export async function createView(store: CloudStore, changes: { route: SavedViewR
 }
 
 export async function updateView(store: CloudStore, viewId: number, changes: { name?: string; filters?: Record<string, unknown>; is_default?: boolean }): Promise<SavedReportView> {
-  const settings = await store.settings();
   const id = String(viewId);
-  const current = settings.views?.[id];
-  if (!current) throw new CloudError("Không tìm thấy chế độ xem.", 404);
-  const next: StoredView = { ...current, updatedAt: Date.now() };
-  if (changes.name !== undefined) {
-    next.name = changes.name.trim();
-    if (!next.name) throw new CloudError("Tên chế độ xem là bắt buộc.");
-    if (duplicateName(settings, current.route, next.name, id)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
-  }
-  if (changes.filters !== undefined) next.filters = sanitizeViewFilters(current.route, changes.filters, true);
-  if (changes.is_default !== undefined) next.isDefault = Boolean(changes.is_default);
-  await editSettings(store, [[viewPath(id), next], ...(next.isDefault ? clearDefaults(settings, current.route, id) : [])]);
-  return viewItem(id, next);
+  return editSettingsOnline(store, "Ghi đè chế độ xem", (settings) => {
+    const current = settings.views?.[id];
+    if (!current) throw new CloudError("Không tìm thấy chế độ xem.", 404);
+    const next: StoredView = { ...current, updatedAt: Date.now() };
+    if (changes.name !== undefined) {
+      next.name = changes.name.trim();
+      if (!next.name) throw new CloudError("Tên chế độ xem là bắt buộc.");
+      if (duplicateName(settings, current.route, next.name, id)) throw new CloudError("Tên chế độ xem đã tồn tại.", 409);
+    }
+    if (changes.filters !== undefined) next.filters = sanitizeViewFilters(current.route, changes.filters, true);
+    if (changes.is_default !== undefined) next.isDefault = Boolean(changes.is_default);
+    return { writes: [[viewPath(id), next], ...(next.isDefault ? clearDefaults(settings, current.route, id) : [])], result: viewItem(id, next) };
+  });
 }
 
 export async function deleteView(store: CloudStore, viewId: number) {
@@ -406,19 +432,25 @@ async function editableSample(store: CloudStore, ids: SampleIds, numeric: number
   return { id, current };
 }
 
+/**
+ * The stamp of an edit: this device's clock, but always past the copy it edits, because the rules refuse an older one
+ * and a slower clock could then change nothing. Strictly past, as the outbox reads an equal stamp as a refusal.
+ */
+const stampAfter = (current: SampleDoc, now: number) => Math.max(now, (current.clientUpdatedAt?.toMillis() ?? 0) + 1);
+
 export async function updateSample(store: CloudStore, ids: SampleIds, numeric: number, changes: SampleChanges, now = Date.now()): Promise<SampleTask> {
   const { id, current } = await editableSample(store, ids, numeric);
   const settings = await store.settings();
   const fields = sampleUpdate(current, changes, now, new Set(Object.keys(settings.accounts ?? {})));
   if (!Object.keys(fields).length) return toSampleTask(numeric, current);
-  await writeSample(store, id, fields, now, false);
+  await writeSample(store, id, fields, stampAfter(current, now), false);
   return toSampleTask(numeric, applyFields(current, fields));
 }
 
 export async function deleteSample(store: CloudStore, ids: SampleIds, numeric: number, now = Date.now()) {
-  const { id } = await editableSample(store, ids, numeric);
+  const { id, current } = await editableSample(store, ids, numeric);
   // A tombstone, never a hard delete: a missing document could be recreated as "todo" by a stale offline write.
-  await writeSample(store, id, { status: "deleted" }, now, false);
+  await writeSample(store, id, { status: "deleted" }, stampAfter(current, now), false);
   return { deleted: true };
 }
 
@@ -432,15 +464,23 @@ export function sampleList(ids: SampleIds, records: readonly (SampleDoc & { id: 
 // ---- outbox after a restart ----------------------------------------------------------------------
 
 /** A settings write the last run left unacknowledged: either the server holds it now, or the user is told it is not there. */
+/** Waits for the queued writes; false when some still have no answer after ACK_WAIT_MS. */
+const writesAnswered = (store: CloudStore) =>
+  Promise.race([waitForPendingWrites(store.db).then(() => true, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ACK_WAIT_MS))]);
+
 async function reconcileSettings(store: CloudStore): Promise<void> {
   const entries = store.journal.list();
   if (!entries.length || !online()) return;
-  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  const mark = store.journal.added.length;
+  if (!(await writesAnswered(store))) return; // still sending: nothing is lost yet, so judge on a later check
   const snap = await getDocFromServer(store.refs.settings).catch(() => null);
   if (!snap) return; // offline again: try on the next start
   countDoc("settings", snap);
+  const left = new Set(store.journal.list().map((entry) => entry.id));
+  const during = store.journal.added.slice(mark);
   for (const [index, entry] of entries.entries()) {
-    if (!settingsMatch(snap.data(), entry, entries.slice(index + 1))) {
+    if (!left.has(entry.id)) continue; // its own write answered meanwhile, and reported a refusal itself
+    if (!settingsMatch(snap.data(), entry, [...entries.slice(index + 1), ...during])) {
       addNotice({
         id: `settings:${entry.id}`,
         tone: "danger",
@@ -449,6 +489,28 @@ async function reconcileSettings(store: CloudStore): Promise<void> {
     }
     store.journal.ack(entry.id);
   }
+}
+
+/**
+ * Reconciles at the start of a session and again whenever the connection comes back, until the session ends. Runs never
+ * overlap: whatever arrives during one queues a single further run.
+ */
+export function reconcileOnReconnect(store: CloudStore, events: EventTarget | undefined = globalThis.window): void {
+  let running = false;
+  let again = false;
+  const run = () => {
+    if (running) return void (again = true);
+    running = true;
+    void reconcileOutbox(store).catch(() => undefined).finally(() => {
+      running = false;
+      const rerun = again && !store.disposed;
+      again = false;
+      if (rerun) run();
+    });
+  };
+  events?.addEventListener("online", run);
+  store.onDispose(() => events?.removeEventListener("online", run));
+  run();
 }
 
 const PLAIN = ["schema", "clientUpdatedAt", "updatedAt"];
@@ -475,11 +537,13 @@ export async function reconcileOutbox(store: CloudStore): Promise<void> {
   }
   const pending: OutboxEntry[] = store.outbox.pending();
   if (!pending.length || !online()) return;
-  await Promise.race([waitForPendingWrites(store.db), new Promise((resolve) => setTimeout(resolve, ACK_WAIT_MS))]);
+  await writesAnswered(store);
   for (const entry of pending) {
     const snap = await getDocFromServer(store.refs.sample(entry.id)).catch(() => null);
     if (!snap) return; // offline again: try on the next start
     countDoc("samples", snap);
+    // The wait is long enough for another edit of the same sample: that one is answered by its own write.
+    if (store.outbox.pending().find((item) => item.id === entry.id)?.clientUpdatedAt !== entry.clientUpdatedAt) continue;
     const verdict = judge(entry, serverSample(snap.data()));
     if (verdict.kind === "match") store.outbox.ack(entry.id, entry.clientUpdatedAt);
     else if (verdict.kind === "rejected") {

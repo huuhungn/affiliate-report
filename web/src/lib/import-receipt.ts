@@ -17,6 +17,9 @@ export type ImportReceipt = {
   ineligibleOrders: number;
   /** Actual commission those lines had before this upload. */
   ineligibleMoney: number;
+  /** Orders whose settled lines this upload put back to pending, and the received money that took off the reports. */
+  unsettledOrders: number;
+  unsettledMoney: number;
   /** A best day or month that beats every one there was before this upload; null when it made none. */
   recordDay: Pick<StreakRecord, "period" | "value"> | null;
   recordMonth: Pick<StreakRecord, "period" | "value"> | null;
@@ -41,6 +44,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
   const existed = new Set<string>();
   const settled = new Set<string>();
   const ineligible = new Set<string>();
+  const unsettled = new Set<string>();
+  let unsettledMoney = 0;
   const daysBefore = new Map<string, StreakRow>();
   const daysAfter = new Map<string, StreakRow>();
   let changedLines = 0;
@@ -53,16 +58,14 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     const first = versions.findIndex((version) => batchIds.has(version.batchId));
     const account = key.split("|")[0];
     const order = `${account}|${versions[0].row.order_id}`;
-    if (first !== 0) existed.add(order);
-    let after = versions[versions.length - 1].row;
+    const shown = versions[versions.length - 1];
+    const after = shown.row;
     let before: ReceiptRow | undefined = after;
-    if (first >= 0) {
-      for (let at = versions.length - 1; at >= first; at--) {
-        if (batchIds.has(versions[at].batchId)) {
-          after = versions[at].row;
-          break;
-        }
-      }
+    // Only a line whose shown version is the upload's changed on screen: a newer import may still win over it (an undone
+    // file imported again keeps its old place).
+    const changed = first >= 0 && batchIds.has(shown.batchId);
+    if (!changed || first !== 0) existed.add(order);
+    if (changed) {
       before = versions[first - 1]?.row;
       changedLines += 1;
       touched.add(order);
@@ -74,6 +77,10 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
       if (before && before.status !== "ineligible" && after.status === "ineligible") {
         ineligible.add(order);
         ineligibleMoney += actual(before);
+      }
+      if (before?.status === "settled" && after.status === "pending") {
+        unsettled.add(order);
+        unsettledMoney += (before.final_received ?? 0) - (after.final_received ?? 0);
       }
     }
     if (accounts && !accounts.has(account)) continue;
@@ -106,6 +113,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     commissionChange,
     ineligibleOrders: ineligible.size,
     ineligibleMoney,
+    unsettledOrders: unsettled.size,
+    unsettledMoney,
     recordDay,
     recordMonth,
     milestone: milestonePassed(lifetimeBefore, lifetimeAfter),

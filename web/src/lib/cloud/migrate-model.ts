@@ -220,6 +220,14 @@ export const SAMPLE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 export const sampleTombstones = (payload: Pick<Payload, "tombstones">) =>
   new Map(payload.tombstones.filter((item) => item.kind === "sample").map((item) => [item.id, item.at] as const));
 
+/** What a restore leaves alone on purpose, and how to get each back; empty when it brought everything. */
+export function restoreGaps(undone: readonly string[], deletedSamples: number): string[] {
+  return [
+    ...(undone.length ? [`${undone.length} lần nhập đã hoàn tác trên đám mây nên không được khôi phục (${undone.join(", ")}). Muốn lấy lại, hãy nhập lại đúng tệp đó ở trang Nhập dữ liệu.`] : []),
+    ...(deletedSamples ? [`${deletedSamples} mẫu đã xoá trên đám mây nên vẫn là đã xoá. Muốn có lại, hãy thêm lại mẫu ở trang Hàng mẫu.`] : []),
+  ];
+}
+
 /** Whether a deletion is newer than the sample's own last edit, so the migrated copy is a tombstone. */
 export const deletedAfterEdit = (line: SampleLine, deletedAt: number | undefined) => deletedAt !== undefined && deletedAt >= line.clientUpdatedAt;
 

@@ -102,6 +102,34 @@ test("undo propagates to a second client and removes the chunks", async () => {
   assert.deepEqual((await adminList(`users/${a.uid}/chunks`)).filter((id) => id.startsWith(`${batchId}~`)), []);
 });
 
+// The place in the history decides which file wins: an older export imported again must not become the newest.
+test("an undone file imported again keeps its place in the history", async () => {
+  const a = clients[0];
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-sample.xlsx", bytes: fixture("affiliate_orders_e2e-sample.xlsx"), device };
+  const first = await importFile(a.store, input);
+  const placed = await batchEntry(a, first.batchId);
+  await undoBatch(a.store, first.batchId);
+  await importFile(a.store, input);
+  const again = await batchEntry(a, first.batchId);
+  assert.equal(again.state, "committed");
+  assert.equal(again.order, placed.order);
+  assert.equal(again.importedAt.toMillis(), placed.importedAt.toMillis());
+  // A retry after a failed attempt finds a pending entry that still carries the place.
+  await undoBatch(a.store, first.batchId);
+  const shards = await a.store.readShards(await a.store.serverIndex());
+  const [, doc] = [...shards].find(([, item]) => item.batches?.[first.batchId]);
+  const base = { ...doc.batches[first.batchId] };
+  for (const key of ["state", "staleAttempts", "importedAt", "order"]) delete base[key];
+  const { runTx } = await import("../src/lib/cloud/write.ts");
+  for (const attempt of ["lost-attempt", "second-attempt"]) {
+    await runTx(a.store.db, (tx) => mod.importer.claimStep(tx, a.store, { account: "SARAH.REIGN", batchId: first.batchId, attemptId: attempt, clock: Date.now(), base: { ...base, attemptId: attempt }, repair: false }));
+  }
+  a.store.invalidate();
+  assert.equal((await batchEntry(a, first.batchId)).order, placed.order);
+  await importFile(a.store, input);
+  assert.equal((await batchEntry(a, first.batchId)).order, placed.order);
+});
+
 test("the account id SARAH.REIGN survives targets and renames (dots are never a field path)", async () => {
   const a = clients[0];
   await saveTarget(a.store, "SARAH.REIGN", "2026-12", 1234);
@@ -144,4 +172,68 @@ test("a removed KPI is gone for every client, and removing it again changes noth
   assert.deepEqual(await mod.commands.deleteTarget(a.store, "all", "2026-10"), { deleted: true });
   assert.equal((await listTargets(a.store, "2026-10")).count, 0);
   assert.deepEqual(await mod.commands.deleteTarget(a.store, "ALL", "2026-10"), { deleted: false });
+});
+
+// A write waits for the server's answer for ever, so an import whose connection drops never ended.
+test("an import whose connection drops while sending ends with an error, and the retry completes it", async () => {
+  const { disableNetwork, enableNetwork } = await import("firebase/firestore");
+  const c = await open("data-drop");
+  await c.store.ready;
+  let calls = 0;
+  // The clock is read a second time right before the upload starts.
+  const now = () => {
+    if (++calls === 2) void disableNetwork(c.cloud.db);
+    return Date.now();
+  };
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-hours.xlsx", bytes: fixture("affiliate_orders_e2e-hours.xlsx"), device };
+  const outcome = importFile(c.store, { ...input, now, stallMs: 1000 }).then(() => "done", (error) => error.message);
+  const result = await Promise.race([outcome, new Promise((resolve) => setTimeout(() => resolve("still waiting"), 10_000))]);
+  await enableNetwork(c.cloud.db);
+  await outcome;
+  assert.match(result, /Mất kết nối/);
+  assert.equal((await importFile(c.store, input)).duplicate, false);
+});
+
+const oneOrderExport = async (orderId, commission) => {
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const { EXPECTED_HEADERS } = await import("../src/lib/engine/parser.ts");
+  const cells = { "ID đơn hàng": orderId, "ID SKU": "900002", "Trạng thái quyết toán đơn hàng": "Đang chờ", "Hoa hồng tiêu chuẩn ước tính": commission, "Ngày đặt hàng": "01/03/2026 08:00:00" };
+  const sheet = [EXPECTED_HEADERS, EXPECTED_HEADERS.map((header) => cells[header] ?? "")].map((line) => line.map((value) => ({ value, type: String })));
+  return new Uint8Array(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
+};
+
+// The retry of a failed re-import keeps the old place, so its stats must not be measured as if it were the newest batch.
+test("a retried re-import of an undone file does not count lines a newer import still wins", async () => {
+  const a = await open("data-retry");
+  await a.store.ready;
+  const older = { account: "SARAH.REIGN", filename: "affiliate_orders_1.xlsx", bytes: await oneOrderExport("900001", "100"), device };
+  const first = await importFile(a.store, older);
+  assert.deepEqual((await importFile(a.store, { ...older, filename: "affiliate_orders_2.xlsx", bytes: await oneOrderExport("900001", "200") })).stats, { inserted: 0, updated: 1, unchanged: 0, rejected: 0 });
+  await undoBatch(a.store, first.batchId);
+  const shards = await a.store.readShards(await a.store.serverIndex());
+  const [, doc] = [...shards].find(([, item]) => item.batches?.[first.batchId]);
+  const base = { ...doc.batches[first.batchId], attemptId: "lost-attempt" };
+  for (const key of ["state", "staleAttempts", "importedAt", "order"]) delete base[key];
+  const { runTx } = await import("../src/lib/cloud/write.ts");
+  await runTx(a.store.db, (tx) => mod.importer.claimStep(tx, a.store, { account: "SARAH.REIGN", batchId: first.batchId, attemptId: "lost-attempt", clock: Date.now(), base, repair: false }));
+  // A client with no cached shard reads the pending entry: a claim does not move the index revision.
+  const retry = await open("data-retry-2");
+  await retry.store.ready;
+  assert.equal((await batchEntry(retry, first.batchId)).state, "pending");
+  assert.equal((await importFile(retry.store, older)).stats.updated, 0);
+});
+
+test("a connection lost right after the commit does not turn a saved import into a failed one", async () => {
+  const c = await open("data-cleanup");
+  await c.store.ready;
+  const real = c.store.serverIndex.bind(c.store);
+  let calls = 0;
+  // The second read of the index is the one after the commit.
+  c.store.serverIndex = async () => {
+    if (++calls === 2) throw Object.assign(new Error("offline"), { code: "unavailable" });
+    return real();
+  };
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_3.xlsx", bytes: await oneOrderExport("900003", "100"), device };
+  assert.equal((await importFile(c.store, input)).duplicate, false);
+  assert.equal(calls, 2);
 });

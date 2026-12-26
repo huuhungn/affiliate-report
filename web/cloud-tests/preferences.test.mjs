@@ -44,3 +44,38 @@ test("the note of a day reaches another client, outlives a preference write and 
   assert.deepEqual(Object.keys((await b.store.settings()).prefs.day_notes), ["2026-12-12"]);
   await assert.rejects(deleteDayNote(b.store, "2026-02-30"), { name: "CloudError" });
 });
+
+// Copying a month and overwriting a view replace whole values: replayed from an offline queue, or computed from a stale
+// cache, they would undo newer edits.
+test("copying KPI targets and overwriting a saved view need the network and use what the server holds now", async () => {
+  const { copyPreviousTargets, createAccount, createView, deleteView, loadViews, saveTarget, updateView } = mod.commands;
+  const a = await client("bulk-a");
+  const b = await client("bulk-b");
+  clients.push(a, b);
+  await createAccount(a.store, { code: "KPI", display_name: "Kpi" });
+  await saveTarget(a.store, "KPI", "2026-10", 100);
+  const view = await createView(a.store, { route: "dashboard", name: "Mine", filters: {} });
+  const gone = await createView(a.store, { route: "dashboard", name: "Gone", filters: {} });
+  await a.store.settings();
+  // Another device moves on while this one's listeners are stopped, so its cache stays behind.
+  a.store.dispose();
+  await b.store.ready;
+  await saveTarget(b.store, "KPI", "2026-11", 500);
+  await deleteView(b.store, gone.id);
+
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+  try {
+    await assert.rejects(copyPreviousTargets(a.store, "2026-11"), (error) => error.status === 503 && /cần có mạng/.test(error.message));
+    await assert.rejects(updateView(a.store, view.id, { filters: { start: "2026-01-01" } }), (error) => error.status === 503 && /cần có mạng/.test(error.message));
+  } finally {
+    delete navigator.onLine;
+  }
+
+  const copied = await copyPreviousTargets(a.store, "2026-11");
+  assert.deepEqual(copied.copied, []);
+  assert.deepEqual(copied.kept, ["KPI"]);
+  await assert.rejects(updateView(a.store, gone.id, { filters: {} }), (error) => error.status === 404);
+  await updateView(a.store, view.id, { filters: { start: "2026-01-01" } });
+  assert.deepEqual((await loadViews(b.store, "dashboard")).items.map((item) => item.name), ["Mine"]);
+  assert.equal((await b.store.settings()).targets.KPI["2026-11"].value, 500);
+});

@@ -19,13 +19,12 @@ async function open(name, storage) {
   return c;
 }
 
-test("a sample edit with an older clock than the server's is rejected and shown as a notice", async () => {
+test("a sample edit the rules refuse is shown as a notice", async () => {
   const a = await open("samples-a");
   await createAccount(a.store, { code: "SMP", display_name: "Samples" });
   const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Shirt"], deadline_at: DEADLINE }, NOW);
-  await updateSample(a.store, a.ids, task.id, { note: "newer" }, NOW + 5000);
-
-  await assert.rejects(updateSample(a.store, a.ids, task.id, { note: "stale" }, NOW - 5000), (error) => {
+  // The clock guard: a device more than a day ahead is refused.
+  await assert.rejects(updateSample(a.store, a.ids, task.id, { note: "from the future" }, NOW + 3 * 86_400_000), (error) => {
     assert.equal(error.status, 403);
     return true;
   });
@@ -135,4 +134,73 @@ test("a deleted sample is put back whole under a new id, and its old id stays de
   assert.notEqual(back.id, task.id);
   assert.deepEqual({ ...back, id: 0 }, { ...posted, id: 0 });
   assert.ok((await a.store.samples()).some((s) => s.id === a.ids.uuidOf(back.id) && s.status === "posted"));
+});
+
+// Offline edit, app restarted offline, connection back: the session's only run at the start found no network.
+test("a write refused while the app was away is reported when the connection comes back, once per session", async () => {
+  const c = await open("samples-online");
+  const [task] = await createSamples(c.store, c.ids, { account: "SMP", product_names: ["Cap"], deadline_at: DEADLINE }, NOW);
+  await updateSample(c.store, c.ids, task.id, { note: "newer" }, NOW + 5000);
+  const uuid = c.ids.uuidOf(task.id);
+  c.store.outbox.put(uuid, { note: "offline edit" }, NOW - 5000);
+  mod.notices.clearNotices();
+  let connected = false;
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => connected });
+  try {
+    let runs = 0;
+    // No KPI or settings edit is queued here, so each run reads the settings journal exactly once.
+    const journal = c.store.journal.list.bind(c.store.journal);
+    c.store.journal.list = () => (runs++, journal());
+    const events = new EventTarget();
+    mod.commands.reconcileOnReconnect(c.store, events);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(mod.notices.getNotices().length, 0);
+
+    connected = true;
+    runs = 0;
+    for (let i = 0; i < 3; i++) events.dispatchEvent(new Event("online"));
+    for (let i = 0; i < 100 && !mod.notices.getNotices().length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mod.notices.getNotices().length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok(runs <= 2, `three events while one run was busy queue one more, not ${runs}`);
+
+    c.store.dispose();
+    runs = 0;
+    events.dispatchEvent(new Event("online"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(runs, 0);
+  } finally {
+    delete navigator.onLine;
+  }
+});
+
+test("a device with a slower clock can still edit, delete and undo", async () => {
+  const c = await open("samples-slow-clock");
+  const [task] = await createSamples(c.store, c.ids, { account: "SMP", product_names: ["Sock"], deadline_at: DEADLINE }, NOW + 60_000);
+  const uuid = c.ids.uuidOf(task.id);
+  // Asked of the server: the listener's copy can reach the store just after the write is answered.
+  const { getDocFromServer } = await import("firebase/firestore");
+  const stamp = async () => (await getDocFromServer(c.store.refs.sample(uuid))).data().clientUpdatedAt.toMillis();
+  await updateSample(c.store, c.ids, task.id, { note: "slow" }, NOW - 60_000);
+  const edited = await stamp();
+  // Strictly later than what it replaced: the outbox reads an equal stamp with other fields as a refusal.
+  assert.ok(edited > NOW + 60_000);
+  await updateSample(c.store, c.ids, task.id, { note: "undone" }, NOW - 60_000);
+  assert.ok((await stamp()) > edited);
+  await deleteSample(c.store, c.ids, task.id, NOW - 60_000);
+  assert.equal((await c.store.sample(uuid)).status, "deleted");
+});
+
+// The history is read once a day, so a return backdated past the window reached no listener of a device that reopened.
+test("a sample another device returned weeks ago shows on a device opened again the same day", async () => {
+  const storage = mod.store.memoryStorage();
+  const before = await client("samples-backdated-1", undefined, storage);
+  await before.store.ready;
+  await stop(before);
+  const other = await open("samples-backdated-2");
+  const [task] = await createSamples(other.store, other.ids, { account: "SMP", product_names: ["Belt"], deadline_at: DEADLINE }, NOW);
+  await updateSample(other.store, other.ids, task.id, { status: "posted", posted_at: new Date(NOW - 20 * 86_400_000).toISOString() }, NOW + 1000);
+
+  const again = await open("samples-backdated-3", storage);
+  assert.equal((await again.store.samples()).find((s) => s.id === other.ids.uuidOf(task.id))?.status, "posted");
 });

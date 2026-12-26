@@ -6,7 +6,7 @@ import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAlias
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
-import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
+import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, MAX_SHARD_BATCHES, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
 import { CloudError } from "./sample-model.ts";
 import type { CloudStore, IndexDoc } from "./store.ts";
@@ -16,6 +16,8 @@ export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_CHUNKS = 999; // the chunk id has three digits
 const PARALLEL_CHUNKS = 4;
 const DELETE_GROUP = 400;
+// A write answers only once the server has it, so without a network it never does. This long with no answer gives up.
+const STALL_MS = 60_000;
 
 export interface Device {
   deviceId: string;
@@ -31,7 +33,8 @@ export interface ImportInput {
   columnAliases?: ColumnAliases;
   /** Asked once, after the duplicate check, when required columns are missing; the matches the user confirmed, or null to cancel. */
   chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>;
-  /** Tests pin these; the app takes a random attempt id and the machine clock. */
+  /** Tests pin these; the app takes a random attempt id, the machine clock and a minute of silence. */
+  stallMs?: number;
   attemptId?: string;
   now?: () => number;
 }
@@ -61,23 +64,39 @@ function putEntry(tx: Tx, store: CloudStore, shardSnap: { exists(): boolean }, s
   else tx.setWhole(store.refs.shard(shardId), { schema: SCHEMA, batches: { [batchId]: entry } });
 }
 
-async function deleteDocs(store: CloudStore, ids: string[]) {
+/** Clean-up only: an unanswered delete stays queued in the SDK and is sent later, so it is not waited for. */
+async function deleteDocs(store: CloudStore, ids: string[], stallMs = STALL_MS) {
   for (let start = 0; start < ids.length; start += DELETE_GROUP) {
     const batch = createBatch(store.db);
     ids.slice(start, start + DELETE_GROUP).forEach((id) => batch.delete(store.refs.chunk(id)));
-    await batch.commit();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([batch.commit(), new Promise<void>((resolve) => (timer = setTimeout(resolve, stallMs)))]).finally(() => clearTimeout(timer));
   }
 }
 
-async function writeChunks(store: CloudStore, batchId: string, attemptId: string, chunks: { rowCount: number; payload: string }[]) {
+/** Fails once no chunk has been answered for `stallMs`; the retry is a new attempt that cleans up this one's chunks. */
+async function writeChunks(store: CloudStore, batchId: string, attemptId: string, chunks: { rowCount: number; payload: string }[], stallMs = STALL_MS) {
   let next = 0;
+  let stalled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let giveUp: (error: CloudError) => void = () => undefined;
+  const silence = new Promise<never>((_, reject) => (giveUp = reject));
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      stalled = true;
+      giveUp(new CloudError("Mất kết nối khi đang gửi tệp nên chưa nhập xong. Khi có mạng lại, hãy nhập lại tệp này.", 503));
+    }, stallMs);
+  };
   const worker = async () => {
-    for (let i = next++; i < chunks.length; i = next++) {
+    for (let i = next++; !stalled && i < chunks.length; i = next++) {
       const { rowCount, payload } = chunks[i];
       await setWhole(store.refs.chunk(chunkId(batchId, attemptId, i)), { schema: CHUNK_SCHEMA, batchId, attemptId, index: i, rowCount, payload });
+      wait();
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_CHUNKS, chunks.length) }, worker));
+  wait();
+  await Promise.race([Promise.all(Array.from({ length: Math.min(PARALLEL_CHUNKS, chunks.length) }, worker)), silence]).finally(() => clearTimeout(timer));
 }
 
 const orderDay = (row: OrderRow) => row.order_date?.slice(0, 10) ?? null;
@@ -96,6 +115,9 @@ export interface ClaimParams {
 
 export type Claim = { shardId: string; entry: Entry | null; dropped: { attemptId: string; plannedChunkCount: number }[] };
 
+/** A pending entry that already has a place was imported before; a new one gets it at commit. */
+const isPlaced = (entry: Entry) => entry.state !== "pending" || entry.order !== undefined;
+
 /**
  * Step 1, pending: claims the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
  * shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too). Running it
@@ -110,9 +132,15 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   const current = (snaps[at].data() as ShardDoc | undefined)?.batches?.[p.batchId];
   if (current?.attemptId === p.attemptId && (current.state === "pending" || current.state === "committed")) return { shardId, entry: null, dropped: [] }; // our own earlier run
   if (current?.state === "compacted" || (current?.state === "committed" && !p.repair)) return { shardId, entry: current, dropped: [] };
+  // The rules refuse the write; say why before it. Undone entries count, and a batch that has its entry takes no room.
+  if (!current && Object.keys((snaps[at].data() as ShardDoc | undefined)?.batches ?? {}).length >= MAX_SHARD_BATCHES) {
+    throw new CloudError(`Tài khoản này đã đủ ${MAX_SHARD_BATCHES} lần nhập trong năm (tính cả lần đã hoàn tác), là giới hạn tối đa, nên chưa nhập thêm được.`, 409);
+  }
   // An undone attempt's chunks are normally gone already; listing it covers a crash between the undo and its cleanup.
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
-  const keepOrder = current?.state === "committed" ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
+  // A batch that has had a place keeps it (repair, import again after undo, retry of either): a new place would make an
+  // older export the newest, and its pending lines would replace settled ones.
+  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
   putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
   return { shardId, entry: null, dropped: previous.slice(0, -2) };
 }
@@ -194,10 +222,10 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const chunks = encodeChunks(accepted);
   if (chunks.length > MAX_CHUNKS) throw new CloudError("Tệp quá lớn để lưu thành các phần dữ liệu.", 413);
 
-  // What the import changes, measured against the batches the fold already holds; the new batch is the newest.
+  // What the import changes, measured against the batches the fold already holds; a new batch is the newest.
   const loaded = await store.loaded();
-  const newest = Math.max(now(), ...loaded.input.batches.map((b) => b.order + 1));
-  const change = fold({ batches: [...loaded.input.batches, { id: batchId, order: newest, rows: accepted }], snapshot: loaded.input.snapshot }).changes.get(batchId)!;
+  const order = existing && isPlaced(existing.entry) ? orderOf(existing.entry) : Math.max(now(), ...loaded.input.batches.map((b) => b.order + 1));
+  const change = fold({ batches: [...loaded.input.batches, { id: batchId, order, rows: accepted }], snapshot: loaded.input.snapshot }).changes.get(batchId)!;
   const stats: EntryStats = { inserted: change.inserted.lines, updated: change.updated.lines, unchanged: change.unchanged_lines, rejected: rejectedRows.length };
   const days = accepted.map(orderDay).filter((day): day is string => day !== null).sort();
 
@@ -218,7 +246,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
     ...(matchesSha ? { columnsSha: matchesSha } : {}),
   };
 
-  const published = await publishBatch(store, { account, batchId, attemptId, clock, base, chunks, repair: repair !== null });
+  const published = await publishBatch(store, { account, batchId, attemptId, clock, base, chunks, repair: repair !== null, stallMs: input.stallMs });
   if (published.duplicate) return duplicate(published.stats ?? zero);
   return {
     duplicate: false,
@@ -240,6 +268,7 @@ export interface PublishInput {
   chunks: { rowCount: number; payload: string }[];
   repair: boolean;
   stamp?: ClaimParams["stamp"];
+  stallMs?: number;
 }
 
 /** Steps 1 to 4 of an import (pending, chunks, commit, cleanup) for a batch whose rows are already encoded. */
@@ -255,10 +284,10 @@ export async function publishBatch(store: CloudStore, p: PublishInput): Promise<
   const { shardId } = claimed;
   const shardRef = store.refs.shard(shardId);
   // The oldest attempt fell off the two-entry list: nothing else knows its chunks any more.
-  if (claimed.dropped.length) await deleteDocs(store, claimed.dropped.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
+  if (claimed.dropped.length) await deleteDocs(store, claimed.dropped.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)), p.stallMs);
 
   // 2. Chunks, outside any transaction; their ids belong to this attempt alone.
-  await writeChunks(store, batchId, attemptId, chunks);
+  await writeChunks(store, batchId, attemptId, chunks, p.stallMs);
 
   // 3. Commit, unless another attempt took the batch meanwhile.
   const committed = await runTx(store.db, (tx) => commitStep(tx, store, { shardId, batchId, attemptId, chunkCount: chunks.length }));
@@ -275,17 +304,19 @@ export async function publishBatch(store: CloudStore, p: PublishInput): Promise<
   }
 
   // 4b. The winner removes what its stale predecessors may have written (never its own attempt), then clears the list.
+  // The import is committed: a connection lost from here on must not report it as failed. An undo removes what is left.
   const stale = committed.stale.filter((item) => item.attemptId !== attemptId);
   if (committed.stale.length) {
-    await deleteDocs(store, stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
-    await runTx(store.db, async (tx) => {
-      const shardSnap = await tx.get(shardRef);
-      const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
-      if (current?.attemptId === attemptId) tx.updateFields(shardRef, [[["batches", batchId, "staleAttempts"], []]]);
-    });
+    await deleteDocs(store, stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)))
+      .then(() => runTx(store.db, async (tx) => {
+        const shardSnap = await tx.get(shardRef);
+        const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
+        if (current?.attemptId === attemptId) tx.updateFields(shardRef, [[["batches", batchId, "staleAttempts"], []]]);
+      }))
+      .catch(() => undefined);
   }
   store.invalidate();
-  await store.serverIndex();
+  await store.serverIndex().catch(() => undefined);
   return { duplicate: false };
 }
 

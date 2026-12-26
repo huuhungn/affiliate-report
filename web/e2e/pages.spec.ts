@@ -450,6 +450,46 @@ test("saved views open from the scope bar and keep the keyboard, with no entranc
   await page.keyboard.press("Escape");
 });
 
+test("analytics: overwriting and deleting a saved view can be taken back", async () => {
+  const scope = page.getByRole("form", { name: "Phạm vi báo cáo" });
+  const views = page.getByRole("dialog", { name: "Chế độ xem đã lưu" });
+  const openViews = async () => {
+    await scope.getByRole("button", { name: /Chế độ xem|Xem thử/ }).click();
+    await expect(views).toBeVisible();
+  };
+  const trigger = (name: string) => scope.getByRole("button", { name, exact: true });
+  await open("/analytics/?start=2026-03-01&end=2026-03-31");
+  await openViews();
+  await views.getByRole("textbox", { name: "Tên chế độ xem mới" }).fill("Xem thử");
+  await views.getByRole("button", { name: "Lưu mới" }).click();
+  await expect(views.getByRole("status")).toContainText("Đã lưu");
+  await page.keyboard.press("Escape");
+  await expect(trigger("Xem thử")).toBeVisible();
+
+  await open("/analytics/?start=2026-04-01&end=2026-04-30");
+  await openViews();
+  await views.getByRole("combobox").selectOption({ label: "Xem thử" });
+  await views.getByRole("button", { name: "Ghi đè" }).click();
+  await expect(views.getByRole("status")).toContainText("Đã cập nhật");
+  await expect(trigger("Xem thử")).toBeVisible();
+  await views.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(views.getByRole("status")).toContainText("về bộ lọc cũ");
+  // The view holds March again, so April is no longer called by its name.
+  await expect(trigger("Chế độ xem")).toBeVisible();
+
+  const remove = async () => {
+    await views.getByRole("button", { name: "Xóa chế độ xem" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Xóa chế độ xem" }).click();
+    await expect(views.getByRole("status")).toContainText("Đã xóa");
+  };
+  await remove();
+  await views.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(views.getByRole("status")).toContainText("Đã đưa lại");
+  await expect(views.getByRole("combobox").locator("option", { hasText: "Xem thử" })).toHaveCount(1);
+  await remove();
+  await page.keyboard.press("Escape");
+});
+
 test("phone: at 320 px every period preset and navigation label is shown whole", async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 720 });
