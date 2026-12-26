@@ -362,19 +362,38 @@ export async function createSamples(store: CloudStore, ids: SampleIds, input: { 
   if (names.length > MAX_NAMES_PER_REQUEST) throw new CloudError(`Mỗi lần thêm tối đa ${MAX_NAMES_PER_REQUEST} sản phẩm.`);
   const deadlineAt = parseWithOffset(input.deadline_at);
   const note = cleanText(input.note, "Ghi chú");
-  const made = names.map((name) => {
-    const id = newSampleId();
-    const fields: SampleFields = { account: input.account, productName: name, deadlineAt, status: "todo", extended: false, videoUrl: input.live ? LIVE_URL : null, note, postedAt: null, createdAt: now };
-    return { id, fields, task: toSampleTask(ids.numberOf(id), applyFields({ account: input.account, status: "todo", clientUpdatedAt: { toMillis: () => now } }, fields)) };
-  });
-  await Promise.all(made.map(({ id, fields }) => writeSample(store, id, fields, now, true)));
-  return made.map(({ task }) => task);
+  return Promise.all(names.map((productName) => addSample(store, ids, { account: input.account, productName, deadlineAt, status: "todo", extended: false, videoUrl: input.live ? LIVE_URL : null, note, postedAt: null, createdAt: now }, now)));
+}
+
+async function addSample(store: CloudStore, ids: SampleIds, fields: SampleFields & { account: string; status: string }, now: number): Promise<SampleTask> {
+  const id = newSampleId();
+  const task = toSampleTask(ids.numberOf(id), applyFields({ account: fields.account, status: fields.status, clientUpdatedAt: { toMillis: () => now } }, fields));
+  await writeSample(store, id, fields, now, true);
+  return task;
+}
+
+/** Puts a deleted sample back as a new one: the rules freeze a tombstone, so its old id cannot come alive again. */
+export async function restoreSample(store: CloudStore, ids: SampleIds, task: SampleTask, now = Date.now()): Promise<SampleTask> {
+  const settings = await store.settings();
+  if (!settings.accounts?.[task.account]) throw new CloudError("Account access denied", 403);
+  const ms = (value: string | null) => (value ? parseWithOffset(value) : null);
+  return addSample(store, ids, {
+    account: task.account, productName: task.product_name, deadlineAt: ms(task.deadline_at), status: task.status, extended: task.extended,
+    videoUrl: task.video_url, note: task.note, postedAt: ms(task.posted_at), createdAt: now,
+  }, now);
+}
+
+async function editableSample(store: CloudStore, ids: SampleIds, numeric: number) {
+  const id = ids.uuidOf(numeric);
+  const current = id ? await store.sample(id).catch((error) => {
+    throw error instanceof CloudError ? error : new CloudError("Chưa đọc được mẫu này. Hãy kiểm tra kết nối mạng rồi thử lại.", 503);
+  }) : undefined;
+  if (!id || !current || current.status === "deleted") throw new CloudError("Không tìm thấy mẫu. Có thể mẫu đã bị xoá ở thiết bị khác.", 404);
+  return { id, current };
 }
 
 export async function updateSample(store: CloudStore, ids: SampleIds, numeric: number, changes: SampleChanges, now = Date.now()): Promise<SampleTask> {
-  const id = ids.uuidOf(numeric);
-  const current = id ? store.sample(id) : undefined;
-  if (!id || !current) throw new CloudError("Không tìm thấy mẫu.", 404);
+  const { id, current } = await editableSample(store, ids, numeric);
   const settings = await store.settings();
   const fields = sampleUpdate(current, changes, now, new Set(Object.keys(settings.accounts ?? {})));
   if (!Object.keys(fields).length) return toSampleTask(numeric, current);
@@ -383,8 +402,7 @@ export async function updateSample(store: CloudStore, ids: SampleIds, numeric: n
 }
 
 export async function deleteSample(store: CloudStore, ids: SampleIds, numeric: number, now = Date.now()) {
-  const id = ids.uuidOf(numeric);
-  if (!id || !store.sample(id)) throw new CloudError("Không tìm thấy mẫu.", 404);
+  const { id } = await editableSample(store, ids, numeric);
   // A tombstone, never a hard delete: a missing document could be recreated as "todo" by a stale offline write.
   await writeSample(store, id, { status: "deleted" }, now, false);
   return { deleted: true };

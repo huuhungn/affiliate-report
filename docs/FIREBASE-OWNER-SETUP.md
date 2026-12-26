@@ -77,7 +77,7 @@ Only emails on the allowlist (with a verified address) can use the cloud. The ru
 
    `pnpm --dir web exec` runs in `web/`, so the config path is `../firebase.deploy.json`; paths inside it resolve from the repo root.
 
-4. Repeat steps 2-3 whenever the allowlist changes or a PR changes the rules.
+4. Repeat steps 2-3 whenever the allowlist changes or a PR changes the rules or `firestore.indexes.json`. A new index takes some minutes to build (`firestore:indexes --pretty` shows `CREATING`, then `READY`).
 
 Rules changes are **additive only**: a deployed rules version must accept every write shape of the released previous client. Deploy rules before tagging a release; never roll them back with the update feed.
 

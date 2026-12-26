@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { client, mod, resetEmulators, stop } from "./harness.mjs";
 
-const { createAccount, createSamples, updateSample, reconcileOutbox } = mod.commands;
+const { createAccount, createSamples, deleteSample, restoreSample, updateSample, reconcileOutbox } = mod.commands;
 const NOW = Date.now(); // the rules refuse a clientUpdatedAt more than a day ahead of the server
 const DEADLINE = "2027-01-10T10:00:00+07:00";
 
@@ -93,4 +93,46 @@ test("a sample planned for a LIVE is taken by the rules, and so is its return an
   const undone = await updateSample(a.store, a.ids, task.id, { status: "todo", video_url: "" }, NOW + 2000);
   assert.equal(undone.status, "todo");
   assert.equal(undone.video_url, null);
+});
+
+test("a returned sample that no listener holds can still be corrected and taken back", async () => {
+  const a = await open("samples-unlisted");
+  const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Kettle"], deadline_at: DEADLINE }, NOW);
+  const uuid = a.ids.uuidOf(task.id);
+  await updateSample(a.store, a.ids, task.id, { status: "posted" }, NOW + 1000);
+  // What a refused "posted" listener leaves behind (the live project had no index for it; the emulator never asks for one).
+  a.store.sampleRecords.delete(uuid);
+  assert.ok(!(await a.store.samples()).some((s) => s.id === uuid), "no longer listed here");
+
+  const undone = await updateSample(a.store, a.ids, task.id, { status: "todo" }, NOW + 2000);
+  assert.equal(undone.status, "todo");
+  assert.equal(undone.posted_at, null);
+  assert.equal(undone.product_name, "Kettle");
+});
+
+test("with its listeners stopped, a sample is still edited as last saved, not as last listed", async () => {
+  const a = await open("samples-frozen");
+  const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Iron"], deadline_at: DEADLINE }, NOW);
+  const uuid = a.ids.uuidOf(task.id);
+  const stale = (await a.store.samples()).find((s) => s.id === uuid);
+  a.store.samplesFrozen = true;
+  await updateSample(a.store, a.ids, task.id, { status: "posted" }, NOW + 1000);
+  a.store.sampleRecords.set(uuid, stale);
+
+  const posted_at = "2026-12-01T03:00:00Z";
+  assert.equal((await updateSample(a.store, a.ids, task.id, { posted_at }, NOW + 2000)).posted_at, posted_at);
+  assert.equal((await updateSample(a.store, a.ids, task.id, { note: "x" }, NOW + 3000)).status, "posted");
+});
+
+test("a deleted sample is put back whole under a new id, and its old id stays deleted", async () => {
+  const a = await open("samples-restore");
+  const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Fan"], deadline_at: DEADLINE, note: "blue" }, NOW);
+  const posted = await updateSample(a.store, a.ids, task.id, { status: "posted", posted_at: new Date(NOW - 3_600_000).toISOString(), video_url: "https://www.tiktok.com/@a/video/1", extended: true }, NOW + 1000);
+  await deleteSample(a.store, a.ids, task.id, NOW + 2000);
+  await assert.rejects(updateSample(a.store, a.ids, task.id, { note: "x" }, NOW + 3000), (error) => error.status === 404);
+
+  const back = await restoreSample(a.store, a.ids, posted, NOW + 4000);
+  assert.notEqual(back.id, task.id);
+  assert.deepEqual({ ...back, id: 0 }, { ...posted, id: 0 });
+  assert.ok((await a.store.samples()).some((s) => s.id === a.ids.uuidOf(back.id) && s.status === "posted"));
 });

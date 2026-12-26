@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { bagTime, clockText, metAt, parseSession } from "./sample-live.ts";
+import { bagTime, clockText, metAt, parseSession, togglePin } from "./sample-live.ts";
 
 const MIN = 60_000;
 
@@ -38,4 +38,12 @@ test("a stored LIVE is read back whole or not at all", () => {
   for (const raw of [null, "", "{", "null", "[]", '{"account":"A","started_at":1}', '{"account":"A","started_at":"1","items":{}}', '{"account":"A","started_at":1,"items":{"k":{"pinned_at":3}}}', '{"account":"A","started_at":1,"items":{"k":{"added_at":2}}}', '{"account":"A","started_at":1,"items":{"k":null}}']) {
     assert.equal(parseSession(raw), null, String(raw));
   }
+});
+
+test("a pin taken off by mistake and put back at once keeps its time, a later one gets its own", () => {
+  const off = togglePin({ added_at: 0, pinned_at: 2 * MIN }, undefined, 30 * MIN);
+  assert.equal(off.item.pinned_at, null);
+  assert.equal(togglePin(off.item, off.unpinned, 30.5 * MIN).item.pinned_at, 2 * MIN);
+  assert.equal(togglePin(off.item, off.unpinned, 40 * MIN).item.pinned_at, 40 * MIN);
+  assert.equal(togglePin({ added_at: 0, pinned_at: null }, undefined, 5 * MIN).item.pinned_at, 5 * MIN);
 });

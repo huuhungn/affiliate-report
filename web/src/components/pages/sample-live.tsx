@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { AlarmClock, Check, Pin, Radio, ShieldCheck } from "lucide-react";
 import { sampleKeys, updateSample } from "@/lib/api";
+import type { SampleEdit } from "@/lib/sample-undo";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { errorMessage, integer } from "@/lib/format";
-import { bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, type LiveItem, type LiveSession } from "@/lib/sample-live";
+import { bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, togglePin, type LiveItem, type LiveSession, type Unpinned } from "@/lib/sample-live";
 import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN_MINUTES, LIVE_URL, localInputs, viaLive, type SampleTask } from "@/lib/samples";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
@@ -13,10 +14,8 @@ import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput } f
 import { DateTimePicker } from "./sample-date-picker";
 import styles from "./samples.module.css";
 
-/** A saved return, with the sample as it was before: what undoing it takes. */
-export type SampleChange = { before: SampleTask; after: SampleTask };
-/** Where the samples of one LIVE ended up: `failed` ones stay open. */
-export type LiveReturn = { done: SampleChange[]; failed: SampleTask[]; reason: unknown };
+/** Where the samples of one LIVE ended up: `failed` ones stay open. `ended`: the timed session that is over with it. */
+export type LiveReturn = { done: SampleEdit[]; failed: SampleTask[]; reason: unknown; ended?: LiveSession };
 
 /** Each is saved on its own, so one refused write does not cost the others. */
 async function returnOnLive(list: { task: SampleTask; at: number }[]): Promise<LiveReturn> {
@@ -192,6 +191,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
   const now = useNow(1000);
   const [keyOf, setKeyOf] = useState<((id: number) => string | undefined) | null>(null);
   const [ending, setEnding] = useState(false);
+  const unpinned = useRef<Record<string, Unpinned>>({});
   useEffect(() => {
     let active = true;
     sampleKeys().then((find) => { if (active) setKeyOf(() => find); }, () => undefined);
@@ -236,7 +236,11 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
                     : <span>{leftMs ? `Trong giỏ, còn ${clockText(leftMs + 999)}` : `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim`}</span>}
                   <span className={styles.liveTrack} role="progressbar" aria-label={`Phút trong giỏ LIVE của ${task.product_name}`} aria-valuemin={0} aria-valuemax={LIVE_MIN_MINUTES} aria-valuenow={Math.floor(progress * LIVE_MIN_MINUTES)}><span style={{ transform: `scaleX(${progress})` }} /></span>
                 </div>
-                <button type="button" className={styles.pin} aria-pressed={item.pinned_at !== null} aria-label={`Đã ghim ${task.product_name}`} onClick={() => put(key, { ...item, pinned_at: item.pinned_at === null ? Date.now() : null })}>{item.pinned_at !== null ? <Check size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}Đã ghim</button>
+                <button type="button" className={styles.pin} aria-pressed={item.pinned_at !== null} aria-label={`Đã ghim ${task.product_name}`} onClick={() => {
+                  const next = togglePin(item, unpinned.current[key]);
+                  if (next.unpinned) unpinned.current[key] = next.unpinned;
+                  put(key, next.item);
+                }}>{item.pinned_at !== null ? <Check size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}Đã ghim</button>
               </li>
             );
           })}
@@ -252,11 +256,17 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
           )}
         </Field>
       ) : null}
-      {ending ? <EndLiveDialog startedAt={session.started_at} rows={rows} onClose={() => setEnding(false)} onDiscard={() => onChange(null)} onReturned={(result) => {
+      {ending ? <EndLiveDialog startedAt={session.started_at} rows={rows} onClose={() => setEnding(false)} onDiscard={() => {
+        onChange(null);
+        onReturned({ done: [], failed: [], reason: null, ended: session });
+      }} onReturned={(result) => {
         // What could not be saved keeps its minutes and its pin for the next try.
-        if (result.failed.length) setEnding(false);
-        else onChange(null);
-        onReturned(result);
+        if (result.failed.length) {
+          setEnding(false);
+          return onReturned(result);
+        }
+        onChange(null);
+        onReturned({ ...result, ended: session });
       }} /> : null}
     </section>
   );

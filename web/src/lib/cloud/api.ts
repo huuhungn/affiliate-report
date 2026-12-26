@@ -505,6 +505,11 @@ export async function updateSample(id: number, changes: Parameters<typeof comman
   return commands.updateSample(s.store, s.ids, id, changes);
 }
 
+export async function restoreSample(task: SampleTask) {
+  const s = await session();
+  return commands.restoreSample(s.store, s.ids, task);
+}
+
 export async function deleteSample(id: number) {
   const s = await session();
   return commands.deleteSample(s.store, s.ids, id);

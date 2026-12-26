@@ -24,6 +24,15 @@ export function metAt(item: LiveItem, end: number): number | null {
   return item.pinned_at !== null && full <= end ? Math.max(full, Math.min(item.pinned_at, end)) : null;
 }
 
+/** A pin taken off: what its time was, and when it was taken off. */
+export type Unpinned = { pinned_at: number; off_at: number };
+
+/** Ticks or unticks the pin. One unticked by mistake and put back within a minute keeps its time, which a return is saved with. */
+export function togglePin(item: LiveItem, last: Unpinned | undefined, now = Date.now()): { item: LiveItem; unpinned?: Unpinned } {
+  if (item.pinned_at !== null) return { item: { ...item, pinned_at: null }, unpinned: { pinned_at: item.pinned_at, off_at: now } };
+  return { item: { ...item, pinned_at: last && now - last.off_at < 60_000 ? last.pinned_at : now } };
+}
+
 /** 0..1 of the minutes in the bag, and what is left of them. */
 export function bagTime(item: LiveItem, now: number) {
   const elapsed = Math.max(0, now - item.added_at);
