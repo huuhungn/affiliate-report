@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ImportChanges, loadImportChanges, loadImportReceipt } from "@/lib/api";
 import { formatDay, formatMoney, integer, statusLabel } from "@/lib/format";
 import type { ImportReceipt } from "@/lib/import-receipt";
@@ -43,7 +44,7 @@ export function ImportChangeSummary({ changes }: { changes: ImportChanges }) {
 
 /** One upload's changes in the creator's terms: orders and money rather than lines. */
 export function ImportReceiptSummary({ receipt }: { receipt: ImportReceipt }) {
-  const { changedLines, newOrders, settledOrders, settledMoney, commissionChange, ineligibleOrders, ineligibleMoney, recordDay, recordMonth } = receipt;
+  const { changedLines, newOrders, settledOrders, settledMoney, commissionChange, ineligibleOrders, ineligibleMoney, recordDay, recordMonth, milestone } = receipt;
   const nothingElse = !newOrders && !settledOrders && !commissionChange && !ineligibleOrders && !recordDay && !recordMonth;
   return (
     <div className={`${styles.changeSummary} ${styles.receipt}`} data-testid="import-receipt">
@@ -57,6 +58,7 @@ export function ImportReceiptSummary({ receipt }: { receipt: ImportReceipt }) {
             {ineligibleOrders ? <li><strong>{integer.format(ineligibleOrders)} đơn chuyển sang không đủ điều kiện</strong> · mất {formatMoney(ineligibleMoney)} hoa hồng</li> : null}
             {recordDay ? <li><strong>Kỷ lục ngày mới</strong> · {formatMoney(recordDay.value)} ({formatDay(recordDay.period)})</li> : null}
             {recordMonth ? <li><strong>Kỷ lục tháng mới</strong> · {formatMoney(recordMonth.value)} (tháng {recordMonth.period.slice(5)}/{recordMonth.period.slice(0, 4)})</li> : null}
+            {milestone ? <li><strong>Qua mốc {formatMoney(milestone)}</strong> hoa hồng cộng dồn · <Link href="/race/#cot-moc">xem Đường đua</Link></li> : null}
             {nothingElse ? <li>{integer.format(changedLines)} dòng được cập nhật; số đơn và hoa hồng không đổi.</li> : null}
           </ul>
           {recordDay || recordMonth ? <p>Kỷ lục xét trong 12 tháng gần nhất, tính mọi tài khoản và trạng thái.</p> : null}

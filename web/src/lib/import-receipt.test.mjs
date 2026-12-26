@@ -10,7 +10,7 @@ const receipt = (lines, batches) => importReceipt(lines, new Set(batches), "2026
 
 test("an upload that changed nothing has nothing to report", () => {
   const result = receipt(history(["a|1|x", ["old", row("1", 100)]]), ["new"]);
-  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, recordDay: null, recordMonth: null });
+  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, recordDay: null, recordMonth: null, milestone: null });
 });
 
 test("new orders count orders, not lines, and a new line of a known order is not a new order", () => {
@@ -102,4 +102,11 @@ test("an archived account neither sets nor inflates a record", () => {
   const result = importReceipt(lines, new Set(["new"]), "2026-01-01", "2026-12-31", new Set(["a"]));
   assert.deepEqual(result.recordDay, { period: "2026-03-12", value: 200 });
   assert.equal(result.changedLines, 1);
+});
+
+test("an upload that takes lifetime commission past a step names the highest one, over every imported day", () => {
+  const before = row("1", 900_000, "settled", "2024-01-05T08:00:00"); // older than the record window, still lifetime
+  const result = receipt(history(["a|1|x", ["old", before]], ["a|2|x", ["new", row("2", 9_500_000)]]), ["new"]);
+  assert.equal(result.milestone, 10_000_000);
+  assert.equal(receipt(history(["a|1|x", ["old", before]], ["a|2|x", ["new", row("2", 50_000)]]), ["new"]).milestone, null);
 });

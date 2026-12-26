@@ -1,5 +1,6 @@
-// Zero-dependency apart from streaks.ts: runs under `node --test`. What the files of one upload changed for the
+// Zero-dependency apart from streaks.ts and milestones.ts: runs under `node --test`. What the files of one upload changed for the
 // creator, from the version history the per-import change view is computed from, so nothing extra is read.
+import { milestonePassed } from "./milestones.ts";
 import { streakModel, type StreakRecord, type StreakRow } from "./streaks.ts";
 
 type ReceiptRow = { order_id: string | null; status: string; estimated_commission: number; final_received: number | null; order_date: string | null };
@@ -19,6 +20,8 @@ export type ImportReceipt = {
   /** A best day or month that beats every one there was before this upload; null when it made none. */
   recordDay: Pick<StreakRecord, "period" | "value"> | null;
   recordMonth: Pick<StreakRecord, "period" | "value"> | null;
+  /** The highest step of lifetime commission this upload took the total past; null when it passed none. */
+  milestone: number | null;
 };
 
 const actual = (row: ReceiptRow) => (row.status === "ineligible" ? 0 : row.estimated_commission);
@@ -44,6 +47,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
   let settledMoney = 0;
   let commissionChange = 0;
   let ineligibleMoney = 0;
+  let lifetimeBefore = 0;
+  let lifetimeAfter = 0;
   for (const [key, versions] of history) {
     const first = versions.findIndex((version) => batchIds.has(version.batchId));
     const account = key.split("|")[0];
@@ -72,6 +77,9 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
       }
     }
     if (accounts && !accounts.has(account)) continue;
+    // Over every imported day, not only from..to: milestones are lifetime.
+    lifetimeAfter += actual(after);
+    if (before) lifetimeBefore += actual(before);
     addDay(daysAfter, after, from, to);
     if (before) addDay(daysBefore, before, from, to);
   }
@@ -100,6 +108,7 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     ineligibleMoney,
     recordDay,
     recordMonth,
+    milestone: milestonePassed(lifetimeBefore, lifetimeAfter),
   };
 }
 
