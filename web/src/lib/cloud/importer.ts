@@ -6,7 +6,7 @@ import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAlias
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
-import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
+import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, MAX_SHARD_BATCHES, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
 import { CloudError } from "./sample-model.ts";
 import type { CloudStore, IndexDoc } from "./store.ts";
@@ -110,6 +110,10 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   const current = (snaps[at].data() as ShardDoc | undefined)?.batches?.[p.batchId];
   if (current?.attemptId === p.attemptId && (current.state === "pending" || current.state === "committed")) return { shardId, entry: null, dropped: [] }; // our own earlier run
   if (current?.state === "compacted" || (current?.state === "committed" && !p.repair)) return { shardId, entry: current, dropped: [] };
+  // The rules refuse the write; say why before it. Undone entries count, and a batch that has its entry takes no room.
+  if (!current && Object.keys((snaps[at].data() as ShardDoc | undefined)?.batches ?? {}).length >= MAX_SHARD_BATCHES) {
+    throw new CloudError(`Tài khoản này đã đủ ${MAX_SHARD_BATCHES} lần nhập trong năm (tính cả lần đã hoàn tác), là giới hạn tối đa, nên chưa nhập thêm được.`, 409);
+  }
   // An undone attempt's chunks are normally gone already; listing it covers a crash between the undo and its cleanup.
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
   // A batch that has had a place keeps it (repair, import again after undo, retry of either): a new place would make an

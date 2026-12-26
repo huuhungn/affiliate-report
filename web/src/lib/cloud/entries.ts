@@ -44,6 +44,7 @@ export interface ShardDoc {
 
 export const MAX_FILENAME_BYTES = 120;
 export const MAX_LABEL_CHARS = 40;
+export const MAX_SHARD_BATCHES = 900; // firestore.rules, manifest: entries of one account and import year
 const SNAPSHOT_PREFIX = "snapshot-";
 
 export class SchemaTooNew extends Error {

@@ -33,7 +33,7 @@ import {
   type SampleLine,
 } from "./migrate-model.ts";
 import { CloudError, type SampleDoc } from "./sample-model.ts";
-import type { SettingsDoc } from "./settings-model.ts";
+import { MAX_ACCOUNTS, type SettingsDoc } from "./settings-model.ts";
 import type { CloudStore } from "./store.ts";
 import { runTx, setWhole, type FieldWrite, type Segments } from "./write.ts";
 
@@ -429,6 +429,7 @@ export async function runMigration(store: CloudStore, payload: Payload, opts: Mi
     const cloud = (snap.data() ?? {}) as SettingsDoc;
     assertKnownSchema(cloud);
     const planned = planSettings(cloud, payload, accounts, now(), opts.randomId ?? (() => crypto.randomUUID()), deletedAccounts);
+    if (Object.keys(cloud.accounts ?? {}).length + planned.added.accounts > MAX_ACCOUNTS) throw new CloudError(`Chỉ lưu được tối đa ${MAX_ACCOUNTS} account, nên chưa thêm được account nào từ tệp.`, 409);
     if (planned.writes.length) {
       const writes = [...planned.writes, [["schema"], SCHEMA] as const];
       if (snap.exists()) tx.updateFields(store.refs.settings, writes.map(([path, value]) => [path as Segments, value] as FieldWrite));

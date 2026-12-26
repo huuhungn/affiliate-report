@@ -24,6 +24,7 @@ import {
   type SampleDoc,
 } from "./sample-model.ts";
 import {
+  MAX_ACCOUNTS,
   MAX_VIEWS,
   accountItem,
   checkMonth,
@@ -144,6 +145,7 @@ export async function createAccount(store: CloudStore, changes: { code: string; 
   const settings = await store.settings();
   const code = normalizeCode(changes.code);
   if (settings.accounts?.[code]) throw new CloudError("Account đã tồn tại.", 409);
+  if (Object.keys(settings.accounts ?? {}).length >= MAX_ACCOUNTS) throw new CloudError(`Chỉ lưu được tối đa ${MAX_ACCOUNTS} account.`, 409);
   const account = {
     displayName: cleanDisplayName(changes.display_name, code),
     displayOrder: changes.display_order == null ? nextOrder(settings.accounts ?? {}) : Math.trunc(changes.display_order),
