@@ -7,14 +7,14 @@ const world = (globalThis.__session = { auth: null, samples: null, loadSamples: 
 const stubs = {
   "firebase/auth": "export const onAuthStateChanged = (_auth, listener) => { globalThis.__session.auth = listener; return () => {}; };",
   "./app.ts": "export const openCloud = () => ({ auth: { currentUser: { uid: 'a' } }, db: {} });",
-  "./auth.ts": "export const currentUser = async () => ({ status: 'ready', user: { uid: 'a' } }); export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
+  "./auth.ts": "export const currentUser = async () => (globalThis.__session.starting?.(), globalThis.__session.signedOut) ? { status: 'signed-out' } : { status: 'ready', user: { uid: globalThis.__session.uid ?? 'a' } }; export const retryCacheClear = async () => true; export const signOutCloud = async () => ({});",
   "./store.ts": `export class CloudStore {
     disposed = false;
     constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
-    async settings() { return { accounts: {} }; }
-    quotaLifted() { return false; }
+    async settings() { return { accounts: globalThis.__session.accounts ?? {} }; }
+    quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
     async loaded() { return { model: globalThis.__session.model }; }
     dispose() { this.disposed = true; }
   }`,
@@ -86,6 +86,43 @@ test("an open page loads again when its session ends from outside, not during a 
   stop();
 });
 
+test("a session revoked while the store restarts after the quota reset takes the open page to sign-in", async () => {
+  let asked = 0;
+  const stop = onApiRefresh(() => { asked += 1; });
+  await api.loadCurrentUser();
+  world.quotaLifted = true;
+  world.starting = () => {
+    world.starting = null;
+    world.signedOut = true;
+    world.auth(null); // the new store has no listener yet, only the stopped one does
+  };
+  await assert.rejects(api.loadCurrentUser(), { status: 401 }); // the next call of an open page starts a new store
+  await settle();
+  assert.equal(asked, 1);
+
+  await assert.rejects(api.loadCurrentUser(), { status: 401 }); // the reload it asked for must not ask again
+  assert.equal(asked, 1);
+  world.signedOut = false;
+  api.resetSession();
+
+  let reloads = 0;
+  globalThis.location = { reload() { reloads += 1; } };
+  world.quotaLifted = false;
+  await api.loadCurrentUser();
+  world.quotaLifted = true;
+  world.starting = () => {
+    world.starting = null;
+    world.quotaLifted = false;
+    world.uid = "b"; // another user signed in in another tab during the restart
+  };
+  await api.loadCurrentUser();
+  assert.equal(reloads, 1);
+  delete globalThis.location;
+  delete world.uid;
+  api.resetSession();
+  stop();
+});
+
 test("a sample list still on its way when the session ends is not shown to the next one", async () => {
   await api.loadCurrentUser();
   let answer;
@@ -107,4 +144,12 @@ test("the order search matches a name typed or stored with combining tone marks"
   world.model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
   assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 2);
   assert.equal((await api.loadOrders({ search: "ĐÈN NGỦ" })).total, 2);
+});
+
+test("an archived account keeps its name for the samples that still list it, and is offered nowhere else", async () => {
+  world.accounts = { LIVE_ONE: { displayName: "Live", displayOrder: 1, active: true }, OLD: { displayName: "Old shop", displayOrder: 2, active: false } };
+  const meta = await api.loadMeta();
+  delete world.accounts;
+  assert.deepEqual(meta.accounts, ["LIVE_ONE"]);
+  assert.deepEqual(meta.account_items.map((item) => [item.display_name, item.active]), [["Live", true], ["Old shop", false]]);
 });

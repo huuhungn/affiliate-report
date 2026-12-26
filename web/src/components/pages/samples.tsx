@@ -6,11 +6,11 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2, X } from "lucide-react";
-import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadSampleShops, loadVideoLife, restoreSample, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type SampleShop, type VideoEarnings, type VideoLife } from "@/lib/api";
+import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadSampleShops, loadVideoLife, restoreSample, sampleKeys, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type SampleShop, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { sampleResults, videoOf } from "@/lib/sample-results";
 import { changedSince, hasChanges, undoFields, type SampleChange } from "@/lib/sample-undo";
 import { videoPostedAt } from "@/lib/engine/video-date";
-import type { LiveSession } from "@/lib/sample-live";
+import { moveItem, storedSession, type LiveSession } from "@/lib/sample-live";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
 import {
@@ -187,8 +187,15 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   }
 
   async function undoOne(change: SampleChange) {
-    if (!change.after) upsertSamples([await restoreSample(change.before)]);
-    else if (!change.before) {
+    if (!change.after) {
+      const restored = await restoreSample(change.before);
+      const keyOf = await sampleKeys();
+      // Read now, not from the render: a session ended meanwhile is gone, and another one in the same undo already moved.
+      const running = storedSession();
+      const moved = running && moveItem(running, keyOf(change.before.id), keyOf(restored.id));
+      if (moved) setLive(moved);
+      upsertSamples([restored]);
+    } else if (!change.before) {
       await deleteSample(change.after.id);
       dropSample(change.after.id);
     } else upsertSamples([await updateSample(change.before.id, undoFields(change))]);
@@ -488,7 +495,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
               <span className={styles.nextLabel}>Làm trước</span>
               <strong>{next.product_name}</strong>
               <span className={styles.nextMeta}>
-                <AccountIdentity directory={directory} code={next.account} />
+                <AccountIdentity directory={directory} code={next.account} markArchived />
                 <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
               </span>
             </div>
@@ -529,7 +536,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
               <li key={entry.account}>
                 <button type="button" className={styles.accountRow} aria-pressed={selectedAccount === entry.account} onClick={() => onAccount(entry.account)}>
                   <span className={styles.accountTop}>
-                    <AccountIdentity directory={directory} code={entry.account} />
+                    <AccountIdentity directory={directory} code={entry.account} markArchived />
                     <strong>{integer.format(entry.open)}</strong>
                   </span>
                   <span className={styles.stack} aria-hidden="true">
@@ -626,7 +633,7 @@ function SampleResults({ returned, earnings, directory }: { returned: SampleTask
               <li key={task.id} className={styles.bestRow}>
                 <span className={styles.bestName}>
                   {task.product_name}{others ? ` +${integer.format(others)} mẫu` : ""}
-                  {severalAccounts ? <AccountIdentity directory={directory} code={task.account} /> : null}
+                  {severalAccounts || directory.get(task.account).archived ? <AccountIdentity directory={directory} code={task.account} markArchived /> : null}
                 </span>
                 <strong>{formatMoney(commission)}</strong>
               </li>
@@ -710,7 +717,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
       <div className={styles.itemMain}>
         <p className={styles.name}>{task.product_name}</p>
         <p className={styles.meta}>
-          <AccountIdentity directory={directory} code={task.account} />
+          <AccountIdentity directory={directory} code={task.account} markArchived />
           <span>Hạn {timeOfDay(deadline)} · {shortDate(deadline)}</span>
           {task.extended ? <span className={styles.tag}>Đã gia hạn</span> : null}
           {live && urgency !== "done" ? <span className={styles.tag}><Radio size={12} aria-hidden="true" />Chờ LIVE</span> : null}

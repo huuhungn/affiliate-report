@@ -17,6 +17,15 @@ export function startSession(account: string, keys: readonly string[], now = Dat
 }
 
 /**
+ * A deleted sample that is put back is a new record with a new sync key: it takes over the old one's place in the bag.
+ * Null when the old key is not in this session.
+ */
+export function moveItem(session: LiveSession, from: string | undefined, to: string | undefined): LiveSession | null {
+  const { [from ?? ""]: item, ...items } = session.items;
+  return item && to ? { ...session, items: { ...items, [to]: item } } : null;
+}
+
+/**
  * When the sample met TikTok's criteria, for a LIVE seen until `end`; null while the time or the pin is missing. A
  * product can only be pinned during the LIVE, so a pin ticked after it counts from its end.
  */

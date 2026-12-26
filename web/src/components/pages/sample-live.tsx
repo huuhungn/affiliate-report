@@ -215,7 +215,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
     <section className={styles.live} aria-labelledby="live-heading">
       <div className={styles.liveTop}>
         <h3><span className={styles.liveDot} aria-hidden="true" /><span id="live-heading">Đang LIVE</span><span className={styles.liveClock} role="timer">{clockText(now.getTime() - session.started_at)}</span></h3>
-        <AccountIdentity directory={directory} code={session.account} />
+        <AccountIdentity directory={directory} code={session.account} markArchived />
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
       <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>

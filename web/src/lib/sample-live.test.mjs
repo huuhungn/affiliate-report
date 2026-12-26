@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { allowLiveTimer, bagTime, clockText, metAt, parseSession, startSession, storeSession, togglePin } from "./sample-live.ts";
+import { allowLiveTimer, bagTime, clockText, metAt, moveItem, parseSession, startSession, storeSession, togglePin } from "./sample-live.ts";
 
 const MIN = 60_000;
 
@@ -92,4 +92,10 @@ test("the notification permission is asked for in the app only, and what Android
   } finally {
     delete globalThis.window;
   }
+
+test("a sample put back under a new key keeps its place in the bag, and only in a session that had it", () => {
+  const session = { account: "A", started_at: 0, items: { old: { added_at: 1, pinned_at: 2 }, other: { added_at: 3, pinned_at: null } } };
+  assert.deepEqual(moveItem(session, "old", "new").items, { other: { added_at: 3, pinned_at: null }, new: { added_at: 1, pinned_at: 2 } });
+  assert.equal(moveItem(session, "gone", "new"), null);
+  assert.equal(moveItem(session, undefined, "new"), null);
 });
