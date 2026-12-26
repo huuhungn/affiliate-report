@@ -231,12 +231,15 @@ test("oracle: filename verdicts equal Python's", () => {
 }
 
 test("an export is dated by its latest settlement, then its latest order, so older files sort first", () => {
-  const table = (...rows) => ({ header: ["Ngày đặt hàng", "Ngày quyết toán hoa hồng"], rawHeader: [], dataRows: rows });
+  const columns = ["Ngày đặt hàng", "Ngày quyết toán hoa hồng"];
+  const table = (...rows) => ({ header: columns, rawHeader: columns, dataRows: rows });
   const unsettled = table(["20/03/2026 08:00:00", ""], ["not a date", ""]);
   const early = table(["01/03/2026 08:00:00", "15/03/2026 08:00:00"]);
   const later = table(["01/03/2026 08:00:00", "02/04/2026 08:00:00"]);
   const longer = table(["05/03/2026 08:00:00", "15/03/2026 08:00:00"]);
-  const keys = [later, longer, unsettled, early].map(exportRecency);
-  assert.deepEqual([...keys].sort(), [unsettled, early, longer, later].map(exportRecency));
-  assert.equal(exportRecency({ header: [], rawHeader: [], dataRows: [["x"]] }).trim(), "");
+  const key = (item) => exportRecency(item);
+  assert.deepEqual([later, longer, unsettled, early].map(key).sort(), [unsettled, early, longer, later].map(key));
+  // A missing date column, or no date at all, leaves the file undated.
+  assert.equal(exportRecency({ header: ["Ngày đặt hàng"], rawHeader: ["Ngày đặt hàng"], dataRows: [["01/03/2026 08:00:00"]] }), null);
+  assert.equal(exportRecency(table(["", ""])), null);
 });

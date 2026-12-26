@@ -92,7 +92,7 @@ No query ever runs over chunks. Pending is a `runTransaction` over the shard doc
 
 ### Order of files and the receipt warning
 
-The fold lets the latest `order` win, so an older export imported last would put settled lines back to pending. Files picked together are therefore imported oldest export first (`exportRecency`: latest settlement date, then latest order date; a tie keeps the picking order). An older export imported alone is not blocked: the upload receipt says how many settled orders went back to pending, how much received money left the reports, and that undoing that import brings it back.
+The fold lets the latest `order` win, so an older export imported last would put settled lines back to pending. Files picked together are therefore imported oldest export first (`exportRecency`: latest settlement date, then latest order date; a tie keeps the picking order). The remembered column matches apply, and if any readable file still cannot be dated (a date column missing, or no date in either) the picked order is kept. An older export imported alone is not blocked: the upload receipt says how many settled orders went back to pending, how much received money left the reports, and that undoing that import brings it back.
 
 ### Undo semantics
 

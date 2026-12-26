@@ -481,13 +481,21 @@ export async function loadOrderVersions(businessKey: string): Promise<ListRespon
 export const forgetColumnAlias = async (header: string) => commands.forgetColumnAlias((await session()).store, header);
 
 /** `chooseColumns` is asked when a renamed file lacks required columns (after the duplicate check); null cancels the import. */
-/** Files picked together, oldest export first, so the newest one wins (exportRecency). Unreadable ones fail at import. */
+/**
+ * Files picked together, oldest export first, so the newest one wins (exportRecency). If one cannot be dated they keep
+ * the picked order: guessing would put it first or last. Unreadable ones fail at import, wherever they stand.
+ */
 export async function oldestExportFirst(files: File[]): Promise<File[]> {
+  const columnAliases = aliasMap(await commands.loadColumnAliases(await store()));
   const dated: { file: File; key: string }[] = [];
   for (const file of files) { // one at a time: each may be 20 MB
     let key = "";
     try {
-      if (file.size <= MAX_UPLOAD_BYTES) key = exportRecency(await loadExport(new Uint8Array(await file.arrayBuffer())));
+      if (file.size <= MAX_UPLOAD_BYTES) {
+        const recency = exportRecency(await loadExport(new Uint8Array(await file.arrayBuffer())), columnAliases);
+        if (recency === null) return files;
+        key = recency;
+      }
     } catch {
       // The import reports why this file cannot be read.
     }

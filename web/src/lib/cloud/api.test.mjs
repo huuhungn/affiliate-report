@@ -14,7 +14,7 @@ const stubs = {
     onRevision() {}
     onDispose() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
-    async settings() { return { accounts: globalThis.__session.accounts ?? {} }; }
+    async settings() { return { accounts: globalThis.__session.accounts ?? {}, prefs: globalThis.__session.prefs }; }
     quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
     async loaded() { return { model: globalThis.__session.model }; }
     dispose() { this.disposed = true; }
@@ -42,6 +42,7 @@ const api = await import("./api.ts");
 const { cache, onApiRefresh, remember, rememberSince } = await import("../use-api.ts");
 const { fetchSamples, reloadSamples } = await import("../sample-store.ts");
 const { addNotice, getNotices } = await import("./notices.ts");
+const { aliasKey } = await import("./column-aliases.ts");
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 test("a session ended from outside leaves no figures, samples or notices for the next user", async () => {
@@ -153,4 +154,26 @@ test("an archived account keeps its name for the samples that still list it, and
   delete world.accounts;
   assert.deepEqual(meta.accounts, ["LIVE_ONE"]);
   assert.deepEqual(meta.account_items.map((item) => [item.display_name, item.active]), [["Live", true], ["Old shop", false]]);
+});
+
+// Picked files go oldest export first. A date column TikTok renamed must not make the newest file look the oldest.
+test("picked files are ordered by their dates, reading renamed date columns, and left alone when one has none", async () => {
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const exportFile = async (name, header, settled) => {
+    const sheet = [["Ngày đặt hàng", header], ["01/03/2026 08:00:00", settled]].map((cells) => cells.map((value) => ({ value, type: String })));
+    return new File([await (await writeXlsxFile(sheet).toBlob()).arrayBuffer()], name);
+  };
+  const older = await exportFile("older.xlsx", "Ngày quyết toán hoa hồng", "15/03/2026 08:00:00");
+  const newer = await exportFile("newer.xlsx", "Ngày TT", "02/04/2026 08:00:00");
+  const names = async (files) => (await api.oldestExportFirst(files)).map((file) => file.name);
+
+  assert.deepEqual(await names([older, newer]), ["older.xlsx", "newer.xlsx"], "an unknown column gives no date: the picked order stays");
+  world.prefs = { column_aliases: { [aliasKey("Ngày TT")]: { header: "Ngày TT", field: "Ngày quyết toán hoa hồng", at: 1 } } };
+  try {
+    assert.deepEqual(await names([newer, older]), ["older.xlsx", "newer.xlsx"]);
+    // An unreadable file fails at import, wherever it stands, and does not stop the others being ordered.
+    assert.deepEqual(await names([newer, new File(["nothing"], "broken.xlsx"), older]), ["broken.xlsx", "older.xlsx", "newer.xlsx"]);
+  } finally {
+    delete world.prefs;
+  }
 });
