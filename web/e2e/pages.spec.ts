@@ -1269,6 +1269,7 @@ const fakeAndroidReminders = () => {
       requestPermissions: async () => ({ display: "granted" }),
       createChannel: async () => undefined,
       getPending: async () => ({ notifications: held }),
+      checkExactNotificationSetting: async () => ({ exact_alarm: "granted" }),
       cancel: async ({ notifications }: { notifications: Array<{ id: number }> }) => { held = without(notifications); },
       schedule: async ({ notifications }: { notifications: Item[] }) => { held = [...without(notifications), ...notifications]; },
       getDeliveredNotifications: async () => ({ notifications: [] }),

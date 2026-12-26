@@ -92,8 +92,9 @@ export function storeSession(session: LiveSession | null) {
  * What the Android app's countdown notification counts to: the moment the sample added last has had its minutes, so that
  * every one in the bag has. No names, it shows on the lock screen. "" ends it.
  */
-export function liveTimerPayload(session: LiveSession | null) {
-  const items = Object.values(session?.items ?? {});
+export function liveTimerPayload(session: LiveSession | null, open: ReadonlySet<string> | null = openKeys) {
+  // A sample returned or deleted on its own stays in the session, so that undoing it puts it back in the bag.
+  const items = Object.entries(session?.items ?? {}).filter(([key]) => open?.has(key) ?? true).map(([, item]) => item);
   if (!items.length) return "";
   return JSON.stringify({
     at: Math.max(...items.map((item) => item.added_at)) + NEEDED_MS,
@@ -103,10 +104,23 @@ export function liveTimerPayload(session: LiveSession | null) {
   });
 }
 
+/** The sync keys of the samples still to return; null until the list is loaded. */
+let openKeys: ReadonlySet<string> | null = null;
+/** What the app was last told, so that a countdown the seller swiped away does not come back with the next page. */
+let sentTimer: string | null = null;
+
+export function setOpenSampleKeys(keys: ReadonlySet<string>) {
+  openKeys = keys;
+  syncLiveTimer(storedSession());
+}
+
 /** Keeps that notification in step. Outside the app, and in APKs without it, nothing happens. */
-export function syncLiveTimer(session: LiveSession | null) {
+export function syncLiveTimer(session: LiveSession | null, again = false) {
   try {
-    androidLiveTimer()?.(liveTimerPayload(session));
+    const payload = liveTimerPayload(session);
+    if (payload === sentTimer && !again) return;
+    androidLiveTimer()?.(payload);
+    sentTimer = payload;
   } catch {
     // The app refused the call: the LIVE goes on.
   }
@@ -118,7 +132,7 @@ export async function allowLiveTimer() {
   if (!plugin) return;
   try {
     // What was sent before the answer was dropped by Android, so it goes again.
-    if ((await plugin.requestPermissions()).display === "granted") syncLiveTimer(storedSession());
+    if ((await plugin.requestPermissions()).display === "granted") syncLiveTimer(storedSession(), true);
   } catch {
     // No notification; the LIVE goes on.
   }

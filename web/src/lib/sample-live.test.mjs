@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { allowLiveTimer, bagTime, clockText, metAt, moveItem, parseSession, startSession, storeSession, togglePin } from "./sample-live.ts";
+import { allowLiveTimer, bagTime, clockText, metAt, moveItem, parseSession, setOpenSampleKeys, startSession, storeSession, togglePin } from "./sample-live.ts";
 
 const MIN = 60_000;
 
@@ -59,6 +59,15 @@ test("the Android countdown runs to when the last sample added has had its ten m
     assert.deepEqual(JSON.parse(sent.at(-1)), { at: 1_000 + 10 * MIN, minutes: 10, samples: 2, unpinned: 2 });
     storeSession({ ...session, items: { ...session.items, "mẫu một": { added_at: 1_000, pinned_at: 2_000 }, "mẫu ba": { added_at: 5 * MIN, pinned_at: null } } });
     assert.deepEqual(JSON.parse(sent.at(-1)), { at: 15 * MIN, minutes: 10, samples: 3, unpinned: 2 });
+    const before = sent.length;
+    setOpenSampleKeys(new Set(["mẫu một", "mẫu hai", "mẫu ba", "another account's"]));
+    assert.equal(sent.length, before, "nothing new to say: a countdown swiped away stays away");
+    setOpenSampleKeys(new Set(["mẫu một"])); // the others were returned or deleted on their own
+    assert.deepEqual(JSON.parse(sent.at(-1)), { at: 1_000 + 10 * MIN, minutes: 10, samples: 1, unpinned: 0 });
+    setOpenSampleKeys(new Set());
+    assert.equal(sent.at(-1), "");
+    setOpenSampleKeys(new Set(["mẫu một", "mẫu hai", "mẫu ba"])); // undone
+    assert.equal(JSON.parse(sent.at(-1)).samples, 3);
     storeSession(null); // ended or discarded
     assert.equal(sent.at(-1), "");
     storeSession(startSession("A", [], 1_000)); // nothing in the bag, nothing to wait for
@@ -80,6 +89,7 @@ test("the notification permission is asked for in the app only, and what Android
     await allowLiveTimer();
     assert.equal(asked, 0);
     globalThis.window = page({ updateLiveTimer: (payload) => sent.push(payload) });
+    setOpenSampleKeys(new Set(["k"]));
     storeSession(startSession("A", ["k"], 1_000));
     await allowLiveTimer();
     assert.deepEqual([asked, sent.length], [1, 2]);

@@ -7,11 +7,11 @@ import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEv
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { androidHomeWidget } from "@/lib/android-native";
+import { androidHomeWidget, androidLiveTimer } from "@/lib/android-native";
 import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-widget";
-import { storedSession, syncLiveTimer } from "@/lib/sample-live";
+import { setOpenSampleKeys } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
-import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
+import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, sampleKeys, type MetaResponse } from "@/lib/api";
 import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
@@ -135,8 +135,15 @@ function useSampleReminders(accounts: MetaResponse["account_items"] | undefined)
     };
   }, [router]);
   useHomeWidget(samples, vietnamToday(now.getTime()));
-  // Android: a LIVE kept from an earlier run of the app gets its countdown back.
-  useEffect(() => syncLiveTimer(storedSession()), []);
+  // Android: a LIVE kept from an earlier run of the app gets its countdown back, for the samples still to return.
+  useEffect(() => {
+    if (!samples || !androidLiveTimer()) return;
+    let current = true;
+    void sampleKeys().then((keyOf) => {
+      if (current) setOpenSampleKeys(new Set(samples.filter((task) => task.status !== "posted").flatMap((task) => keyOf(task.id) ?? [])));
+    }, () => undefined);
+    return () => { current = false; };
+  }, [samples]);
 }
 
 /** Android: keeps the home screen widget in step with the figures, the samples, the hidden amounts and the date. */

@@ -17,7 +17,8 @@ import java.util.List;
 
 /**
  * Which account one widget shows: a list of the accounts the page sent last, "all accounts" first. A tap chooses and
- * closes. Placing a widget does not need it; leaving it changes nothing.
+ * closes. Leaving it changes nothing: before Android 12 the launcher opens it for every new widget and drops the widget
+ * unless the answer is OK, so Back is an OK too and the widget shows all accounts.
  */
 public class WidgetConfigActivity extends Activity {
     @Override
@@ -33,6 +34,7 @@ public class WidgetConfigActivity extends Activity {
             finish();
             return;
         }
+        setResult(RESULT_OK, result);
 
         HomeWidgetData data = HomeWidgetProvider.stored(this);
         List<HomeWidgetData.Account> accounts = data == null ? Collections.emptyList() : data.accounts;
@@ -58,7 +60,6 @@ public class WidgetConfigActivity extends Activity {
         list.setOnItemClickListener((parent, view, position, row) -> {
             int index = position - list.getHeaderViewsCount();
             HomeWidgetProvider.choose(this, id, index == 0 ? null : accounts.get(index - 1).code);
-            setResult(RESULT_OK, result);
             finish();
         });
         setContentView(list);

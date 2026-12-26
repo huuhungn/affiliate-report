@@ -279,6 +279,26 @@ test("Android: one repeating LIVE reminder per account, apart from the sample pl
   }
 });
 
+test("Android: a LIVE reminder whose record outlived its alarm is armed again once its hour is over", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    const app = await import("./reminders.ts?forcestop");
+    await app.setLiveReminder("A", 20); // rings at 19:45 in Vietnam
+    await app.syncLiveReminders(SHOPS, NOW);
+    const next = await import("./reminders.ts?afterforcestop");
+    calls.length = 0;
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T12:50:00Z")); // 19:50: a late one may still be on its way
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T12:51:00Z"));
+    assert.deepEqual(calls, []);
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T13:46:00Z"));
+    await next.syncLiveReminders(SHOPS, new Date("2026-12-10T13:47:00Z"));
+    assert.deepEqual(calls, ["schedule 1"]);
+    assert.equal(phone.pending.length, 1);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("Android 12: a LIVE reminder never opens the exact alarm settings", async () => {
   const { phone } = fakePhone();
   try {

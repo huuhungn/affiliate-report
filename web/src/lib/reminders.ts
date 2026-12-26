@@ -227,9 +227,11 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
     if (gone.length) await plugin.cancel({ notifications: gone.map(({ id }) => ({ id })) });
     // An inexact alarm (Android 12) can arrive late: sending one again within an hour of its time would move it to tomorrow.
     const dueNow = (hour: number) => (now.getTime() + VIETNAM_OFFSET_MS + LIVE_LEAD_MS - hour * HOUR_MS) % DAY_MS < HOUR_MS;
-    const send = planned.filter((item) => before
-      ? !before.has(JSON.stringify(item))
-      : !(dueNow(item.extra.hour) && pending.some(({ id, title, body }) => id === item.id && title === item.title && body === item.body)));
+    const known = (item: (typeof planned)[number]) => before?.has(JSON.stringify(item));
+    // Held back for now: Android's record of one can outlive its alarm (a force stop), so it is sent again once the hour is over.
+    const wait = planned.filter((item) => !known(item) && dueNow(item.extra.hour)
+      && pending.some(({ id, title, body }) => id === item.id && title === item.title && body === item.body));
+    const send = planned.filter((item) => !known(item) && !wait.includes(item));
     if (send.length) {
       if ((await plugin.checkPermissions()).display !== "granted") return;
       // On time where Android already allows it (below 12, and 13 on). On Android 12 asking for it would open its settings.
@@ -248,7 +250,7 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
         })),
       });
     }
-    liveApplied = plan;
+    liveApplied = JSON.stringify(planned.filter((item) => !wait.includes(item)));
   });
   queue = run;
   return run;
