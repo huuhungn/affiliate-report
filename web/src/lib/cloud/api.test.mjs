@@ -12,6 +12,7 @@ const stubs = {
     disposed = false;
     constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
+    onDispose() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
     async settings() { return { accounts: globalThis.__session.accounts ?? {} }; }
     quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }

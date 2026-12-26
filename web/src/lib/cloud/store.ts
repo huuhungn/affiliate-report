@@ -353,6 +353,11 @@ export class CloudStore {
     return snap.exists() ? { id, ...(snap.data() as Omit<SampleRecord, "id">) } : undefined;
   }
 
+  /** `stop` runs when the session ends. */
+  onDispose(stop: () => void) {
+    this.unsubscribers.push(stop);
+  }
+
   dispose() {
     this.disposed = true;
     clearTimeout(this.revisionTimer);

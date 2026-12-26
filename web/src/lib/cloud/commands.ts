@@ -451,6 +451,28 @@ async function reconcileSettings(store: CloudStore): Promise<void> {
   }
 }
 
+/**
+ * Reconciles at the start of a session and again whenever the connection comes back, until the session ends. Runs never
+ * overlap: whatever arrives during one queues a single further run.
+ */
+export function reconcileOnReconnect(store: CloudStore, events: EventTarget | undefined = globalThis.window): void {
+  let running = false;
+  let again = false;
+  const run = () => {
+    if (running) return void (again = true);
+    running = true;
+    void reconcileOutbox(store).catch(() => undefined).finally(() => {
+      running = false;
+      const rerun = again && !store.disposed;
+      again = false;
+      if (rerun) run();
+    });
+  };
+  events?.addEventListener("online", run);
+  store.onDispose(() => events?.removeEventListener("online", run));
+  run();
+}
+
 const PLAIN = ["schema", "clientUpdatedAt", "updatedAt"];
 
 function serverSample(data: Record<string, unknown> | undefined): ServerSample {

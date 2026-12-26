@@ -136,3 +136,40 @@ test("a deleted sample is put back whole under a new id, and its old id stays de
   assert.deepEqual({ ...back, id: 0 }, { ...posted, id: 0 });
   assert.ok((await a.store.samples()).some((s) => s.id === a.ids.uuidOf(back.id) && s.status === "posted"));
 });
+
+// Offline edit, app restarted offline, connection back: the session's only run at the start found no network.
+test("a write refused while the app was away is reported when the connection comes back, once per session", async () => {
+  const c = await open("samples-online");
+  const [task] = await createSamples(c.store, c.ids, { account: "SMP", product_names: ["Cap"], deadline_at: DEADLINE }, NOW);
+  await updateSample(c.store, c.ids, task.id, { note: "newer" }, NOW + 5000);
+  const uuid = c.ids.uuidOf(task.id);
+  c.store.outbox.put(uuid, { note: "offline edit" }, NOW - 5000);
+  mod.notices.clearNotices();
+  let connected = false;
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => connected });
+  try {
+    let runs = 0;
+    const pending = c.store.outbox.pending.bind(c.store.outbox);
+    c.store.outbox.pending = () => (runs++, pending());
+    const events = new EventTarget();
+    mod.commands.reconcileOnReconnect(c.store, events);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(mod.notices.getNotices().length, 0);
+
+    connected = true;
+    runs = 0;
+    for (let i = 0; i < 3; i++) events.dispatchEvent(new Event("online"));
+    for (let i = 0; i < 100 && !mod.notices.getNotices().length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mod.notices.getNotices().length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok(runs <= 2, `three events while one run was busy queue one more, not ${runs}`);
+
+    c.store.dispose();
+    runs = 0;
+    events.dispatchEvent(new Event("online"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(runs, 0);
+  } finally {
+    delete navigator.onLine;
+  }
+});

@@ -148,7 +148,7 @@ export function session(): Promise<Session> {
       // The nav badge, dashboard and samples page share one list (sample-store.ts); keep it live.
       void import("../sample-store").then((m) => m.publishSamples(commands.sampleList(ids, items))).catch(() => undefined);
     });
-    void commands.reconcileOutbox(store).catch(() => undefined);
+    commands.reconcileOnReconnect(store);
     const device = deviceIdentity();
     void store.settings().then(() => recordDevice(store, device,
       typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent) ? "android" : "web",
