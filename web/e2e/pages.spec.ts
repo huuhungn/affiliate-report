@@ -115,6 +115,21 @@ test("orders: the first phone screen names the first order without scrolling", a
   expect(product.y + product.height).toBeLessThanOrEqual(bar.y);
 });
 
+test("orders: a phone card is compact and names its code once", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(`/orders/?${sixtyDays()}`);
+  const cards = page.locator(".orders-card-list .order-card");
+  await expect(cards.first()).toBeVisible();
+  const heights = await cards.evaluateAll((all) => all.map((card) => card.getBoundingClientRect().height));
+  // The median: a long product or account name may take one more line, the usual card may not.
+  expect(heights.sort((a, b) => a - b)[Math.floor(heights.length / 2)]).toBeLessThanOrEqual(180);
+  const summary = cards.first().locator("summary").first();
+  await expect(summary).toHaveText(/^Chi tiết \d+$/);
+  // The code after "Chi tiết" is for screen readers only.
+  expect((await summary.locator("span").boundingBox())!.width).toBeLessThanOrEqual(1);
+  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {
