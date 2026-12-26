@@ -392,6 +392,107 @@ test("dashboard: the running month is compared with the same days of the month b
   await expect(page.getByRole("tab", { name: "Đối soát" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("dashboard: without a common target, what is left counts only the accounts that have one, and says so", async () => {
+  await open("/");
+  await expect(page.getByTestId("target-own-pace")).toHaveText(/chỉ gồm \d+ tài khoản có mục tiêu/);
+  const pace = page.locator('[data-widget-id="target_progress"] dl > div');
+  for (const label of ["Còn thiếu", "Cần đạt mỗi ngày"]) await expect(pace.filter({ hasText: label }).locator("dd")).toContainText("₫");
+});
+
+test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open("/");
+  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const menu = page.getByRole("dialog", { name: "Chia sẻ" });
+  await expect(page.getByRole("button", { name: "Sao chép tóm tắt" })).toHaveCount(0);
+  await share.press("Enter");
+  for (const name of ["Sao chép tóm tắt", "Lưu ảnh tóm tắt", /tổng kết tháng/i]) await expect(menu.getByRole("button", { name }).first()).toBeVisible();
+  await expect(menu.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" })).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(share).toBeFocused();
+
+  // A choice to hide the names holds after the menu closes and the page reloads its figures: sharing again keeps them.
+  const hideNames = menu.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" });
+  await share.click();
+  await hideNames.check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tháng trước", exact: true }).click();
+  await share.click();
+  await expect(hideNames).toBeChecked();
+  await page.keyboard.press("Escape");
+
+  await share.click();
+  await menu.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+  await expect(menu).toHaveCount(0);
+  const status = page.getByText("Đã sao chép, dán vào Zalo để gửi.");
+  await expect(status).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Hoa hồng");
+
+  await open("/");
+  await expect(status).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Tìm trang, hành động hoặc mã đơn").fill("Sao chép tóm tắt");
+  await page.keyboard.press("Enter");
+  await expect(status).toBeVisible();
+});
+
+test("dashboard: the first phone screen says what needs doing today, each line a link, and nothing twice", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const card = page.getByTestId("today-card");
+  await expect(card.getByRole("heading", { level: 2 })).toHaveText(/^(Sáng|Hôm) nay$/);
+  const rows = card.getByRole("link");
+  await expect(rows).toHaveText([
+    /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày · (\d+ tài khoản có mục tiêu|\d+\/\d+ tài khoản)$/,
+    /giờBuổi đăng từng bán tốt$/,
+  ]);
+  // All of it on the first screen, above the bottom bar.
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  const box = (await card.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}&account=/);
+  await expect(rows.nth(2)).toHaveAttribute("href", /\/analytics\/?\?tab=commerce$/);
+  await expect(page.getByText(/hàng mẫu cần trả gấp/).filter({ visible: true })).toHaveCount(1);
+  expect((await new AxeBuilder({ page }).include('[data-testid="today-card"]').analyze()).violations).toEqual([]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId("dashboard-metric").first()).toBeInViewport({ ratio: 1 });
+
+  const hide = page.getByRole("button", { name: "Ẩn số tiền" });
+  await hide.click();
+  try {
+    await expect(card).not.toContainText(/\d\s*₫/);
+  } finally {
+    await hide.click();
+  }
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/samples/);
+});
+
+test("dashboard: a month behind its pace is said on the card and in the action list", async () => {
+  test.skip(new Date(Date.now() + 7 * 3_600_000).getUTCDate() === 1, "no finished day yet this month");
+  await open("/targets/");
+  const common = page.getByLabel("KPI ngày Tất cả tài khoản");
+  await common.fill("900000000");
+  await common.press("Enter");
+  await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
+  try {
+    await open("/");
+    const row = page.getByTestId("today-card").locator('[data-key="commission"]');
+    await expect(row).toContainText("Tháng đang chậm");
+    await expect(row).toHaveAttribute("data-tone", "warning");
+    await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
+  } finally {
+    await open("/targets/");
+    await common.fill("");
+    await common.press("Enter");
+    await expect(page.getByText(/^Đã xoá KPI\/ngày của/)).toBeVisible();
+  }
+});
+
 test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
   await open("/?account=MEVABE.REVIEW");
   const calendar = page.getByTestId("commission-calendar");
@@ -495,9 +596,47 @@ test("phone: at 320 px every period preset and navigation label is shown whole",
   await page.setViewportSize({ width: 320, height: 720 });
   await open("/");
   await expect(page.getByRole("button", { name: "Tháng trước", exact: true })).toBeInViewport({ ratio: 1 });
-  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
-  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)).toBe(0);
+  const bar = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" });
+  // Samples is daily work: a tab of its own, with its urgent count on it.
+  await expect(bar.locator("strong")).toHaveText(["Tổng quan", "Đơn hàng", "Nhập", "Hàng mẫu", "Thêm"]);
+  await expect(bar.getByRole("link", { name: /^Hàng mẫu\s?, \d+ cần trả gấp$/ })).toBeVisible();
+  // Whole: not cut with an ellipsis and on one line.
+  expect(await bar.locator("strong").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.getClientRects()[0].height > 20).map((node) => node.textContent))).toEqual([]);
+  const small = await bar.locator(".mobile-nav-link").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).filter((box) => box.width < 48 || box.height < 48).length);
+  expect(small).toBe(0);
   await page.setViewportSize(size);
+});
+
+test("phone: the bottom bar labels stay whole with large text at 320 px", async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open("/");
+  await page.addStyleTag({ content: "html { font-size: 150% !important }" });
+  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
+  await expect(labels).toHaveCount(5);
+  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1).map((node) => node.textContent))).toEqual([]);
+  await page.setViewportSize(size);
+});
+
+test("phone: every link of the More sheet opens its page", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const sheet = page.getByRole("dialog", { name: "Thêm mục" });
+  const more = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).getByRole("button", { name: "Thêm" });
+  await more.click();
+  await expect(sheet.getByRole("link").first()).toBeVisible();
+  const paths = await sheet.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/race", "/targets", "/accounts", "/settings/preferences", "/settings/cloud", "/settings/update"]);
+  await page.keyboard.press("Escape");
+  for (const path of paths) {
+    // Cloud data has no bottom bar: each link starts from the dashboard again.
+    await open("/");
+    await more.click();
+    await sheet.locator(`a[href="${path}"]`).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${path.replace(/\/$/, "")}/?$`));
+    await expect(page.locator("main h2:visible").first()).toBeVisible();
+  }
 });
 
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
@@ -1300,9 +1439,14 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
 
 test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {
   await open("/");
+  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
   // The first week of a month words the same button as an invitation.
-  const entry = page.getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
-  await entry.click();
+  const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
+  const openRecap = async () => {
+    await share.click();
+    await entry.click();
+  };
+  await openRecap();
   const dialog = page.getByRole("dialog", { name: "Tổng kết tháng" });
   const progress = dialog.getByRole("status").filter({ hasText: /^\d\/\d / });
   await expect(progress).toHaveText(/^1\/[2-6] Hoa hồng thực tế: .*\d\s₫$/);
@@ -1335,12 +1479,12 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
   expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /tổng kết tháng/i }).first()).toBeFocused();
+  await expect(share).toBeFocused();
 
   const hide = page.getByRole("button", { name: "Ẩn số tiền" });
   try {
     await expect(hide).toHaveAttribute("aria-pressed", "true");
-    await entry.click();
+    await openRecap();
     await expect(progress).toHaveText(/^1\//);
     // Counts and percentages stay; no panel, seen or still to come, holds an amount.
     expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);

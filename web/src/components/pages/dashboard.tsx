@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Popover } from "radix-ui";
+import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, Share2, SlidersHorizontal } from "lucide-react";
 import {
   AccountFreshness,
   AnalyticsResponse,
@@ -20,6 +21,9 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadPayoutForecast,
+  loadVideoLife,
+  loadWidgetCommission,
+  type VideoLife,
   whenHistoryLoaded,
   type PayoutForecast,
   loadTargets,
@@ -43,14 +47,11 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
-import { useNow } from "@/lib/use-now";
-import { useSampleList } from "@/lib/sample-store";
 import { mostRefusedProduct } from "@/lib/refusals";
-import { ordersForCommission, ownAccountTargets } from "@/lib/target-draft";
-import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
 import { renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
@@ -58,7 +59,10 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
-import { MonthRecap } from "./month-recap";
+import { monthBehind, todayPace } from "@/lib/today-card";
+import { TodayCard } from "./today-card";
+import type { WidgetCommission } from "@/lib/home-widget";
+import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
 import styles from "./dashboard.module.css";
 
@@ -79,7 +83,7 @@ type DashboardData = {
 };
 
 /** What the period does not change: loaded after the headline, and only again for another scope or day. */
-type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast };
+type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast; recent: WidgetCommission; posting: VideoLife["best_daypart"] };
 
 type ActionAlert = {
   tone: "success" | "warning" | "danger" | "info";
@@ -132,17 +136,21 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       // This half is the heavy one: the headline renders and paints before it is computed.
       await whenHistoryLoaded();
       await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      const [year, forecast] = await Promise.all([
+      const [year, forecast, recent, videos] = await Promise.all([
         // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
         loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: today }),
         loadPayoutForecast(filters.accounts),
+        loadWidgetCommission(today),
+        loadVideoLife({ accounts: filters.accounts }),
       ]);
-      return { streakDays: year.trend, forecast };
+      return { streakDays: year.trend, forecast, recent, posting: videos.best_daypart };
     },
     "Không thể tính chuỗi ngày và tiền sắp về.",
   );
   const compactDashboard = useNarrowViewport();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
+  // Held here: the share menu takes the summary image away when it closes, and this page when it loads.
+  const hideNames = useState(false);
 
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
@@ -176,8 +184,12 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const monthlyTarget = analytics.target?.monthly_target ?? activeKpi?.monthly_target ?? null;
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
-  const ordersPerDay = ordersForCommission(analytics.target?.required_per_remaining_day, summary.actual_commission, summary.orders);
   const ownTargets = ownAccountTargets(kpi);
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
+  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
+  const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
+  const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
+  const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
   // while month-end pace only exists inside one month.
   const rangeMonths = monthsInRange(filters.start, filters.end);
@@ -194,9 +206,28 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const streaks = longRange.data ? streakModel(longRange.data.streakDays) : null;
   const layout = preferences.dashboard_layout;
+  // The card's pace is this month's: only the view of the whole running month knows what a day still needs.
+  const thisMonth = wholeMonth(currentMonth());
+  const cardPace = filters.start === thisMonth.start && filters.end === thisMonth.end
+    ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
+    : null;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
-  // On a phone the numbers come before the buttons, or the first screen shows none of them.
+  // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.
+  const comparison = (
+    <div className={styles.context} aria-label="Phạm vi so sánh">
+      <strong>{selectedLabel}</strong>
+      {previousPartial ? (
+        <>
+          <AppTooltip label={`Kỳ trước chưa nhập đủ: ${missingPrevious}`}>
+            {/* Focusable so keyboard users can open the full list too. */}
+            <span className={styles.missingPrevious} tabIndex={0} data-testid="previous-missing">Kỳ trước chưa nhập đủ: {missingPrevious}</span>
+          </AppTooltip>
+          {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
+        </>
+      ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
+    </div>
+  );
   const aside = (
     <div className={styles.headingAside}>
       <span className={styles.freshness}>
@@ -205,9 +236,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
         <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
       </span>
-      <MonthRecap accounts={scope.accounts} selectedAccounts={filters.accounts} accountLabels={accountLabels} accountLabel={directory.label} statusFiltered={filters.statuses.length > 0} freshness={analytics.data_quality.account_freshness} />
-      <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
-      <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
+      <ShareMenu
+        scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])}
+        text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)}
+        recap={{ accounts: scope.accounts, selectedAccounts: filters.accounts, accountLabels, accountLabel: directory.label, statusFiltered: filters.statuses.length > 0 }}
+        freshness={analytics.data_quality.account_freshness}
+      >
+        <SummaryImage hideNamesState={hideNames} scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
+      </ShareMenu>
     </div>
   );
 
@@ -216,23 +252,13 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
+      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={cardPace} recent={longRange.data?.recent} posting={longRange.data?.posting} pending={longRange.loading} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
         <div className={styles.heading}>
           <div className={styles.headingStack}>
             <p className={styles.sectionLabel}>Tóm tắt hiệu suất</p>
             <h2 id="today-pulse-title">Kết quả trong phạm vi đang xem</h2>
-            <div className={styles.context} aria-label="Phạm vi so sánh">
-              <strong>{selectedLabel}</strong>
-              {previousPartial ? (
-                <>
-                  <AppTooltip label={`Kỳ trước chưa nhập đủ: ${missingPrevious}`}>
-                    {/* Focusable so keyboard users can open the full list too. */}
-                    <span className={styles.missingPrevious} tabIndex={0} data-testid="previous-missing">Kỳ trước chưa nhập đủ: {missingPrevious}</span>
-                  </AppTooltip>
-                  {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
-                </>
-              ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
-            </div>
+            {compactDashboard ? null : comparison}
           </div>
           {compactDashboard ? null : aside}
         </div>
@@ -242,6 +268,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
         </div>
+        {compactDashboard ? comparison : null}
         {compactDashboard ? aside : null}
       </section>
 
@@ -283,16 +310,17 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
-                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
-                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(analytics.target?.required_per_remaining_day)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
+                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
+                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
+              {ownPace ? <p className={styles.paceNote} data-testid="target-own-pace">Còn thiếu và Cần đạt mỗi ngày chỉ gồm {integer.format(ownPace.accounts.length)} tài khoản có mục tiêu.</p> : null}
             </div>
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} achievement={targetAchievement} directory={directory} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} slowPacePerDay={behind ? perDay : null} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -503,20 +531,58 @@ function DashboardDisclosure({
 
 const SUMMARY_FORMAT = { formatDateTime, formatMoney, freshnessState, integer, percent, statusLabel };
 
-function CopySummary({ text }: { text: () => string }) {
-  const [result, setResult] = useState<{ copied: boolean; text: string } | null>(null);
+/** Everything that sends the figures somewhere, behind one button: the text summary, its image and the month recap. */
+function ShareMenu({ scope, text, recap, freshness, children }: { scope: string; text: () => string; recap: MonthRecapScope; freshness: AccountFreshness[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [copied, setResult] = useState<{ scope: string; copied: boolean; text: string } | null>(null);
+  // Figures that changed since the copy are no longer the ones on screen.
+  const result = copied?.scope === scope ? copied : null;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const invitation = useRecapInvitation(freshness);
 
-  async function copy(button: HTMLButtonElement) {
+  async function copy() {
+    setOpen(false);
     const value = text();
     // Xoá trước để bấm lại cùng kết quả vẫn được trình đọc màn hình đọc lại.
     setResult(null);
-    setResult({ copied: await copyText(value, button), text: value });
+    setResult({ scope, copied: await copyText(value, trigger.current!), text: value });
   }
+
+  // The command palette's copy action sends this event to the button.
+  useEffect(() => {
+    const button = trigger.current;
+    const onCopy = () => void copy();
+    button?.addEventListener("copy-summary", onCopy);
+    return () => button?.removeEventListener("copy-summary", onCopy);
+  });
+
+  // The dialog has no trigger of its own, so closing it would leave the keyboard on the page body.
+  const wasRecapOpen = useRef(false);
+  useEffect(() => {
+    if (wasRecapOpen.current && !recapOpen) trigger.current?.focus();
+    wasRecapOpen.current = recapOpen;
+  }, [recapOpen]);
 
   return (
     <div className={styles.copySummary}>
-      {/* The command palette's copy action presses this button. */}
-      <Button type="button" data-command="copy-summary" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <Button ref={trigger} type="button" data-command="copy-summary" leading={<Share2 size={17} aria-hidden="true" />} trailing={<ChevronDown size={16} aria-hidden="true" />}>
+            Chia sẻ
+            {invitation.invited ? <><span className={styles.inviteDot} aria-hidden="true" /><span className="sr-only">, có bản tổng kết mới</span></> : null}
+          </Button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className={styles.shareMenu} data-motion="pop" aria-label="Chia sẻ" align="end" sideOffset={6} collisionPadding={12}>
+            <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={() => void copy()}>Sao chép tóm tắt</Button>
+            {children}
+            {/* The menu closes first: a dialog inside it would go away with it, on the first focus elsewhere. */}
+            <MonthRecapEntry invitation={invitation} onOpen={() => { setOpen(false); setRecapOpen(true); }} />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {recapOpen ? <MonthRecapDialog {...recap} lastMonth={previousMonth()} onClose={() => { setRecapOpen(false); invitation.markSeen(); }} /> : null}
       <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
         {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
       </span>
@@ -558,15 +624,13 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, achievement, directory, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; achievement: number | null; directory: AccountDirectory; style: CSSProperties }) {
-  const samples = useSampleList();
-  const now = useNow(60_000);
-  const alerts = buildAlerts(analytics, history, filters, achievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
+function ActionCenter({ analytics, history, filters, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; slowPacePerDay: number | null | undefined; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters, slowPacePerDay);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
   return (
     <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
       <div className={styles.panelHeading}>
-        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Không có việc cần xử lý" : "Việc cần xử lý tiếp theo"}</h2></div>
+        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Dữ liệu không có cảnh báo" : "Việc cần xử lý tiếp theo"}</h2></div>
         <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>
       </div>
       <ol className={styles.alertList}>
@@ -581,30 +645,6 @@ function ActionCenter({ analytics, history, filters, achievement, directory, sty
     </section>
   );
 }
-
-/** Samples overdue or due within 3 days, in the dashboard's account scope: a video deadline outranks every data signal. */
-function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date, directory: AccountDirectory): ActionAlert | null {
-  const scoped = scope.length ? samples.filter((task) => scope.includes(task.account)) : samples;
-  // Past the late-posting window a sample cannot be saved any more, so it stops calling for attention here.
-  const postable = scoped.filter((task) => stillPostable(task, now));
-  const counts = urgencyCounts(postable, now);
-  const hot = counts.overdue + counts.urgent;
-  if (!hot) return null;
-  const next = [...postable].sort(byPriority)[0];
-  const risky = accountPriorities(scoped, now).filter((entry) => entry.atRisk).map((entry) => directory.label(entry.account));
-  return {
-    tone: counts.overdue ? "danger" : "warning",
-    title: `${integer.format(hot)} hàng mẫu cần trả gấp`,
-    copy: [
-      `Làm trước: ${next.product_name} (${directory.label(next.account)}), ${countdownText(new Date(next.deadline_at), now).toLocaleLowerCase("vi")}.`,
-      risky.length ? `${risky.join(", ")} có thể bị khoá quyền xin mẫu.` : "",
-    ].filter(Boolean).join(" "),
-    // The board filters one account at a time, so a single-account scope carries over.
-    href: scope.length === 1 ? `/samples?account=${encodeURIComponent(scope[0])}` : "/samples",
-    action: "Mở Hàng mẫu",
-  };
-}
-
 /** Rejected rows on the newest import day of each account: clean files on a later day settle an older rejection. */
 function freshRejections(history: ImportHistoryRow[]): number {
   const newestDay = new Map<string, string>();
@@ -616,23 +656,21 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, achievement: number | null, samples: ActionAlert | null = null): ActionAlert[] {
-  const alerts: ActionAlert[] = samples ? [samples] : [];
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, slowPacePerDay: number | null | undefined): ActionAlert[] {
+  const alerts: ActionAlert[] = [];
+  if (slowPacePerDay != null) {
+    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(slowPacePerDay)} mỗi ngày trong ${analytics.target?.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
+  }
   const quality = analytics.data_quality;
-  const target = analytics.target;
   const unknownHref = `/orders${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: "unknown" })}`;
   const rejected = freshRejections(history);
-  // Only finished days count against the pace, and a month that is over has no pace left to keep.
-  if (target && target.remaining_days > 0 && achievement != null && achievement < (target.elapsed_days - 1) / Math.max(target.scope_days, 1)) {
-    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(target.required_per_remaining_day)} mỗi ngày trong ${target.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
-  }
   if (quality.unknown_status_rows > 0) alerts.push({ tone: "danger", title: "Có trạng thái chưa xác định", copy: `${integer.format(quality.unknown_status_rows)} dòng cần kiểm tra vì hệ thống chưa nhận diện được trạng thái đơn này.`, href: unknownHref, action: "Xem đơn" });
   if (rejected > 0) alerts.push({ tone: "danger", title: "Lần nhập có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
   // A status filter leaves only refused or only accepted orders, so there is no share to compare.
   const refused = filters.statuses.length ? null : mostRefusedProduct(analytics.products.filter((row) => row.id !== "unknown"), analytics.summary.ineligible_rate);
   if (refused) alerts.push({ tone: "warning", title: "Một sản phẩm có nhiều đơn không đủ điều kiện", copy: `${refused.label}: ${percent(refused.ineligible_rate)} bị loại, mức chung là ${percent(analytics.summary.ineligible_rate)}. Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref(filters, { product_id: refused.id, status: "ineligible" }), action: "Xem các đơn này" });
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
-  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại sạch và nhịp mục tiêu chưa phát sinh rủi ro cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
+  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
 }
 

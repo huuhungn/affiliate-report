@@ -1,0 +1,97 @@
+.today {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  height: 100%;
+  min-height: var(--touch-target);
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.row::before {
+  flex: none;
+  align-self: stretch;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  content: "";
+}
+
+.row[data-tone="success"]::before {
+  background: var(--status-success-text);
+}
+
+.row[data-tone="warning"]::before {
+  background: var(--status-warning-text);
+}
+
+.row[data-tone="danger"]::before {
+  background: var(--status-danger-text);
+}
+
+.row svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text strong {
+  line-height: 1.35;
+}
+
+.note,
+.alert {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+/* One line: a long product name is read on the page the row opens. */
+.row[data-key="samples"] .note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alert {
+  color: var(--status-danger-text);
+}
+
+.pending {
+  min-height: var(--touch-target);
+}

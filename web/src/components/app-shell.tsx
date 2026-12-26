@@ -29,22 +29,25 @@ import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
 import styles from "./app-shell.module.css";
 
-type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean };
+/** The tabs of the phone's bottom bar, in order; every other page is behind "Thêm". */
+const MOBILE_TABS = ["/", "/orders", "/imports", "/samples"];
+
+type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; shortLabel?: string };
 
 const navGroups: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Báo cáo",
     items: [
-      { href: "/", label: "Tổng quan", desc: "Hoa hồng, mục tiêu, cảnh báo", icon: Home, mobilePrimary: true },
+      { href: "/", label: "Tổng quan", desc: "Hoa hồng, mục tiêu, cảnh báo", icon: Home },
       { href: "/analytics", label: "Phân tích", desc: "Tài chính và xu hướng", icon: BarChart3 },
       { href: "/race", label: "Đường đua", desc: "Đua với chính mình", icon: Flag },
-      { href: "/orders", label: "Đơn hàng", desc: "Tra cứu và xuất Excel", icon: PackageSearch, mobilePrimary: true },
+      { href: "/orders", label: "Đơn hàng", desc: "Tra cứu và xuất Excel", icon: PackageSearch },
     ],
   },
   {
     title: "Vận hành",
     items: [
-      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], mobilePrimary: true },
+      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], shortLabel: "Nhập" },
       { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard },
       { href: "/targets", label: "Mục tiêu", desc: "Chỉ tiêu ngày và mục tiêu tháng", icon: Target },
       { href: "/accounts", label: "Tài khoản", desc: "Thêm, sửa và lưu trữ", icon: CircleDollarSign, roles: ["owner"] },
@@ -74,8 +77,8 @@ const REPORT_ROUTES = ["/", "/analytics", "/orders"];
 
 type CommandEntry = { key: string; label: string; desc: string; icon: LucideIcon; href?: string; download?: string; current?: boolean; afterClose?: () => void };
 
-// The summary needs the dashboard's loaded numbers, so the palette presses the dashboard's own copy
-// button (same text, clipboard fallback and status message) instead of building a second copy.
+// The summary needs the dashboard's loaded numbers, so the palette asks the dashboard's own "Chia sẻ" button
+// to copy it (same text, clipboard fallback and status message) instead of building a second copy.
 // Only a visible button: in a dashboard block hidden by the user, its status line would be hidden too.
 const copySummaryButton = () => {
   const button = document.querySelector<HTMLButtonElement>('[data-command="copy-summary"]');
@@ -101,7 +104,7 @@ function NavLink({ item, active, onClick, compact = false, iconOnly = false, bad
   return (
     <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
       <Icon className="nav-icon" size={compact ? 20 : 18} aria-hidden="true" />
-      <span><strong>{item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
+      <span><strong>{compact ? item.shortLabel ?? item.label : item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
       <NavBadge count={badge} />
       {badge && !iconOnly ? <span className="sr-only">, {badge} cần trả gấp</span> : null}
     </Link>
@@ -171,7 +174,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   const groups = useMemo(() => allowedItems(user), [user]);
   useSampleReminders(accountItems);
   const allItems = groups.flatMap((group) => group.items);
-  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
+  const primaryMobile = MOBILE_TABS.flatMap((href) => allItems.filter((item) => item.href === href));
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));
   const moreActive = moreItems.some((item) => routeIsActive(pathname, item.href));
   const settingsItems = groups.find((group) => group.title === "Hệ thống")?.items ?? [];
@@ -198,7 +201,6 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   const [summaryReady, setSummaryReady] = useState(false);
   const urgentSamples = useUrgentSampleCount();
   const badgeFor = (item: NavItem) => (item.href === "/samples" ? urgentSamples : 0);
-  const moreUrgent = moreItems.reduce((sum, item) => sum + badgeFor(item), 0);
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
@@ -219,7 +221,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   }
   if (canWrite(user)) actions.push({ key: "sample", label: "Thêm hàng mẫu", desc: "Mở Hàng mẫu, sẵn sàng nhập sản phẩm và hạn chót", icon: Clapperboard, href: "/samples?new=1" });
   actions.push({ key: "amounts", label: amountsAreHidden ? "Hiện số tiền" : "Ẩn số tiền", desc: "Che mọi số tiền trên màn hình khi quay video hoặc chia sẻ màn hình", icon: amountsAreHidden ? Eye : EyeOff, afterClose: () => setAmountsHidden(!amountsAreHidden) });
-  if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
+  if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.dispatchEvent(new Event("copy-summary")) });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => productNameKey(`${entry.label} ${entry.desc}`).includes(productNameKey(commandQuery));
   const commandGroups = [
@@ -386,14 +388,13 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
         {primaryMobile.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} compact badge={badgeFor(item)} />)}
         <button ref={moreButtonRef} className="mobile-nav-link" type="button" aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={moreActive ? "page" : undefined} onClick={() => setMoreOpen(true)}>
           <MoreHorizontal size={20} aria-hidden="true" />
-          <span><strong>Thêm</strong>{moreUrgent ? <span className="sr-only">, {moreUrgent} hàng mẫu cần trả gấp</span> : null}</span>
-          <NavBadge count={moreUrgent} />
+          <span><strong>Thêm</strong></span>
         </button>
       </nav>
 
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
-          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
+          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} />)}
           <p className={styles.signedInAs}>Đang đăng nhập: <strong>{user.email}</strong> ({roleLabel(user.role)})</p>
           <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button>
         </div>

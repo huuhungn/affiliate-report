@@ -1051,11 +1051,11 @@ td, th {
   .cockpit-header { min-height: 76px; gap: 12px; margin-bottom: 16px; padding-block: 12px; }
   .header-actions { margin-left: auto; }
   .user-menu { width: auto; margin-left: auto; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
-  .mobile-bottom-nav { position: fixed; z-index: var(--z-nav); bottom: 10px; left: 50%; width: min(520px, calc(100vw - 20px)); transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px max(6px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-right)); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-raised); box-shadow: 0 4px 8px rgba(31, 26, 20, 0.16); }
+  .mobile-bottom-nav { position: fixed; z-index: var(--z-nav); bottom: 10px; left: 50%; width: min(520px, calc(100vw - 20px)); transform: translateX(-50%); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 6px max(6px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-right)); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-raised); box-shadow: 0 4px 8px rgba(31, 26, 20, 0.16); }
   .mobile-nav-link { display: grid; place-items: center; gap: 3px; min-width: 0; min-height: 54px; padding: 5px 2px; border: 0; border-radius: 18px; background: transparent; color: var(--ink-soft); text-decoration: none; font-size: .68rem; font-weight: 800; }
   .mobile-nav-link[aria-current="page"] { background: var(--teal-soft); color: var(--teal); }
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
-  .mobile-nav-link strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-nav-link strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: center; }
   .mobile-nav-link { position: relative; }
   .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
@@ -1076,8 +1076,8 @@ td, th {
 @media (max-width: 374px) {
   /* Four presets on one line: tighter, not scrolled. */
   .filter-head .segmented button { padding-inline: 4px; font-size: 0.76rem; }
-  .mobile-bottom-nav { gap: 2px; }
-  .mobile-nav-link { padding-inline: 0; font-size: .64rem; }
+  .mobile-bottom-nav { width: calc(100vw - 12px); gap: 2px; padding-inline: 4px; }
+  .mobile-nav-link { padding-inline: 0; font-size: .64rem; letter-spacing: -.03em; }
 }
 
 @media (max-width: 620px) {
@@ -1097,7 +1097,7 @@ td, th {
   html { scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
   .cockpit-shell, .cockpit-shell.sidebar-collapsed { display: block; }
   .command-trigger { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
-  .mobile-bottom-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 20px; }
+  .mobile-bottom-nav { border-radius: 20px; }
   .segmented button { min-height: 44px; }
   :is(a, button, input, select, summary):focus-visible { scroll-margin-bottom: calc(108px + env(safe-area-inset-bottom)); }
   .mobile-filter-overlay { position: fixed; z-index: var(--z-overlay); inset: 0; display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: var(--overlay-bg); }
