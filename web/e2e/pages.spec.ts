@@ -399,6 +399,35 @@ test("dashboard: without a common target, what is left counts only the accounts 
   for (const label of ["Còn thiếu", "Cần đạt mỗi ngày"]) await expect(pace.filter({ hasText: label }).locator("dd")).toContainText("₫");
 });
 
+test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open("/");
+  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const menu = page.getByRole("dialog", { name: "Chia sẻ" });
+  await expect(page.getByRole("button", { name: "Sao chép tóm tắt" })).toHaveCount(0);
+  await share.press("Enter");
+  for (const name of ["Sao chép tóm tắt", "Lưu ảnh tóm tắt", /tổng kết tháng/i]) await expect(menu.getByRole("button", { name }).first()).toBeVisible();
+  await expect(menu.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" })).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(share).toBeFocused();
+
+  await share.click();
+  await menu.getByRole("button", { name: "Sao chép tóm tắt" }).click();
+  await expect(menu).toHaveCount(0);
+  const status = page.getByText("Đã sao chép, dán vào Zalo để gửi.");
+  await expect(status).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Hoa hồng");
+
+  await open("/");
+  await expect(status).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Tìm trang, hành động hoặc mã đơn").fill("Sao chép tóm tắt");
+  await page.keyboard.press("Enter");
+  await expect(status).toBeVisible();
+});
+
 test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
   await open("/?account=MEVABE.REVIEW");
   const calendar = page.getByTestId("commission-calendar");
@@ -1294,9 +1323,14 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
 
 test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {
   await open("/");
+  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
   // The first week of a month words the same button as an invitation.
-  const entry = page.getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
-  await entry.click();
+  const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
+  const openRecap = async () => {
+    await share.click();
+    await entry.click();
+  };
+  await openRecap();
   const dialog = page.getByRole("dialog", { name: "Tổng kết tháng" });
   const progress = dialog.getByRole("status").filter({ hasText: /^\d\/\d / });
   await expect(progress).toHaveText(/^1\/[2-6] Hoa hồng thực tế: .*\d\s₫$/);
@@ -1329,12 +1363,12 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
   expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /tổng kết tháng/i }).first()).toBeFocused();
+  await expect(share).toBeFocused();
 
   const hide = page.getByRole("button", { name: "Ẩn số tiền" });
   try {
     await expect(hide).toHaveAttribute("aria-pressed", "true");
-    await entry.click();
+    await openRecap();
     await expect(progress).toHaveText(/^1\//);
     // Counts and percentages stay; no panel, seen or still to come, holds an amount.
     expect(await dialog.evaluate((node) => node.textContent)).not.toMatch(/\d\s*₫/);

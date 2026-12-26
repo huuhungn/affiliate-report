@@ -74,8 +74,8 @@ const REPORT_ROUTES = ["/", "/analytics", "/orders"];
 
 type CommandEntry = { key: string; label: string; desc: string; icon: LucideIcon; href?: string; download?: string; current?: boolean; afterClose?: () => void };
 
-// The summary needs the dashboard's loaded numbers, so the palette presses the dashboard's own copy
-// button (same text, clipboard fallback and status message) instead of building a second copy.
+// The summary needs the dashboard's loaded numbers, so the palette asks the dashboard's own "Chia sẻ" button
+// to copy it (same text, clipboard fallback and status message) instead of building a second copy.
 // Only a visible button: in a dashboard block hidden by the user, its status line would be hidden too.
 const copySummaryButton = () => {
   const button = document.querySelector<HTMLButtonElement>('[data-command="copy-summary"]');
@@ -218,7 +218,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   }
   if (canWrite(user)) actions.push({ key: "sample", label: "Thêm hàng mẫu", desc: "Mở Hàng mẫu, sẵn sàng nhập sản phẩm và hạn chót", icon: Clapperboard, href: "/samples?new=1" });
   actions.push({ key: "amounts", label: amountsAreHidden ? "Hiện số tiền" : "Ẩn số tiền", desc: "Che mọi số tiền trên màn hình khi quay video hoặc chia sẻ màn hình", icon: amountsAreHidden ? Eye : EyeOff, afterClose: () => setAmountsHidden(!amountsAreHidden) });
-  if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.click() });
+  if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.dispatchEvent(new Event("copy-summary")) });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
   const matches = (entry: CommandEntry) => productNameKey(`${entry.label} ${entry.desc}`).includes(productNameKey(commandQuery));
   const commandGroups = [

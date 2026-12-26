@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import clsx from "clsx";
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Popover } from "radix-ui";
+import { ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, Share2, SlidersHorizontal } from "lucide-react";
 import {
   AccountFreshness,
   AnalyticsResponse,
@@ -50,7 +51,7 @@ import { ordersForCommission, ownAccountPace, ownAccountTargets } from "@/lib/ta
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { previousMonth, achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
 import { renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
@@ -58,7 +59,7 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
-import { MonthRecap } from "./month-recap";
+import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
 import styles from "./dashboard.module.css";
 
@@ -208,9 +209,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         <strong>{formatDateTime(analytics.data_quality.latest_import_at)}</strong>
         <span className={styles.refreshing} aria-live="polite">{stale ? "Đang cập nhật…" : ""}</span>
       </span>
-      <MonthRecap accounts={scope.accounts} selectedAccounts={filters.accounts} accountLabels={accountLabels} accountLabel={directory.label} statusFiltered={filters.statuses.length > 0} freshness={analytics.data_quality.account_freshness} />
-      <CopySummary key={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])} text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)} />
-      <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
+      <ShareMenu
+        scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end, amountsHidden()])}
+        text={() => dashboardSummaryText({ accountLabels, accountLabel: directory.label, analytics, cancelledCommission: total?.cancelled_commission, kpi: activeKpi }, SUMMARY_FORMAT)}
+        recap={{ accounts: scope.accounts, selectedAccounts: filters.accounts, accountLabels, accountLabel: directory.label, statusFiltered: filters.statuses.length > 0 }}
+        freshness={analytics.data_quality.account_freshness}
+      >
+        <SummaryImage scope={JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end])} model={(hideAccountNames) => summaryCardModel({ accountLabels, accountLabel: directory.label, analytics, kpi: activeKpi, selectedAccounts: filters.accounts }, SUMMARY_FORMAT, hideAccountNames)} render={renderSummaryCard} />
+      </ShareMenu>
     </div>
   );
 
@@ -507,20 +513,58 @@ function DashboardDisclosure({
 
 const SUMMARY_FORMAT = { formatDateTime, formatMoney, freshnessState, integer, percent, statusLabel };
 
-function CopySummary({ text }: { text: () => string }) {
-  const [result, setResult] = useState<{ copied: boolean; text: string } | null>(null);
+/** Everything that sends the figures somewhere, behind one button: the text summary, its image and the month recap. */
+function ShareMenu({ scope, text, recap, freshness, children }: { scope: string; text: () => string; recap: MonthRecapScope; freshness: AccountFreshness[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [copied, setResult] = useState<{ scope: string; copied: boolean; text: string } | null>(null);
+  // Figures that changed since the copy are no longer the ones on screen.
+  const result = copied?.scope === scope ? copied : null;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const invitation = useRecapInvitation(freshness);
 
-  async function copy(button: HTMLButtonElement) {
+  async function copy() {
+    setOpen(false);
     const value = text();
     // Xoá trước để bấm lại cùng kết quả vẫn được trình đọc màn hình đọc lại.
     setResult(null);
-    setResult({ copied: await copyText(value, button), text: value });
+    setResult({ scope, copied: await copyText(value, trigger.current!), text: value });
   }
+
+  // The command palette's copy action sends this event to the button.
+  useEffect(() => {
+    const button = trigger.current;
+    const onCopy = () => void copy();
+    button?.addEventListener("copy-summary", onCopy);
+    return () => button?.removeEventListener("copy-summary", onCopy);
+  });
+
+  // The dialog has no trigger of its own, so closing it would leave the keyboard on the page body.
+  const wasRecapOpen = useRef(false);
+  useEffect(() => {
+    if (wasRecapOpen.current && !recapOpen) trigger.current?.focus();
+    wasRecapOpen.current = recapOpen;
+  }, [recapOpen]);
 
   return (
     <div className={styles.copySummary}>
-      {/* The command palette's copy action presses this button. */}
-      <Button type="button" data-command="copy-summary" leading={<Copy size={17} aria-hidden="true" />} onClick={(event) => void copy(event.currentTarget)}>Sao chép tóm tắt</Button>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <Button ref={trigger} type="button" data-command="copy-summary" leading={<Share2 size={17} aria-hidden="true" />} trailing={<ChevronDown size={16} aria-hidden="true" />}>
+            Chia sẻ
+            {invitation.invited ? <><span className={styles.inviteDot} aria-hidden="true" /><span className="sr-only">, có bản tổng kết mới</span></> : null}
+          </Button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className={styles.shareMenu} data-motion="pop" aria-label="Chia sẻ" align="end" sideOffset={6} collisionPadding={12}>
+            <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={() => void copy()}>Sao chép tóm tắt</Button>
+            {children}
+            {/* The menu closes first: a dialog inside it would go away with it, on the first focus elsewhere. */}
+            <MonthRecapEntry invitation={invitation} onOpen={() => { setOpen(false); setRecapOpen(true); }} />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {recapOpen ? <MonthRecapDialog {...recap} lastMonth={previousMonth()} onClose={() => { setRecapOpen(false); invitation.markSeen(); }} /> : null}
       <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
         {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
       </span>

@@ -2,7 +2,7 @@
 
 import { Slot } from "radix-ui";
 import { LoaderCircle } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import styles from "./styles.module.css";
 
@@ -21,7 +21,7 @@ export function Button({
   disabled,
   onClick,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentProps<"button"> & {
   asChild?: boolean;
   tone?: ButtonTone;
   size?: ButtonSize;
