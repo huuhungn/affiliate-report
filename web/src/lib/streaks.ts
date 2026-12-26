@@ -57,6 +57,8 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
   /** The run still alive on the day before `next`; null once it has ended. */
   let alive: StreakRun | null = null;
   let restDay = -Infinity;
+  /** The order days since `restDay`: where the streak goes on from when a second missed day falls inside the window. */
+  let after: StreakRun | null = null;
   let next = 0;
   for (const row of known) {
     const day = dayNumber(row.period);
@@ -66,12 +68,26 @@ export function streakModel(rows: readonly StreakRow[]): StreakModel {
       if (alive) {
         alive.length += 1;
         alive.end = row.period;
+        if (after) {
+          after.length += 1;
+          after.end = row.period;
+        } else after = { length: 1, start: row.period, end: row.period };
       } else {
         runs.push((alive = { length: 1, start: row.period, end: row.period }));
         restDay = -Infinity;
+        after = null;
       }
-    } else if (alive && day - restDay >= REST_WINDOW_DAYS) restDay = day;
-    else alive = null;
+    } else if (alive) {
+      if (day - restDay >= REST_WINDOW_DAYS) restDay = day;
+      else {
+        alive = after;
+        if (after) {
+          runs.push(after);
+          restDay = day;
+        }
+      }
+      after = null;
+    }
   }
   const latest = known[known.length - 1];
   const longestStreak = runs.reduce((top, run) => (run.length > top.length ? run : top));

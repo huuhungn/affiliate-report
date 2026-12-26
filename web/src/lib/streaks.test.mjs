@@ -37,10 +37,16 @@ test("one day without orders in 7 is a rest day: it keeps the streak and is not 
 
 test("a second rest day ends the streak inside the same 7 days and is allowed from the 8th", () => {
   const days = (rests) => Array.from({ length: 12 }, (_, i) => row(`2026-03-${String(i + 1).padStart(2, "0")}`, rests.includes(i + 1) ? 0 : 1));
-  // Rest days 2 and 8 are 6 days apart: both inside March 2-8.
-  assert.deepEqual(streakModel(days([2, 8])).currentStreak, { length: 4, start: "2026-03-09", end: "2026-03-12" });
+  // Rest days 2 and 8 are 6 days apart: both inside March 2-8, so the streak goes on from March 3.
+  assert.deepEqual(streakModel(days([2, 8])).currentStreak, { length: 9, start: "2026-03-03", end: "2026-03-12" });
   // Rest days 2 and 9 are 7 days apart: no 7 days hold both.
   assert.deepEqual(streakModel(days([2, 9])).currentStreak, { length: 10, start: "2026-03-01", end: "2026-03-12" });
+});
+
+test("a second rest day restarts the streak after the previous one, so older data never shortens it", () => {
+  const rows = [..."x-xxx-xxxxxxxxxxxxxx"].map((mark, at) => row(`2026-03-${String(at + 1).padStart(2, "0")}`, mark === "x" ? 1 : 0));
+  assert.deepEqual(streakModel(rows).currentStreak, { length: 17, start: "2026-03-03", end: "2026-03-20" });
+  assert.deepEqual(streakModel(rows.slice(2)).currentStreak, streakModel(rows).currentStreak);
 });
 
 test("a never-imported day is not a rest day", () => {
