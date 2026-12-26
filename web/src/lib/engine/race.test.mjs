@@ -11,10 +11,11 @@ const ALL = resolveAccounts(settings, null);
 let number = 0;
 const sale = (account, at, commission, extra = {}) =>
   row(`${account}|O-${++number}|S-1`, 0, { order_date: at.length === 10 ? `${at} 12:00:00` : at, status: "settled", estimated_commission: commission, final_received: commission, settlement_date: null, content_id: null, ...extra });
-/** One batch per [account, rows, importedAt]; its coverage runs from its first to its last order day. */
+/** One batch per [account, rows, importedAt]; its coverage runs from its first to its last order day. Imported the day after it when not said. */
+const dayAfter = (rows) => new Date(Date.parse(`${rows.map((item) => item.order_date.slice(0, 10)).sort().at(-1)}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const modelOf = (...batches) => buildReportModel(
   { batches: batches.map(([, rows], at) => ({ id: `b${at}`, order: at + 1, rows })) },
-  batches.map(([account, , imported], at) => ({ id: `b${at}`, account, filename: "x.xlsx", order: imported ? Date.parse(`${imported}T12:00:00+07:00`) : at + 1, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" })),
+  batches.map(([account, rows, imported], at) => ({ id: `b${at}`, account, filename: "x.xlsx", order: Date.parse(`${imported ?? dayAfter(rows)}T12:00:00+07:00`), stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" })),
   settings,
 );
 /** One order of `commission` on each day of first..last. */
@@ -32,7 +33,8 @@ test("the race runs to the last imported day, never today, and both months are r
   const at = standing(run, run.last);
   assert.deepEqual([at.day, at.now, at.then, at.diff, at.daysLeft], [25, 3750, 2500, 1250, 6]);
   assert.equal(at.perDay, null, "the whole month of the ghost is already behind");
-  const behind = standing(race(modelOf(["A", [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-25", 50)]]), ALL, "2026-12-26"), run.last);
+  const slower = race(modelOf(["A", [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-25", 50)]]), ALL, "2026-12-26");
+  const behind = standing(slower, slower.last);
   assert.equal(behind.diff, -1250);
   assert.equal(behind.perDay, (3000 - 1250) / 6);
 });
@@ -46,18 +48,21 @@ test("months of 28 to 31 days: a shorter ghost is read at its end", () => {
   assert.deepEqual([at.day, at.then, at.diff, at.daysLeft], [30, 2800, 200, 1]);
 });
 
-test("the best month crosses the year, prefers whole months and takes the earliest on a tie", () => {
+test("the best month crosses the year, is the one that earned most even with days missing, and takes the earliest on a tie", () => {
   const model = modelOf(["A", [
     ...daily("A", "2026-09-20", "2026-09-30", 1000), // starts mid month: 11,000 is not a whole month
     ...daily("A", "2026-10-01", "2026-10-31", 100), ...daily("A", "2026-11-01", "2026-11-30", 50),
     ...daily("A", "2026-12-01", "2026-12-31", 100), ...daily("A", "2027-01-01", "2027-01-09", 900),
   ]]);
   const run = race(model, ALL, "2027-01-10");
-  assert.equal(run.best.month, "2026-10", "October and December both earned 3,100");
+  // A partial month can only be lower than the truth, so what it did earn is enough to be the best.
+  assert.deepEqual([run.best.month, run.best.total, run.best.complete], ["2026-09", 11_000, false]);
+  const whole = race(modelOf(["A", [...daily("A", "2026-10-01", "2026-10-31", 100), ...daily("A", "2026-11-01", "2026-11-30", 50), ...daily("A", "2026-12-01", "2026-12-31", 100), ...daily("A", "2027-01-01", "2027-01-09", 900)]]), ALL, "2027-01-10");
+  assert.equal(whole.best.month, "2026-10", "October and December both earned 3,100");
   assert.equal(run.last.month, "2026-12");
   assert.equal(run.current.at(-1), 8100);
-  assert.ok(run.current.at(-1) > run.best.total, "the current month is the best so far and still races a past one");
-  // Without a whole month, the best of what was imported stands in and says how much that is.
+  assert.ok(whole.current.at(-1) > whole.best.total, "the current month is the best so far and still races a past one");
+  // It says how much of the month was imported.
   const partial = race(modelOf(["A", daily("A", "2026-12-20", "2027-01-02", 10)]), ALL, "2027-01-03");
   assert.deepEqual([partial.best.month, partial.best.importedDays, partial.best.complete], ["2026-12", 12, false]);
 });
@@ -72,6 +77,51 @@ test("a new month has no line yet, and an account imported less far holds the da
   assert.deepEqual([run.cutoff, run.holding, run.dataUpTo], ["2026-12-05", ["B"], "2026-12-20"]);
   const stale = race(modelOf(["A", daily("A", "2026-12-01", "2026-12-20", 100)], ["B", daily("B", "2026-10-01", "2026-10-05", 1)]), ALL, "2026-12-26");
   assert.deepEqual([stale.cutoff, stale.holding, stale.absent], ["2026-12-20", [], ["B"]]);
+});
+
+test("an account with few orders does not drag the race back to its last order", () => {
+  const model = modelOf(
+    ["A", [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-26", 100)], "2026-12-27"],
+    ["B", [...daily("B", "2026-11-01", "2026-11-30", 1), ...daily("B", "2026-12-01", "2026-12-02", 1)], "2026-12-27"],
+  );
+  const run = race(model, ALL, "2026-12-27");
+  assert.deepEqual([run.cutoff, run.holding], ["2026-12-26", []]);
+});
+
+test("both sides of the race hold the same accounts, and an account missing a side is named", () => {
+  const a = [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-26", 120)];
+  const stopped = race(modelOf(["A", a, "2026-12-27"], ["B", daily("B", "2026-11-01", "2026-11-30", 100), "2026-12-01"]), ALL, "2026-12-27");
+  assert.equal(standing(stopped, stopped.last).diff, 26 * 20, "B has no December, so its November is not raced against");
+  assert.deepEqual([stopped.last.leftOut, stopped.last.total], [["B"], 3000]);
+  const fresh = race(modelOf(["A", a, "2026-12-27"], ["B", daily("B", "2026-12-01", "2026-12-26", 1000), "2026-12-27"]), ALL, "2026-12-27");
+  assert.equal(standing(fresh, fresh.last).diff, 26 * 20, "B has no November, so its December does not win the race");
+  assert.deepEqual(fresh.last.leftOut, ["B"]);
+  assert.equal(fresh.current.at(-1), 26 * 1120, "without a ghost the line still holds every account");
+});
+
+test("days of an account nothing was imported for, before the cutoff, are counted", () => {
+  const a = [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-26", 100)];
+  const model = modelOf(["A", a, "2026-12-27"], ["B", daily("B", "2026-11-01", "2026-12-05", 100), "2026-12-06"], ["B", daily("B", "2026-12-20", "2026-12-26", 100), "2026-12-27"]);
+  const run = race(model, ALL, "2026-12-27");
+  assert.deepEqual([run.cutoff, run.gaps], ["2026-12-26", [{ account: "B", days: 14 }]]);
+  assert.equal(run.last.complete, true);
+});
+
+test("data that stops early asks nothing per day", () => {
+  const model = modelOf(["A", [...daily("A", "2026-11-01", "2026-11-30", 100), ...daily("A", "2026-12-01", "2026-12-05", 10)]]);
+  const run = race(model, ALL, "2026-12-27");
+  assert.equal(standing(run, run.last).perDay, null);
+});
+
+test("an old file imported again today is not a break", () => {
+  const rows = [...daily("A", "2026-12-01", "2026-12-20", 100)];
+  const old = rows.slice(0, 5);
+  assert.equal(race(modelOf(["A", rows, "2026-12-21"], ["A", old, "2026-12-27"]), ALL, "2026-12-27").gap, false);
+});
+
+test("a settled order refunded in full is not counted as kept", () => {
+  const rows = [...daily("A", "2026-09-01", "2026-09-19", 100), sale("A", "2026-09-20", 100, { units_sold: 2, units_refunded: 2, final_received: 0 })];
+  assert.equal(keepRate(modelOf(["A", rows]).lines, "2026-12-26"), 0.95);
 });
 
 test("archived accounts stay out, as on the dashboard", () => {

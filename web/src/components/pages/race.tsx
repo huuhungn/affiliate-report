@@ -120,8 +120,10 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
   const ghostName = ghost ? name(ghost.month) : "";
   const at = ghost ? standing(run, ghost) : null;
   const fresh = !at || at.diff < 0 ? freshStart(run, today, firstVisit) : null;
-  const day = run.current.length;
-  const now = day ? run.current[day - 1] : null;
+  // Against a ghost the line holds the ghost's accounts only.
+  const line = ghost?.current ?? run.current;
+  const day = line.length;
+  const now = day ? line[day - 1] : null;
   const previousName = name(new Date(Date.parse(`${run.month}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 7));
   const passed = at && ghost && at.now > ghost.total && ghost.total > 0;
   const names = (codes: string[]) => codes.map((code) => directory.label(code)).join(", ");
@@ -154,8 +156,8 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
           </p>
         ) : ghost ? <p>Cả {ghostName}: <strong>{formatMoney(ghost.total)}</strong>.</p> : null}
         {/* A passed month always points at the next one to pass. */}
-        {passed ? (run.best && run.best.total > at.now
-          ? <p>Tiếp theo là cả {name(run.best.month)}: còn <strong>{formatMoney(run.best.total - at.now)}</strong>.</p>
+        {passed ? (run.best && run.best.total > (run.best.current.at(-1) ?? 0)
+          ? <p>Tiếp theo là cả {name(run.best.month)}: còn <strong>{formatMoney(run.best.total - (run.best.current.at(-1) ?? 0))}</strong>.</p>
           : <p>Từ giờ đến hết tháng, mỗi đơn đều nâng kỷ lục tháng của bạn.</p>) : null}
         {at && ghost && at.perDay !== null && (at.diff < 0 || at.daysLeft <= 7) ? (
           <p>Để bằng cả {ghostName} ({formatMoney(ghost.total)}), {integer.format(at.daysLeft)} ngày còn lại cần khoảng <strong>{formatMoney(Math.ceil(at.perDay / 1_000) * 1_000)}</strong> mỗi ngày.</p>
@@ -163,12 +165,14 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
         {!run.best && now !== null ? <p>Từ tháng sau sẽ có bóng của tháng này để đuổi theo.</p> : null}
       </div>
 
-      {day || ghost ? <RaceChart days={run.days} current={run.current} ghost={ghost} ghostName={ghostName} currentName={name(run.month)} /> : null}
+      {day || ghost ? <RaceChart days={run.days} current={line} ghost={ghost} ghostName={ghostName} currentName={name(run.month)} /> : null}
 
       <ul className={styles.notes}>
-        {run.holding.length ? <li>So đến ngày {formatShortDay(run.cutoff)} vì {names(run.holding)} mới nhập đến đó.</li> : null}
-        {run.absent.length ? <li>{names(run.absent)} chưa có dữ liệu tháng này.</li> : null}
-        {ghost && !ghost.complete ? <li>Dữ liệu {ghostName} chỉ có {ghost.importedDays}/{ghost.cumulative.length} ngày, nên bóng có thể thấp hơn thực tế.</li> : null}
+        {run.holding.length ? <li>So đến ngày {formatShortDay(run.cutoff)} theo lần nhập gần nhất của {names(run.holding)}.</li> : null}
+        {ghost?.leftOut.length ? <li>Không tính {names(ghost.leftOut)} khi so với {ghostName}: không có đơn ở một trong hai tháng.</li>
+          : !ghost && run.absent.length ? <li>{names(run.absent)} chưa có đơn nào trong tháng này.</li> : null}
+        {run.gaps.map(({ account, days }) => <li key={account}>{directory.label(account)}: {integer.format(days)} ngày đến {formatShortDay(run.cutoff)} chưa thấy dữ liệu (nghỉ bán hoặc chưa nhập), nên tháng này có thể thấp hơn thực tế.</li>)}
+        {ghost && !ghost.complete ? <li>Dữ liệu {ghostName} chỉ đủ {ghost.importedDays}/{ghost.cumulative.length} ngày, nên bóng có thể thấp hơn thực tế.</li> : null}
         {run.dataUpTo && (run.cutoff ?? run.dataUpTo) < new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) ? (
           <li>Dữ liệu mới đến ngày {formatDay(run.dataUpTo)}.{writer ? <> <Link href="/imports">Nhập tệp mới</Link></> : null}</li>
         ) : null}

@@ -14,6 +14,16 @@ const HISTORY_DAYS = 180;
 /** Fewer decided lines than this say too little about how much gets refused. */
 export const MIN_DECIDED_LINES = 20;
 
+/** Settled with every unit refunded and nothing paid: none of it was kept. */
+const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && !line.final_received;
+
+/** What a line counts for: expected to be kept when there is a keep rate, else its actual commission. */
+function worth(line: Line, keep: number | null) {
+  if (keep === null) return line.actual_commission;
+  if (refunded(line)) return 0;
+  return line.status === "pending" ? line.actual_commission * keep : line.actual_commission;
+}
+
 /**
  * The share of estimated commission that survived refunds and refusals, among orders old enough to be decided;
  * null while the history is too short. Unlike the payout pace it ignores deductions: both sides of the race are
@@ -30,7 +40,7 @@ export function keepRate(lines: readonly Line[], today: string): number | null {
     if (line.status !== "settled" && line.status !== "ineligible") continue;
     decided++;
     estimated += line.estimated_commission;
-    if (!line.ineligible) kept += line.estimated_commission;
+    if (!line.ineligible && !refunded(line)) kept += line.estimated_commission;
   }
   return decided >= MIN_DECIDED_LINES && estimated > 0 ? kept / estimated : null;
 }
@@ -43,7 +53,11 @@ export interface RaceMonth {
   /** Commission so far at the end of each day of the month (index 0 = day 1). */
   cumulative: number[];
   total: number;
-  /** Days of the month with imported data in at least one account. */
+  /** This month up to the cutoff, over the same accounts as this one; empty when there is no cutoff. */
+  current: number[];
+  /** Accounts in neither side of this comparison: no order in this month or in the current one. */
+  leftOut: string[];
+  /** Days of the month with imported data, for the account that has the fewest. */
   importedDays: number;
   complete: boolean;
 }
@@ -54,97 +68,138 @@ export interface Race {
   days: number;
   /** The last day of this month the race is run to, never today; null = nothing of this month to compare yet. */
   cutoff: string | null;
-  /** `current[day - 1]` for every day up to the cutoff. */
+  /** The cutoff is yesterday, so what is left of the month starts today. */
+  upToDate: boolean;
+  /** `current[day - 1]` for every day up to the cutoff, over every account with orders this month. */
   current: number[];
   /** The last day with data in any account, before today. */
   dataUpTo: string | null;
-  /** Accounts whose own data ends at the cutoff while others go further. */
+  /** Accounts whose import covers no further than the cutoff while others go further. */
   holding: string[];
   /** Accounts with older data and none this month. */
   absent: string[];
-  /** The month before this one; null = never imported. */
+  /** Days up to the cutoff that no import of an account covers. */
+  gaps: { account: string; days: number }[];
+  /** The month before this one; null = no account to compare. */
   last: RaceMonth | null;
-  /** The month before this one that earned most, whole months first; the earliest on a tie. */
+  /** The month before this one that earned most; the earliest on a tie. */
   best: RaceMonth | null;
   /** Null = pending orders are counted in full. */
   keep: number | null;
   /** Commission of this month up to the cutoff that still waits for settlement, before `keep`. */
   pending: number;
-  /** No order in the three whole days before the latest import. */
+  /** No order in the three whole days before the import that last brought recent ones. */
   gap: boolean;
 }
 
 const monthDays = (month: string) => daysInMonth(+month.slice(0, 4), +month.slice(5, 7));
 const dayOfMonth = (month: string, day: number) => `${month}-${String(day).padStart(2, "0")}`;
+const vietnamDay = (ms: number) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/** Days of first..last inside one of `spans`. */
+function coveredDays(spans: readonly Span[], first: string, last: string) {
+  let count = 0;
+  for (let day = dayNumber(first), end = dayNumber(last); day <= end; day++) {
+    const date = fromDayNumber(day);
+    if (spans.some(([from, to]) => from <= date && date <= to)) count++;
+  }
+  return count;
+}
 
 /** `accounts` is the resolved (active) scope. */
 export function race(model: ReportModel, accounts: readonly string[], today: string): Race {
   const scope = new Set(accounts);
   const lines = model.lines.filter((line) => scope.has(line.account));
   const keep = keepRate(lines, today);
-  const worth = (line: Line) => (line.status === "pending" && keep !== null ? line.actual_commission * keep : line.actual_commission);
-
   const month = today.slice(0, 7);
   const start = `${month}-01`;
   const yesterday = addDays(today, -1);
+
   const coverage = importCoverage(model, accounts, "2016-01-01", yesterday);
   const ends = [...coverage].flatMap(([account, spans]) => (spans.length ? [{ account, end: spans[spans.length - 1][1] }] : []));
   const dataUpTo = ends.reduce<string | null>((top, { end }) => (top === null || end > top ? end : top), null);
-  const running = ends.filter(({ end }) => end >= start);
-  // The account imported least far sets the day: past it, this month would be missing an account the ghost has.
-  const cutoff = running.reduce<string | null>((low, { end }) => (low === null || end < low ? end : low), null);
-  const holding = cutoff !== null && running.some(({ end }) => end > cutoff) ? running.filter(({ end }) => end === cutoff).map(({ account }) => account) : [];
-  const absent = cutoff === null ? [] : ends.filter(({ end }) => end < start).map(({ account }) => account);
 
-  const spans: Span[] = [...coverage.values()].flat();
-  const first = spans.reduce<string | null>((low, [from]) => (low === null || from < low ? from : low), null);
-  const byDay = new Map<string, number>();
+  const imported = new Map<string, number>();
+  for (const batch of model.batches) imported.set(batch.account, Math.max(imported.get(batch.account) ?? 0, batch.order));
+  // An import covers its account up to the day before it, orders or not, though never past the data of every account.
+  const covered = new Map(ends.map(({ account, end }) => {
+    const before = addDays(vietnamDay(imported.get(account)!), -1);
+    const reach = before > dataUpTo! ? dataUpTo! : before;
+    const spans = coverage.get(account)!;
+    return [account, { reach, spans: reach > end ? [...spans, [addDays(end, 1), reach] as Span] : spans }];
+  }));
+  const hasOrders = (account: string, of: string) => coverage.get(account)!.some(([from, to]) => from <= dayOfMonth(of, monthDays(of)) && to >= dayOfMonth(of, 1));
+
+  const running = ends.map(({ account }) => account).filter((account) => hasOrders(account, month) && covered.get(account)!.reach >= start);
+  // The account imported least far sets the day: past it, this month would be missing an account the ghost has.
+  const cutoff = running.map((account) => covered.get(account)!.reach).sort()[0] ?? null;
+  const holding = running.some((account) => covered.get(account)!.reach > cutoff!) ? running.filter((account) => covered.get(account)!.reach === cutoff) : [];
+  const absent = cutoff === null ? [] : ends.map(({ account }) => account).filter((account) => !running.includes(account));
+  const gaps = running.flatMap((account) => {
+    const days = +cutoff!.slice(8) - coveredDays(covered.get(account)!.spans, start, cutoff!);
+    return days ? [{ account, days }] : [];
+  });
+
+  const byDay = new Map<string, Map<string, number>>(ends.map(({ account }) => [account, new Map()]));
   let pending = 0;
-  let lastOrder: string | null = null;
+  let newest: string | null = null;
   for (const line of lines) {
     if (line.day === null) continue;
-    if (lastOrder === null || line.day > lastOrder) lastOrder = line.day;
-    byDay.set(line.day, (byDay.get(line.day) ?? 0) + worth(line));
-    if (line.status === "pending" && cutoff !== null && line.day >= start && line.day <= cutoff) pending += line.actual_commission;
+    if (newest === null || line.day > newest) newest = line.day;
+    const own = byDay.get(line.account);
+    own?.set(line.day, (own.get(line.day) ?? 0) + worth(line, keep));
+    if (line.status === "pending" && cutoff !== null && line.day >= start && line.day <= cutoff && running.includes(line.account)) pending += line.actual_commission;
   }
 
-  const cumulate = (of: string, length: number) => {
+  const cumulate = (members: readonly string[], of: string, length: number) => {
     let sum = 0;
-    return Array.from({ length }, (_, index) => (sum += byDay.get(dayOfMonth(of, index + 1)) ?? 0));
+    return Array.from({ length }, (_, index) => (sum += members.reduce((total, account) => total + (byDay.get(account)!.get(dayOfMonth(of, index + 1)) ?? 0), 0)));
   };
+  const soFar = (members: readonly string[]) => (cutoff === null ? [] : cumulate(members, month, +cutoff.slice(8)));
+
+  const first = [...coverage.values()].flat().reduce<string | null>((low, [from]) => (low === null || from < low ? from : low), null);
   const past: RaceMonth[] = [];
   for (let of = first?.slice(0, 7) ?? month; of < month; of = addDays(dayOfMonth(of, monthDays(of)), 1).slice(0, 7)) {
     const length = monthDays(of);
-    const cumulative = cumulate(of, length);
-    let importedDays = 0;
-    for (let day = dayNumber(dayOfMonth(of, 1)), end = day + length; day < end; day++) {
-      const date = fromDayNumber(day);
-      if (spans.some(([from, to]) => from <= date && date <= to)) importedDays++;
-    }
-    if (importedDays) past.push({ month: of, cumulative, total: cumulative[length - 1], importedDays, complete: importedDays === length });
+    // Both sides of a comparison hold the same accounts, or a missing file wins or loses the race.
+    const members = ends.map(({ account }) => account).filter((account) => hasOrders(account, of) && (cutoff === null || running.includes(account)));
+    if (!members.length) continue;
+    const cumulative = cumulate(members, of, length);
+    const importedDays = Math.min(...members.map((account) => coveredDays(covered.get(account)!.spans, dayOfMonth(of, 1), dayOfMonth(of, length))));
+    past.push({
+      month: of,
+      cumulative,
+      total: cumulative[length - 1],
+      current: soFar(members),
+      leftOut: cutoff === null ? [] : ends.map(({ account }) => account).filter((account) => !members.includes(account)),
+      importedDays,
+      complete: importedDays === length,
+    });
   }
 
   const previous = addDays(start, -1).slice(0, 7);
-  const earned = past.filter((item) => item.total > 0);
-  const whole = earned.filter((item) => item.complete);
-  const best = (whole.length ? whole : earned).reduce<RaceMonth | null>((top, item) => (top === null || item.total > top.total ? item : top), null);
+  // A month with days missing can only be lower than the truth, so what it did earn still counts.
+  const best = past.reduce<RaceMonth | null>((top, item) => (item.total > (top?.total ?? 0) ? item : top), null);
 
-  const latestImport = model.batches.reduce((top, batch) => (scope.has(batch.account) ? Math.max(top, batch.order) : top), 0);
-  const importDay = new Date(latestImport + 7 * 3_600_000).toISOString().slice(0, 10);
+  // A file imported again changes no order, so it says nothing about how recent the data is.
+  const since = newest === null ? "" : addDays(newest, -6);
+  const fresh = lines.reduce((top, line) => (line.day !== null && line.day >= since && line.created_at > top ? line.created_at : top), "");
 
   return {
     month,
     days: monthDays(month),
     cutoff,
-    current: cutoff === null ? [] : cumulate(month, +cutoff.slice(8)),
+    upToDate: cutoff === yesterday,
+    current: soFar(running),
     dataUpTo,
     holding,
     absent,
+    gaps,
     last: past.find((item) => item.month === previous) ?? null,
     best,
     keep,
     pending,
-    gap: lastOrder !== null && latestImport > 0 && daysBetween(lastOrder, importDay) >= 4,
+    gap: newest !== null && daysBetween(newest, vietnamDay(Date.parse(`${fresh}Z`))) >= 4,
   };
 }
 
@@ -157,18 +212,18 @@ export interface RaceStanding {
   diff: number;
   /** Days of this month after the cutoff. */
   daysLeft: number;
-  /** What each of them needs to bring to finish level with the ghost's whole month; null = already there, or no day left. */
+  /** What each of them needs to bring to finish level with the ghost's whole month; null = already there, no day left, or the data stops early. */
   perDay: number | null;
 }
 
 /** Both months read at the same day; a ghost month that is shorter is read at its end. */
 export function standing(run: Race, ghost: RaceMonth): RaceStanding | null {
-  const day = run.current.length;
+  const day = ghost.current.length;
   if (!day) return null;
-  const now = run.current[day - 1];
+  const now = ghost.current[day - 1];
   const then = ghost.cumulative[Math.min(day, ghost.cumulative.length) - 1];
   const daysLeft = run.days - day;
-  return { day, now, then, diff: now - then, daysLeft, perDay: daysLeft > 0 && ghost.total > now ? (ghost.total - now) / daysLeft : null };
+  return { day, now, then, diff: now - then, daysLeft, perDay: run.upToDate && daysLeft > 0 && ghost.total > now ? (ghost.total - now) / daysLeft : null };
 }
 
 // ---- what one video is worth ---------------------------------------------------------------------
@@ -205,7 +260,7 @@ export function contentWorth(model: ReportModel, accounts: readonly string[], to
     if (!coverage.get(own[0].account)!.some(([from, to]) => from <= posted && through <= to)) continue;
     let sum = 0;
     for (const line of own) {
-      if (line.day !== null && line.day <= through) sum += line.status === "pending" && keep !== null ? line.actual_commission * keep : line.actual_commission;
+      if (line.day !== null && line.day <= through) sum += worth(line, keep);
     }
     earned.push(sum);
   }
