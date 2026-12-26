@@ -1179,6 +1179,55 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   expect(await items()).toEqual([]);
 });
 
+// A background tab whose timers the browser holds back misses the signed-out moment and sees one user replace the other:
+// the sign-in library reads IndexedDB when another tab says it changed, so holding that read in the first tab, and saying
+// it again once released, gives the same order of events every run.
+test("another user signing in from a second tab reloads the first tab into that user's data", async ({ browser }) => {
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "second"], { stdio: "inherit" });
+  const first = await signedIn(browser);
+  const context = first.context();
+  try {
+    await context.route(/https:\/\/.*(?:googleapis\.com|firebaseapp\.com|githubusercontent\.com)/, (route) => route.abort());
+    await first.goto("/samples/");
+    await expect(first.getByText("Sarah Reign").first()).toBeVisible();
+    await first.evaluate(() => {
+      const held = window as unknown as { beforeSwitch: boolean; releaseAuth: () => void };
+      const getAll = IDBObjectStore.prototype.getAll;
+      IDBObjectStore.prototype.getAll = function (...args) {
+        if (this.name === "firebaseLocalStorage") throw new DOMException("held by the test", "AbortError");
+        return getAll.apply(this, args);
+      };
+      held.releaseAuth = () => {
+        IDBObjectStore.prototype.getAll = getAll;
+        new BroadcastChannel("firebase:auth:idb").postMessage({});
+      };
+      held.beforeSwitch = true;
+    });
+
+    const second = await context.newPage();
+    await second.goto("/orders/");
+    await second.locator(".sidebar").getByRole("button", { name: "Đăng xuất", exact: true }).click();
+    await expect(second).toHaveURL(/\/login\//);
+    await second.getByRole("textbox", { name: "Email", exact: true }).fill("second@example.test");
+    await second.getByLabel("Mật khẩu", { exact: true }).fill("correct-horse-1");
+    await second.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await expect(second.locator(".workspace-frame")).toBeVisible();
+
+    // Still the first user's page: it has not heard of either step.
+    await expect(first).toHaveURL(/\/samples\/$/);
+    await first.evaluate(() => (window as unknown as { releaseAuth: () => void }).releaseAuth());
+    await expect(first.getByText("Mẫu của người thứ hai").first()).toBeVisible({ timeout: 30_000 });
+    expect(await first.evaluate(() => (window as unknown as { beforeSwitch?: boolean }).beforeSwitch), "the first tab reloaded").toBeUndefined();
+    await expect(first.locator("body")).not.toContainText(/Sarah Reign|Tech Daily|Nồi chiên/);
+    await first.goto("/");
+    await expect(first.locator(".workspace-frame")).toBeVisible();
+    await expect(first.locator('main [aria-busy="true"]')).toHaveCount(0);
+    await expect(first.locator("body")).not.toContainText(/Sarah Reign|Tech Daily|Nồi chiên/);
+  } finally {
+    await context.close();
+  }
+});
+
 // The two tests from here on seed the emulator again, so they stay last.
 test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });
