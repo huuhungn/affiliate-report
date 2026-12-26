@@ -34,12 +34,16 @@ export function storedDreamFund(settings: SettingsDoc): DreamFund | null {
   return readDreamFund((settings.prefs?.dream_fund as Record<string, unknown> | undefined)?.[FUND_KEY]);
 }
 
-/** The field-path write of the fund; throws what the user has to correct. */
-export function dreamFundWrite(fund: DreamFund, at: number): [Path, DreamFund & { at: number }] {
+/**
+ * The field-path write of the fund; throws what the user has to correct. A new name keeps the cheer of the `stored` fund,
+ * which a form opened just before the jar cheered does not know; a new price or start day is a new jar to fill.
+ */
+export function dreamFundWrite(fund: DreamFund, at: number, stored: DreamFund | null = null): [Path, DreamFund & { at: number }] {
   const name = fund.name.trim();
   if (!name) throw new CloudError("Nhập tên món bạn muốn mua.");
   if (!fitsName(name)) throw new CloudError(`Tên món dài tối đa ${MAX_FUND_NAME_CHARS} ký tự.`);
   if (!fitsPrice(fund.price)) throw new CloudError("Nhập giá là số tiền lớn hơn 0, tối đa 1.000.000.000.000 ₫.");
   if (!isDay(fund.since)) throw new CloudError("Chọn một ngày bắt đầu hợp lệ.");
-  return [dreamFundPath(FUND_KEY), { name, price: fund.price, since: fund.since, ...(fund.cheered && { cheered: true as const }), at }];
+  const cheered = fund.cheered || (stored?.cheered && stored.price === fund.price && stored.since === fund.since);
+  return [dreamFundPath(FUND_KEY), { name, price: fund.price, since: fund.since, ...(cheered && { cheered: true as const }), at }];
 }

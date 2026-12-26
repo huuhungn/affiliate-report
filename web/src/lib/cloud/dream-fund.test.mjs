@@ -36,4 +36,10 @@ test("the cheer of a full jar is kept with the fund", () => {
   assert.deepEqual(readDreamFund(fund), fund);
   assert.equal(dreamFundWrite(fund, 1)[1].cheered, true);
   assert.equal("cheered" in readDreamFund({ ...fund, cheered: false }), false);
+  // A form opened before the jar cheered saves without the mark: the stored one stays, unless it is a new jar.
+  const typed = { name: "Xe", price: 1000, since: "2026-12-01" };
+  assert.equal(dreamFundWrite(typed, 2, fund)[1].cheered, true);
+  assert.equal("cheered" in dreamFundWrite({ ...typed, price: 2000 }, 2, fund)[1], false);
+  assert.equal("cheered" in dreamFundWrite({ ...typed, since: "2026-12-02" }, 2, fund)[1], false);
+  assert.equal("cheered" in dreamFundWrite(typed, 2)[1], false);
 });

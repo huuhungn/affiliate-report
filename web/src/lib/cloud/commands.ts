@@ -252,7 +252,7 @@ export async function deleteDayNote(store: CloudStore, day: string): Promise<voi
 export const loadDreamFund = async (store: CloudStore) => storedDreamFund(await store.settings());
 
 export async function saveDreamFund(store: CloudStore, fund: DreamFund): Promise<void> {
-  await editSettings(store, [dreamFundWrite(fund, Date.now())]);
+  await editSettings(store, [dreamFundWrite(fund, Date.now(), await loadDreamFund(store))]);
 }
 
 export async function deleteDreamFund(store: CloudStore): Promise<void> {

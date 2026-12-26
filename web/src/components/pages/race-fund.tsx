@@ -168,8 +168,6 @@ function FundDialog({ fund, restoreFocusRef, onClose, onSaved }: { fund: DreamFu
     event.preventDefault();
     if (busy) return;
     const next: DreamFund = { name: name.trim(), price: parseDraft(price) ?? 0, since };
-    // A new name keeps the cheer; a new price or start day is a new jar to fill.
-    if (fund?.cheered && fund.price === next.price && fund.since === next.since) next.cheered = true;
     setBusy(true);
     setError("");
     try {
