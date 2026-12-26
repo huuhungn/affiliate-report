@@ -46,7 +46,7 @@ import { useNarrowViewport } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { useSampleList } from "@/lib/sample-store";
 import { mostRefusedProduct } from "@/lib/refusals";
-import { ordersForCommission, ownAccountTargets } from "@/lib/target-draft";
+import { ordersForCommission, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
@@ -176,8 +176,11 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const monthlyTarget = analytics.target?.monthly_target ?? activeKpi?.monthly_target ?? null;
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
-  const ordersPerDay = ordersForCommission(analytics.target?.required_per_remaining_day, summary.actual_commission, summary.orders);
   const ownTargets = ownAccountTargets(kpi);
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
+  const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
+  const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
+  const ordersPerDay = ordersForCommission(perDay, summary.actual_commission, summary.orders);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
   // while month-end pace only exists inside one month.
   const rangeMonths = monthsInRange(filters.start, filters.end);
@@ -283,11 +286,12 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
-                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(analytics.target?.remaining)} tone={hasTarget ? "warning" : "neutral"} />
-                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(analytics.target?.required_per_remaining_day)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
+                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
+                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
+              {ownPace ? <p className={styles.paceNote} data-testid="target-own-pace">Còn thiếu và Cần đạt mỗi ngày chỉ gồm {integer.format(ownPace.accounts.length)} tài khoản có mục tiêu.</p> : null}
             </div>
           </div>
       </section>

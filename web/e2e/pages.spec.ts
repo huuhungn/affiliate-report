@@ -392,6 +392,13 @@ test("dashboard: the running month is compared with the same days of the month b
   await expect(page.getByRole("tab", { name: "Đối soát" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("dashboard: without a common target, what is left counts only the accounts that have one, and says so", async () => {
+  await open("/");
+  await expect(page.getByTestId("target-own-pace")).toHaveText(/chỉ gồm \d+ tài khoản có mục tiêu/);
+  const pace = page.locator('[data-widget-id="target_progress"] dl > div');
+  for (const label of ["Còn thiếu", "Cần đạt mỗi ngày"]) await expect(pace.filter({ hasText: label }).locator("dd")).toContainText("₫");
+});
+
 test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
   await open("/?account=MEVABE.REVIEW");
   const calendar = page.getByTestId("commission-calendar");

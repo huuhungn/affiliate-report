@@ -27,6 +27,17 @@ export function ownAccountTargets(rows: ReadonlyArray<{ account: string; monthly
   return { count: own.length, total: own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0) };
 }
 
+/**
+ * What is left to earn when the scope has no common target: the accounts with a target of their own, their targets
+ * against their own sales only. Targets of some accounts against the sales of all would read far too well.
+ */
+export function ownAccountPace(rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>, remainingDays: number) {
+  const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
+  if (!own.length) return null;
+  const remaining = Math.max(own.reduce((sum, row) => sum + (row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
+  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null };
+}
+
 export interface TargetPace {
   /** Share of the range that has passed; 1 once it is over, 0 before it starts. Today counts as passed. */
   elapsed: number;
