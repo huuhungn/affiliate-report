@@ -1018,6 +1018,24 @@ export async function deleteDayNote(day: string) {
   return viaCloud((cloud) => cloud.deleteDayNote(day));
 }
 
+export type { DreamFund } from "./cloud/dream-fund.ts";
+
+export async function loadDreamFund() {
+  return viaCloud((cloud) => cloud.loadDreamFund());
+}
+
+export async function saveDreamFund(fund: import("./cloud/dream-fund.ts").DreamFund) {
+  return viaCloud((cloud) => cloud.saveDreamFund(fund));
+}
+
+export async function deleteDreamFund() {
+  return viaCloud((cloud) => cloud.deleteDreamFund());
+}
+
+export async function loadReportModel() {
+  return viaCloud((cloud) => cloud.loadReportModel());
+}
+
 export type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 
 export async function forgetColumnAlias(header: string) {

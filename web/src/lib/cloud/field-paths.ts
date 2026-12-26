@@ -20,6 +20,9 @@ export const columnAliasPath = (key: string): Path => ["prefs", "column_aliases"
 /** `meta/settings`: `prefs.day_notes.<yyyy-mm-dd>` */
 export const dayNotePath = (day: string): Path => ["prefs", "day_notes", day];
 
+/** `meta/settings`: `prefs.dream_fund.<key>` (only the key "current" is used) */
+export const dreamFundPath = (key: string): Path => ["prefs", "dream_fund", key];
+
 /** `meta/settings`: `views.<id>` */
 export const viewPath = (id: string): Path => ["views", id];
 
