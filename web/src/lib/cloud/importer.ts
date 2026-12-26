@@ -304,17 +304,19 @@ export async function publishBatch(store: CloudStore, p: PublishInput): Promise<
   }
 
   // 4b. The winner removes what its stale predecessors may have written (never its own attempt), then clears the list.
+  // The import is committed: a connection lost from here on must not report it as failed. An undo removes what is left.
   const stale = committed.stale.filter((item) => item.attemptId !== attemptId);
   if (committed.stale.length) {
-    await deleteDocs(store, stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)));
-    await runTx(store.db, async (tx) => {
-      const shardSnap = await tx.get(shardRef);
-      const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
-      if (current?.attemptId === attemptId) tx.updateFields(shardRef, [[["batches", batchId, "staleAttempts"], []]]);
-    });
+    await deleteDocs(store, stale.flatMap((item) => chunkIds(batchId, item.attemptId, item.plannedChunkCount)))
+      .then(() => runTx(store.db, async (tx) => {
+        const shardSnap = await tx.get(shardRef);
+        const current = (shardSnap.data() as ShardDoc | undefined)?.batches?.[batchId];
+        if (current?.attemptId === attemptId) tx.updateFields(shardRef, [[["batches", batchId, "staleAttempts"], []]]);
+      }))
+      .catch(() => undefined);
   }
   store.invalidate();
-  await store.serverIndex();
+  await store.serverIndex().catch(() => undefined);
   return { duplicate: false };
 }
 

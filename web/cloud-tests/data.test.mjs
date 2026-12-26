@@ -222,3 +222,18 @@ test("a retried re-import of an undone file does not count lines a newer import 
   assert.equal((await batchEntry(retry, first.batchId)).state, "pending");
   assert.equal((await importFile(retry.store, older)).stats.updated, 0);
 });
+
+test("a connection lost right after the commit does not turn a saved import into a failed one", async () => {
+  const c = await open("data-cleanup");
+  await c.store.ready;
+  const real = c.store.serverIndex.bind(c.store);
+  let calls = 0;
+  // The second read of the index is the one after the commit.
+  c.store.serverIndex = async () => {
+    if (++calls === 2) throw Object.assign(new Error("offline"), { code: "unavailable" });
+    return real();
+  };
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_3.xlsx", bytes: await oneOrderExport("900003", "100"), device };
+  assert.equal((await importFile(c.store, input)).duplicate, false);
+  assert.equal(calls, 2);
+});
