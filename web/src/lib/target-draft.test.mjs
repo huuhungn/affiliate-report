@@ -42,11 +42,15 @@ test("pace without a common target counts only the accounts that have one, on bo
     { account: "C", monthly_target: null, actual_commission: 90_000_000 },
     { account: "ALL", monthly_target: null, actual_commission: 110_000_000 },
   ];
-  assert.deepEqual(ownAccountPace(rows, 5), { accounts: ["A", "B"], remaining: 20_300_000, perDay: 4_060_000 });
+  assert.deepEqual(ownAccountPace(rows, 5), { accounts: ["A", "B"], remaining: 20_300_000, perDay: 4_060_000, achievement: 20_000_000 / 40_300_000 });
   // A month with no day left has a shortfall and no daily pace.
-  assert.deepEqual(ownAccountPace(rows, 0), { accounts: ["A", "B"], remaining: 20_300_000, perDay: null });
-  // One account ahead of its target makes up for another one, never below zero.
-  assert.equal(ownAccountPace([{ account: "A", monthly_target: 10, actual_commission: 25 }], 5).remaining, 0);
+  assert.deepEqual(ownAccountPace(rows, 0), { accounts: ["A", "B"], remaining: 20_300_000, perDay: null, achievement: 20_000_000 / 40_300_000 });
+  // An account ahead of its target does not hide what another one still lacks.
+  const uneven = [{ account: "A", monthly_target: 10, actual_commission: 30 }, { account: "B", monthly_target: 20, actual_commission: 1 }];
+  assert.equal(ownAccountPace(uneven, 1).remaining, 19);
+  assert.equal(ownAccountPace(uneven, 1).achievement, 11 / 30);
+  assert.equal(ownAccountPace([uneven[0]], 5).remaining, 0);
+  assert.equal(ownAccountPace([uneven[0]], 5).achievement, 1);
   assert.equal(ownAccountPace([rows[2], rows[3]], 5), null);
 });
 

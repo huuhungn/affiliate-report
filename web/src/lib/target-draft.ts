@@ -34,8 +34,10 @@ export function ownAccountTargets(rows: ReadonlyArray<{ account: string; monthly
 export function ownAccountPace(rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>, remainingDays: number) {
   const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
   if (!own.length) return null;
-  const remaining = Math.max(own.reduce((sum, row) => sum + (row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
-  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null };
+  // Account by account: a surplus on one must not hide what another still lacks.
+  const remaining = own.reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
+  const target = own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0);
+  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement: (target - remaining) / target };
 }
 
 export interface TargetPace {
