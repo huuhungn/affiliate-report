@@ -20,26 +20,11 @@ import {
   useIsTooltipActive,
 } from "recharts";
 import { loadDayNotes, type AnalyticsBreakdownRow, type AnalyticsResponse, type AnalyticsSummary, type AnalyticsTrendRow, type DayNote } from "@/lib/api";
-import { formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
+import { compactMoney, formatDay, formatMoney, formatShortDay, integer, statusLabel } from "@/lib/format";
 import { TREND_SERIES, TREND_WINDOW, formatCount, hasDailyTarget, hasPreviousDay, isIsolated, visibleTrend, type TrendSeriesKey } from "@/lib/trend";
-import { amountsHidden, HIDDEN_AMOUNT } from "@/lib/hide-amounts";
 import { useApi } from "@/lib/use-api";
 import { DayNotes } from "./day-notes";
 import styles from "./commerce-intelligence-charts.module.css";
-
-// Intl.NumberFormat({notation: "compact"}) tự rút "tỷ" xuống còn đúng một chữ "T" — cách chữ
-// "Tr" (triệu) đúng một ký tự, cỡ chữ trục chỉ 11-12px nên rất dễ đọc nhầm 1,2 triệu thành 1,2
-// tỷ (sai 1000 lần) trên đúng dữ liệu tiền hoa hồng thật. Viết tay để giữ "Tỷ" đủ chữ, phân biệt
-// rõ với "Tr".
-function compactMoneyTick(value: number): string {
-  if (amountsHidden()) return HIDDEN_AMOUNT;
-  const abs = Math.abs(value);
-  const scaled = (divisor: number) => (value / divisor).toLocaleString("vi-VN", { maximumFractionDigits: 1 });
-  if (abs >= 1_000_000_000) return `${scaled(1_000_000_000)} Tỷ`;
-  if (abs >= 1_000_000) return `${scaled(1_000_000)} Tr`;
-  if (abs >= 1_000) return `${scaled(1_000)} N`;
-  return String(Math.round(value));
-}
 
 const tooltipStyle = {
   background: "var(--surface-raised)",
@@ -184,7 +169,7 @@ export function CommissionTrendChart({ rows, totals, periodHref, seriesKey, onSe
           <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
           <XAxis dataKey="period" tickFormatter={(value) => formatShortDay(String(value))} tickLine={false} axisLine={false} minTickGap={28} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           {/* Orders are a count: whole numbers, never a money scale. */}
-          <YAxis tickFormatter={(value) => (count ? integer.format(Number(value)) : compactMoneyTick(Number(value)))} allowDecimals={!count} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
+          <YAxis tickFormatter={(value) => (count ? integer.format(Number(value)) : compactMoney(Number(value)))} allowDecimals={!count} tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
           {/* filterNull off: a not-imported day must still open its tooltip to say so. */}
           {/* Wraps: a partial day's label names its missing accounts and must fit a 320px screen. */}
           <Tooltip contentStyle={{ ...tooltipStyle, whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: 220 }} filterNull={false} itemSorter={(item) => (item.dataKey === series.key ? -1 : SERIES_ORDER.indexOf(String(item.dataKey)))} formatter={(value, _name, item) => {
@@ -254,7 +239,7 @@ export function StatusMixChart({ rows }: { rows: AnalyticsBreakdownRow[] }) {
       <ResponsiveContainer width="100%" height={Math.max(220, data.length * 42)}>
         <BarChart data={data} layout="vertical" margin={{ top: 8, right: 12, left: 8, bottom: 4 }} accessibilityLayer>
           <CartesianGrid stroke="var(--chart-grid)" horizontal={false} />
-          <XAxis type="number" tickFormatter={(value) => compactMoneyTick(Number(value))} tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
+          <XAxis type="number" tickFormatter={(value) => compactMoney(Number(value))} tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
           <YAxis dataKey="label" type="category" width={116} tickLine={false} axisLine={false} tick={{ fill: "var(--text-secondary)", fontSize: 11 }} />
           <Tooltip contentStyle={tooltipStyle} formatter={(value) => [formatMoney(Number(value)), "GMV"]} />
           <Bar dataKey="gross_gmv" radius={[0, 7, 7, 0]} isAnimationActive={false}>

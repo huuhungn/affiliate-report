@@ -29,6 +29,28 @@ const counts = (line: Line) => !line.ineligible && (line.status === "settled" ||
 const byCommission = (a: { name: string; actual_commission: number }, b: { name: string; actual_commission: number }) => b.actual_commission - a.actual_commission || compareText(a.name, b.name);
 
 /**
+ * By sample id: what the account's counted lines of a product with the sample's whole name have earned, over all
+ * imported orders. A sample whose product earned nothing is absent.
+ */
+export function productEarnings(model: ReportModel, samples: readonly { id: number; account: string; product_name: string }[]): Record<number, number> {
+  const keyOf = (account: string, name: string) => `${account}|${productNameKey(name)}`;
+  const wanted = new Map(samples.map((sample) => [keyOf(sample.account, sample.product_name), 0]));
+  const keys = new Map<string, string>(); // few names, many lines: each is normalized once
+  for (const line of model.lines) {
+    if (line.product_name === null || !counts(line)) continue;
+    const raw = `${line.account}|${line.product_name}`;
+    let key = keys.get(raw);
+    if (key === undefined) keys.set(raw, key = keyOf(line.account, line.product_name));
+    const sum = wanted.get(key);
+    if (sum !== undefined) wanted.set(key, sum + line.actual_commission);
+  }
+  return Object.fromEntries(samples.flatMap((sample) => {
+    const sum = wanted.get(keyOf(sample.account, sample.product_name))!;
+    return sum > 0 ? [[sample.id, sum]] : [];
+  }));
+}
+
+/**
  * `returned`: the samples in view. `sampleNames`: every sample of the viewed accounts, open or returned. `accounts`: the
  * viewed accounts as `resolveAccounts` lists them, so an archived one adds nothing to `more`. A shop is named by the order lines of a sample's own product under its video.
  * A line without a `shop_id` joins the only shop that carries its name (`identity`).

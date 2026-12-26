@@ -32,6 +32,20 @@ export function formatMoney(value: number | null | undefined) {
   return value == null || Number.isNaN(Number(value)) ? "—" : amountsHidden() ? `${HIDDEN_AMOUNT} ₫` : money.format(Number(value));
 }
 
+/**
+ * A short amount such as "38,7 Tr". Not Intl's compact notation: it shortens "tỷ" to a single "T", which at axis size is
+ * read for "Tr", a thousand times less.
+ */
+export function compactMoney(value: number): string {
+  if (amountsHidden()) return HIDDEN_AMOUNT;
+  const abs = Math.abs(value);
+  const scaled = (divisor: number) => (value / divisor).toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+  if (abs >= 1_000_000_000) return `${scaled(1_000_000_000)} Tỷ`;
+  if (abs >= 1_000_000) return `${scaled(1_000_000)} Tr`;
+  if (abs >= 1_000) return `${scaled(1_000)} N`;
+  return String(Math.round(value));
+}
+
 /** "Received minus actual commission" in words. A shortfall is not all money still to come: settled orders pay less too. */
 export function receivedGapText(variance: number | null | undefined) {
   if (variance == null) return "Chưa có số để so với hoa hồng";

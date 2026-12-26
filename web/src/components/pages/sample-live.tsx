@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { AlarmClock, Check, Pin, Radio, ShieldCheck } from "lucide-react";
-import { sampleKeys, updateSample } from "@/lib/api";
+import { loadProductEarnings, sampleKeys, updateSample, whenHistoryLoaded } from "@/lib/api";
 import type { SampleEdit } from "@/lib/sample-undo";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { errorMessage, integer } from "@/lib/format";
+import { compactMoney, errorMessage, integer } from "@/lib/format";
 import { allowLiveTimer, bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, togglePin, type LiveItem, type LiveSession, type Unpinned } from "@/lib/sample-live";
 import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN_MINUTES, LIVE_URL, localInputs, viaLive, type SampleTask } from "@/lib/samples";
+import { useApi } from "@/lib/use-api";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput } from "@/components/ui-system";
@@ -96,6 +97,14 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
   const mine = open.filter((task) => task.account === account);
   const chosen = mine.filter((task) => picked.has(task.id));
   const all = chosen.length === mine.length;
+  // What goes into the basket is worth knowing per product. An extra: an error and nothing found both show nothing.
+  const asked = open.map(({ id, account, product_name }) => ({ id, account, product_name }));
+  const { data: earned } = useApi<Record<number, number>>(
+    `product-earnings:${JSON.stringify(asked)}`,
+    async () => { await whenHistoryLoaded(); return loadProductEarnings(asked); },
+    "",
+    { keepScope: "product-earnings" },
+  );
 
   function toggle(id: number) {
     setPicked((current) => {
@@ -149,7 +158,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
         <Field label="Tài khoản LIVE">
           {({ id }) => (
             <NativeSelect id={id} value={account} onChange={(event) => { setAccount(event.target.value); setPicked(planned(event.target.value)); }}>
-              {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
+              {accounts.map((code) => <option key={code} value={code}>{markedLabel(directory, code)}</option>)}
             </NativeSelect>
           )}
         </Field>
@@ -161,7 +170,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
               <li key={task.id}>
                 <label>
                   <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} />
-                  <span>{task.product_name}<small>{countdownText(new Date(task.deadline_at), now)}{viaLive(task) ? " · chờ LIVE" : ""}</small></span>
+                  <span>{task.product_name}<small>{countdownText(new Date(task.deadline_at), now)}{viaLive(task) ? " · chờ LIVE" : ""}{earned?.[task.id] ? ` · hoa hồng ${compactMoney(earned[task.id])} (gồm đang chờ)` : ""}</small></span>
                 </label>
               </li>
             ))}
@@ -180,6 +189,12 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
 }
 
 type Row = { task: SampleTask; key: string; item: LiveItem };
+
+/** The account's label with the archived mark before its code, where a narrow select still shows it. */
+function markedLabel(directory: AccountDirectory, code: string) {
+  const { displayName, inline, archived } = directory.get(code);
+  return archived ? `${displayName} (đã lưu trữ)${inline.slice(displayName.length)}` : inline;
+}
 
 /** A LIVE left running by mistake stops holding the screen this long after it started. */
 const AWAKE_LIMIT_MS = 6 * 3_600_000;

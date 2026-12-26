@@ -644,6 +644,8 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
   await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
+  // What each product has already earned helps choose what goes into the basket.
+  await expect(dialog.locator("label small").filter({ hasText: /· hoa hồng [\d,]+ (N|Tr|Tỷ) \(gồm đang chờ\)$/ }).first()).toBeVisible();
   await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
   await dialog.getByRole("checkbox", { name: /^Sách tô màu cho bé/ }).check();
   const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
@@ -1252,6 +1254,11 @@ test("samples: a sample of an archived account is marked on a narrow screen too"
       const box = (await marked.getByText("Đã lưu trữ", { exact: true }).boundingBox())!;
       expect(box.x + box.width, `badge inside the screen at ${width}px`).toBeLessThanOrEqual(width);
     }
+    await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+    const accountsOnLive = page.getByRole("dialog").getByLabel("Tài khoản LIVE").locator("option");
+    await expect(accountsOnLive.filter({ hasText: "Sarah Reign" })).toContainText("Sarah Reign (đã lưu trữ) — SARAH.REIGN");
+    await expect(accountsOnLive.filter({ hasText: "Tech Daily" })).not.toContainText("(đã lưu trữ)");
+    await page.keyboard.press("Escape");
   } finally {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open("/accounts/");

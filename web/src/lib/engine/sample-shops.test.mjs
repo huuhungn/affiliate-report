@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { row } from "./engine-testkit.mjs";
 import { buildReportModel } from "./report-model.ts";
-import { sampleShops } from "./sample-shops.ts";
+import { productEarnings, sampleShops } from "./sample-shops.ts";
 
 function model(lines) {
   const rows = lines.map(({ account = "A", ...line }, index) => row(`${account}|O-${index}|S-${index}`, 0, { status: "settled", estimated_commission: 10, content_type: "Video", content_id: "V1", product_name: "Đèn ngủ", shop_id: "1", shop_name: "Nhà Xinh", ...line }));
@@ -24,6 +24,12 @@ test("only the lines of the sample's own product under its video name the shop a
     { account: "B", estimated_commission: 700 },
   ];
   assert.deepEqual(shops(lines).map(({ id, name, samples, commission, average }) => ({ id, name, samples, commission, average })), [{ id: "1", name: "Nhà Xinh", samples: 1, commission: 20, average: 20 }]);
+});
+
+test("a sample's product earnings: its own account, its whole name, counted lines only", () => {
+  const lines = [{}, { product_name: " ĐÈN  ngủ ", status: "pending", content_id: "V2" }, { status: "ineligible" }, { status: "unknown" }, { account: "B", estimated_commission: 70 }, { product_name: "Đèn ngủ mini" }];
+  const open = [["A", "Đèn ngủ"], ["B", "Đèn ngủ"], ["A", "Quạt"]].map(([account, product_name], id) => ({ id, account, product_name }));
+  assert.deepEqual(productEarnings(model(lines), open), { 0: 20, 1: 70 });
 });
 
 test("two samples of a product with one video count its commission once", () => {
