@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { queryString } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { formatDay, formatMoney, vietnamToday } from "@/lib/format";
+import { vietnamToday } from "@/lib/format";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useSampleList } from "@/lib/sample-store";
