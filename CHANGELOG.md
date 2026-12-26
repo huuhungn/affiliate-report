@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Android: a running LIVE counts down to its ten minutes in a notification, so TikTok can stay in front, and says when
+  the time is up and how many samples are not pinned yet.
+- Android: each home screen widget can show one account or all of them, and is drawn again as soon as the font size or
+  the dark mode changes.
+- Android: a long press on the app's icon opens Samples or Imports directly.
+- Android: Analytics can remind the seller every day, 15 minutes before the hour an account sells best.
+- Samples: a sample deleted by mistake during a timed LIVE goes back into it with its minutes and pin when undone.
+- Samples: a sample of an archived account says so. It still counts, because it may still have to be returned.
+- Sign-in: when the session ends while the app restarts after the daily quota, the page goes to the login page instead of
+  showing an error.
+
 ## v3.7.0 - 2026-12-26
 
 **Returned samples are back, and every step on the Samples page can be undone.**

@@ -92,6 +92,7 @@ test("the notification permission is asked for in the app only, and what Android
   } finally {
     delete globalThis.window;
   }
+});
 
 test("a sample put back under a new key keeps its place in the bag, and only in a session that had it", () => {
   const session = { account: "A", started_at: 0, items: { old: { added_at: 1, pinned_at: 2 }, other: { added_at: 3, pinned_at: null } } };
