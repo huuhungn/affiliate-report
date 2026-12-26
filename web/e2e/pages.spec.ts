@@ -678,7 +678,11 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await dialog.getByRole("button", { name: "Bắt đầu tính giờ 2 mẫu" }).click();
   const live = page.getByRole("region", { name: /^Đang LIVE/ });
   await expect(live.getByText("0/2 mẫu đã đáp ứng tiêu chí.", { exact: false })).toBeVisible();
-  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  // Unpinned reads as the step to take, pinned as a state: two different names, not one word in two colours.
+  await live.getByRole("button", { name: "Ghim xong Đèn ngủ cảm ứng" }).click();
+  await expect(live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng, bấm để bỏ ghim" })).toHaveText("Đã ghim");
+  await expect(live.getByRole("button", { name: "Ghim xong Sách tô màu cho bé" })).toHaveText("Ghim xong");
+  expect((await live.getByRole("button", { name: "Ghim xong Sách tô màu cho bé" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // Twelve minutes later, back on the page.
   await page.evaluate(() => {
@@ -716,7 +720,7 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   const pinned = () => page.evaluate(() => Object.values<{ pinned_at: number | null }>(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!).items).find((item) => item.pinned_at)?.pinned_at);
   const before = await pinned();
   await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
-  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  await live.getByRole("button", { name: "Ghim xong Đèn ngủ cảm ứng" }).click();
   expect(await pinned()).toBe(before);
   await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
   await end.getByRole("button", { name: "Lưu 1 mẫu" }).click();
@@ -1149,7 +1153,7 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   await dialog.getByRole("checkbox", { name: /^Nồi chiên không dầu/ }).check();
   await dialog.getByRole("button", { name: /^Bắt đầu tính giờ/ }).click();
   const live = page.getByRole("region", { name: /^Đang LIVE/ });
-  await live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" }).click();
+  await live.getByRole("button", { name: "Ghim xong Nồi chiên không dầu 6L" }).click();
   const items = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!)?.items ?? {}));
   await expect.poll(async () => (await items()).filter((item) => (item as { pinned_at: number | null }).pinned_at !== null).length).toBe(1);
   const before = await items();
@@ -1167,7 +1171,7 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   };
   await remove();
   await undo();
-  await expect(live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" })).toHaveAttribute("aria-pressed", "true");
+  await expect(live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" })).toHaveText("Đã ghim");
   expect(new Set((await items()).map((item) => JSON.stringify(item)))).toEqual(new Set(before.map((item) => JSON.stringify(item))));
 
   await remove();

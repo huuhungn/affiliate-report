@@ -194,9 +194,10 @@
 .liveTrack { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-soft); }
 .liveTrack > span { display: block; height: 100%; background: var(--status-info-border); transform-origin: left; transition: transform 1s linear; }
 .liveList li[data-met] .liveTrack > span { background: var(--success-line); }
-.pin { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 700; }
-.pin:hover { border-color: var(--line-strong); }
-.pin[aria-pressed="true"] { border-color: var(--success-line); background: var(--success-soft); color: var(--success-text); }
+/* Outlined while it is something to press, a quiet filled state once pinned; the same width for both. */
+.pin { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 122px; min-height: 44px; padding: 0 12px; border: 2px solid var(--interactive-primary); border-radius: var(--radius-control); background: var(--surface); color: var(--interactive-primary); font-size: 0.84rem; font-weight: 750; white-space: nowrap; }
+.pin:hover { background: var(--teal-soft); }
+.pin[data-pinned] { border-color: transparent; background: var(--success-soft); color: var(--success-text); }
 @keyframes live-pulse { from { box-shadow: 0 0 0 0 var(--danger-line); } to { box-shadow: 0 0 0 8px transparent; } }
 @keyframes live-met { from { opacity: 0; transform: scale(.92); } }
 

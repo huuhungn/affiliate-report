@@ -168,7 +168,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
           </ul>
         </fieldset>
         {running
-          ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
+          ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
           : <>
             <DateTimePicker legend={MET_LEGEND} mode="posted" date={end.date} time={end.time} onDate={(date) => setEnd((current) => ({ ...current, date }))} onTime={(time) => setEnd((current) => ({ ...current, time }))} now={now} max={now} />
             <MetHint />
@@ -218,7 +218,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
         <AccountIdentity directory={directory} code={session.account} markArchived />
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
-      <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>
+      <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>
       <p className="sr-only" role="status">{met.length ? `Đã đáp ứng tiêu chí: ${met.map(({ task }) => task.product_name).join(", ")}` : ""}</p>
       {rows.length ? (
         <ul className={styles.liveList}>
@@ -237,11 +237,11 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
                     : <span>{leftMs ? `Trong giỏ, còn ${clockText(leftMs + 999)}` : `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim`}</span>}
                   <span className={styles.liveTrack} role="progressbar" aria-label={`Phút trong giỏ LIVE của ${task.product_name}`} aria-valuemin={0} aria-valuemax={LIVE_MIN_MINUTES} aria-valuenow={Math.floor(progress * LIVE_MIN_MINUTES)}><span style={{ transform: `scaleX(${progress})` }} /></span>
                 </div>
-                <button type="button" className={styles.pin} aria-pressed={item.pinned_at !== null} aria-label={`Đã ghim ${task.product_name}`} onClick={() => {
+                <button type="button" className={styles.pin} data-pinned={item.pinned_at !== null || undefined} aria-label={item.pinned_at !== null ? `Đã ghim ${task.product_name}, bấm để bỏ ghim` : `Ghim xong ${task.product_name}`} onClick={() => {
                   const next = togglePin(item, unpinned.current[key]);
                   if (next.unpinned) unpinned.current[key] = next.unpinned;
                   put(key, next.item);
-                }}>{item.pinned_at !== null ? <Check size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}Đã ghim</button>
+                }}>{item.pinned_at !== null ? <><Check size={16} aria-hidden="true" />Đã ghim</> : <><Pin size={16} aria-hidden="true" />Ghim xong</>}</button>
               </li>
             );
           })}
