@@ -232,6 +232,9 @@
   .historyList { grid-template-columns: 1fr; }
   .historyItem:nth-child(2) { border-top: 1px solid var(--line); }
   .historyItem:nth-child(even) { border-left: 0; }
+  /* The no-account notice: the button under its text, not squeezed beside it. */
+  .emptyState:global(.guided-empty-state) { flex-direction: column; align-items: stretch; margin-inline: 16px; }
+  .emptyState:global(.guided-empty-state) > a { justify-content: center; margin-top: 0; text-align: center; }
 }
 
 @media (max-width: 520px) {
