@@ -173,3 +173,23 @@ test("a removed KPI is gone for every client, and removing it again changes noth
   assert.equal((await listTargets(a.store, "2026-10")).count, 0);
   assert.deepEqual(await mod.commands.deleteTarget(a.store, "ALL", "2026-10"), { deleted: false });
 });
+
+// A write waits for the server's answer for ever, so an import whose connection drops never ended.
+test("an import whose connection drops while sending ends with an error, and the retry completes it", async () => {
+  const { disableNetwork, enableNetwork } = await import("firebase/firestore");
+  const c = await open("data-drop");
+  await c.store.ready;
+  let calls = 0;
+  // The clock is read a second time right before the upload starts.
+  const now = () => {
+    if (++calls === 2) void disableNetwork(c.cloud.db);
+    return Date.now();
+  };
+  const input = { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-hours.xlsx", bytes: fixture("affiliate_orders_e2e-hours.xlsx"), device };
+  const outcome = importFile(c.store, { ...input, now, stallMs: 1000 }).then(() => "done", (error) => error.message);
+  const result = await Promise.race([outcome, new Promise((resolve) => setTimeout(() => resolve("still waiting"), 10_000))]);
+  await enableNetwork(c.cloud.db);
+  await outcome;
+  assert.match(result, /Mất kết nối/);
+  assert.equal((await importFile(c.store, input)).duplicate, false);
+});

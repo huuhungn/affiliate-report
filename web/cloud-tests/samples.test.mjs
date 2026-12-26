@@ -189,3 +189,17 @@ test("a device with a slower clock can still edit, delete and undo", async () =>
   await deleteSample(c.store, c.ids, task.id, NOW - 60_000);
   assert.equal((await c.store.sample(uuid)).status, "deleted");
 });
+
+// The history is read once a day, so a return backdated past the window reached no listener of a device that reopened.
+test("a sample another device returned weeks ago shows on a device opened again the same day", async () => {
+  const storage = mod.store.memoryStorage();
+  const before = await client("samples-backdated-1", undefined, storage);
+  await before.store.ready;
+  await stop(before);
+  const other = await open("samples-backdated-2");
+  const [task] = await createSamples(other.store, other.ids, { account: "SMP", product_names: ["Belt"], deadline_at: DEADLINE }, NOW);
+  await updateSample(other.store, other.ids, task.id, { status: "posted", posted_at: new Date(NOW - 20 * 86_400_000).toISOString() }, NOW + 1000);
+
+  const again = await open("samples-backdated-3", storage);
+  assert.equal((await again.store.samples()).find((s) => s.id === other.ids.uuidOf(task.id))?.status, "posted");
+});

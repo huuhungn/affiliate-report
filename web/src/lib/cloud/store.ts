@@ -130,7 +130,7 @@ export class CloudStore {
   private samplesFrozen = false;
   private sampleListeners = new Set<(items: SampleRecord[]) => void>();
   private readonly decoded = new Map<string, ChunkRow[] | null>();
-  private cache: { shards: string; settings: string; folded: Promise<Loaded>; loaded: Promise<Loaded> } | null = null;
+  private cache: { shards: string; settings: string; stale: { shard: boolean }; folded: Promise<Loaded>; loaded: Promise<Loaded> } | null = null;
   private failure: CloudError | null = null;
   readonly ready: Promise<void>;
   private readyPieces: Promise<void>[] = [];
@@ -256,20 +256,23 @@ export class CloudStore {
   }
 
   /**
-   * Open samples and the recently posted ones are listened to on the server (two queries, the status+postedAt index
-   * serves the second). Older posted samples (the history) are listened to in the local cache only, which also shows
+   * Open samples, the recently posted ones and whatever changed lately are listened to on the server (three queries;
+   * the status+postedAt index serves the second, the last is on one field and needs none). Older posted samples (the history) are listened to in the local cache only, which also shows
    * this device's own edits at once, and refreshed from the server at most once a day: their read cost does not grow
    * with every reopen.
    */
   private watchSamples() {
     const cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000);
     // The history first: when a document sits in two parts for a moment, the server-listened one wins the merge.
-    const parts = new Map<string, Map<string, SampleRecord>>([["history", new Map()], ["todo", new Map()], ["posted", new Map()]]);
+    const parts = new Map<string, Map<string, SampleRecord>>([["history", new Map()], ["changed", new Map()], ["todo", new Map()], ["posted", new Map()]]);
     const history = query(this.refs.samples, where("status", "==", "posted"), where("postedAt", "<", cutoff));
     const queries = {
       todo: query(this.refs.samples, where("status", "==", "todo")),
       posted: query(this.refs.samples, where("status", "==", "posted"), where("postedAt", ">=", cutoff)),
       history,
+      // A sample another device just dated weeks back fits none of the above until the history is read again, up to a
+      // day later. Two days back covers that day and a device clock that is off.
+      changed: query(this.refs.samples, where("updatedAt", ">", Timestamp.fromMillis(Date.now() - 2 * 86_400_000))),
     };
     for (const [name, listened] of Object.entries(queries)) {
       const cacheOnly = name === "history";
@@ -283,7 +286,9 @@ export class CloudStore {
               { includeMetadataChanges: true, source: cacheOnly ? "cache" : "default" },
               (snap) => {
                 if (!cacheOnly) countQuery("samples", snap);
-                parts.set(name, new Map(snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }])));
+                const records = snap.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<SampleRecord, "id">) }] as const);
+                // Of the changed ones only posted samples: the open ones have their own listener, a deleted one is gone.
+                parts.set(name, new Map(name === "changed" ? records.filter(([, record]) => record.status === "posted") : records));
                 this.sampleRecords = new Map([...parts.values()].flatMap((part) => [...part]));
                 this.sampleListeners.forEach((listener) => listener([...this.sampleRecords.values()]));
                 if ((cacheOnly || !snap.metadata.fromCache) && !settled) {
@@ -315,7 +320,6 @@ export class CloudStore {
   /** Reads the posted history from the server into the cache once a day (the cache listener above shows it). */
   private async refreshHistory(history: ReturnType<typeof query>, now = Date.now()): Promise<void> {
     const last = Number(this.storage.getItem(this.historyKey()));
-    // shortcut: an edit another device makes to a sample posted over 14 days ago shows here within a day, not at once.
     if (Number.isFinite(last) && last <= now && now - last < 86_400_000) return;
     const read = getDocsFromServer(history)
       .then((snap) => {
@@ -439,7 +443,7 @@ export class CloudStore {
   }
 
   /** The shard documents of an index: a shard whose revision this device already read comes from the cache. */
-  async readShards(index: IndexDoc | null): Promise<Map<string, ShardDoc>> {
+  async readShards(index: IndexDoc | null, onStale?: () => void): Promise<Map<string, ShardDoc>> {
     const shards = new Map<string, ShardDoc>();
     const seen = this.seenRevs();
     await Promise.all(
@@ -451,6 +455,7 @@ export class CloudStore {
           snap = await this.fetch(ref);
           countDoc("shard", snap);
           if (!snap.metadata.fromCache) this.rememberRev(shardId, rev);
+          else onStale?.();
         }
         if (snap.exists()) shards.set(shardId, snap.data() as ShardDoc);
       }),
@@ -497,20 +502,24 @@ export class CloudStore {
     const shards = JSON.stringify(this.index?.shards ?? {});
     const reportSettings = { accounts: settings.accounts ?? {}, targets: settings.targets ?? {} } as ReportSettings;
     const key = JSON.stringify(reportSettings);
-    if (this.cache?.shards !== shards || this.cache.settings !== key) {
-      const folded = this.cache?.shards === shards ? this.cache.folded : this.build(this.index);
+    // A fold made from a cached copy of a newer shard holds old figures: fold again once the network can be asked.
+    const retry = () => this.cache!.stale.shard && (typeof navigator === "undefined" || navigator.onLine !== false) && !this.quotaSpent();
+    const held = this.cache?.shards === shards && !retry() ? this.cache : null;
+    if (!held || held.settings !== key) {
+      const stale = held?.stale ?? { shard: false };
+      const folded = held?.folded ?? this.build(this.index, () => (stale.shard = true));
       const loaded = folded.then((built) => ({ ...built, model: { ...built.model, settings: reportSettings } }));
-      this.cache = { shards, settings: key, folded, loaded };
+      this.cache = { shards, settings: key, stale, folded, loaded };
       loaded.catch(() => {
         if (this.cache?.loaded === loaded) this.cache = null; // a failed load must not stick
       });
     }
-    return this.cache.loaded;
+    return this.cache!.loaded;
   }
 
   /** Everything that comes from the shards; `model.settings` is left empty for `loaded` to fill. */
-  private async build(index: IndexDoc | null): Promise<Loaded> {
-    const shards = await this.readShards(index);
+  private async build(index: IndexDoc | null, onStale: () => void): Promise<Loaded> {
+    const shards = await this.readShards(index, onStale);
     const live = liveEntries(shards, (id, shardIds) =>
       addNotice({ id: `duplicate:${id}`, tone: "warning", text: `Một lần nhập được ghi ở nhiều nơi (${shardIds.join(", ")}); số liệu chỉ tính bản mới nhất.` }),
     );
