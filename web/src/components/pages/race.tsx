@@ -115,7 +115,7 @@ function freshStart(run: Race, today: string, first: boolean) {
 function Hero({ run, today, directory, writer }: { run: Race; today: string; directory: AccountDirectory; writer: boolean }) {
   const [against, setAgainst] = useState<"best" | "last">("best");
   const firstVisit = useFirstVisit(today);
-  const name = (month: string) => (month.slice(0, 4) === run.month.slice(0, 4) ? `tháng ${Number(month.slice(5))}` : `tháng ${Number(month.slice(5))}/${month.slice(0, 4)}`);
+  const name = (month: string) => (month.slice(0, 4) === run.month.slice(0, 4) ? `tháng\u00a0${Number(month.slice(5))}` : `tháng\u00a0${Number(month.slice(5))}/${month.slice(0, 4)}`);
   const ghost = run[against];
   const ghostName = ghost ? name(ghost.month) : "";
   const at = ghost ? standing(run, ghost) : null;
