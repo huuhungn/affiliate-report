@@ -26,6 +26,8 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // What the last overwrite or deletion replaced, one press away from coming back.
+  const [back, setBack] = useState<{ view: SavedReportView; removed: boolean } | null>(null);
   const current = views.find((view) => String(view.id) === selected);
   const currentFilters = captureFilters(searchParams, route);
   // The default view is preselected, not applied: only call the page by a view's name when it shows that view.
@@ -66,6 +68,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
       setMessage(`Đã lưu chế độ xem "${created.name}".`);
       setName("");
       setMakeDefault(false);
+      setBack(null);
     } catch (reason) {
       setError(errorMessage(reason, "Không thể lưu chế độ xem."));
     } finally {
@@ -81,6 +84,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
       const updated = await updateSavedView(current.id, { filters: currentFilters });
       setViews((items) => items.map((item) => item.id === updated.id ? updated : item));
       setMessage(`Đã cập nhật "${updated.name}" theo bộ lọc đang xem.`);
+      setBack({ view: current, removed: false });
     } catch (reason) {
       setError(errorMessage(reason, "Không thể cập nhật chế độ xem."));
     } finally {
@@ -97,12 +101,34 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
       setMessage(`Đã xóa chế độ xem "${current.name}".`);
       setViews((items) => items.filter((item) => item.id !== current.id));
       setSelected("");
+      setBack({ view: current, removed: true });
+      setOpen(true);
     } catch (reason) {
       setError(errorMessage(reason, "Không thể xóa chế độ xem."));
     } finally {
       setBusy(false);
       setConfirmingRemove(false);
       setOpen(true);
+    }
+  }
+
+  async function undo() {
+    if (!back || busy) return;
+    const { view, removed } = back;
+    setBusy(true);
+    setError("");
+    try {
+      const restored = removed
+        ? await createSavedView({ route, name: view.name, filters: view.filters, is_default: view.is_default })
+        : await updateSavedView(view.id, { filters: view.filters });
+      setViews((items) => [restored, ...items.filter((item) => item.id !== restored.id).map((item) => restored.is_default ? { ...item, is_default: false } : item)]);
+      setSelected(String(restored.id));
+      setMessage(removed ? `Đã đưa lại chế độ xem "${restored.name}".` : `Đã trả "${restored.name}" về bộ lọc cũ.`);
+      setBack(null);
+    } catch (reason) {
+      setError(errorMessage(reason, "Không thể hoàn tác."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -126,6 +152,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
             </form>
             {error ? <p className="filter-error" role="alert">{error}</p> : null}
             <p className={styles.status} role="status">{error ? "" : message}</p>
+            {back ? <div className={styles.row}><button type="button" onClick={() => void undo()} disabled={busy}>Hoàn tác</button></div> : null}
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
