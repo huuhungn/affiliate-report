@@ -1055,7 +1055,7 @@ td, th {
   .mobile-nav-link { display: grid; place-items: center; gap: 3px; min-width: 0; min-height: 54px; padding: 5px 2px; border: 0; border-radius: 18px; background: transparent; color: var(--ink-soft); text-decoration: none; font-size: .68rem; font-weight: 800; }
   .mobile-nav-link[aria-current="page"] { background: var(--teal-soft); color: var(--teal); }
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
-  .mobile-nav-link strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-nav-link strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: center; }
   .mobile-nav-link { position: relative; }
   .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }

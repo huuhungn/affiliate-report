@@ -567,6 +567,17 @@ test("phone: every link of the More sheet opens its page", async () => {
   }
 });
 
+test("phone: the bottom bar labels stay whole with large text at 320 px", async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open("/");
+  await page.addStyleTag({ content: "html { font-size: 150% !important }" });
+  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
+  await expect(labels).toHaveCount(5);
+  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1).map((node) => node.textContent))).toEqual([]);
+  await page.setViewportSize(size);
+});
+
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
   await open("/analytics/?tab=settlement&start=2020-01-01&end=2020-01-31");
   const cash = page.getByRole("list", { name: "Tiền đã nhận theo tháng quyết toán" });
