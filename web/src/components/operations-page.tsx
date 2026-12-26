@@ -25,16 +25,18 @@ const DashboardHome = dynamic(() => import("@/components/pages/dashboard").then(
 const OrdersPage = dynamic(() => import("@/components/pages/orders").then((module) => module.OrdersPage), { loading: RouteLoading, ssr: false });
 const ImportsPage = dynamic(() => import("@/components/pages/imports").then((module) => module.ImportsPage), { loading: RouteLoading, ssr: false });
 const TargetsPage = dynamic(() => import("@/components/pages/targets").then((module) => module.TargetsPage), { loading: RouteLoading, ssr: false });
+const RacePage = dynamic(() => import("@/components/pages/race").then((module) => module.RacePage), { loading: RouteLoading, ssr: false });
 const SamplesPage = dynamic(() => import("@/components/pages/samples").then((module) => module.SamplesPage), { loading: RouteLoading, ssr: false });
 const AccountsPage = dynamic(() => import("@/components/pages/accounts").then((module) => module.AccountsPage), { loading: RouteLoading, ssr: false });
 const AndroidUpdateSettings = dynamic(() => import("@/components/pages/update-settings").then((module) => module.AndroidUpdateSettings), { loading: RouteLoading, ssr: false });
 const UpdateSettingsPage = dynamic(() => import("@/components/pages/update-settings").then((module) => module.UpdateSettingsPage), { loading: RouteLoading, ssr: false });
 
-type RouteKind = "dashboard" | "analytics" | "orders" | "imports" | "targets" | "samples" | "accounts" | "preferences" | "update";
+type RouteKind = "dashboard" | "analytics" | "race" | "orders" | "imports" | "targets" | "samples" | "accounts" | "preferences" | "update";
 
 const routeMeta: Record<RouteKind, { label: string; title: string; copy: string; needsWrite?: boolean; needsOwner?: boolean; filters?: boolean; search?: boolean }> = {
   dashboard: { label: "Tổng quan", title: "Tổng quan hiệu suất", copy: "Theo dõi hoa hồng, tiến độ mục tiêu và phạm vi dữ liệu hiện tại.", filters: true },
   analytics: { label: "Phân tích", title: "Phân tích xu hướng", copy: "Phân tích tài chính, sản phẩm, cửa hàng, nội dung, quyết toán và chất lượng dữ liệu.", filters: true },
+  race: { label: "Đường đua", title: "Đường đua", copy: "Bạn chỉ đua với chính mình: so tháng này với các tháng trước của bạn." },
   orders: { label: "Đơn hàng", title: "Tra cứu đơn hàng", copy: "Tìm kiếm, lọc và xuất Excel toàn bộ đơn hàng theo phạm vi hiện tại.", filters: true, search: true },
   imports: { label: "Nhập dữ liệu", title: "Nhập tệp TikTok", copy: "Chọn tài khoản TikTok và nhập nhiều tệp Excel tuần tự; hệ thống báo kết quả từng tệp.", needsWrite: true },
   targets: { label: "Mục tiêu", title: "Mục tiêu theo tài khoản", copy: "Điều chỉnh KPI mỗi ngày theo tháng; mục tiêu tháng được hệ thống tự tính.", filters: true },
@@ -81,6 +83,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
         : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />
         : null}
       {route === "analytics" ? <AnalyticsPage user={user} filters={nameOnlyAccount(filters, metaData.accounts)} directory={accountDirectory} kpiDefinitions={metaData.kpi_definitions} /> : null}
+      {route === "race" ? <RacePage user={user} accounts={metaData.accounts} directory={accountDirectory} /> : null}
       {route === "orders" ? <OrdersPage filters={filters} directory={accountDirectory} /> : null}
       {route === "imports" ? <ImportsPage user={user} accounts={metaData.accounts} directory={accountDirectory} maxUploadMb={metaData.max_upload_mb} /> : null}
       {route === "targets" ? <TargetsPage user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} /> : null}

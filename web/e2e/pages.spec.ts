@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Browser, type Page } from "@playwright
 // Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
 test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
 
-const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/targets/", "/accounts/", "/samples/", "/settings/preferences/", "/settings/cloud/", "/settings/update/"];
+const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/race/", "/targets/", "/accounts/", "/samples/", "/settings/preferences/", "/settings/cloud/", "/settings/update/"];
 
 let page: Page;
 
@@ -261,6 +261,41 @@ test("targets: Enter saves one KPI, keeps what was typed for another account, an
   await open("/targets/");
   await expect(sarah).toHaveValue("");
   await expect(page.getByRole("button", { name: /^Dùng tổng 1 tài khoản/ })).toBeVisible();
+});
+
+test("race: the dream fund is kept across a reload, edited, removed and put back", async () => {
+  await open("/race/");
+  const card = page.locator('section[aria-labelledby="fund-title"]');
+  const title = card.getByRole("heading", { level: 2 });
+  const dialog = page.getByRole("dialog");
+  await card.getByRole("button", { name: "Đặt món đầu tiên" }).click();
+  await dialog.getByLabel("Món bạn muốn").fill("Điện thoại mới");
+  await dialog.getByLabel("Giá (₫)").pressSequentially("30000000000");
+  await expect(dialog.getByLabel("Giá (₫)")).toHaveValue("30.000.000.000");
+  await dialog.getByRole("button", { name: "Lưu quỹ" }).click();
+  await expect(dialog).toHaveCount(0);
+  await open("/race/");
+  await expect(title).toHaveText("Điện thoại mới");
+  await expect(card).toContainText("30.000.000.000 ₫");
+
+  await card.getByRole("button", { name: "Sửa quỹ" }).click();
+  await dialog.getByLabel("Món bạn muốn").fill("Ốp điện thoại");
+  await dialog.getByLabel("Giá (₫)").fill("1000");
+  // Money the demo shops were paid over the last two months.
+  await dialog.getByLabel("Tính tiền nhận từ ngày").fill(new Date(Date.now() + 7 * 3_600_000 - 60 * 86_400_000).toISOString().slice(0, 10));
+  await dialog.getByRole("button", { name: "Lưu quỹ" }).click();
+  await expect(card).toContainText("Đầy hũ rồi!");
+  await expect(card.getByRole("button", { name: "Đặt món tiếp theo" })).toBeVisible();
+
+  await card.getByRole("button", { name: "Xoá quỹ" }).click();
+  await expect(card.getByRole("status").filter({ hasText: "Đã xoá quỹ" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Đặt món đầu tiên" })).toBeVisible();
+  await card.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(title).toHaveText("Ốp điện thoại");
+  await open("/race/");
+  await expect(title).toHaveText("Ốp điện thoại");
+  await card.getByRole("button", { name: "Xoá quỹ" }).click();
+  await expect(card.getByRole("button", { name: "Đặt món đầu tiên" })).toBeVisible();
 });
 
 const fixture = (name: string) => join(__dirname, "..", "..", "tests", "fixtures", name);
@@ -1078,7 +1113,7 @@ test("hidden amounts: no page shows, names or labels one, and the switch brings 
     await page.locator(".recharts-wrapper").first().hover();
     await expect(page.locator(".recharts-tooltip-wrapper").first()).toContainText("••• ₫");
     expect(await leaks()).toEqual([]);
-    for (const path of ["/orders/", "/imports/", "/targets/", "/samples/", ...["finance", "accounts", "commerce", "hours", "settlement", "quality"].map((tab) => `/analytics/?tab=${tab}`)]) {
+    for (const path of ["/orders/", "/race/", "/imports/", "/targets/", "/samples/", ...["finance", "accounts", "commerce", "hours", "settlement", "quality"].map((tab) => `/analytics/?tab=${tab}`)]) {
       await open(path);
       expect(await leaks(), path).toEqual([]);
     }
@@ -1574,6 +1609,9 @@ test("a new workspace: every page names the next step and none counts accounts t
     await expect(create).toBeVisible();
     expect((await create.boundingBox())!.height).toBeLessThanOrEqual(56);
     await fresh.setViewportSize({ width: 1440, height: 900 });
+    await fresh.goto(new URL("/race/", fresh.url()).href);
+    await expect(fresh.getByRole("heading", { name: "Đường đua đang chờ vạch xuất phát" })).toBeVisible();
+    await expect(fresh.getByRole("link", { name: "Tạo tài khoản" })).toBeVisible();
     await fresh.goto(new URL("/samples/", fresh.url()).href);
     await expect(fresh.getByRole("button", { name: "Thêm hàng mẫu" })).toHaveCount(0);
     await fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" }).click();
