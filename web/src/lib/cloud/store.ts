@@ -154,6 +154,7 @@ export class CloudStore {
       this.revised("settings", JSON.stringify(data ?? null));
     });
     this.watchSamples();
+    this.watchConnection();
     this.ready = Promise.all(this.readyPieces).then(() => undefined);
     this.ready.catch(() => undefined); // surfaced by loaded(); a listener error alone must not be an unhandled rejection
   }
@@ -175,6 +176,15 @@ export class CloudStore {
   onRevision(listener: () => void): () => void {
     this.revisionListeners.add(listener);
     return () => this.revisionListeners.delete(listener);
+  }
+
+  /** Nothing else announces that a fold made from a cached shard can now be redone: the index looks the same as before. */
+  private watchConnection(events: EventTarget | undefined = globalThis.window) {
+    const online = () => {
+      if (this.cache?.stale.shard) this.announceRevision();
+    };
+    events?.addEventListener("online", online);
+    this.onDispose(() => events?.removeEventListener("online", online));
   }
 
   private revised(kind: string, signature: string) {

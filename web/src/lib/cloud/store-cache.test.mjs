@@ -73,3 +73,22 @@ test("a model built from a stale cached shard is rebuilt once the network is bac
   await store.loaded();
   assert.equal(reads, 2, "a fresh fold stays cached");
 });
+
+test("the connection coming back announces a revision only when a stale shard was folded", () => {
+  const events = new EventTarget();
+  const stops = [];
+  let announced = 0;
+  const store = Object.assign(Object.create(CloudStore.prototype), { cache: null, announceRevision: () => announced++, onDispose: (stop) => stops.push(stop) });
+  store.watchConnection(events);
+  const online = () => events.dispatchEvent(new Event("online"));
+  online();
+  store.cache = { stale: { shard: false } };
+  online();
+  assert.equal(announced, 0);
+  store.cache.stale.shard = true;
+  online();
+  assert.equal(announced, 1);
+  stops.forEach((stop) => stop());
+  online();
+  assert.equal(announced, 1, "an ended session stops listening");
+});
