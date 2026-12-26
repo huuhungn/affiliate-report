@@ -70,6 +70,13 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         return HomeWidgetData.parse(preferences(context).getString(PAYLOAD, null));
     }
 
+    /** Draws every widget again with the phone's settings as they are now. */
+    static synchronized void redraw(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager == null) return; // a device without home screen widgets
+        draw(context, manager, manager.getAppWidgetIds(new ComponentName(context, HomeWidgetProvider.class)));
+    }
+
     /** From the page: "" clears (sign-out), and a payload that cannot be read leaves the previous one. */
     static synchronized void save(Context context, String payload) {
         if (payload == null) return;
@@ -78,10 +85,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         else if (HomeWidgetData.parse(payload) != null) editor.putString(PAYLOAD, payload);
         else return;
         editor.commit(); // off the main thread; cleared figures must not come back after a crash
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        if (manager == null) return; // a device without home screen widgets
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, HomeWidgetProvider.class));
-        draw(context, manager, ids);
+        redraw(context);
     }
 
     /** The launcher reports the height in landscape as the smallest and the one in portrait as the largest; 0 is unknown. */

@@ -2,6 +2,7 @@ package vn.io.huuhungn.affiliatereport;
 
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
@@ -197,6 +198,20 @@ public final class MainActivity extends BridgeActivity {
         // Expired shares go at start, not only at the next share. Same executor as the shares, and only
         // folders older than a day, so a share being written is never touched.
         shareExecutor.execute(() -> pruneSharedImages(sharedImageDirectory(), System.currentTimeMillis()));
+    }
+
+    // The widget's text sizes, words and colours follow the phone's settings only when it is drawn: a new font size
+    // recreates the activity and so resumes it, a new theme or language calls onConfigurationChanged.
+    @Override
+    public void onResume() {
+        super.onResume();
+        HomeWidgetProvider.redraw(getApplicationContext());
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        HomeWidgetProvider.redraw(getApplicationContext());
     }
 
     @Override
