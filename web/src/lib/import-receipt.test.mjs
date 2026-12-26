@@ -126,3 +126,14 @@ test("settled lines an upload put back to pending are counted with the money the
   assert.equal(result.unsettledOrders, 1);
   assert.equal(result.unsettledMoney, 135);
 });
+
+// An undone file imported again keeps its old place, so a newer import may still be the one on screen.
+test("lines a newer import still wins are not reported as changed by the upload", () => {
+  const nothing = { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, recordDay: null, recordMonth: null, milestone: null };
+  assert.deepEqual(receipt(history(["a|1|x", ["again", row("1", 100)], ["newer", row("1", 200)]]), ["again"]), nothing);
+  // A line only the upload has is new; its order was already there with the newer import's line.
+  const result = receipt(history(["a|1|x", ["again", row("1", 100)], ["newer", row("1", 200)]], ["a|1|y", ["again", row("1", 50)]]), ["again"]);
+  assert.equal(result.changedLines, 1);
+  assert.equal(result.newOrders, 0);
+  assert.equal(result.commissionChange, 50);
+});

@@ -58,16 +58,14 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     const first = versions.findIndex((version) => batchIds.has(version.batchId));
     const account = key.split("|")[0];
     const order = `${account}|${versions[0].row.order_id}`;
-    if (first !== 0) existed.add(order);
-    let after = versions[versions.length - 1].row;
+    const shown = versions[versions.length - 1];
+    const after = shown.row;
     let before: ReceiptRow | undefined = after;
-    if (first >= 0) {
-      for (let at = versions.length - 1; at >= first; at--) {
-        if (batchIds.has(versions[at].batchId)) {
-          after = versions[at].row;
-          break;
-        }
-      }
+    // Only a line whose shown version is the upload's changed on screen: a newer import may still win over it (an undone
+    // file imported again keeps its old place).
+    const changed = first >= 0 && batchIds.has(shown.batchId);
+    if (!changed || first !== 0) existed.add(order);
+    if (changed) {
       before = versions[first - 1]?.row;
       changedLines += 1;
       touched.add(order);
@@ -80,8 +78,7 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
         ineligible.add(order);
         ineligibleMoney += actual(before);
       }
-      // Only when the upload's version is the one on screen: a newer import may still say settled.
-      if (before?.status === "settled" && after.status === "pending" && batchIds.has(versions[versions.length - 1].batchId)) {
+      if (before?.status === "settled" && after.status === "pending") {
         unsettled.add(order);
         unsettledMoney += (before.final_received ?? 0) - (after.final_received ?? 0);
       }
