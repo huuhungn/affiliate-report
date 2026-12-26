@@ -1139,6 +1139,68 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
 });
 
 // The two tests from here on seed the emulator again, so they stay last.
+/** The notifications plugin over a phone that only remembers, for the Android app's reminders. */
+const fakeAndroidReminders = () => {
+  type Item = { id: number; title: string; body: string; schedule: { on?: { hour: number; minute: number } } };
+  let held: Item[] = [];
+  const without = (gone: Array<{ id: number }>) => held.filter(({ id }) => !gone.some((item) => item.id === id));
+  Object.assign(window, {
+    liveHeld: () => held.filter(({ id }) => id >= 900_000_000),
+    AffiliateReportAndroid: { runtimeInfo: () => JSON.stringify({ version: "3.7.0", legacyUnmigrated: false }) },
+    Capacitor: { Plugins: { LocalNotifications: {
+      checkPermissions: async () => ({ display: "granted" }),
+      requestPermissions: async () => ({ display: "granted" }),
+      createChannel: async () => undefined,
+      getPending: async () => ({ notifications: held }),
+      cancel: async ({ notifications }: { notifications: Array<{ id: number }> }) => { held = without(notifications); },
+      schedule: async ({ notifications }: { notifications: Item[] }) => { held = [...without(notifications), ...notifications]; },
+      getDeliveredNotifications: async () => ({ notifications: [] }),
+      removeDeliveredNotifications: async () => undefined,
+      removeAllDeliveredNotifications: async () => undefined,
+      addListener: () => ({ remove: () => undefined }),
+    } } },
+  });
+};
+
+test("Android app: a LIVE reminder is set for the best hour, moved and removed on the Analytics page", async ({ browser }) => {
+  const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;
+  // In a browser there is no control at all.
+  await open(path);
+  await expect(page.getByRole("heading", { name: "Giờ khách đặt đơn trong tuần" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Nhắc giờ LIVE" })).toHaveCount(0);
+
+  const fresh = await signedIn(browser, async (opened) => { await opened.addInitScript(fakeAndroidReminders); });
+  const held = () => fresh.evaluate(() => (window as unknown as { liveHeld: () => Array<{ title: string; schedule: { on?: { hour: number; minute: number } } }> }).liveHeld());
+  try {
+    await fresh.goto(path);
+    const box = fresh.getByRole("group", { name: "Nhắc giờ LIVE" });
+    const hours = box.getByRole("combobox", { name: "Khung giờ LIVE" });
+    const toggle = box.getByRole("switch", { name: "Nhắc LIVE trước khung này 15 phút" });
+    await expect(box).toContainText(/Gợi ý \d\d:00–\d\d:59/);
+    const best = Number((await box.innerText()).match(/Gợi ý (\d\d):00/)![1]);
+    await expect(hours).toHaveValue(String(best));
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.check();
+    await expect.poll(async () => (await held()).map((item) => item.schedule.on)).toEqual([{ hour: (best + 23) % 24, minute: 45 }]);
+    expect((await held())[0].title).toMatch(/^Sắp đến giờ LIVE: /);
+
+    await hours.selectOption("9");
+    await expect.poll(async () => (await held()).map((item) => item.schedule.on)).toEqual([{ hour: 8, minute: 45 }]);
+
+    await fresh.setViewportSize({ width: 390, height: 844 });
+    await fresh.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(() => fresh.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    const { violations } = await new AxeBuilder({ page: fresh }).include('[aria-label="Nhắc giờ LIVE"]').analyze();
+    expect(violations).toEqual([]);
+
+    await toggle.uncheck();
+    await expect.poll(held).toEqual([]);
+  } finally {
+    await fresh.context().close();
+  }
+});
+
 test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });
   const fresh = await signedIn(browser);

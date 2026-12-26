@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BellRing, CalendarArrowDown } from "lucide-react";
 import { Button } from "@/components/ui-system";
-import { androidNotifications, androidRuntime } from "@/lib/android-native";
+import { androidNotifications, androidRuntime, type LocalNotificationsPlugin } from "@/lib/android-native";
 import { sampleKeys } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { remindersOn, setRemindersOn, syncReminders } from "@/lib/reminders";
@@ -12,17 +12,11 @@ import { stillPostable, type SampleTask } from "@/lib/samples";
 import { downloadPng as downloadBlob } from "@/lib/summary-image";
 import styles from "./samples.module.css";
 
-const DENIED = "Điện thoại đang chặn thông báo của ứng dụng. Mở Cài đặt > Ứng dụng > Affiliate Report > Thông báo, bật cho phép, rồi quay lại bật công tắc này.";
+export const DENIED = "Điện thoại đang chặn thông báo của ứng dụng. Mở Cài đặt > Ứng dụng > Affiliate Report > Thông báo, bật cho phép, rồi quay lại bật công tắc này.";
 
-/** Reminders outside the app: phone notifications in the Android app, a calendar file everywhere else. */
-export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
-  // Only rendered once the list is in, which never happens during the static export: `window` is there.
-  const plugin = androidNotifications();
-  const [on, setOn] = useState(remindersOn);
-  const [busy, setBusy] = useState(false);
+/** What a reminder switch has to say. The permission can be taken back in Android's settings while the switch is still on. */
+export function usePermissionProblem(plugin: LocalNotificationsPlugin | null, on: boolean) {
   const [problem, setProblem] = useState("");
-
-  // The permission can be taken back in Android's settings while the switch is still on.
   useEffect(() => {
     if (!plugin || !on) return;
     const check = () => {
@@ -32,6 +26,16 @@ export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
   }, [plugin, on]);
+  return [problem, setProblem] as const;
+}
+
+/** Reminders outside the app: phone notifications in the Android app, a calendar file everywhere else. */
+export function SampleReminders({ items }: { items: readonly SampleTask[] }) {
+  // Only rendered once the list is in, which never happens during the static export: `window` is there.
+  const plugin = androidNotifications();
+  const [on, setOn] = useState(remindersOn);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = usePermissionProblem(plugin, on);
 
   // The first plan after the app opens can bring a lost switch back.
   useEffect(() => {

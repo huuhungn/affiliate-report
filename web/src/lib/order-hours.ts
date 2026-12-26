@@ -33,6 +33,17 @@ export function moneyInUnit(value: number, divisor: number) {
   return scaled.toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(scaled) < 10 ? 1 : 0 });
 }
 
+/**
+ * The hour of the day with the most orders over the whole week, the earliest on a tie, with that hour's orders and the
+ * orders that have a time at all; null when none has one.
+ */
+export function bestOrderHour(cells: readonly { hour: number; orders: number }[]) {
+  const byHour = Array.from({ length: 24 }, () => 0);
+  for (const cell of cells) byHour[cell.hour] += cell.orders;
+  const orders = Math.max(...byHour);
+  return orders > 0 ? { hour: byHour.indexOf(orders), orders, total: byHour.reduce((sum, value) => sum + value, 0) } : null;
+}
+
 /** "20:00–20:59": the hour a cell covers. */
 export function hourRange(hour: number) {
   const hh = String(hour).padStart(2, "0");

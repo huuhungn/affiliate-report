@@ -62,6 +62,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
   const pageMeta = routeMeta[route];
   const shellProps = {
     user,
+    accountItems: metaData.account_items,
     appVersion: metaData.app_version ?? "",
     runtimePlatform: metaData.runtime_platform,
     collapsed: preferences.sidebar_collapsed,
