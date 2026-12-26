@@ -21,6 +21,9 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadPayoutForecast,
+  loadVideoLife,
+  loadWidgetCommission,
+  type VideoLife,
   whenHistoryLoaded,
   type PayoutForecast,
   loadTargets,
@@ -44,14 +47,11 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
-import { useNow } from "@/lib/use-now";
-import { useSampleList } from "@/lib/sample-store";
 import { mostRefusedProduct } from "@/lib/refusals";
 import { ordersForCommission, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
-import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { previousMonth, achievementTone, agingBucketLabel, currentMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
 import { renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
@@ -59,6 +59,8 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
+import { TodayCard } from "./today-card";
+import type { WidgetCommission } from "@/lib/home-widget";
 import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
 import styles from "./dashboard.module.css";
@@ -80,7 +82,7 @@ type DashboardData = {
 };
 
 /** What the period does not change: loaded after the headline, and only again for another scope or day. */
-type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast };
+type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast; recent: WidgetCommission; posting: VideoLife["best_daypart"] };
 
 type ActionAlert = {
   tone: "success" | "warning" | "danger" | "info";
@@ -133,12 +135,14 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       // This half is the heavy one: the headline renders and paints before it is computed.
       await whenHistoryLoaded();
       await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      const [year, forecast] = await Promise.all([
+      const [year, forecast, recent, videos] = await Promise.all([
         // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
         loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: today }),
         loadPayoutForecast(filters.accounts),
+        loadWidgetCommission(today),
+        loadVideoLife({ accounts: filters.accounts }),
       ]);
-      return { streakDays: year.trend, forecast };
+      return { streakDays: year.trend, forecast, recent, posting: videos.best_daypart };
     },
     "Không thể tính chuỗi ngày và tiền sắp về.",
   );
@@ -198,6 +202,11 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     && !(summary.refund_rate ?? 0) && !(summary.ineligible_rate ?? 0);
   const streaks = longRange.data ? streakModel(longRange.data.streakDays) : null;
   const layout = preferences.dashboard_layout;
+  // The card's pace is this month's: only the view of the whole running month knows what a day still needs.
+  const thisMonth = wholeMonth(currentMonth());
+  const todayPace = filters.start === thisMonth.start && filters.end === thisMonth.end && analytics.target?.remaining_days && perDay != null
+    ? { perDay, own: ownPace?.accounts ?? null }
+    : null;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the buttons, or the first screen shows none of them.
@@ -225,6 +234,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
+      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={todayPace} recent={longRange.data?.recent} posting={longRange.data?.posting} pending={longRange.loading} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
         <div className={styles.heading}>
           <div className={styles.headingStack}>
@@ -302,7 +312,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} achievement={targetAchievement} directory={directory} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -606,15 +616,13 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, achievement, directory, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; achievement: number | null; directory: AccountDirectory; style: CSSProperties }) {
-  const samples = useSampleList();
-  const now = useNow(60_000);
-  const alerts = buildAlerts(analytics, history, filters, achievement, sampleAlert(samples ?? [], filters.accounts, now, directory));
+function ActionCenter({ analytics, history, filters, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
   return (
     <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
       <div className={styles.panelHeading}>
-        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Không có việc cần xử lý" : "Việc cần xử lý tiếp theo"}</h2></div>
+        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Dữ liệu không có cảnh báo" : "Việc cần xử lý tiếp theo"}</h2></div>
         <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>
       </div>
       <ol className={styles.alertList}>
@@ -629,30 +637,6 @@ function ActionCenter({ analytics, history, filters, achievement, directory, sty
     </section>
   );
 }
-
-/** Samples overdue or due within 3 days, in the dashboard's account scope: a video deadline outranks every data signal. */
-function sampleAlert(samples: readonly SampleTask[], scope: string[], now: Date, directory: AccountDirectory): ActionAlert | null {
-  const scoped = scope.length ? samples.filter((task) => scope.includes(task.account)) : samples;
-  // Past the late-posting window a sample cannot be saved any more, so it stops calling for attention here.
-  const postable = scoped.filter((task) => stillPostable(task, now));
-  const counts = urgencyCounts(postable, now);
-  const hot = counts.overdue + counts.urgent;
-  if (!hot) return null;
-  const next = [...postable].sort(byPriority)[0];
-  const risky = accountPriorities(scoped, now).filter((entry) => entry.atRisk).map((entry) => directory.label(entry.account));
-  return {
-    tone: counts.overdue ? "danger" : "warning",
-    title: `${integer.format(hot)} hàng mẫu cần trả gấp`,
-    copy: [
-      `Làm trước: ${next.product_name} (${directory.label(next.account)}), ${countdownText(new Date(next.deadline_at), now).toLocaleLowerCase("vi")}.`,
-      risky.length ? `${risky.join(", ")} có thể bị khoá quyền xin mẫu.` : "",
-    ].filter(Boolean).join(" "),
-    // The board filters one account at a time, so a single-account scope carries over.
-    href: scope.length === 1 ? `/samples?account=${encodeURIComponent(scope[0])}` : "/samples",
-    action: "Mở Hàng mẫu",
-  };
-}
-
 /** Rejected rows on the newest import day of each account: clean files on a later day settle an older rejection. */
 function freshRejections(history: ImportHistoryRow[]): number {
   const newestDay = new Map<string, string>();
@@ -664,16 +648,11 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, achievement: number | null, samples: ActionAlert | null = null): ActionAlert[] {
-  const alerts: ActionAlert[] = samples ? [samples] : [];
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters): ActionAlert[] {
+  const alerts: ActionAlert[] = [];
   const quality = analytics.data_quality;
-  const target = analytics.target;
   const unknownHref = `/orders${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: "unknown" })}`;
   const rejected = freshRejections(history);
-  // Only finished days count against the pace, and a month that is over has no pace left to keep.
-  if (target && target.remaining_days > 0 && achievement != null && achievement < (target.elapsed_days - 1) / Math.max(target.scope_days, 1)) {
-    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(target.required_per_remaining_day)} mỗi ngày trong ${target.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
-  }
   if (quality.unknown_status_rows > 0) alerts.push({ tone: "danger", title: "Có trạng thái chưa xác định", copy: `${integer.format(quality.unknown_status_rows)} dòng cần kiểm tra vì hệ thống chưa nhận diện được trạng thái đơn này.`, href: unknownHref, action: "Xem đơn" });
   if (rejected > 0) alerts.push({ tone: "danger", title: "Lần nhập có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
   // A status filter leaves only refused or only accepted orders, so there is no share to compare.

@@ -133,6 +133,7 @@
 
 .shareMenu .summaryImage {
   display: grid;
+  justify-content: stretch;
   gap: 8px;
 }
 

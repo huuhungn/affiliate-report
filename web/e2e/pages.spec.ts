@@ -428,6 +428,40 @@ test("dashboard: everything that sends the figures sits behind one button, by ke
   await expect(status).toBeVisible();
 });
 
+test("dashboard: the first phone screen says what needs doing today, each line a link, and nothing twice", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const card = page.getByTestId("today-card");
+  await expect(card.getByRole("heading", { level: 2 })).toHaveText(/^(Sáng|Hôm) nay$/);
+  const rows = card.getByRole("link");
+  await expect(rows).toHaveText([
+    /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Cần|Đạt mức) [\d.]+\s₫\/ngày · \d+ tài khoản có mục tiêu$/,
+    /giờBuổi đăng từng bán tốt$/,
+  ]);
+  // All of it on the first screen, above the bottom bar.
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  const box = (await card.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}&account=/);
+  await expect(rows.nth(2)).toHaveAttribute("href", /\/analytics\/?\?tab=commerce$/);
+  await expect(page.getByText(/hàng mẫu cần trả gấp/).filter({ visible: true })).toHaveCount(1);
+  expect((await new AxeBuilder({ page }).include('[data-testid="today-card"]').analyze()).violations).toEqual([]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId("dashboard-metric").first()).toBeInViewport({ ratio: 1 });
+
+  const hide = page.getByRole("button", { name: "Ẩn số tiền" });
+  await hide.click();
+  try {
+    await expect(card).not.toContainText(/\d\s*₫/);
+  } finally {
+    await hide.click();
+  }
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/samples/);
+});
+
 test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
   await open("/?account=MEVABE.REVIEW");
   const calendar = page.getByTestId("commission-calendar");
