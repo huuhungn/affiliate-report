@@ -927,6 +927,22 @@ test("samples: every step pressed by mistake can be taken back from its message"
   await expect(row).toHaveCount(0);
 });
 
+test("samples: the first sample is on the first phone screen, above the bottom navigation", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/samples/");
+  const first = (await page.getByRole("button", { name: /^Sửa (?!giờ)/ }).first().locator("xpath=ancestor::li").locator("p").first().boundingBox())!;
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  expect(first.y + first.height).toBeLessThanOrEqual(bar.y);
+  // The filters are one row to swipe, and every one can still be brought into view and pressed.
+  const chips = page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button");
+  const tops = await chips.evaluateAll((all) => [...new Set(all.map((chip) => Math.round(chip.getBoundingClientRect().top)))]);
+  expect(tops).toHaveLength(1);
+  expect((await chips.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await chips.last().click();
+  await expect(chips.last()).toHaveAttribute("aria-pressed", "true");
+  await chips.first().click();
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
@@ -935,8 +951,8 @@ test("samples: a posted video with a full link shows what it earned", async () =
 test("samples: the browser downloads the open deadlines as one calendar file", async () => {
   await open("/samples/");
   const reminder = page.getByRole("button", { name: "Tải lịch nhắc (.ics)" });
-  // Set up once: it must not push down what has to be posted today.
-  const [today, setup] = [await page.getByText("Nhịp cần giữ").boundingBox(), await reminder.boundingBox()];
+  // Set up once: it comes after the samples themselves.
+  const [today, setup] = [await page.getByRole("button", { name: /^Sửa (?!giờ)/ }).last().boundingBox(), await reminder.boundingBox()];
   expect(setup!.y).toBeGreaterThan(today!.y);
   const downloading = page.waitForEvent("download");
   await reminder.click();
@@ -1340,6 +1356,28 @@ const fakeAndroidReminders = () => {
     } } },
   });
 };
+
+test("Android app: notifications blocked under the sample switch are said above the list", async ({ browser }) => {
+  const fresh = await signedIn(browser, async (opened) => {
+    await opened.addInitScript(fakeAndroidReminders);
+    await opened.addInitScript(() => {
+      window.localStorage.setItem("affiliate-report.sample-reminders", "1");
+      const bridge = window as unknown as { Capacitor: { Plugins: { LocalNotifications: { checkPermissions: () => Promise<{ display: string }> } } } };
+      bridge.Capacitor.Plugins.LocalNotifications.checkPermissions = async () => ({ display: "denied" });
+    });
+  });
+  try {
+    await fresh.goto("/samples/");
+    const warning = fresh.getByRole("alert").filter({ hasText: "đang chặn thông báo" });
+    await expect(warning).toHaveCount(1);
+    const chips = fresh.getByRole("group", { name: "Lọc theo hạn chót" });
+    expect((await warning.boundingBox())!.y).toBeLessThan((await chips.boundingBox())!.y);
+    // The switch itself stays after the list.
+    expect((await fresh.getByRole("switch", { name: "Nhắc trên điện thoại" }).boundingBox())!.y).toBeGreaterThan((await chips.boundingBox())!.y);
+  } finally {
+    await fresh.context().close();
+  }
+});
 
 test("Android app: a LIVE reminder is set for the best hour, moved and removed on the Analytics page", async ({ browser }) => {
   const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;

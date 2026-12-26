@@ -13,6 +13,7 @@
 .headingActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .heading h2 { margin: 0 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
+.legend { display: none; }
 .reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .reminders p:not([role="alert"]) { flex: 1 1 260px; }
 .reminders [role="alert"] { flex: 1 0 100%; }
@@ -76,7 +77,7 @@
 .riskChip { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--danger); color: var(--on-accent); font-size: 0.72rem; font-weight: 800; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
 .chip strong { min-width: 1.6em; padding: 1px 7px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-variant-numeric: tabular-nums; text-align: center; }
 .chip[data-urgency="overdue"] strong { background: var(--urgency-solid); color: var(--on-accent); }
 .chip:hover { border-color: var(--line-strong); }
@@ -265,6 +266,9 @@
 }
 
 @media (max-width: 620px) {
+  /* One row to swipe. The fade says there is more; the padding lets the last chip out from under it. */
+  .summary { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px 40px 4px 4px; scroll-padding-inline: 4px 40px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .summary .chip { flex: 0 0 auto; }
   /* The ranking by account waits behind a tap, so the list of samples starts on the first screen or close to it. */
   .accountsPanel { gap: 4px; border-top: 1px solid var(--line); }
   .accountsTitle { display: none; }
@@ -278,21 +282,37 @@
 }
 
 @media (max-width: 520px) {
-  .heading { flex-direction: column; }
-  .toolbar { grid-template-columns: 1fr; }
+  .heading { flex-direction: column; gap: 10px; }
+  .heading h2 { margin: 0; }
+  .heading .subtle { display: none; }
+  .legend { display: block; }
+  .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .item { grid-template-columns: minmax(0, 1fr); }
   .when { justify-items: start; text-align: left; }
   .keep { justify-items: start; }
-  .chip { flex: 1 1 auto; justify-content: space-between; }
   .headingActions, .liveMode { width: 100%; }
-  .headingActions > button, .liveMode > button { flex: 1 1 auto; }
+  .headingActions > button { flex: 1 1 auto; padding-inline: 8px; white-space: nowrap; }
+  .liveMode > button { flex: 1 1 auto; }
   .liveTop > button { width: 100%; }
   .liveList li { grid-template-columns: minmax(0, 1fr) auto; }
   .liveName { grid-column: 1 / -1; }
-  .nextUp { flex-direction: column; align-items: stretch; }
+  .nextUp { gap: 8px; padding-left: 10px; }
   .focus { gap: 10px; padding: 12px; }
+  .focusMain { gap: 8px; }
+  .focusBreakdown { gap: 4px; }
+  .focusBreakdown span { padding-inline: 7px; font-size: 0.74rem; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
+}
+
+@media (min-width: 360px) and (max-width: 520px) {
+  /* One row also with the fourth figure, samples waiting for a LIVE. */
+  .insights { flex-wrap: nowrap; gap: 6px; }
+}
+
+@media (max-width: 340px) {
+  /* The pin button takes its own line so the progress text does not break into three. */
+  .liveList li { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 860px) {
