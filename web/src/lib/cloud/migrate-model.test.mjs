@@ -4,7 +4,7 @@ import test from "node:test";
 import { CloudError } from "./sample-model.ts";
 import { aliasKey } from "./column-aliases.ts";
 import { MAX_DAY_NOTES } from "./day-notes.ts";
-import { deletedAfterEdit, driftIsZero, findCuts, firstRowDifference, monthTotals, parsePayload, peerReasons, planSettings, problems, sameJson, sampleFields, sampleTombstones } from "./migrate-model.ts";
+import { deletedAfterEdit, driftIsZero, findCuts, firstRowDifference, monthTotals, parsePayload, peerReasons, planSettings, problems, restoreGaps, sameJson, sampleFields, sampleTombstones } from "./migrate-model.ts";
 
 const header = (counts = {}, extra = {}) => ({
   t: "header",
@@ -199,4 +199,11 @@ test("a report counts as passed only when nothing is left open", () => {
   assert.equal(problems({ ...report, source: "cloud", engine: { ...report.engine, skipped: ["A: nén"] } }).length, 0, "a backup restore lists what it could not compare without blocking");
   assert.equal(problems({ ...report, engine: { ...report.engine, undone: ["f.xlsx"] } }).length, 0, "an import the user undid in the cloud is information");
   assert.equal(problems({ ...report, engine: { ...report.engine, tombstoned: ["f.xlsx"] } }).length, 1, "an import the old app undid but the cloud still holds blocks");
+});
+
+test("a restore names what it left alone and how to get it back", () => {
+  assert.deepEqual(restoreGaps([], 0), []);
+  const [imports, samples] = restoreGaps(["affiliate_orders_1.xlsx"], 2);
+  assert.match(imports, /^1 lần nhập .*affiliate_orders_1\.xlsx.*nhập lại đúng tệp đó/);
+  assert.match(samples, /^2 mẫu .*thêm lại mẫu/);
 });
