@@ -138,7 +138,7 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
     <section className={styles.hero} aria-labelledby="race-title" data-standing={at && !fresh ? (at.diff >= 0 ? "ahead" : "behind") : undefined}>
       <div className={styles.heroTop}>
         <p className={styles.sectionLabel}>Đua với chính mình</p>
-        {run.best ? (
+        {run.best && run.best.month === run.last?.month ? <p className={styles.sectionLabel}>So với {name(run.best.month)}: tháng trước, cũng là tháng tốt nhất</p> : run.best ? (
           <SegmentedControl aria-label="Đua với tháng nào">
             <button type="button" aria-pressed={against === "best"} onClick={() => setAgainst("best")}>Tháng tốt nhất</button>
             <button type="button" aria-pressed={against === "last"} onClick={() => setAgainst("last")}>Tháng trước</button>

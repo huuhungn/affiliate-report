@@ -31,6 +31,16 @@ function marker(label: string, at: number, days: number, above: boolean, kind: "
   };
 }
 
+const capitalized = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
+/** Round money ticks from 0 to just above the highest point, so the race fills the plot. */
+function moneyTicks(peak: number) {
+  if (peak <= 0) return undefined;
+  const base = 10 ** Math.floor(Math.log10(peak / 4));
+  const step = [1, 2, 2.5, 5, 10].find((times) => times * base >= peak / 4)! * base;
+  return Array.from({ length: Math.ceil(peak / step) + 1 }, (_, index) => index * step);
+}
+
 export function RaceChart({ days, current, ghost, ghostName, currentName }: Props) {
   const titleId = useId();
   const descriptionId = useId();
@@ -41,11 +51,12 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
   const thenAt = ghost && day ? Math.min(day, ghost.cumulative.length) : 0;
   const then = thenAt ? ghost!.cumulative[thenAt - 1] : null;
   const ahead = now !== null && then !== null && now >= then;
+  const ticks = moneyTicks(Math.max(0, ...current, ghost?.total ?? 0, ...(ghost?.cumulative ?? [])));
   const title = ghost ? `Hoa hồng cộng dồn theo ngày: ${currentName} và ${ghostName}` : `Hoa hồng cộng dồn theo ngày: ${currentName}`;
   return (
     <>
       <div className={styles.legend} role="group" aria-label="Chú giải biểu đồ">
-        {day ? <span data-series="now">{currentName}</span> : null}
+        {day ? <span data-series="now">{capitalized(currentName)}</span> : null}
         {ghost ? <span data-series="ghost">Bóng {ghostName}</span> : null}
       </div>
       {/* recharts' accessibilityLayer moves the tooltip with the arrow keys. */}
@@ -56,7 +67,7 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
           <LineChart data={rows} margin={{ top: 24, right: 12, left: 0, bottom: 4 }} accessibilityLayer>
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis dataKey="day" type="number" domain={[1, length]} ticks={[1, 5, 10, 15, 20, 25, length]} interval="preserveStartEnd" tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
-            <YAxis tickFormatter={(value) => compactMoney(Number(value))} tickLine={false} axisLine={false} width={52} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
+            <YAxis tickFormatter={(value) => compactMoney(Number(value))} tickLine={false} axisLine={false} width={56} ticks={ticks} domain={ticks ? [0, ticks[ticks.length - 1]] : undefined} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
             <Tooltip
               contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border-strong)", borderRadius: 12, color: "var(--text-primary)", boxShadow: "var(--shadow-popover)" }}
               labelStyle={{ color: "var(--text-primary)" }}
@@ -64,11 +75,12 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
               labelFormatter={(value) => `Ngày ${value}`}
               formatter={(value) => formatMoney(Number(value))}
             />
-            {ghost && ghost.total > 0 ? <ReferenceLine y={ghost.total} stroke="var(--chart-neutral)" strokeDasharray="2 4" ifOverflow="extendDomain" label={{ value: `Đích ${compactMoney(ghost.total)}`, position: "insideTopLeft", fill: "var(--text-muted)", fontSize: 12 }} /> : null}
-            {day ? <ReferenceLine x={day} stroke="var(--chart-grid)" strokeWidth={2} /> : null}
+            {ghost && ghost.total > 0 ? <ReferenceLine y={ghost.total} stroke="var(--chart-neutral)" strokeDasharray="2 4" label={{ value: `Đích ${compactMoney(ghost.total)}`, position: "insideTopLeft", fill: "var(--text-muted)", fontSize: 12 }} /> : null}
             {ghost ? <Line type="monotone" dataKey="then" name={`Bóng ${ghostName}`} className={styles.ghostLine} stroke="var(--chart-neutral)" strokeWidth={2} strokeDasharray="6 5" dot={false} isAnimationActive={false} /> : null}
             {/* pathLength 1 lets the stylesheet draw the line in once. */}
             {day ? <Line type="monotone" dataKey="now" name={currentName} className={styles.nowLine} pathLength={1} stroke="var(--chart-cyan)" strokeWidth={3.5} strokeLinecap="round" dot={false} isAnimationActive={false} /> : null}
+            {/* The gap the headline names, drawn between the two runners. */}
+            {now !== null && then !== null ? <ReferenceLine segment={[{ x: day, y: now }, { x: thenAt, y: then }]} stroke={ahead ? "var(--status-success-text)" : "var(--interactive-primary)"} strokeWidth={4} ifOverflow="visible" /> : null}
             {then !== null ? <ReferenceDot x={thenAt} y={then} ifOverflow="visible" shape={marker(ghostName, thenAt, length, !ahead, "ghost")} /> : null}
             {now !== null ? <ReferenceDot x={day} y={now} ifOverflow="visible" shape={marker("Bạn", day, length, ahead || then === null, "now")} /> : null}
           </LineChart>
@@ -79,7 +91,7 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
         <div className={styles.tableWrap} role="region" aria-label="Bảng hoa hồng cộng dồn theo ngày" tabIndex={0}>
           <table>
             <caption className="sr-only">{title}</caption>
-            <thead><tr><th scope="col">Ngày</th>{day ? <th scope="col">{currentName}</th> : null}{ghost ? <th scope="col">{ghostName}</th> : null}{day && ghost ? <th scope="col">Chênh</th> : null}</tr></thead>
+            <thead><tr><th scope="col">Ngày</th>{day ? <th scope="col">{capitalized(currentName)}</th> : null}{ghost ? <th scope="col">{capitalized(ghostName)}</th> : null}{day && ghost ? <th scope="col">Chênh</th> : null}</tr></thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.day}>
