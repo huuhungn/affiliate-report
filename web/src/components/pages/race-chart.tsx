@@ -79,7 +79,7 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
             {ghost ? <Line type="monotone" dataKey="then" name={`Bóng ${ghostName}`} className={styles.ghostLine} stroke="var(--chart-neutral)" strokeWidth={2} strokeDasharray="6 5" dot={false} isAnimationActive={false} /> : null}
             {/* pathLength 1 lets the stylesheet draw the line in once. */}
             {day ? <Line type="monotone" dataKey="now" name={currentName} className={styles.nowLine} pathLength={1} stroke="var(--chart-cyan)" strokeWidth={3.5} strokeLinecap="round" dot={false} isAnimationActive={false} /> : null}
-            {/* The gap the headline names, drawn between the two runners. */}
+            {/* The gap between the two runners at the compared day. */}
             {now !== null && then !== null ? <ReferenceLine segment={[{ x: day, y: now }, { x: thenAt, y: then }]} stroke={ahead ? "var(--status-success-text)" : "var(--interactive-primary)"} strokeWidth={4} ifOverflow="visible" /> : null}
             {then !== null ? <ReferenceDot x={thenAt} y={then} ifOverflow="visible" shape={marker(ghostName, thenAt, length, !ahead, "ghost")} /> : null}
             {now !== null ? <ReferenceDot x={day} y={now} ifOverflow="visible" shape={marker("Bạn", day, length, ahead || then === null, "now")} /> : null}

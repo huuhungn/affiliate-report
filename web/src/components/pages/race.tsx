@@ -153,6 +153,10 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
             {at && ghost ? <> · {ghostName} cùng ngày {Math.min(day, ghost.cumulative.length)}: {formatMoney(at.then)}</> : null}
           </p>
         ) : ghost ? <p>Cả {ghostName}: <strong>{formatMoney(ghost.total)}</strong>.</p> : null}
+        {/* A passed month always points at the next one to pass. */}
+        {passed ? (run.best && run.best.total > at.now
+          ? <p>Tiếp theo là cả {name(run.best.month)}: còn <strong>{formatMoney(run.best.total - at.now)}</strong>.</p>
+          : <p>Từ giờ đến hết tháng, mỗi đơn đều nâng kỷ lục tháng của bạn.</p>) : null}
         {at && ghost && at.perDay !== null && (at.diff < 0 || at.daysLeft <= 7) ? (
           <p>Để bằng cả {ghostName} ({formatMoney(ghost.total)}), {integer.format(at.daysLeft)} ngày còn lại cần khoảng <strong>{formatMoney(Math.ceil(at.perDay / 1_000) * 1_000)}</strong> mỗi ngày.</p>
         ) : null}
