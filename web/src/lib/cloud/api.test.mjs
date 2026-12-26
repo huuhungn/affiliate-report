@@ -13,7 +13,7 @@ const stubs = {
     constructor() { this.uid = 'a'; globalThis.__session.store = this; }
     onRevision() {}
     onSamples(listener) { globalThis.__session.samples = listener; }
-    async settings() { return { accounts: {} }; }
+    async settings() { return { accounts: globalThis.__session.accounts ?? {} }; }
     quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
     async loaded() { return { model: globalThis.__session.model }; }
     dispose() { this.disposed = true; }
@@ -144,4 +144,12 @@ test("the order search matches a name typed or stored with combining tone marks"
   world.model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
   assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 2);
   assert.equal((await api.loadOrders({ search: "ĐÈN NGỦ" })).total, 2);
+});
+
+test("an archived account keeps its name for the samples that still list it, and is offered nowhere else", async () => {
+  world.accounts = { LIVE_ONE: { displayName: "Live", displayOrder: 1, active: true }, OLD: { displayName: "Old shop", displayOrder: 2, active: false } };
+  const meta = await api.loadMeta();
+  delete world.accounts;
+  assert.deepEqual(meta.accounts, ["LIVE_ONE"]);
+  assert.deepEqual(meta.account_items.map((item) => [item.display_name, item.active]), [["Live", true], ["Old shop", false]]);
 });

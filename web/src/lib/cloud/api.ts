@@ -178,9 +178,9 @@ const reportSettings = (settings: Awaited<ReturnType<CloudStore["settings"]>>) =
 
 export async function loadMeta() {
   const settings = await (await store()).settings();
-  const items = accountItems(settings.accounts).filter((item) => item.active);
+  const items = accountItems(settings.accounts); // archived ones too: their samples are still listed, under their names
   return {
-    accounts: items.map((item) => item.code),
+    accounts: items.filter((item) => item.active).map((item) => item.code),
     account_items: items,
     statuses: STATUSES,
     max_upload_mb: MAX_UPLOAD_BYTES / 1024 / 1024,

@@ -495,7 +495,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
               <span className={styles.nextLabel}>Làm trước</span>
               <strong>{next.product_name}</strong>
               <span className={styles.nextMeta}>
-                <AccountIdentity directory={directory} code={next.account} />
+                <AccountIdentity directory={directory} code={next.account} markArchived />
                 <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
               </span>
             </div>
@@ -536,7 +536,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
               <li key={entry.account}>
                 <button type="button" className={styles.accountRow} aria-pressed={selectedAccount === entry.account} onClick={() => onAccount(entry.account)}>
                   <span className={styles.accountTop}>
-                    <AccountIdentity directory={directory} code={entry.account} />
+                    <AccountIdentity directory={directory} code={entry.account} markArchived />
                     <strong>{integer.format(entry.open)}</strong>
                   </span>
                   <span className={styles.stack} aria-hidden="true">
@@ -633,7 +633,7 @@ function SampleResults({ returned, earnings, directory }: { returned: SampleTask
               <li key={task.id} className={styles.bestRow}>
                 <span className={styles.bestName}>
                   {task.product_name}{others ? ` +${integer.format(others)} mẫu` : ""}
-                  {severalAccounts ? <AccountIdentity directory={directory} code={task.account} /> : null}
+                  {severalAccounts || directory.get(task.account).archived ? <AccountIdentity directory={directory} code={task.account} markArchived /> : null}
                 </span>
                 <strong>{formatMoney(commission)}</strong>
               </li>
@@ -717,7 +717,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
       <div className={styles.itemMain}>
         <p className={styles.name}>{task.product_name}</p>
         <p className={styles.meta}>
-          <AccountIdentity directory={directory} code={task.account} />
+          <AccountIdentity directory={directory} code={task.account} markArchived />
           <span>Hạn {timeOfDay(deadline)} · {shortDate(deadline)}</span>
           {task.extended ? <span className={styles.tag}>Đã gia hạn</span> : null}
           {live && urgency !== "done" ? <span className={styles.tag}><Radio size={12} aria-hidden="true" />Chờ LIVE</span> : null}

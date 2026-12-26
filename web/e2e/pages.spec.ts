@@ -1179,6 +1179,30 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   expect(await items()).toEqual([]);
 });
 
+test("samples: a sample of an archived account is marked on a narrow screen too", async () => {
+  await open("/accounts/");
+  await page.getByRole("button", { name: "Lưu trữ Sarah Reign" }).click();
+  await expect(page.getByRole("button", { name: "Kích hoạt lại Sarah Reign" })).toBeVisible();
+  try {
+    await open("/samples/");
+    const cards = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Sửa / }) });
+    const marked = cards.filter({ hasText: "Sarah Reign" }).first();
+    await expect(marked.getByText("Đã lưu trữ", { exact: true })).toBeVisible();
+    await expect(cards.filter({ hasText: "Tech Daily" }).first()).not.toContainText("Đã lưu trữ");
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `sideways scroll at ${width}px` }).toBeLessThanOrEqual(0);
+      const box = (await marked.getByText("Đã lưu trữ", { exact: true }).boundingBox())!;
+      expect(box.x + box.width, `badge inside the screen at ${width}px`).toBeLessThanOrEqual(width);
+    }
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open("/accounts/");
+    await page.getByRole("button", { name: "Kích hoạt lại Sarah Reign" }).click();
+    await expect(page.getByRole("button", { name: "Lưu trữ Sarah Reign" })).toBeVisible();
+  }
+});
+
 // A background tab whose timers the browser holds back misses the signed-out moment and sees one user replace the other:
 // the sign-in library reads IndexedDB when another tab says it changed, so holding that read in the first tab, and saying
 // it again once released, gives the same order of events every run.
