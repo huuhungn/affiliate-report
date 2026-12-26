@@ -997,9 +997,20 @@ test("samples: every step pressed by mistake can be taken back from its message"
 test("samples: the first sample is on the first phone screen, above the bottom navigation", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open("/samples/");
-  const first = (await page.getByRole("button", { name: /^Sửa (?!giờ)/ }).first().locator("xpath=ancestor::li").locator("p").first().boundingBox())!;
+  const name = page.getByRole("button", { name: /^Sửa (?!giờ)/ }).first().locator("xpath=ancestor::li").locator("p").first();
+  await expect(name).toBeVisible();
+  // The first paint can still use the system's fallback font, which is wider on some systems and wraps more lines.
+  await page.evaluate(() => document.fonts.ready);
+  const first = (await name.boundingBox())!;
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
-  expect(first.y + first.height).toBeLessThanOrEqual(bar.y);
+  const above = await name.evaluate((node) => {
+    const parts: string[] = [];
+    for (let at: Element | null = node; at && at.tagName !== "MAIN"; at = at.parentElement) {
+      for (let block = at.previousElementSibling; block; block = block.previousElementSibling) parts.unshift(`${Math.round(block.getBoundingClientRect().height)}px ${block.textContent?.slice(0, 60)}`);
+    }
+    return parts.join("\n");
+  });
+  expect(first.y + first.height, above).toBeLessThanOrEqual(bar.y);
   // The filters are one row to swipe, and every one can still be brought into view and pressed.
   const chips = page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button");
   const tops = await chips.evaluateAll((all) => [...new Set(all.map((chip) => Math.round(chip.getBoundingClientRect().top)))]);
