@@ -1015,6 +1015,23 @@ test("samples: a posted video with a full link shows what it earned", async () =
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
 });
 
+test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
+  await open("/samples/");
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
+  const dialog = page.getByRole("dialog");
+  const lastDay = (await dialog.locator("[data-day]").last().boundingBox())!;
+  const footer = (await dialog.getByRole("button", { name: "Thêm sản phẩm" }).boundingBox())!;
+  expect(lastDay.y + lastDay.height).toBeLessThanOrEqual(footer.y);
+  // The month arrows stay square, each arrow in its middle.
+  const arrow = dialog.getByRole("button", { name: "Tháng trước" });
+  const outer = (await arrow.boundingBox())!;
+  const icon = (await arrow.locator("svg").boundingBox())!;
+  expect(outer.height).toBe(32);
+  expect(Math.abs(icon.x + icon.width / 2 - (outer.x + outer.width / 2))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(icon.y + icon.height / 2 - (outer.y + outer.height / 2))).toBeLessThanOrEqual(0.5);
+  await page.keyboard.press("Escape");
+});
+
 test("samples: the browser downloads the open deadlines as one calendar file", async () => {
   await open("/samples/");
   const reminder = page.getByRole("button", { name: "Tải lịch nhắc (.ics)" });

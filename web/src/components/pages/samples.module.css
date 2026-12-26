@@ -217,7 +217,7 @@
 .calendar { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .calendarHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .calendarMonth { font-weight: 800; font-variant-numeric: tabular-nums; }
-.calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
+.calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
 .calendarNav:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarNav:disabled { opacity: 0.4; cursor: not-allowed; }
 .calendarGrid { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
@@ -252,6 +252,15 @@
 @media (prefers-reduced-motion: reduce) {
   .keepTrack span, .calendarGrid button, .liveTrack > span { transition: none; }
   .liveDot, .liveMet, .liveList li[data-full] { animation: none; }
+}
+
+/* A short desktop window: with a mouse the days can be lower, so a dialog shows the whole calendar above its buttons. */
+@media (min-width: 621px) and (max-height: 960px) and (pointer: fine) {
+  .wideDialog .calendarGrid button { min-height: 30px; }
+  .wideDialog .calendarNav { width: 32px; height: 32px; min-height: 32px; }
+  .wideDialog .picker { gap: 6px; padding-block: 8px; }
+  .wideDialog textarea { min-height: 66px; height: 66px; }
+  .wideDialog .form { gap: 10px; }
 }
 
 @media (max-width: 900px) {
