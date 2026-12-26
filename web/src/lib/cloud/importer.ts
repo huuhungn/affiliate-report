@@ -115,6 +115,9 @@ export interface ClaimParams {
 
 export type Claim = { shardId: string; entry: Entry | null; dropped: { attemptId: string; plannedChunkCount: number }[] };
 
+/** A pending entry that already has a place was imported before; a new one gets it at commit. */
+const isPlaced = (entry: Entry) => entry.state !== "pending" || entry.order !== undefined;
+
 /**
  * Step 1, pending: claims the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
  * shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too). Running it
@@ -137,8 +140,7 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
   // A batch that has had a place keeps it (repair, import again after undo, retry of either): a new place would make an
   // older export the newest, and its pending lines would replace settled ones.
-  const placed = current && (current.state !== "pending" || current.order !== undefined);
-  const keepOrder = placed ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
+  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
   putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
   return { shardId, entry: null, dropped: previous.slice(0, -2) };
 }
@@ -222,7 +224,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
 
   // What the import changes, measured against the batches the fold already holds; a new batch is the newest.
   const loaded = await store.loaded();
-  const order = existing && existing.entry.state !== "pending" ? orderOf(existing.entry) : Math.max(now(), ...loaded.input.batches.map((b) => b.order + 1));
+  const order = existing && isPlaced(existing.entry) ? orderOf(existing.entry) : Math.max(now(), ...loaded.input.batches.map((b) => b.order + 1));
   const change = fold({ batches: [...loaded.input.batches, { id: batchId, order, rows: accepted }], snapshot: loaded.input.snapshot }).changes.get(batchId)!;
   const stats: EntryStats = { inserted: change.inserted.lines, updated: change.updated.lines, unchanged: change.unchanged_lines, rejected: rejectedRows.length };
   const days = accepted.map(orderDay).filter((day): day is string => day !== null).sort();

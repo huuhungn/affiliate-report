@@ -193,3 +193,32 @@ test("an import whose connection drops while sending ends with an error, and the
   assert.match(result, /Mất kết nối/);
   assert.equal((await importFile(c.store, input)).duplicate, false);
 });
+
+const oneOrderExport = async (orderId, commission) => {
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const { EXPECTED_HEADERS } = await import("../src/lib/engine/parser.ts");
+  const cells = { "ID đơn hàng": orderId, "ID SKU": "900002", "Trạng thái quyết toán đơn hàng": "Đang chờ", "Hoa hồng tiêu chuẩn ước tính": commission, "Ngày đặt hàng": "01/03/2026 08:00:00" };
+  const sheet = [EXPECTED_HEADERS, EXPECTED_HEADERS.map((header) => cells[header] ?? "")].map((line) => line.map((value) => ({ value, type: String })));
+  return new Uint8Array(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
+};
+
+// The retry of a failed re-import keeps the old place, so its stats must not be measured as if it were the newest batch.
+test("a retried re-import of an undone file does not count lines a newer import still wins", async () => {
+  const a = await open("data-retry");
+  await a.store.ready;
+  const older = { account: "SARAH.REIGN", filename: "affiliate_orders_1.xlsx", bytes: await oneOrderExport("900001", "100"), device };
+  const first = await importFile(a.store, older);
+  assert.deepEqual((await importFile(a.store, { ...older, filename: "affiliate_orders_2.xlsx", bytes: await oneOrderExport("900001", "200") })).stats, { inserted: 0, updated: 1, unchanged: 0, rejected: 0 });
+  await undoBatch(a.store, first.batchId);
+  const shards = await a.store.readShards(await a.store.serverIndex());
+  const [, doc] = [...shards].find(([, item]) => item.batches?.[first.batchId]);
+  const base = { ...doc.batches[first.batchId], attemptId: "lost-attempt" };
+  for (const key of ["state", "staleAttempts", "importedAt", "order"]) delete base[key];
+  const { runTx } = await import("../src/lib/cloud/write.ts");
+  await runTx(a.store.db, (tx) => mod.importer.claimStep(tx, a.store, { account: "SARAH.REIGN", batchId: first.batchId, attemptId: "lost-attempt", clock: Date.now(), base, repair: false }));
+  // A client with no cached shard reads the pending entry: a claim does not move the index revision.
+  const retry = await open("data-retry-2");
+  await retry.store.ready;
+  assert.equal((await batchEntry(retry, first.batchId)).state, "pending");
+  assert.equal((await importFile(retry.store, older)).stats.updated, 0);
+});
