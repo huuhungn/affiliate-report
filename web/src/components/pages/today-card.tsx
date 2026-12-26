@@ -33,9 +33,8 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
   const scope = selected.length ? selected : accounts;
   const sample = sampleRow(samples ?? [], selected, now, directory);
   const rows: Row[] = sample ? [sample] : [];
-  const paced = pace?.own ?? scope;
-  const last = recent ? latestSellingDay(recent.accounts, paced) : null;
-  const commission = commissionRow(last, paced.length, pace, vietnamToday(now.getTime()), pending);
+  const last = recent ? latestSellingDay(recent.accounts, pace?.own ?? scope) : null;
+  const commission = commissionRow(last, pace, vietnamToday(now.getTime()), pending);
   if (commission) {
     const { day, ...row } = commission;
     rows.push({

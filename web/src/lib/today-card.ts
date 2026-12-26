@@ -2,6 +2,12 @@
 import { formatDay, formatMoney, integer } from "./format.ts";
 import type { WidgetCommission } from "./home-widget.ts";
 
+/** An account without an order for this many days has stopped, and no day waits for it. */
+const STOPPED_DAYS = 14;
+
+/** The newest day with orders, what it earned, how many accounts have it, and `of` how many that still sell. */
+export type LastDay = { day: string; commission: number; accounts: number; of: number };
+
 /** What this month needs per remaining day; `own` names the accounts when only those with a target of their own count. */
 export type TodayPace = { perDay: number; own: string[] | null; behind: boolean };
 
@@ -31,22 +37,22 @@ export function todayPace(
 
 /**
  * The widget's "last day with orders" over some accounts: the newest of their days, what they earned on it and how many
- * of them have it; null when none has sold.
+ * of the accounts that still sell have it; null when none has sold.
  */
-export function latestSellingDay(accounts: WidgetCommission["accounts"], codes: readonly string[]) {
+export function latestSellingDay(accounts: WidgetCommission["accounts"], codes: readonly string[]): LastDay | null {
   // shortcut: an account whose latest month earned nothing reads like one without orders (its `day` is then today);
   // tell them apart in widgetCommission if that ever matters.
   const sold = accounts.filter((account) => codes.includes(account.code) && account.monthCommission > 0);
   if (!sold.length) return null;
   const day = sold.reduce((latest, account) => (account.day > latest ? account.day : latest), "");
   const onDay = sold.filter((account) => account.day === day);
-  return { day, commission: onDay.reduce((sum, account) => sum + account.dayCommission, 0), accounts: onDay.length };
+  const since = Date.parse(day) - STOPPED_DAYS * 86_400_000;
+  const of = sold.filter((account) => Date.parse(account.day) >= since).length;
+  return { day, commission: onDay.reduce((sum, account) => sum + account.dayCommission, 0), accounts: onDay.length, of };
 }
 
-/** `of` is how many accounts the pace is about. */
 export function commissionTone(
-  last: { day: string; commission: number; accounts: number } | null,
-  of: number,
+  last: LastDay | null,
   pace: TodayPace | null,
   today: string,
 ): "neutral" | "success" | "warning" {
@@ -55,7 +61,7 @@ export function commissionTone(
   if (pace.perDay <= 0) return "success";
   if (pace.behind) return "warning";
   // An unfinished day, or one some accounts have no file for yet, cannot be held against what all of them need.
-  if (!last || last.day >= today || last.accounts < of) return "neutral";
+  if (!last || last.day >= today || last.accounts < last.of) return "neutral";
   return last.commission >= pace.perDay ? "success" : "warning";
 }
 
@@ -64,20 +70,19 @@ export function commissionTone(
  * `day` is the day the line opens.
  */
 export function commissionRow(
-  last: { day: string; commission: number; accounts: number } | null,
-  of: number,
+  last: LastDay | null,
   pace: TodayPace | null,
   today: string,
   pending: boolean,
 ): { tone: "neutral" | "success" | "warning"; value: string; note: string; day: string | null } | null {
   if (!last && (!pace || pending)) return null;
-  const tone = commissionTone(last, of, pace, today);
+  const tone = commissionTone(last, pace, today);
   const value = last ? `${formatMoney(last.commission)} ngày ${formatDay(last.day).slice(0, 5)}` : "";
   if (!pace) return { tone, value, note: "Hoa hồng ngày gần nhất có đơn", day: last!.day };
   const done = pace.perDay <= 0;
   const need = `${formatMoney(pace.perDay)}/ngày`;
   const behind = pace.behind && !done ? "Tháng đang chậm" : "";
-  const accounts = last && last.accounts < of ? `${integer.format(last.accounts)}/${integer.format(of)} tài khoản`
+  const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản`
     : pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");
   if (!last) {

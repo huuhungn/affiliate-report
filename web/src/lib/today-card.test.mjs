@@ -19,23 +19,26 @@ test("the last day with orders is the newest among the accounts, and only its sa
     account("NEW", "2026-12-26", 0),
     account("OTHER", "2026-12-26", 900),
   ];
-  assert.deepEqual(latestSellingDay(accounts, ["A", "B", "C", "NEW"]), { day: "2026-12-25", commission: 120, accounts: 2 });
-  assert.deepEqual(latestSellingDay(accounts, ["C"]), { day: "2026-12-20", commission: 7, accounts: 1 });
+  assert.deepEqual(latestSellingDay(accounts, ["A", "B", "C", "NEW"]), { day: "2026-12-25", commission: 120, accounts: 2, of: 3 });
+  assert.deepEqual(latestSellingDay(accounts, ["C"]), { day: "2026-12-20", commission: 7, accounts: 1, of: 1 });
+  // An account that stopped selling weeks ago (often an archived one) is not waited for.
+  assert.deepEqual(latestSellingDay([...accounts, account("OLD", "2026-12-10", 5)], ["A", "B", "OLD"]), { day: "2026-12-25", commission: 120, accounts: 2, of: 2 });
+  assert.equal(latestSellingDay([...accounts, account("SLOW", "2026-12-11", 5)], ["A", "B", "SLOW"]).of, 3);
   assert.equal(latestSellingDay(accounts, ["NEW"]), null);
   assert.equal(latestSellingDay([], ["A"]), null);
 });
 
-const last = { day: "2026-12-25", commission: 2_500_000, accounts: 2 };
+const last = { day: "2026-12-25", commission: 2_500_000, accounts: 2, of: 2 };
 const pace = { perDay: 1_000_000, own: null, behind: false };
-const tone = (change = {}, paced = {}, of = 2) => commissionTone({ ...last, ...change }, of, { ...pace, ...paced }, "2026-12-26");
+const tone = (change = {}, paced = {}) => commissionTone({ ...last, ...change }, { ...pace, ...paced }, "2026-12-26");
 
 test("a good day is not green while the month is behind its pace", () => {
   assert.equal(tone(), "success");
   assert.equal(tone({ commission: 999_999 }), "warning");
   assert.equal(tone({}, { behind: true }), "warning");
-  assert.equal(commissionTone(null, 2, { ...pace, behind: true }, "2026-12-26"), "warning");
-  assert.equal(commissionTone(null, 2, pace, "2026-12-26"), "neutral");
-  assert.equal(commissionTone(last, 2, null, "2026-12-26"), "neutral");
+  assert.equal(commissionTone(null, { ...pace, behind: true }, "2026-12-26"), "warning");
+  assert.equal(commissionTone(null, pace, "2026-12-26"), "neutral");
+  assert.equal(commissionTone(last, null, "2026-12-26"), "neutral");
   // Nothing left to earn this month: no day falls short any more.
   assert.equal(tone({ commission: 0 }, { perDay: 0 }), "success");
 });
@@ -60,17 +63,17 @@ test("there is a daily need to show only with a target, in a month that has days
 });
 
 test("the daily need is said even when no day can be read", () => {
-  const behind = commissionRow(null, 2, { ...pace, behind: true }, "2026-12-26", false);
+  const behind = commissionRow(null, { ...pace, behind: true }, "2026-12-26", false);
   assert.equal(behind.tone, "warning");
   assert.match(behind.value, /^Cần 1\.000\.000\s₫\/ngày$/);
   assert.equal(behind.note, "Tháng đang chậm");
   assert.equal(behind.day, null);
   // Not while the figures are still being read, and not without a daily need.
-  assert.equal(commissionRow(null, 2, pace, "2026-12-26", true), null);
-  assert.equal(commissionRow(null, 2, null, "2026-12-26", false), null);
+  assert.equal(commissionRow(null, pace, "2026-12-26", true), null);
+  assert.equal(commissionRow(null, null, "2026-12-26", false), null);
 });
 
 test("the line says how many accounts have the day, and that the month is behind", () => {
-  assert.match(commissionRow({ ...last, accounts: 1 }, 2, pace, "2026-12-26", false).note, / · 1\/2 tài khoản$/);
-  assert.match(commissionRow(last, 2, { ...pace, behind: true }, "2026-12-26", false).note, /^Tháng đang chậm · cần 1\.000\.000\s₫\/ngày$/);
+  assert.match(commissionRow({ ...last, accounts: 1 }, pace, "2026-12-26", false).note, / · 1\/2 tài khoản$/);
+  assert.match(commissionRow(last, { ...pace, behind: true }, "2026-12-26", false).note, /^Tháng đang chậm · cần 1\.000\.000\s₫\/ngày$/);
 });
