@@ -174,8 +174,11 @@ test("night orders are those of 23:00-06:00, counted once per order, and never i
     at("2026-12-25 05:59:59", 200), at("2026-12-25 06:00:00", 999), at("2026-12-25 22:59:59", 999),
     at("2026-12-03 01:00:00", 400), at("2026-11-30 23:00:00", 800), at("2026-12-04 00:00:00", 999),
   ]]);
-  assert.deepEqual(nightOrders(model, ALL), { morning: "2026-12-25", last: { orders: 2, commission: 350 }, month: { orders: 3, commission: 750 } });
+  assert.deepEqual(nightOrders(model, ALL), { morning: "2026-12-25", last: { orders: 2, commission: 350 }, month: { orders: 4, commission: 1550 } }, "the night of November 30 ends in December");
   assert.equal(nightOrders(modelOf(["A", [at("2026-12-25 00:00:00", 100)]]), ALL), null);
+  // A night over a month edge belongs to the month of its morning.
+  const edge = nightOrders(modelOf(["A", [at("2026-11-30 23:10:00", 1), at("2026-11-30 23:50:00", 2), at("2026-12-01 02:00:00", 4)]]), ALL);
+  assert.deepEqual([edge.morning, edge.last, edge.month], ["2026-12-01", { orders: 3, commission: 7 }, { orders: 3, commission: 7 }]);
 });
 
 test("milestones are dated by the order day that passed them, several at once", () => {
@@ -197,5 +200,9 @@ test("the dream fund counts money settled since its start and reads the pace fro
   assert.deepEqual(fundProgress(model, ALL, { price: 20_000, since: "2026-12-01" }, "2026-12-26"), { saved: 9_000, left: 11_000, perDay: 10_000 / 30, paceTo: "2026-12-20", fullOn: "2027-01-28" });
   assert.deepEqual(fundProgress(model, ALL, { price: 9_000, since: "2026-12-01" }, "2026-12-26"), { saved: 9_000, left: 0, perDay: 10_000 / 30, paceTo: "2026-12-20", fullOn: null });
   assert.equal(fundProgress(model, ALL, { price: 1e12, since: "2026-12-01" }, "2026-12-26").fullOn, null);
+  // A start day still ahead: the pace runs from then, never to a date before it.
+  assert.equal(fundProgress(model, ALL, { price: 1_000, since: "2027-01-10" }, "2026-12-26").fullOn, "2027-01-13");
+  // A pace that stopped over 30 days ago says nothing about what comes next.
+  assert.deepEqual(fundProgress(model, ALL, { price: 20_000, since: "2026-12-01" }, "2027-03-01").perDay, null);
   assert.equal(fundProgress(modelOf(["A", [sale("A", "2026-12-01", 1, { status: "pending" })]]), ALL, { price: 10, since: "2026-12-01" }, "2026-12-26").perDay, null);
 });

@@ -312,9 +312,9 @@ export function nightOrders(model: ReportModel, accounts: readonly string[]): Ni
     const time = at.slice(11);
     const late = time >= "23:00:00";
     if (!late && (time >= "06:00:00" || time === "00:00:00")) continue;
-    const day = at.slice(0, 10);
-    if ((late ? addDays(day, 1) : day) === morning) add(last, commission);
-    if (day.startsWith(morning.slice(0, 7))) add(month, commission);
+    const wakes = late ? addDays(at.slice(0, 10), 1) : at.slice(0, 10);
+    if (wakes === morning) add(last, commission);
+    if (wakes.startsWith(morning.slice(0, 7))) add(month, commission);
   }
   return last.orders || month.orders ? { morning, last, month } : null;
 }
@@ -362,7 +362,7 @@ export interface FundProgress {
   /** Money settled on or after the fund's start day. */
   saved: number;
   left: number;
-  /** Money settled per day over the 30 days up to the latest settlement; null when there was none. */
+  /** Money settled per day over the 30 days up to the latest settlement; null when there was none in the last 30. */
   perDay: number | null;
   /** The latest settlement day, where that pace ends. */
   paceTo: string | null;
@@ -385,11 +385,11 @@ export function fundProgress(model: ReportModel, accounts: readonly string[], fu
   saved = Math.max(saved, 0);
   const left = Math.max(fund.price - saved, 0);
   let perDay: number | null = null;
-  if (paceTo !== null) {
+  if (paceTo !== null && paceTo >= addDays(today, -PACE_DAYS)) {
     const from = addDays(paceTo, 1 - PACE_DAYS);
     const recent = paid.reduce((sum, { day, money }) => (day >= from ? sum + money : sum), 0);
     if (recent > 0) perDay = recent / PACE_DAYS;
   }
   const days = left > 0 && perDay !== null ? Math.ceil(left / perDay) : null;
-  return { saved, left, perDay, paceTo, fullOn: days !== null && days <= MAX_FULL_DAYS ? addDays(today, days) : null };
+  return { saved, left, perDay, paceTo, fullOn: days !== null && days <= MAX_FULL_DAYS ? addDays(fund.since > today ? fund.since : today, days) : null };
 }
