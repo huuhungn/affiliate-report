@@ -309,6 +309,24 @@ test("race: the dream fund is kept across a reload, edited, removed and put back
   await expect(card.getByRole("button", { name: "Đặt món đầu tiên" })).toBeVisible();
 });
 
+test("race: a link to the milestones lands on them, and the video stepper stays on one line on a phone", async () => {
+  await open("/race/#cot-moc");
+  await expect(page.locator("#cot-moc")).toBeInViewport({ ratio: 0.5 });
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    const stepper = page.getByRole("group", { name: "Số video đăng thêm mỗi tuần" });
+    await expect(stepper.locator("xpath=..")).toContainText("nếu mỗi video có đơn như các video ở trên");
+    const middle = async (text: string) => {
+      const box = (await stepper.getByText(text, { exact: true }).boundingBox())!;
+      return Math.round(box.y + box.height / 2);
+    };
+    expect(await middle("video mỗi tuần")).toBe(await middle("Đăng thêm"));
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
 const fixture = (name: string) => join(__dirname, "..", "..", "tests", "fixtures", name);
 
 test("imports: no account is assumed, a failed file can be sent again, and new files start clean", async () => {
@@ -1128,6 +1146,10 @@ test("hidden amounts: no page shows, names or labels one, and the switch brings 
       await open(path);
       expect(await leaks(), path).toEqual([]);
     }
+    // The lifetime steps are public, so a bar or a count of passed steps gives the total away.
+    await open("/race/");
+    await expect(page.locator("#cot-moc").getByRole("progressbar")).toHaveCount(0);
+    await expect(page.locator("#cot-moc li, #cot-moc summary")).toHaveCount(0);
     await open(`/analytics/?tab=commerce&${sixtyDays()}`);
     await page.getByRole("link", { name: /^Xem chi tiết/ }).first().click();
     await expect(page.getByRole("dialog").locator("dl")).toContainText("••• ₫");

@@ -82,6 +82,7 @@
 }
 @media (max-width: 560px) {
   .hero, .surface { padding: 14px; }
+  .stepper { column-gap: 2px; font-size: 0.9rem; }
   .fundBody { grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); }
   .jar { width: 72px; }
 }

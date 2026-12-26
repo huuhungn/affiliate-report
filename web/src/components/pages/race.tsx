@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Flag, Minus, MoonStar, Plus } from "lucide-react";
 import { LoadError, canWrite } from "@/components/ui";
@@ -208,7 +208,7 @@ function VideoWorth({ video, live }: { video: ContentWorth; live: ContentWorth }
             <IconButton label="Thêm một video" disabled={perWeek >= MAX_PER_WEEK} onClick={() => setPerWeek(perWeek + 1)}><Plus size={16} aria-hidden="true" /></IconButton>
             <span>video mỗi tuần</span>
           </div>
-          <p className={styles.payoff} role="status">khoảng <strong>+{formatMoney(extraPerMonth(video.median, perWeek))}</strong> mỗi tháng, nếu như các video trước</p>
+          <p className={styles.payoff} role="status">khoảng <strong>+{formatMoney(extraPerMonth(video.median, perWeek))}</strong> mỗi tháng, nếu mỗi video có đơn như các video ở trên</p>
         </>
       )}
       {live.median !== null ? <p>Một buổi LIVE mang về khoảng <strong>{formatMoney(Math.round(live.median))}</strong> ({integer.format(live.count)} buổi có đơn).</p> : null}
@@ -239,18 +239,25 @@ function NightCard({ night }: { night: Night }) {
 // ---- milestones ------------------------------------------------------------------------------------
 
 function Ladder({ ladder }: { ladder: Milestones }) {
-  const passed = [...ladder.passed].reverse();
+  const section = useRef<HTMLElement>(null);
+  // The section is built once the report has loaded, after the browser has looked for the anchor.
+  useEffect(() => {
+    if (window.location.hash === "#cot-moc") section.current?.scrollIntoView();
+  }, []);
+  // The steps are public: a bar, or the number of steps passed, would give a hidden total away.
+  const hidden = amountsHidden();
+  const passed = hidden ? [] : [...ladder.passed].reverse();
   const rows = (list: typeof passed) => list.map(({ amount, day }) => (
     <li key={amount}><Flag size={14} aria-hidden="true" /><strong>{formatMoney(amount)}</strong><span>{day ? formatDay(day) : "không rõ ngày"}</span></li>
   ));
   return (
-    <section id="cot-moc" className={styles.surface} aria-labelledby="ladder-title">
+    <section ref={section} id="cot-moc" className={styles.surface} aria-labelledby="ladder-title">
       <div className={styles.heading}><div><p className={styles.sectionLabel}>Cột mốc</p><h2 id="ladder-title">Đã đi được {formatMoney(ladder.total)}</h2></div></div>
-      {ladder.next ? (
+      {hidden ? <p className={styles.note}>Đang ẩn số tiền: hiện lại để xem các mốc.</p> : ladder.next ? (
         <Progress
           value={(ladder.total / ladder.next) * 100}
           label={`Còn ${formatMoney(ladder.next - ladder.total)} đến mốc ${formatMoney(ladder.next)}`}
-          detail={amountsHidden() ? "•••" : `${Math.floor((ladder.total / ladder.next) * 100)}%`}
+          detail={`${Math.floor((ladder.total / ladder.next) * 100)}%`}
         />
       ) : <p>Đã qua mọi mốc trên đường đua.</p>}
       {passed.length ? (
