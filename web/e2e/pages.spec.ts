@@ -699,6 +699,9 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await page.reload();
   await expect(live.getByRole("listitem").filter({ hasText: "Đèn ngủ cảm ứng" })).toContainText("Đã đáp ứng tiêu chí");
   await expect(live.getByRole("listitem").filter({ hasText: "Sách tô màu cho bé" })).toContainText("Đủ 10 phút, còn thiếu ghim");
+  // Ten minutes change the whole row, and are said aloud even while the pin is missing.
+  await expect(live.locator("li[data-full]")).toHaveCount(2);
+  await expect(live.getByRole("status")).toContainText("còn thiếu ghim: Sách tô màu cho bé");
   const { violations } = await new AxeBuilder({ page }).include("section[aria-labelledby=live-heading]").analyze();
   expect(violations.map((violation) => violation.id)).toEqual([]);
 
@@ -743,6 +746,53 @@ test("samples: a timed LIVE of an account that is gone can still be discarded, a
   await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Đang LIVE, tính giờ" })).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+test("samples: the screen stays on for as long as a LIVE is timed here", async () => {
+  await open("/samples/");
+  await page.evaluate(() => {
+    // Stands in for the screen wake lock: every lock asked for, so the test can drop one as a hidden page does.
+    const locks: { released: boolean }[] = [];
+    Object.assign(window, { locks });
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => {
+      const lock = { released: false, release: async () => { lock.released = true; } };
+      locks.push(lock);
+      return lock;
+    } } });
+    // As another tab starting a LIVE would.
+    localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - 60_000, items: {} }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  });
+  const locks = () => page.evaluate(() => (window as unknown as { locks: { released: boolean }[] }).locks.map((lock) => lock.released));
+  const shown = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(locks).toEqual([false]);
+  await shown();
+  expect(await locks()).toEqual([false]);
+  await page.evaluate(() => { (window as unknown as { locks: { released: boolean }[] }).locks[0].released = true; });
+  await shown();
+  await expect.poll(locks).toEqual([true, false]);
+  await page.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
+  await end.getByRole("button", { name: "Bỏ phiên" }).click();
+  await end.getByRole("button", { name: "Bỏ hẳn" }).click();
+  await expect.poll(locks).toEqual([true, true]);
+  // A LIVE forgotten for hours is still shown, without holding the screen: the lock ends at the limit.
+  const startedAgo = (ms: number) => page.evaluate((ago) => {
+    localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - ago, items: {} }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  }, ms);
+  await startedAgo(7 * 3_600_000);
+  await expect(page.getByRole("button", { name: "Kết thúc LIVE" })).toBeVisible();
+  await shown();
+  expect(await locks()).toEqual([true, true]);
+  await startedAgo(6 * 3_600_000 - 3_000);
+  await expect.poll(locks).toEqual([true, true, false]);
+  await expect.poll(locks, { timeout: 8_000 }).toEqual([true, true, true]);
+  // The tests after this one start without a LIVE.
+  await page.evaluate(() => {
+    localStorage.removeItem("affiliate-report.sample-live");
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  });
 });
 
 test("samples: a sample meant for a LIVE says so and is picked for one", async () => {

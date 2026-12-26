@@ -185,7 +185,12 @@
 .liveClock { font-variant-numeric: tabular-nums; }
 .liveDot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: live-pulse 1.8s ease-out infinite; }
 .liveList { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+/* Ten minutes in the bag: the whole row changes, seen from across the desk. Amber until the pin is ticked, then green. */
+.liveList li[data-full] { background: var(--warning-soft); animation: live-full 1.2s var(--ease-standard) 2; }
+.liveList li[data-full] :is(.liveName small, .liveBag) { color: var(--warning-text); }
+.liveList li[data-met] { background: var(--success-soft); }
+.liveList li[data-met] :is(.liveName small, .liveBag) { color: var(--success-text); }
 .liveName { display: grid; gap: 1px; min-width: 0; }
 .liveName strong { line-height: 1.35; overflow-wrap: anywhere; }
 .liveName small { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
@@ -200,6 +205,7 @@
 .pin[data-pinned] { border-color: transparent; background: var(--success-soft); color: var(--success-text); }
 @keyframes live-pulse { from { box-shadow: 0 0 0 0 var(--danger-line); } to { box-shadow: 0 0 0 8px transparent; } }
 @keyframes live-met { from { opacity: 0; transform: scale(.92); } }
+@keyframes live-full { 50% { box-shadow: inset 0 0 0 3px var(--warning-line); } }
 
 /* Date and time picker */
 .picker { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
@@ -244,7 +250,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .keepTrack span, .calendarGrid button, .liveTrack > span { transition: none; }
-  .liveDot, .liveMet { animation: none; }
+  .liveDot, .liveMet, .liveList li[data-full] { animation: none; }
 }
 
 @media (max-width: 900px) {

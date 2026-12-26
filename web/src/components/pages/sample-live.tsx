@@ -181,6 +181,41 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
 
 type Row = { task: SampleTask; key: string; item: LiveItem };
 
+/** A LIVE left running by mistake stops holding the screen this long after it started. */
+const AWAKE_LIMIT_MS = 6 * 3_600_000;
+
+/** The screen stays on while mounted. The browser drops the lock when the page is hidden, so it is taken again on return. */
+function useScreenAwake(startedAt: number) {
+  useEffect(() => {
+    const wakeLock = typeof navigator === "undefined" ? undefined : navigator.wakeLock;
+    if (!wakeLock) return;
+    const until = startedAt + AWAKE_LIMIT_MS;
+    let over = false;
+    let asking = false;
+    let lock: WakeLockSentinel | null = null;
+    const take = async () => {
+      if (asking || Date.now() >= until || document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      asking = true;
+      try {
+        lock = await wakeLock.request("screen");
+        if (over) await lock.release();
+      } catch {
+        // Refused (battery saver): the LIVE is timed all the same.
+      }
+      asking = false;
+    };
+    void take();
+    const limit = window.setTimeout(() => void lock?.release().catch(() => undefined), Math.max(0, until - Date.now()));
+    document.addEventListener("visibilitychange", take);
+    return () => {
+      over = true;
+      window.clearTimeout(limit);
+      document.removeEventListener("visibilitychange", take);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [startedAt]);
+}
+
 /** The LIVE running now, on top of the page: ten minutes in the bag and one pin per sample, then all are saved at once. */
 export function LiveSessionCard({ session, items, directory, onChange, onReturned }: {
   session: LiveSession;
@@ -193,6 +228,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
   const [keyOf, setKeyOf] = useState<((id: number) => string | undefined) | null>(null);
   const [ending, setEnding] = useState(false);
   const unpinned = useRef<Record<string, Unpinned>>({});
+  useScreenAwake(session.started_at);
   useEffect(() => {
     let active = true;
     sampleKeys().then((find) => { if (active) setKeyOf(() => find); }, () => undefined);
@@ -209,6 +245,8 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
     else rest.push({ task, key });
   }
   const met = rows.filter(({ item }) => metAt(item, now.getTime()) !== null);
+  // The minutes are up but the pin is missing: the one thing left to do before the LIVE ends.
+  const waiting = rows.filter(({ item }) => item.pinned_at === null && !bagTime(item, now.getTime()).leftMs);
   const put = (key: string, item: LiveItem) => onChange({ ...session, items: { ...session.items, [key]: item } });
 
   return (
@@ -219,14 +257,17 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
       <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>
-      <p className="sr-only" role="status">{met.length ? `Đã đáp ứng tiêu chí: ${met.map(({ task }) => task.product_name).join(", ")}` : ""}</p>
+      <p className="sr-only" role="status">{[
+        met.length ? `Đã đáp ứng tiêu chí: ${met.map(({ task }) => task.product_name).join(", ")}.` : "",
+        waiting.length ? `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim: ${waiting.map(({ task }) => task.product_name).join(", ")}.` : "",
+      ].filter(Boolean).join(" ")}</p>
       {rows.length ? (
         <ul className={styles.liveList}>
           {rows.map(({ task, key, item }) => {
             const { progress, leftMs } = bagTime(item, now.getTime());
             const done = metAt(item, now.getTime()) !== null;
             return (
-              <li key={key} data-met={done || undefined}>
+              <li key={key} data-met={done || undefined} data-full={!leftMs || undefined}>
                 <div className={styles.liveName}>
                   <strong>{task.product_name}</strong>
                   <small><AlarmClock size={13} aria-hidden="true" />{countdownText(new Date(task.deadline_at), now)}</small>
