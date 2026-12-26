@@ -92,19 +92,28 @@ function indexed({ collection, scope, equal, ordered }, indexes) {
     && JSON.stringify(index.fields.slice(equal.length).map((field) => [field.fieldPath, field.order])) === rest);
 }
 
-async function audit(dir, indexes) {
+/** A field override replaces the automatic single-field indexes a query without a composite one runs on. */
+function switchedOff({ collection, scope, equal, ordered }, overrides) {
+  return [...equal, ...ordered.map(([field]) => field)].filter((field) => overrides.some((item) => item.collectionGroup === collection && item.fieldPath === field
+    && !item.indexes.some((index) => index.order && (index.queryScope ?? "COLLECTION") === scope)));
+}
+
+async function audit(dir, { indexes, fieldOverrides = [] }) {
   const files = await sources(dir);
   const refs = await readFile(new URL("./refs.ts", import.meta.url), "utf8");
   const collections = new Map([...refs.matchAll(/(\w+): collection\(db, "users", uid, "(\w+)"\)/g)].map(([, name, id]) => [name, id]));
   const problems = [];
   const queries = files.flatMap(({ file, text }) => queriesOf(file, text, collections, problems));
+  for (const item of queries.filter((q) => !q.ordered.length || q.equal.length + q.ordered.length < 2)) {
+    for (const field of switchedOff(item, fieldOverrides)) problems.push(`indexes are off: ${item.collection} ${field}`);
+  }
   for (const item of queries.filter((q) => !indexed(q, indexes))) {
     problems.push(`missing index: ${item.collection} ${item.equal.map((f) => `${f}==`).join(" ")} ${item.ordered.map((f) => f.join(" ")).join(", ")}`);
   }
   return { queries, problems };
 }
 
-const deployed = async () => JSON.parse(await readFile(new URL("../../../../firestore.indexes.json", import.meta.url), "utf8")).indexes;
+const deployed = async () => JSON.parse(await readFile(new URL("../../../../firestore.indexes.json", import.meta.url), "utf8"));
 
 test("every Firestore query in web/src is reviewed and has the index the live project needs", async () => {
   const { queries, problems } = await audit(SRC, await deployed());
@@ -131,6 +140,7 @@ test("the check catches a missing index, in any file, and a query it cannot read
       assert.match((await problemsOf(body)).join(), /missing index/, name);
     }
     assert.match((await problemsOf(`q(store.refs.samples, where("status", "==", "a"), orderBy("x"))`, "query as q, where, orderBy")).join(), /missing index/, "renamed import");
+    assert.match((await problemsOf(`query(store.refs.chunks, where("payload", "==", "a"))`)).join(), /indexes are off/);
     assert.match((await problemsOf(samples("extra"))).join(), /unreadable constraint/);
     assert.match((await problemsOf(`query(extra, limit(1))`)).join(), /unknown collection/);
     assert.deepEqual(await problemsOf(samples(`where("status", "==", "posted"), where("postedAt", "<", 1)`)), []);
