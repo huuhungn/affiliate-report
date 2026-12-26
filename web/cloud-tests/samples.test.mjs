@@ -19,13 +19,12 @@ async function open(name, storage) {
   return c;
 }
 
-test("a sample edit with an older clock than the server's is rejected and shown as a notice", async () => {
+test("a sample edit the rules refuse is shown as a notice", async () => {
   const a = await open("samples-a");
   await createAccount(a.store, { code: "SMP", display_name: "Samples" });
   const [task] = await createSamples(a.store, a.ids, { account: "SMP", product_names: ["Shirt"], deadline_at: DEADLINE }, NOW);
-  await updateSample(a.store, a.ids, task.id, { note: "newer" }, NOW + 5000);
-
-  await assert.rejects(updateSample(a.store, a.ids, task.id, { note: "stale" }, NOW - 5000), (error) => {
+  // The clock guard: a device more than a day ahead is refused.
+  await assert.rejects(updateSample(a.store, a.ids, task.id, { note: "from the future" }, NOW + 3 * 86_400_000), (error) => {
     assert.equal(error.status, 403);
     return true;
   });
@@ -172,4 +171,21 @@ test("a write refused while the app was away is reported when the connection com
   } finally {
     delete navigator.onLine;
   }
+});
+
+test("a device with a slower clock can still edit, delete and undo", async () => {
+  const c = await open("samples-slow-clock");
+  const [task] = await createSamples(c.store, c.ids, { account: "SMP", product_names: ["Sock"], deadline_at: DEADLINE }, NOW + 60_000);
+  const uuid = c.ids.uuidOf(task.id);
+  // Asked of the server: the listener's copy can reach the store just after the write is answered.
+  const { getDocFromServer } = await import("firebase/firestore");
+  const stamp = async () => (await getDocFromServer(c.store.refs.sample(uuid))).data().clientUpdatedAt.toMillis();
+  await updateSample(c.store, c.ids, task.id, { note: "slow" }, NOW - 60_000);
+  const edited = await stamp();
+  // Strictly later than what it replaced: the outbox reads an equal stamp with other fields as a refusal.
+  assert.ok(edited > NOW + 60_000);
+  await updateSample(c.store, c.ids, task.id, { note: "undone" }, NOW - 60_000);
+  assert.ok((await stamp()) > edited);
+  await deleteSample(c.store, c.ids, task.id, NOW - 60_000);
+  assert.equal((await c.store.sample(uuid)).status, "deleted");
 });

@@ -406,19 +406,25 @@ async function editableSample(store: CloudStore, ids: SampleIds, numeric: number
   return { id, current };
 }
 
+/**
+ * The stamp of an edit: this device's clock, but always past the copy it edits, because the rules refuse an older one
+ * and a slower clock could then change nothing. Strictly past, as the outbox reads an equal stamp as a refusal.
+ */
+const stampAfter = (current: SampleDoc, now: number) => Math.max(now, (current.clientUpdatedAt?.toMillis() ?? 0) + 1);
+
 export async function updateSample(store: CloudStore, ids: SampleIds, numeric: number, changes: SampleChanges, now = Date.now()): Promise<SampleTask> {
   const { id, current } = await editableSample(store, ids, numeric);
   const settings = await store.settings();
   const fields = sampleUpdate(current, changes, now, new Set(Object.keys(settings.accounts ?? {})));
   if (!Object.keys(fields).length) return toSampleTask(numeric, current);
-  await writeSample(store, id, fields, now, false);
+  await writeSample(store, id, fields, stampAfter(current, now), false);
   return toSampleTask(numeric, applyFields(current, fields));
 }
 
 export async function deleteSample(store: CloudStore, ids: SampleIds, numeric: number, now = Date.now()) {
-  const { id } = await editableSample(store, ids, numeric);
+  const { id, current } = await editableSample(store, ids, numeric);
   // A tombstone, never a hard delete: a missing document could be recreated as "todo" by a stale offline write.
-  await writeSample(store, id, { status: "deleted" }, now, false);
+  await writeSample(store, id, { status: "deleted" }, stampAfter(current, now), false);
   return { deleted: true };
 }
 
