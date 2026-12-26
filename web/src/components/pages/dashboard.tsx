@@ -213,9 +213,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     : null;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
-  // On a phone the numbers come before the buttons, or the first screen shows none of them.
-  // A phone's first screen belongs to the figures: what a comparison leaves out, three lines of it, goes under them.
-  const comparisonBelow = compactDashboard && previousPartial;
+  // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.
   const comparison = (
     <div className={styles.context} aria-label="Phạm vi so sánh">
       <strong>{selectedLabel}</strong>
@@ -260,7 +258,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <div className={styles.headingStack}>
             <p className={styles.sectionLabel}>Tóm tắt hiệu suất</p>
             <h2 id="today-pulse-title">Kết quả trong phạm vi đang xem</h2>
-            {comparisonBelow ? null : comparison}
+            {compactDashboard ? null : comparison}
           </div>
           {compactDashboard ? null : aside}
         </div>
@@ -270,7 +268,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
         </div>
-        {comparisonBelow ? comparison : null}
+        {compactDashboard ? comparison : null}
         {compactDashboard ? aside : null}
       </section>
 

@@ -1077,7 +1077,7 @@ td, th {
   /* Four presets on one line: tighter, not scrolled. */
   .filter-head .segmented button { padding-inline: 4px; font-size: 0.76rem; }
   .mobile-bottom-nav { width: calc(100vw - 12px); gap: 2px; padding-inline: 4px; }
-  .mobile-nav-link { padding-inline: 0; font-size: .64rem; }
+  .mobile-nav-link { padding-inline: 0; font-size: .64rem; letter-spacing: -.03em; }
 }
 
 @media (max-width: 620px) {

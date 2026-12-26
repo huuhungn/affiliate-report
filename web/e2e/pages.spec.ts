@@ -586,7 +586,7 @@ test("phone: every link of the More sheet opens its page", async () => {
   await more.click();
   await expect(sheet.getByRole("link").first()).toBeVisible();
   const paths = await sheet.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
-  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/targets", "/accounts", "/settings/preferences", "/settings/cloud", "/settings/update"]);
+  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/race", "/targets", "/accounts", "/settings/preferences", "/settings/cloud", "/settings/update"]);
   await page.keyboard.press("Escape");
   for (const path of paths) {
     // Cloud data has no bottom bar: each link starts from the dashboard again.

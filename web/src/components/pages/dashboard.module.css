@@ -1089,6 +1089,21 @@
     display: grid;
   }
 
+  /* The page title and the scope above already say it: the headline figures have to fit the first screen. */
+  .pulse > .heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pulse > .metricRail {
+    margin-top: 0;
+    border-top: 0;
+  }
+
   .pulse > .headingAside {
     margin-top: 14px;
   }
