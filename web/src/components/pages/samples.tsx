@@ -6,11 +6,11 @@ import { useNow } from "@/lib/use-now";
 import { dropSample, fetchSamples, upsertSamples, useSampleList } from "@/lib/sample-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, CalendarPlus, Check, ChevronDown, Clapperboard, ExternalLink, Flame, OctagonAlert, PackageOpen, Pencil, Plus, Radio, Search, ShieldCheck, Trash2, Undo2, X } from "lucide-react";
-import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadSampleShops, loadVideoLife, restoreSample, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type SampleShop, type VideoEarnings, type VideoLife } from "@/lib/api";
+import { createSamples, deleteSample, loadLikelyReturns, loadSampleEarnings, loadSampleShops, loadVideoLife, restoreSample, sampleKeys, updateSample, whenHistoryLoaded, type CurrentUser, type LikelyReturn, type SampleShop, type VideoEarnings, type VideoLife } from "@/lib/api";
 import { sampleResults, videoOf } from "@/lib/sample-results";
 import { changedSince, hasChanges, undoFields, type SampleChange } from "@/lib/sample-undo";
 import { videoPostedAt } from "@/lib/engine/video-date";
-import type { LiveSession } from "@/lib/sample-live";
+import { moveItem, storedSession, type LiveSession } from "@/lib/sample-live";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
 import {
@@ -187,8 +187,15 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   }
 
   async function undoOne(change: SampleChange) {
-    if (!change.after) upsertSamples([await restoreSample(change.before)]);
-    else if (!change.before) {
+    if (!change.after) {
+      const restored = await restoreSample(change.before);
+      const keyOf = await sampleKeys();
+      // Read now, not from the render: a session ended meanwhile is gone, and another one in the same undo already moved.
+      const running = storedSession();
+      const moved = running && moveItem(running, keyOf(change.before.id), keyOf(restored.id));
+      if (moved) setLive(moved);
+      upsertSamples([restored]);
+    } else if (!change.before) {
       await deleteSample(change.after.id);
       dropSample(change.after.id);
     } else upsertSamples([await updateSample(change.before.id, undoFields(change))]);

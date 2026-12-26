@@ -1138,6 +1138,47 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
   }
 });
 
+test("samples: a deleted sample that is put back stays in the running LIVE, unless that LIVE has ended", async () => {
+  await open("/samples/?account=MEVABE.REVIEW");
+  await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+  const dialog = page.getByRole("dialog", { name: "Trả mẫu bằng LIVE" });
+  await dialog.getByRole("button", { name: "Đang LIVE, tính giờ" }).click();
+  await dialog.getByRole("checkbox", { name: /^Nồi chiên không dầu/ }).check();
+  await dialog.getByRole("button", { name: /^Bắt đầu tính giờ/ }).click();
+  const live = page.getByRole("region", { name: /^Đang LIVE/ });
+  await live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" }).click();
+  const items = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!)?.items ?? {}));
+  await expect.poll(async () => (await items()).filter((item) => (item as { pinned_at: number | null }).pinned_at !== null).length).toBe(1);
+  const before = await items();
+
+  const remove = async () => {
+    await page.getByRole("button", { name: "Sửa Nồi chiên không dầu 6L" }).click();
+    const edit = page.getByRole("dialog");
+    await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+    await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+    await expect(page.getByRole("button", { name: "Sửa Nồi chiên không dầu 6L" })).toHaveCount(0);
+  };
+  const undo = async () => {
+    await page.getByRole("button", { name: "Hoàn tác", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Sửa Nồi chiên không dầu 6L" })).toHaveCount(1);
+  };
+  await remove();
+  await undo();
+  await expect(live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" })).toHaveAttribute("aria-pressed", "true");
+  expect(new Set((await items()).map((item) => JSON.stringify(item)))).toEqual(new Set(before.map((item) => JSON.stringify(item))));
+
+  await remove();
+  // Ended from another tab: a session ended here offers its own undo in place of the delete's.
+  await page.evaluate(() => {
+    localStorage.removeItem("affiliate-report.sample-live");
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  });
+  await expect(live).toHaveCount(0);
+  await undo();
+  await expect(live).toHaveCount(0);
+  expect(await items()).toEqual([]);
+});
+
 // The two tests from here on seed the emulator again, so they stay last.
 test("a single account: its own KPI drives the dashboard without a separate overall KPI", async ({ browser }) => {
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "one", "0.3"], { stdio: "inherit" });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { bagTime, clockText, metAt, parseSession, togglePin } from "./sample-live.ts";
+import { bagTime, clockText, metAt, moveItem, parseSession, togglePin } from "./sample-live.ts";
 
 const MIN = 60_000;
 
@@ -46,4 +46,11 @@ test("a pin taken off by mistake and put back at once keeps its time, a later on
   assert.equal(togglePin(off.item, off.unpinned, 30.5 * MIN).item.pinned_at, 2 * MIN);
   assert.equal(togglePin(off.item, off.unpinned, 40 * MIN).item.pinned_at, 40 * MIN);
   assert.equal(togglePin({ added_at: 0, pinned_at: null }, undefined, 5 * MIN).item.pinned_at, 5 * MIN);
+});
+
+test("a sample put back under a new key keeps its place in the bag, and only in a session that had it", () => {
+  const session = { account: "A", started_at: 0, items: { old: { added_at: 1, pinned_at: 2 }, other: { added_at: 3, pinned_at: null } } };
+  assert.deepEqual(moveItem(session, "old", "new").items, { other: { added_at: 3, pinned_at: null }, new: { added_at: 1, pinned_at: 2 } });
+  assert.equal(moveItem(session, "gone", "new"), null);
+  assert.equal(moveItem(session, undefined, "new"), null);
 });
