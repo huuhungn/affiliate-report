@@ -65,8 +65,9 @@ test("a full month: six panels in order, each with the engine's own figure for t
   assert.equal(panel(model, "target").sentence, `Đã đạt mục tiêu ${formatMoney(3_100_000)}.`);
   assert.equal(panel(model, "best-day").value, 1_000_000);
   assert.equal(panel(model, "best-day").sentence, "Thứ Bảy, 12/12/2026, với 2 đơn.");
-  assert.equal(panel(model, "streak").value, 18);
-  assert.equal(panel(model, "streak").sentence, "Từ 14/12/2026 đến 31/12/2026, ngày nào cũng có đơn.");
+  // December 13 had no order: one rest day in 7 keeps the streak and is not counted.
+  assert.equal(panel(model, "streak").value, 30);
+  assert.equal(panel(model, "streak").sentence, "Từ 01/12/2026 đến 31/12/2026, chỉ nghỉ 1 ngày mà chuỗi không đứt.");
   assert.equal(panel(model, "cash").value, 3_900_000);
 });
 
