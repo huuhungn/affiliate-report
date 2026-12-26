@@ -29,23 +29,26 @@ import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
 import styles from "./app-shell.module.css";
 
-type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean; shortLabel?: string };
+/** The tabs of the phone's bottom bar, in order; every other page is behind "Thêm". */
+const MOBILE_TABS = ["/", "/orders", "/imports", "/samples"];
+
+type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; shortLabel?: string };
 
 const navGroups: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Báo cáo",
     items: [
-      { href: "/", label: "Tổng quan", desc: "Hoa hồng, mục tiêu, cảnh báo", icon: Home, mobilePrimary: true },
+      { href: "/", label: "Tổng quan", desc: "Hoa hồng, mục tiêu, cảnh báo", icon: Home },
       { href: "/analytics", label: "Phân tích", desc: "Tài chính và xu hướng", icon: BarChart3 },
       { href: "/race", label: "Đường đua", desc: "Đua với chính mình", icon: Flag },
-      { href: "/orders", label: "Đơn hàng", desc: "Tra cứu và xuất Excel", icon: PackageSearch, mobilePrimary: true },
+      { href: "/orders", label: "Đơn hàng", desc: "Tra cứu và xuất Excel", icon: PackageSearch },
     ],
   },
   {
     title: "Vận hành",
     items: [
-      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], mobilePrimary: true, shortLabel: "Nhập" },
-      { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard, mobilePrimary: true },
+      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], shortLabel: "Nhập" },
+      { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard },
       { href: "/targets", label: "Mục tiêu", desc: "Chỉ tiêu ngày và mục tiêu tháng", icon: Target },
       { href: "/accounts", label: "Tài khoản", desc: "Thêm, sửa và lưu trữ", icon: CircleDollarSign, roles: ["owner"] },
     ],
@@ -171,7 +174,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   const groups = useMemo(() => allowedItems(user), [user]);
   useSampleReminders(accountItems);
   const allItems = groups.flatMap((group) => group.items);
-  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 4);
+  const primaryMobile = MOBILE_TABS.flatMap((href) => allItems.filter((item) => item.href === href));
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));
   const moreActive = moreItems.some((item) => routeIsActive(pathname, item.href));
   const settingsItems = groups.find((group) => group.title === "Hệ thống")?.items ?? [];
