@@ -62,3 +62,14 @@ export function ordersForCommission(amount: number | null | undefined, commissio
   if (!amount || amount <= 0 || commission <= 0 || orders < MIN_ORDERS_FOR_AVERAGE) return null;
   return Math.ceil((amount * orders) / commission);
 }
+
+/** `ordersForCommission` at the commission per order of the accounts the amount is about. */
+export function ordersPerDayNeeded(
+  amount: number | null | undefined,
+  summary: { actual_commission: number; orders: number },
+  breakdown: ReadonlyArray<{ account?: string; actual_commission: number; orders: number }>,
+  own: readonly string[] | null,
+): number | null {
+  const rows = own ? breakdown.filter((row) => row.account && own.includes(row.account)) : [summary];
+  return ordersForCommission(amount, rows.reduce((sum, row) => sum + row.actual_commission, 0), rows.reduce((sum, row) => sum + row.orders, 0));
+}

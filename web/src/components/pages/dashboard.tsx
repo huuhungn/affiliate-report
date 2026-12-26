@@ -48,7 +48,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { mostRefusedProduct } from "@/lib/refusals";
-import { ordersForCommission, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
@@ -185,7 +185,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
-  const ordersPerDay = ordersForCommission(perDay, summary.actual_commission, summary.orders);
+  const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
   // while month-end pace only exists inside one month.
   const rangeMonths = monthsInRange(filters.start, filters.end);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, ordersForCommission, ownAccountPace, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -67,4 +67,13 @@ test("the orders still needed follow the average order of the period, rounded up
   for (const [amount, commission, orders] of [[0, 1, 100], [null, 1, 100], [undefined, 1, 100], [100, 50_000, 19], [100, 0, 100]]) {
     assert.equal(ordersForCommission(amount, commission, orders), null);
   }
+});
+
+test("orders per day use the commission per order of the accounts the amount is about", () => {
+  const summary = { actual_commission: 10_000_000, orders: 100 };
+  const breakdown = [{ account: "A", actual_commission: 1_000_000, orders: 50 }, { account: "C", actual_commission: 9_000_000, orders: 50 }];
+  assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, null), 1);
+  assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["A"]), 5);
+  // Too few orders on those accounts to say, whatever the others have.
+  assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["B"]), null);
 });
