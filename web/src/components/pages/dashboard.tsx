@@ -59,6 +59,7 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
+import { monthBehind, todayPace } from "@/lib/today-card";
 import { TodayCard } from "./today-card";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
@@ -148,9 +149,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   );
   const compactDashboard = useNarrowViewport();
   const [trendSeries, setTrendSeries] = useState<TrendSeriesKey>(TREND_SERIES[0].key);
-
   // Held here: the share menu takes the summary image away when it closes, and this page when it loads.
   const hideNames = useState(false);
+
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={4} tall label="Đang tải trung tâm điều hành" />;
 
@@ -185,6 +186,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
   const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
+  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
   const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
@@ -206,8 +208,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const layout = preferences.dashboard_layout;
   // The card's pace is this month's: only the view of the whole running month knows what a day still needs.
   const thisMonth = wholeMonth(currentMonth());
-  const todayPace = filters.start === thisMonth.start && filters.end === thisMonth.end && analytics.target?.remaining_days && perDay != null
-    ? { perDay, own: ownPace?.accounts ?? null }
+  const cardPace = filters.start === thisMonth.start && filters.end === thisMonth.end
+    ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
     : null;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
@@ -236,7 +238,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
-      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={todayPace} recent={longRange.data?.recent} posting={longRange.data?.posting} pending={longRange.loading} />
+      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={cardPace} recent={longRange.data?.recent} posting={longRange.data?.posting} pending={longRange.loading} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
         <div className={styles.heading}>
           <div className={styles.headingStack}>
@@ -314,7 +316,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} slowPacePerDay={behind ? perDay : null} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -618,8 +620,8 @@ function ProgressRing({ value, tone }: { value: number; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; style: CSSProperties }) {
-  const alerts = buildAlerts(analytics, history, filters);
+function ActionCenter({ analytics, history, filters, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; slowPacePerDay: number | null | undefined; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters, slowPacePerDay);
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
   return (
     <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
@@ -650,8 +652,11 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters): ActionAlert[] {
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, slowPacePerDay: number | null | undefined): ActionAlert[] {
   const alerts: ActionAlert[] = [];
+  if (slowPacePerDay != null) {
+    alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(slowPacePerDay)} mỗi ngày trong ${analytics.target?.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
+  }
   const quality = analytics.data_quality;
   const unknownHref = `/orders${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: "unknown" })}`;
   const rejected = freshRejections(history);
@@ -661,7 +666,7 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
   const refused = filters.statuses.length ? null : mostRefusedProduct(analytics.products.filter((row) => row.id !== "unknown"), analytics.summary.ineligible_rate);
   if (refused) alerts.push({ tone: "warning", title: "Một sản phẩm có nhiều đơn không đủ điều kiện", copy: `${refused.label}: ${percent(refused.ineligible_rate)} bị loại, mức chung là ${percent(analytics.summary.ineligible_rate)}. Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref(filters, { product_id: refused.id, status: "ineligible" }), action: "Xem các đơn này" });
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
-  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại sạch và nhịp mục tiêu chưa phát sinh rủi ro cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
+  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
 }
 

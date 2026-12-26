@@ -446,7 +446,7 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   const rows = card.getByRole("link");
   await expect(rows).toHaveText([
     /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
-    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Cần|Đạt mức) [\d.]+\s₫\/ngày · \d+ tài khoản có mục tiêu$/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày · (\d+ tài khoản có mục tiêu|\d+\/\d+ tài khoản)$/,
     /giờBuổi đăng từng bán tốt$/,
   ]);
   // All of it on the first screen, above the bottom bar.
@@ -470,6 +470,27 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   }
   await rows.first().click();
   await expect(page).toHaveURL(/\/samples/);
+});
+
+test("dashboard: a month behind its pace is said on the card and in the action list", async () => {
+  test.skip(new Date(Date.now() + 7 * 3_600_000).getUTCDate() === 1, "no finished day yet this month");
+  await open("/targets/");
+  const common = page.getByLabel("KPI ngày Tất cả tài khoản");
+  await common.fill("900000000");
+  await common.press("Enter");
+  await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
+  try {
+    await open("/");
+    const row = page.getByTestId("today-card").locator('[data-key="commission"]');
+    await expect(row).toContainText("Tháng đang chậm");
+    await expect(row).toHaveAttribute("data-tone", "warning");
+    await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
+  } finally {
+    await open("/targets/");
+    await common.fill("");
+    await common.press("Enter");
+    await expect(page.getByText(/^Đã xoá KPI\/ngày của/)).toBeVisible();
+  }
 });
 
 test("dashboard: the commission calendar is one tab stop, and Enter opens that day's orders", async () => {
@@ -546,6 +567,17 @@ test("phone: at 320 px every period preset and navigation label is shown whole",
   await page.setViewportSize(size);
 });
 
+test("phone: the bottom bar labels stay whole with large text at 320 px", async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open("/");
+  await page.addStyleTag({ content: "html { font-size: 150% !important }" });
+  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
+  await expect(labels).toHaveCount(5);
+  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1).map((node) => node.textContent))).toEqual([]);
+  await page.setViewportSize(size);
+});
+
 test("phone: every link of the More sheet opens its page", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open("/");
@@ -565,17 +597,6 @@ test("phone: every link of the More sheet opens its page", async () => {
     await expect(page).toHaveURL(new RegExp(`${path.replace(/\/$/, "")}/?$`));
     await expect(page.locator("main h2:visible").first()).toBeVisible();
   }
-});
-
-test("phone: the bottom bar labels stay whole with large text at 320 px", async () => {
-  const size = page.viewportSize()!;
-  await page.setViewportSize({ width: 320, height: 720 });
-  await open("/");
-  await page.addStyleTag({ content: "html { font-size: 150% !important }" });
-  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
-  await expect(labels).toHaveCount(5);
-  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1).map((node) => node.textContent))).toEqual([]);
-  await page.setViewportSize(size);
 });
 
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {

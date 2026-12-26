@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { latestSellingDay, todayTitle } from "./today-card.ts";
+import { commissionRow, commissionTone, latestSellingDay, todayPace, todayTitle } from "./today-card.ts";
 
 test("the card is of the morning until noon in Vietnam", () => {
   assert.equal(todayTitle(Date.parse("2026-12-26T11:59:00+07:00")), "Sáng nay");
@@ -19,8 +19,58 @@ test("the last day with orders is the newest among the accounts, and only its sa
     account("NEW", "2026-12-26", 0),
     account("OTHER", "2026-12-26", 900),
   ];
-  assert.deepEqual(latestSellingDay(accounts, ["A", "B", "C", "NEW"]), { day: "2026-12-25", commission: 120 });
-  assert.deepEqual(latestSellingDay(accounts, ["C"]), { day: "2026-12-20", commission: 7 });
+  assert.deepEqual(latestSellingDay(accounts, ["A", "B", "C", "NEW"]), { day: "2026-12-25", commission: 120, accounts: 2 });
+  assert.deepEqual(latestSellingDay(accounts, ["C"]), { day: "2026-12-20", commission: 7, accounts: 1 });
   assert.equal(latestSellingDay(accounts, ["NEW"]), null);
   assert.equal(latestSellingDay([], ["A"]), null);
+});
+
+const last = { day: "2026-12-25", commission: 2_500_000, accounts: 2 };
+const pace = { perDay: 1_000_000, own: null, behind: false };
+const tone = (change = {}, paced = {}, of = 2) => commissionTone({ ...last, ...change }, of, { ...pace, ...paced }, "2026-12-26");
+
+test("a good day is not green while the month is behind its pace", () => {
+  assert.equal(tone(), "success");
+  assert.equal(tone({ commission: 999_999 }), "warning");
+  assert.equal(tone({}, { behind: true }), "warning");
+  assert.equal(commissionTone(null, 2, { ...pace, behind: true }, "2026-12-26"), "warning");
+  assert.equal(commissionTone(null, 2, pace, "2026-12-26"), "neutral");
+  assert.equal(commissionTone(last, 2, null, "2026-12-26"), "neutral");
+  // Nothing left to earn this month: no day falls short any more.
+  assert.equal(tone({ commission: 0 }, { perDay: 0 }), "success");
+});
+
+test("a day that only some of the accounts have is not judged against what all of them need", () => {
+  assert.equal(tone({ commission: 999_999, accounts: 1 }), "neutral");
+  assert.equal(tone({ accounts: 1 }), "neutral");
+});
+
+test("today is not over, so it is not judged yet", () => {
+  assert.equal(tone({ day: "2026-12-26", commission: 1 }), "neutral");
+  assert.equal(tone({ day: "2026-12-26" }), "neutral");
+});
+
+test("there is a daily need to show only with a target, in a month that has days left", () => {
+  assert.deepEqual(todayPace(5, 3, true, null, false), { perDay: 5, own: null, behind: false });
+  assert.deepEqual(todayPace(5, 3, false, ["A"], true), { perDay: 5, own: ["A"], behind: true });
+  // A target of 0 is no target: it must not read as reached.
+  assert.equal(todayPace(0, 3, false, null, false), null);
+  assert.equal(todayPace(5, 0, true, null, false), null);
+  assert.equal(todayPace(null, 3, true, null, false), null);
+});
+
+test("the daily need is said even when no day can be read", () => {
+  const behind = commissionRow(null, 2, { ...pace, behind: true }, "2026-12-26", false);
+  assert.equal(behind.tone, "warning");
+  assert.match(behind.value, /^Cần 1\.000\.000\s₫\/ngày$/);
+  assert.equal(behind.note, "Tháng đang chậm");
+  assert.equal(behind.day, null);
+  // Not while the figures are still being read, and not without a daily need.
+  assert.equal(commissionRow(null, 2, pace, "2026-12-26", true), null);
+  assert.equal(commissionRow(null, 2, null, "2026-12-26", false), null);
+});
+
+test("the line says how many accounts have the day, and that the month is behind", () => {
+  assert.match(commissionRow({ ...last, accounts: 1 }, 2, pace, "2026-12-26", false).note, / · 1\/2 tài khoản$/);
+  assert.match(commissionRow(last, 2, { ...pace, behind: true }, "2026-12-26", false).note, /^Tháng đang chậm · cần 1\.000\.000\s₫\/ngày$/);
 });

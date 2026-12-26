@@ -2,12 +2,12 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { queryString } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { formatDay, formatMoney } from "@/lib/format";
+import { formatDay, formatMoney, vietnamToday } from "@/lib/format";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useSampleList } from "@/lib/sample-store";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
-import { latestSellingDay, todayTitle } from "@/lib/today-card";
+import { commissionRow, latestSellingDay, todayTitle, type TodayPace } from "@/lib/today-card";
 import { useNow } from "@/lib/use-now";
 import styles from "./today-card.module.css";
 
@@ -22,8 +22,7 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
   selected: string[];
   accounts: string[];
   directory: AccountDirectory;
-  /** What this month needs per remaining day; `own` names the accounts when only those with a target of their own count. */
-  pace: { perDay: number; own: string[] | null } | null;
+  pace: TodayPace | null;
   recent: WidgetCommission | undefined;
   posting: { index: number } | null | undefined;
   /** `recent` and `posting` are still being worked out. */
@@ -34,18 +33,15 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
   const scope = selected.length ? selected : accounts;
   const sample = sampleRow(samples ?? [], selected, now, directory);
   const rows: Row[] = sample ? [sample] : [];
-  const last = recent ? latestSellingDay(recent.accounts, pace?.own ?? scope) : null;
-  if (last) {
-    const reached = pace !== null && last.commission >= pace.perDay;
+  const paced = pace?.own ?? scope;
+  const last = recent ? latestSellingDay(recent.accounts, paced) : null;
+  const commission = commissionRow(last, paced.length, pace, vietnamToday(now.getTime()), pending);
+  if (commission) {
+    const { day, ...row } = commission;
     rows.push({
       key: "commission",
-      tone: pace === null ? "neutral" : reached ? "success" : "warning",
-      value: `${formatMoney(last.commission)} ngày ${formatDay(last.day).slice(0, 5)}`,
-      note: pace === null ? "Hoa hồng ngày gần nhất có đơn" : [
-        pace.perDay <= 0 ? "Đã đủ mục tiêu tháng" : `${reached ? "Đạt mức" : "Cần"} ${formatMoney(pace.perDay)}/ngày`,
-        pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "",
-      ].filter(Boolean).join(" · "),
-      href: `/orders${queryString({ start: last.day, end: last.day, account: pace?.own ?? selected })}`,
+      ...row,
+      href: day ? `/orders${queryString({ start: day, end: day, account: pace?.own ?? selected })}` : "/targets",
     });
   }
   if (posting) {
