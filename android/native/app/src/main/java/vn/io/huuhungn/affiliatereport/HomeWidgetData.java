@@ -18,7 +18,11 @@ final class HomeWidgetData {
     static final int MAX_PAYLOAD_CHARS = 64 * 1024;
     /** Mirrors WIDGET_SAMPLES in home-widget.ts. */
     static final int MAX_SAMPLES = 100;
+    /** Mirrors WIDGET_ACCOUNTS in home-widget.ts. */
+    static final int MAX_ACCOUNTS = 100;
     private static final int MAX_AMOUNT_CHARS = 40;
+    private static final int MAX_CODE_CHARS = 64;
+    private static final int MAX_NAME_CHARS = 200;
     private static final TimeZone VIETNAM = TimeZone.getTimeZone("Asia/Ho_Chi_Minh");
     private static final long DAY_MS = 86_400_000L;
 
@@ -27,11 +31,31 @@ final class HomeWidgetData {
         final String name;
         final long at;
         final long until;
+        /** The code of the account it belongs to; "" in a payload from before widgets had one. */
+        final String account;
 
-        Sample(String name, long at, long until) {
+        Sample(String name, long at, long until, String account) {
             this.name = name;
             this.at = at;
             this.until = until;
+            this.account = account;
+        }
+    }
+
+    /** What a widget set to one account shows, and what the settings screen lists. */
+    static final class Account {
+        final String code;
+        final String name;
+        final String day;
+        final String dayAmount;
+        final String monthAmount;
+
+        Account(String code, String name, String day, String dayAmount, String monthAmount) {
+            this.code = code;
+            this.name = name;
+            this.day = day;
+            this.dayAmount = dayAmount;
+            this.monthAmount = monthAmount;
         }
     }
 
@@ -41,13 +65,34 @@ final class HomeWidgetData {
     final String monthAmount;
     private final int redDays;
     private final List<Sample> samples;
+    final List<Account> accounts;
 
-    private HomeWidgetData(String day, String dayAmount, String monthAmount, int redDays, List<Sample> samples) {
+    private HomeWidgetData(String day, String dayAmount, String monthAmount, int redDays, List<Sample> samples, List<Account> accounts) {
         this.day = day;
         this.dayAmount = dayAmount;
         this.monthAmount = monthAmount;
         this.redDays = redDays;
         this.samples = samples;
+        this.accounts = accounts;
+    }
+
+    /** The account with this code, or null: removed, archived, or not sent by an older version. */
+    Account account(String code) {
+        for (Account account : accounts) {
+            if (account.code.equals(code)) return account;
+        }
+        return null;
+    }
+
+    /** The figures and samples of one account; of all of them when there is no such account. */
+    HomeWidgetData forAccount(String code) {
+        Account account = account(code);
+        if (account == null) return this;
+        List<Sample> own = new ArrayList<>();
+        for (Sample sample : samples) {
+            if (sample.account.equals(account.code)) own.add(sample);
+        }
+        return new HomeWidgetData(account.day, account.dayAmount, account.monthAmount, redDays, own, accounts);
     }
 
     /** Null for anything that is not a whole, bounded payload. */
@@ -59,17 +104,34 @@ final class HomeWidgetData {
             String dayAmount = json.getString("dayAmount");
             String monthAmount = json.getString("monthAmount");
             JSONArray list = json.getJSONArray("samples");
-            if (!day.matches("\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])")
-                    || !isAmount(dayAmount) || !isAmount(monthAmount) || list.length() > MAX_SAMPLES) return null;
+            if (!isDay(day) || !isAmount(dayAmount) || !isAmount(monthAmount) || list.length() > MAX_SAMPLES) return null;
             List<Sample> samples = new ArrayList<>();
             for (int index = 0; index < list.length(); index++) {
                 JSONObject sample = list.getJSONObject(index);
-                samples.add(new Sample(sample.getString("name"), sample.getLong("at"), sample.getLong("until")));
+                samples.add(new Sample(sample.getString("name"), sample.getLong("at"), sample.getLong("until"), sample.optString("account")));
             }
-            return new HomeWidgetData(day, dayAmount, monthAmount, json.getInt("redDays"), samples);
+            List<Account> accounts = new ArrayList<>();
+            if (json.has("accounts")) { // a payload kept from before the widgets had accounts has none
+                JSONArray sent = json.getJSONArray("accounts");
+                if (sent.length() > MAX_ACCOUNTS) return null;
+                for (int index = 0; index < sent.length(); index++) {
+                    JSONObject item = sent.getJSONObject(index);
+                    Account account = new Account(item.getString("code"), item.getString("name"), item.getString("day"),
+                            item.getString("dayAmount"), item.getString("monthAmount"));
+                    if (account.code.isEmpty() || account.code.length() > MAX_CODE_CHARS
+                            || account.name.isEmpty() || account.name.length() > MAX_NAME_CHARS
+                            || !isDay(account.day) || !isAmount(account.dayAmount) || !isAmount(account.monthAmount)) return null;
+                    accounts.add(account);
+                }
+            }
+            return new HomeWidgetData(day, dayAmount, monthAmount, json.getInt("redDays"), samples, accounts);
         } catch (JSONException | StackOverflowError unreadable) { // the parser recurses once per nested bracket
             return null;
         }
+    }
+
+    private static boolean isDay(String day) {
+        return day.matches("\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])");
     }
 
     private static boolean isAmount(String amount) {

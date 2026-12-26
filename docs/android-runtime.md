@@ -20,6 +20,11 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   page takes it (`AffiliateReportAndroid.takeSamplesRequest()`) and opens Samples; nothing else of an
   intent is read, and a recreated activity (unless it still waits for a sign-in) or a reopening from recents
   does not ask again.
+  Each widget shows all accounts or one (`WidgetConfigActivity`, offered at placement where the launcher asks and on
+  a long press from Android 12; placing needs no choice). The payload carries each account's name and figures, by the
+  last day of its own orders, and each sample's account; a payload without them still draws. The choice is kept per
+  widget id as the account code, which shows nowhere without a payload, so sign-out leaves it; `onDeleted` drops it.
+  A chosen account that is removed or archived shows all accounts under the label "Tất cả tài khoản".
 - The LIVE countdown: the page passes the running LIVE's counts to `AffiliateReportAndroid.updateLiveTimer`
   (`web/src/lib/sample-live.ts`; `""` ends it: LIVE ended or discarded, sign-out, ended session). `LiveTimer` posts an
   ongoing notification whose chronometer counts down to the moment the sample added last has had its 10 minutes, so
@@ -103,10 +108,12 @@ falls back to a signing key.
 - A verified APK is exposed only through a read-only `FileProvider` URI under `cache/updates`.
 - The widget refreshes every 30 minutes (`updatePeriodMillis`), with no alarm, service or network of its
   own. Its text follows the system font size only as far as the 110dp box holds; with a larger font a widget
-  lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole.
+  lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole. A widget of
+  one account spends a 14dp line on its name, drops the product's name below 145dp and there scales no line past 1.1.
 - The `widget` phase of the emulator smoke reads the widget from a preview activity only the `ci` flavor has,
-  which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start) and uploads light,
-  dark and large-font screenshots.
+  which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start), sets a real widget id to
+  one account on the settings screen and uploads light, dark, large-font and account screenshots. The `live` phase
+  posts the LIVE countdown through the bridge, waits for its alert in `dumpsys notification` and clears it.
 - Android Back navigates WebView history, then backgrounds the app at the root.
 
 ## Official references

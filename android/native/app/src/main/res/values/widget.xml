@@ -4,6 +4,9 @@
     <string name="widget_description">Hoa hồng ngày mới nhất, trong tháng và hàng mẫu cần trả.</string>
     <string name="widget_open">Mở ứng dụng để xem số liệu</string>
     <string name="widget_calm">Không còn mẫu nào phải trả</string>
+    <string name="widget_all">Tất cả tài khoản</string>
+    <string name="widget_config_title">Widget này hiện số liệu của</string>
+    <string name="widget_config_signed_out">Mở ứng dụng và đăng nhập để chọn từng tài khoản.</string>
     <!-- Made-up figures for the widget picker only. -->
     <string name="widget_preview_day">Hôm nay</string>
     <string name="widget_preview_day_amount">1.250.000 ₫</string>
@@ -41,6 +44,15 @@
         <item name="android:autoSizeTextType">uniform</item>
         <item name="android:autoSizeMinTextSize">9dp</item>
         <item name="android:autoSizeMaxTextSize">20dp</item>
+    </style>
+    <!-- A fixed box as well, so the name costs the same height at every font size. -->
+    <style name="WidgetAccount" parent="WidgetLine" tools:targetApi="26">
+        <item name="android:layout_height">14dp</item>
+        <item name="android:textColor">@color/widget_ink</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9dp</item>
+        <item name="android:autoSizeMaxTextSize">11dp</item>
     </style>
     <!-- Shrinks on a narrow widget instead of losing the end of the sentence. -->
     <style name="WidgetCounts" parent="WidgetLine" tools:targetApi="26">

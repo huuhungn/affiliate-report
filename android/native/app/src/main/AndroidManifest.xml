@@ -38,6 +38,16 @@
                 android:resource="@xml/home_widget_info" />
         </receiver>
 
+        <!-- A widget's settings. The launcher opens it, so it is exported; it acts only on an id of this app's widgets. -->
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- The alarm at the end of a LIVE's countdown. -->
         <receiver
             android:name=".LiveTimer"

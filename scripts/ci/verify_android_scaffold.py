@@ -56,6 +56,13 @@ require(
     # The LIVE countdown's alarm: granted at install on Android 13+, never a trip to settings.
     'android:name="android.permission.USE_EXACT_ALARM"',
     'android:name=".LiveTimer"',
+    'android:name=".WidgetConfigActivity"',
+)
+# One widget, one account: set when placed or later, never needed.
+require(
+    "android/native/app/src/main/res/xml/home_widget_info.xml",
+    'android:configure="vn.io.huuhungn.affiliatereport.WidgetConfigActivity"',
+    'android:widgetFeatures="reconfigurable|configuration_optional"',
 )
 require("android/native/app/capacitor.build.gradle", "implementation project(':capacitor-local-notifications')")
 require(

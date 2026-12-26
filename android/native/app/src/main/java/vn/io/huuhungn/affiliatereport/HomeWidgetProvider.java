@@ -20,12 +20,16 @@ import java.util.Locale;
 public class HomeWidgetProvider extends AppWidgetProvider {
     private static final String PREFERENCES = "home-widget";
     private static final String PAYLOAD = "payload";
+    /** Followed by a widget's id: the account code it is set to; absent for all accounts. */
+    private static final String ACCOUNT = "account.";
     // The box holds 110dp at the smallest size, so text follows the system font size only this far. The day and month
     // labels share a narrow widget's width; the other lines have all of it.
     private static final float LABEL_SCALE = 1.1f;
     private static final float LINE_SCALE = 1.4f;
     /** With a larger font every line needs about 125dp; a lower widget gives up the product's name. */
     static final int ROOMY_DP = 130;
+    /** The account's name takes a line more, so a widget of one account gives up the product's name up to this height. */
+    private static final int ACCOUNT_ROOMY_DP = ROOMY_DP + 15;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -37,6 +41,33 @@ public class HomeWidgetProvider extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
         onUpdate(context, manager, new int[] {id}); // resized: there may now be room for the product's name, or none
+    }
+
+    @Override
+    public void onDeleted(Context context, int[] ids) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        for (int id : ids) editor.remove(ACCOUNT + id);
+        editor.apply();
+    }
+
+    /** The account code a widget is set to, or null for all accounts. */
+    static String choice(Context context, int id) {
+        return preferences(context).getString(ACCOUNT + id, null);
+    }
+
+    /** From the settings screen; null is all accounts. Only codes are kept, which show nowhere without a payload. */
+    static synchronized void choose(Context context, int id, String code) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        if (code == null) editor.remove(ACCOUNT + id);
+        else editor.putString(ACCOUNT + id, code);
+        editor.commit();
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager != null) draw(context, manager, new int[] {id});
+    }
+
+    /** What the page sent last, or null when signed out. */
+    static HomeWidgetData stored(Context context) {
+        return HomeWidgetData.parse(preferences(context).getString(PAYLOAD, null));
     }
 
     /** From the page: "" clears (sign-out), and a payload that cannot be read leaves the previous one. */
@@ -57,9 +88,10 @@ public class HomeWidgetProvider extends AppWidgetProvider {
     private static void draw(Context context, AppWidgetManager manager, int[] ids) {
         for (int id : ids) {
             Bundle size = manager.getAppWidgetOptions(id);
+            String chosen = choice(context, id);
             manager.updateAppWidget(id, new RemoteViews(
-                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)),
-                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))));
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT), chosen),
+                    views(context, size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT), chosen)));
         }
     }
 
@@ -75,7 +107,8 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         return PendingIntent.getActivity(context, 0, samples, PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static RemoteViews views(Context context, int heightDp) {
+    /** `chosen`: the account code the widget is set to, or null for all accounts. */
+    static RemoteViews views(Context context, int heightDp, String chosen) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.home_widget);
         Intent open = new Intent(context, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
@@ -86,18 +119,33 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_samples, openSamples(context));
         float fontScale = context.getResources().getConfiguration().fontScale;
 
-        HomeWidgetData data = HomeWidgetData.parse(preferences(context).getString(PAYLOAD, null));
+        HomeWidgetData data = stored(context);
         views.setViewVisibility(R.id.widget_open, data == null ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.widget_content, data == null ? View.GONE : View.VISIBLE);
         text(views, R.id.widget_open, 14, fontScale, LINE_SCALE);
         if (data == null) return views;
+        // Set to an account: its name, or that all accounts show because it is no longer there.
+        String account = null;
+        if (chosen != null) {
+            HomeWidgetData.Account found = data.account(chosen);
+            account = found == null ? context.getString(R.string.widget_all) : found.name;
+            data = data.forAccount(chosen);
+        }
+        views.setViewVisibility(R.id.widget_account, account == null ? View.GONE : View.VISIBLE);
+        if (account != null) {
+            views.setTextViewText(R.id.widget_account, account);
+            // A box of fixed height, as for the counts: Android 8+ sizes the name to it.
+            views.setTextViewTextSize(R.id.widget_account, TypedValue.COMPLEX_UNIT_DIP, 10);
+        }
+        boolean tight = account != null && heightDp < ACCOUNT_ROOMY_DP;
+        float lineScale = tight ? LABEL_SCALE : LINE_SCALE;
         text(views, R.id.widget_day_label, 12, fontScale, LABEL_SCALE);
         text(views, R.id.widget_month_label, 12, fontScale, LABEL_SCALE);
         // The counts and the amounts sit in boxes of fixed height, so they keep their size. Android 8+ sizes them itself
         // and ignores this; 10dp keeps the whole counts sentence on a narrow widget on Android 7.
         views.setTextViewTextSize(R.id.widget_counts, TypedValue.COMPLEX_UNIT_DIP, 10);
-        text(views, R.id.widget_deadline, 12, fontScale, LINE_SCALE);
-        text(views, R.id.widget_calm, 12, fontScale, LINE_SCALE);
+        text(views, R.id.widget_deadline, 12, fontScale, lineScale);
+        text(views, R.id.widget_calm, 12, fontScale, lineScale);
 
         long now = System.currentTimeMillis();
         String dayLabel = data.dayLabel(now);
@@ -109,7 +157,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         HomeWidgetData.Sample nearest = data.nearest(now);
         int openSamples = nearest == null ? View.GONE : View.VISIBLE;
         views.setViewVisibility(R.id.widget_counts, openSamples);
-        views.setViewVisibility(R.id.widget_sample, fontScale > 1f && heightDp < ROOMY_DP ? View.GONE : openSamples);
+        views.setViewVisibility(R.id.widget_sample, tight || fontScale > 1f && heightDp < ROOMY_DP ? View.GONE : openSamples);
         text(views, R.id.widget_sample, 13, fontScale, LINE_SCALE);
         views.setViewVisibility(R.id.widget_deadline, openSamples);
         views.setViewVisibility(R.id.widget_calm, nearest == null ? View.VISIBLE : View.GONE);

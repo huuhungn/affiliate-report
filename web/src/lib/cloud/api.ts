@@ -258,10 +258,12 @@ export async function loadWidgetCommission(today: string) {
   const m = await model();
   let kept = widgetTotals.get(m);
   if (kept?.today !== today) {
-    kept = { today, totals: widgetCommission(today, async (range) => {
-      const { items, data_range } = overview(m, request(range));
+    // The names as the pages show them (account-directory).
+    const accounts = activeAccountCodes(m.settings).map((code) => ({ code, name: m.settings.accounts[code].displayName?.trim() || code }));
+    kept = { today, totals: widgetCommission(today, async (range, only) => {
+      const { items, data_range } = overview(m, request({ ...range, accounts: only }));
       return { overview: items, dataRange: data_range };
-    }) };
+    }, accounts) };
     widgetTotals.set(m, kept);
   }
   return kept.totals;

@@ -80,4 +80,58 @@ public class HomeWidgetDataTest {
             assertNull(bad, HomeWidgetData.parse(bad));
         }
     }
+
+    private static String accountSample(String name, String deadline, String account) {
+        return sample(name, deadline).replace("}", ",\"account\":\"" + account + "\"}");
+    }
+
+    private static String account(String code, String name, String day, String amount) {
+        return "{\"code\":\"" + code + "\",\"name\":\"" + name + "\",\"day\":\"" + day + "\",\"dayAmount\":\"" + amount
+                + "\",\"monthAmount\":\"" + amount + "0\"}";
+    }
+
+    private static String withAccounts(String samples, String accounts) {
+        return payload(samples).replace("]}", "],\"accounts\":[" + accounts + "]}");
+    }
+
+    @Test
+    public void aWidgetOfOneAccountShowsItsAmountsDayAndSamplesOnly() {
+        HomeWidgetData all = HomeWidgetData.parse(withAccounts(
+                accountSample("of a", "2026-12-24T09:00:00+07:00", "A") + "," + accountSample("of b", "2026-12-26T09:00:00+07:00", "B"),
+                account("A", "Một", "2026-12-25", "5") + "," + account("B", "Hai", "2026-12-23", "7") + "," + account("C", "Ba", "2026-12-25", "0")));
+        HomeWidgetData b = all.forAccount("B");
+        assertEquals("Hai", all.account("B").name);
+        assertEquals("7", b.dayAmount);
+        assertEquals("70", b.monthAmount);
+        assertEquals("Ngày 23/12", b.dayLabel(NOW));
+        assertEquals("of b", b.nearest(NOW).name);
+        assertEquals("0 mẫu quá hạn · 1 còn ≤ 3 ngày", b.counts(NOW));
+        assertNull(all.forAccount("C").nearest(NOW));
+        // Removed or archived: all accounts again.
+        assertNull(all.account("GONE"));
+        assertEquals("1.000 ₫", all.forAccount("GONE").dayAmount);
+        assertEquals("of a", all.forAccount("GONE").nearest(NOW).name);
+    }
+
+    @Test
+    public void aPayloadKeptFromBeforeAccountsStillReads() {
+        HomeWidgetData data = HomeWidgetData.parse(payload(sample("old", "2026-12-24T09:00:00+07:00")));
+        assertEquals("old", data.nearest(NOW).name);
+        assertEquals(0, data.accounts.size());
+        assertNull(data.account("A"));
+    }
+
+    @Test
+    public void refusesAccountsThatAreNotWholeOrBounded() {
+        String one = account("A", "Một", "2026-12-25", "5");
+        for (String accounts : new String[] {
+                "1", "{}", account("", "Một", "2026-12-25", "5"), account("A", "", "2026-12-25", "5"),
+                account("A", "Một", "25/12", "5"), account("A", "n".repeat(201), "2026-12-25", "5"),
+                String.join(",", Collections.nCopies(HomeWidgetData.MAX_ACCOUNTS + 1, one)),
+        }) {
+            assertNull(accounts, HomeWidgetData.parse(withAccounts("", accounts)));
+        }
+        assertNull(HomeWidgetData.parse(payload().replace("]}", "],\"accounts\":1}")));
+        assertNotNull(HomeWidgetData.parse(withAccounts("", String.join(",", Collections.nCopies(HomeWidgetData.MAX_ACCOUNTS, one)))));
+    }
 }
