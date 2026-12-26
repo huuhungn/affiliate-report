@@ -823,6 +823,10 @@ export async function loadSampleShops(returned: ReturnedSample[], sampleNames: s
   return viaCloud((cloud) => cloud.loadSampleShops(returned, sampleNames, accounts));
 }
 
+export async function loadProductEarnings(samples: { id: number; account: string; product_name: string }[]) {
+  return viaCloud((cloud) => cloud.loadProductEarnings(samples));
+}
+
 export async function loadLikelyReturns(samples: OpenSample[], used: string[]) {
   return viaCloud((cloud) => cloud.loadLikelyReturns(samples, used));
 }

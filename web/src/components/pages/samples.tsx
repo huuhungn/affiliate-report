@@ -67,6 +67,7 @@ type Message = { tone: "success" | "danger"; text: string; undo?: SampleChange[]
 const FILTERS: Filter[] = ["open", "overdue", "urgent", "soon", "later", "done"];
 const FILTER_LABELS: Record<Filter, string> = { ...URGENCY_LABELS, open: "Chưa trả" };
 const MAX_NAMES = 100;
+const LEGEND = "Tự xếp theo hạn gần nhất · đỏ: còn ≤ 3 ngày · vàng: còn 4–5 ngày · tính theo ngày trên lịch.";
 const isWebUrl = (value: string | null) => Boolean(value && /^https?:\/\//i.test(value));
 
 export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory }) {
@@ -238,7 +239,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
       <div className={styles.heading}>
         <div>
           <h2 id="samples-heading" ref={headingRef} tabIndex={-1}>Hàng mẫu cần trả</h2>
-          <p className={styles.subtle}>Tự xếp theo hạn gần nhất · đỏ: còn ≤ 3 ngày · vàng: còn 4–5 ngày · tính theo ngày trên lịch.</p>
+          <p className={styles.subtle}>{LEGEND}</p>
         </div>
         {writer ? (
           <div className={styles.headingActions}>
@@ -289,83 +290,85 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
             directory={directory}
           />
 
-          {/* Set up once, so it comes after what has to be done today. */}
-          <SampleReminders items={items} />
+          <SampleReminders items={items}>
+            <div className={styles.summary} role="group" aria-label="Lọc theo hạn chót">
+              {FILTERS.map((key) => (
+                <button key={key} type="button" className={styles.chip} data-urgency={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                  <span>{FILTER_LABELS[key]}</span>
+                  <strong>{integer.format(filterCount(key))}</strong>
+                </button>
+              ))}
+            </div>
 
-          <div className={styles.summary} role="group" aria-label="Lọc theo hạn chót">
-            {FILTERS.map((key) => (
-              <button key={key} type="button" className={styles.chip} data-urgency={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                <span>{FILTER_LABELS[key]}</span>
-                <strong>{integer.format(filterCount(key))}</strong>
-              </button>
+            <div className={styles.toolbar}>
+              <Field label="Tài khoản">
+                {({ id }) => (
+                  <NativeSelect id={id} value={account} onChange={(event) => setAccount(event.target.value)}>
+                    <option value="">Tất cả</option>
+                    {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field label="Tìm sản phẩm" className={styles.search}>
+                {({ id }) => (
+                  <span className={styles.searchWrap}>
+                    <Search size={16} aria-hidden="true" />
+                    <TextInput id={id} type="search" value={query} placeholder="Tên, ghi chú" onChange={(event) => setQuery(event.target.value)} />
+                  </span>
+                )}
+              </Field>
+            </div>
+
+            {filter === "done" && posted.length === 0 ? (
+              <EmptyState icon={Clapperboard} title="Chưa có mẫu nào đã trả" description={"Bấm \"Đã trả\" trên một sản phẩm khi video đã lên sóng hoặc LIVE đã đủ điều kiện."} />
+            ) : null}
+
+            {filter !== "done" && groups.length === 0 ? (
+              <EmptyState
+                icon={Clapperboard}
+                title={open.length ? "Không có hàng mẫu ở mức hạn này" : narrowed ? "Không có hàng mẫu khớp bộ lọc" : "Đã trả hết mẫu"}
+                description={open.length ? "Chọn \"Chưa trả\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ trả."}
+                action={open.length || narrowed ? <Button onClick={resetFilters}>Xem tất cả việc còn lại</Button> : null}
+              />
+            ) : null}
+
+            {groups.map((group) => (
+              <section key={group.key} className={styles.group} aria-labelledby={`group-${group.key}`}>
+                <h3 id={`group-${group.key}`} className={styles.groupHeading} data-urgency={group.urgency}>
+                  {group.heading}<span>{integer.format(group.items.length)} sản phẩm</span>
+                </h3>
+                <ul className={styles.list}>
+                  {group.items.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
+                </ul>
+              </section>
             ))}
-          </div>
 
-          <div className={styles.toolbar}>
-            <Field label="Tài khoản">
-              {({ id }) => (
-                <NativeSelect id={id} value={account} onChange={(event) => setAccount(event.target.value)}>
-                  <option value="">Tất cả tài khoản</option>
-                  {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
-                </NativeSelect>
-              )}
-            </Field>
-            <Field label="Tìm sản phẩm" className={styles.search}>
-              {({ id }) => (
-                <span className={styles.searchWrap}>
-                  <Search size={16} aria-hidden="true" />
-                  <TextInput id={id} type="search" value={query} placeholder="Tên sản phẩm hoặc ghi chú" onChange={(event) => setQuery(event.target.value)} />
-                </span>
-              )}
-            </Field>
-          </div>
+            {filter === "done" && posted.length && earnings && !earningsStale && !earningsError ? <SampleResults returned={posted} earnings={earnings} directory={directory} /> : null}
+            {filter === "done" && posted.length ? <SampleShops returned={posted} items={items} account={account} /> : null}
 
-          {filter === "done" && posted.length === 0 ? (
-            <EmptyState icon={Clapperboard} title="Chưa có mẫu nào đã trả" description={"Bấm \"Đã trả\" trên một sản phẩm khi video đã lên sóng hoặc LIVE đã đủ điều kiện."} />
-          ) : null}
+            {keeping.length && (filter === "open" || filter === "done") ? (
+              <section className={styles.group} aria-labelledby="group-keeping">
+                <h3 id="group-keeping" className={styles.groupHeading} data-urgency="keeping">
+                  Đang giữ video {KEEP_LIVE_DAYS} ngày<span>{integer.format(keeping.length)} video · đừng xoá hoặc ẩn trước hạn</span>
+                </h3>
+                <ul className={styles.list}>
+                  {keeping.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
+                </ul>
+              </section>
+            ) : null}
 
-          {filter !== "done" && groups.length === 0 ? (
-            <EmptyState
-              icon={Clapperboard}
-              title={open.length ? "Không có hàng mẫu ở mức hạn này" : narrowed ? "Không có hàng mẫu khớp bộ lọc" : "Đã trả hết mẫu"}
-              description={open.length ? "Chọn \"Chưa trả\" để xem toàn bộ việc còn lại." : narrowed ? "Đổi tài khoản hoặc từ khoá tìm kiếm." : "Không còn sản phẩm nào chờ trả."}
-              action={open.length || narrowed ? <Button onClick={resetFilters}>Xem tất cả việc còn lại</Button> : null}
-            />
-          ) : null}
+            {finished.length ? (
+              <details className={styles.posted} open={filter === "done"}>
+                <summary>{STAGE_LABELS.met} ({integer.format(finished.length)})</summary>
+                <ul className={styles.list}>
+                  {finished.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
+                </ul>
+              </details>
+            ) : null}
 
-          {groups.map((group) => (
-            <section key={group.key} className={styles.group} aria-labelledby={`group-${group.key}`}>
-              <h3 id={`group-${group.key}`} className={styles.groupHeading} data-urgency={group.urgency}>
-                {group.heading}<span>{integer.format(group.items.length)} sản phẩm</span>
-              </h3>
-              <ul className={styles.list}>
-                {group.items.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
-              </ul>
-            </section>
-          ))}
-
-          {filter === "done" && posted.length && earnings && !earningsStale && !earningsError ? <SampleResults returned={posted} earnings={earnings} directory={directory} /> : null}
-          {filter === "done" && posted.length ? <SampleShops returned={posted} items={items} account={account} /> : null}
-
-          {keeping.length && (filter === "open" || filter === "done") ? (
-            <section className={styles.group} aria-labelledby="group-keeping">
-              <h3 id="group-keeping" className={styles.groupHeading} data-urgency="keeping">
-                Đang giữ video {KEEP_LIVE_DAYS} ngày<span>{integer.format(keeping.length)} video · đừng xoá hoặc ẩn trước hạn</span>
-              </h3>
-              <ul className={styles.list}>
-                {keeping.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
-              </ul>
-            </section>
-          ) : null}
-
-          {finished.length ? (
-            <details className={styles.posted} open={filter === "done"}>
-              <summary>{STAGE_LABELS.met} ({integer.format(finished.length)})</summary>
-              <ul className={styles.list}>
-                {finished.map((task) => <SampleRow key={task.id} task={task} {...rowProps} />)}
-              </ul>
-            </details>
-          ) : null}
+            {/* A phone reads this after the list, which starts on the first screen; so does the reminder, set up once. */}
+            <p className={`${styles.subtle} ${styles.legend}`}>{LEGEND}</p>
+          </SampleReminders>
         </>
       )}
 

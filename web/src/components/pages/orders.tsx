@@ -59,7 +59,7 @@ type OrderColumn = {
 
 // Money sits before the ids, so a laptop shows it without scrolling the table sideways.
 const ORDER_COLUMNS: OrderColumn[] = [
-  { key: "order_date", label: "Ngày", sort: "order_date" },
+  { key: "order_date", label: "Ngày", sort: "order_date", className: styles.dateColumn },
   { key: "account", label: "Tài khoản", sort: "account", className: styles.accountColumn },
   { key: "product_name", label: "Sản phẩm", sort: "product_name" },
   { key: "status", label: "Trạng thái", sort: "status" },
@@ -87,8 +87,8 @@ function storedColumns(): OrderColumnKey[] {
 function orderCell(column: OrderColumnKey, row: OrderRow, index: number, directory: AccountDirectory) {
   switch (column) {
     case "account": return <AccountIdentity directory={directory} code={row.account} />;
-    case "order_id": return row.order_id ?? "—";
-    case "sku_id": return row.sku_id ?? "—";
+    case "order_id": return row.order_id ? <span className={styles.code}>{row.order_id}</span> : "—";
+    case "sku_id": return row.sku_id ? <span className={styles.code}>{row.sku_id}</span> : "—";
     case "product_name": return <span className={`${styles.productCell} product-cell`} title={row.product_name ?? undefined}>{row.product_name ?? "—"}</span>;
     case "status": return <StatusBadge status={row.status} />;
     case "order_date": return formatDateTime(row.order_date);
@@ -278,17 +278,18 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           {orders.map((row, index) => (
             <div className={`${styles.mobileCard} order-card`} role="listitem" key={`${row.business_key}-${index}`}>
               <div className={styles.mobileCardHead}>
-                <div><span className={styles.mobileEyebrow}>Mã đơn</span><strong>{row.order_id ?? row.sku_id ?? `Dòng ${index + 1}`}</strong></div>
+                <div><strong><span className="sr-only">Mã đơn </span>{row.order_id ?? row.sku_id ?? `Dòng ${index + 1}`}</strong><span className={styles.mobileDate}>{formatDateTime(row.order_date)}</span></div>
                 <StatusBadge status={row.status} />
               </div>
               <p className={`${styles.mobileProduct} product-cell`}>{row.product_name ?? "Chưa có tên sản phẩm"}</p>
               <dl className={styles.mobileMetrics}>
                 <div><dt>GMV</dt><dd>{formatMoney(row.gmv)}</dd></div>
                 <div><dt>Hoa hồng ước tính</dt><dd>{formatMoney(row.estimated_commission)}</dd></div>
-                <div><dt>Tài khoản</dt><dd><AccountIdentity directory={directory} code={row.account} /></dd></div>
-                <div><dt>Ngày</dt><dd>{formatDateTime(row.order_date)}</dd></div>
               </dl>
-              <OrderDetails row={row} index={index} />
+              <div className={styles.mobileCardFoot}>
+                <AccountIdentity directory={directory} code={row.account} />
+                <OrderDetails row={row} index={index} />
+              </div>
             </div>
           ))}
           {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
@@ -418,7 +419,8 @@ function CopyOrderIds({ scope, empty }: { scope: Parameters<typeof loadOrderIds>
 function OrderDetails({ row, index }: { row: OrderRow; index: number }) {
   return (
     <details className={`${styles.details} order-detail`}>
-      <summary>{`Chi tiết ${row.order_id ?? row.sku_id ?? index + 1}`}</summary>
+      {/* The code is already on the card or in its column; a screen reader still hears which order this opens. */}
+      <summary>Chi tiết<span className="sr-only"> {row.order_id ?? row.sku_id ?? index + 1}</span></summary>
       <span>Mã sản phẩm: {row.product_id ?? "—"}</span>
       <span>Cửa hàng: {row.shop_name ?? "—"} ({row.shop_id ?? "—"})</span>
       <span>Nội dung: {row.content_type ?? "—"} / {row.content_id ?? "—"}</span>

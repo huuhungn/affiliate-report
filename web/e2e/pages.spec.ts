@@ -93,6 +93,58 @@ test("orders: a long account name stays in its column and the money needs no sid
   expect(commission.x + commission.width).toBeLessThanOrEqual(region.x + region.width);
 });
 
+test("orders: the whole order code shows on a laptop, and each account code stays on one line", async () => {
+  await open(`/orders/?${sixtyDays()}`);
+  const table = page.getByRole("region", { name: /^Danh sách đơn hàng/ });
+  await expect(table.locator("tbody tr").first()).toBeVisible();
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const region = (await table.boundingBox())!;
+    const code = table.locator("tbody tr").first().getByText(/^\d{12,}$/).first();
+    const box = (await code.boundingBox())!;
+    expect(box.x + box.width, `order code inside the table at ${width}px`).toBeLessThanOrEqual(region.x + region.width);
+    const wrapped = await table.locator("tbody .account-identity-code").evaluateAll((all) => all.filter((item) => item.getClientRects().length > 1 || item.getBoundingClientRect().height > 20).length);
+    expect(wrapped, `account codes broken at ${width}px`).toBe(0);
+  }
+});
+
+test("filters: the phone sheet keeps Apply in view and names no month for a custom range", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(`/orders/?${sixtyDays()}`);
+  await page.locator(".filter-toggle").click();
+  const month = page.getByLabel("Tháng báo cáo");
+  await expect(month).toHaveValue("");
+  await expect(month).toHaveAccessibleDescription(/^Tuỳ chọn/);
+  const apply = page.getByRole("button", { name: "Áp dụng bộ lọc" });
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  // The bar spans the sheet, so no option scrolls past beside it and stays pressable there.
+  const sheet = page.locator(".filter-body.is-open");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const inner = await sheet.evaluate((node) => node.clientWidth);
+    expect((await sheet.locator(".filter-actions").boundingBox())!.width, `bar at ${width}px`).toBeGreaterThanOrEqual(inner - 1);
+  }
+  // What Apply refuses is said inside the sheet, not behind it.
+  await page.getByRole("checkbox", { name: "Tất cả tài khoản" }).uncheck();
+  await apply.click();
+  await expect(page.getByRole("alert").filter({ hasText: "ít nhất một tài khoản" })).toBeInViewport({ ratio: 1 });
+  await month.fill("2026-03");
+  await expect(month).toHaveValue("2026-03");
+  await expect(month).toHaveAccessibleDescription("");
+  // Typed dates carry their month with them: a whole April is April, not the March picked above.
+  const from = page.getByLabel("Từ ngày");
+  const to = page.getByLabel("Đến ngày");
+  await from.fill("2026-04-01");
+  await to.fill("2026-04-30");
+  await expect(month).toHaveValue("2026-04");
+  // A range over two months names none, and is filed under the month it ends in.
+  await to.fill("2026-05-02");
+  await expect(month).toHaveValue("");
+  await page.getByRole("checkbox", { name: "Tất cả tài khoản" }).check();
+  await apply.click();
+  await expect(page).toHaveURL(/month=2026-05/);
+});
+
 test("orders: only the list this width shows is in the page", async () => {
   await open("/orders/");
   const table = page.locator(".orders-table");
@@ -113,6 +165,21 @@ test("orders: the first phone screen names the first order without scrolling", a
   const product = (await page.locator(".orders-card-list .order-card").first().locator(".product-cell").boundingBox())!;
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
   expect(product.y + product.height).toBeLessThanOrEqual(bar.y);
+});
+
+test("orders: a phone card is compact and names its code once", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(`/orders/?${sixtyDays()}`);
+  const cards = page.locator(".orders-card-list .order-card");
+  await expect(cards.first()).toBeVisible();
+  const heights = await cards.evaluateAll((all) => all.map((card) => card.getBoundingClientRect().height));
+  // The median: a long product or account name may take one more line, the usual card may not.
+  expect(heights.sort((a, b) => a - b)[Math.floor(heights.length / 2)]).toBeLessThanOrEqual(180);
+  const summary = cards.first().locator("summary").first();
+  await expect(summary).toHaveText(/^Chi tiết \d+$/);
+  // The code after "Chi tiết" is for screen readers only.
+  expect((await summary.locator("span").boundingBox())!.width).toBeLessThanOrEqual(1);
+  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("orders: hidden columns stay hidden after a reload", async () => {
@@ -644,6 +711,8 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
   await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
+  // What each product has already earned helps choose what goes into the basket.
+  await expect(dialog.locator("label small").filter({ hasText: /· hoa hồng [\d,]+ (N|Tr|Tỷ) \(gồm đang chờ\)$/ }).first()).toBeVisible();
   await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
   await dialog.getByRole("checkbox", { name: /^Sách tô màu cho bé/ }).check();
   const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
@@ -678,7 +747,11 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await dialog.getByRole("button", { name: "Bắt đầu tính giờ 2 mẫu" }).click();
   const live = page.getByRole("region", { name: /^Đang LIVE/ });
   await expect(live.getByText("0/2 mẫu đã đáp ứng tiêu chí.", { exact: false })).toBeVisible();
-  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  // Unpinned reads as the step to take, pinned as a state: two different names, not one word in two colours.
+  await live.getByRole("button", { name: "Ghim xong Đèn ngủ cảm ứng" }).click();
+  await expect(live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng, bấm để bỏ ghim" })).toHaveText("Đã ghim");
+  await expect(live.getByRole("button", { name: "Ghim xong Sách tô màu cho bé" })).toHaveText("Ghim xong");
+  expect((await live.getByRole("button", { name: "Ghim xong Sách tô màu cho bé" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // Twelve minutes later, back on the page.
   await page.evaluate(() => {
@@ -695,6 +768,9 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   await page.reload();
   await expect(live.getByRole("listitem").filter({ hasText: "Đèn ngủ cảm ứng" })).toContainText("Đã đáp ứng tiêu chí");
   await expect(live.getByRole("listitem").filter({ hasText: "Sách tô màu cho bé" })).toContainText("Đủ 10 phút, còn thiếu ghim");
+  // Ten minutes change the whole row, and are said aloud even while the pin is missing.
+  await expect(live.locator("li[data-full]")).toHaveCount(2);
+  await expect(live.getByRole("status")).toContainText("còn thiếu ghim: Sách tô màu cho bé");
   const { violations } = await new AxeBuilder({ page }).include("section[aria-labelledby=live-heading]").analyze();
   expect(violations.map((violation) => violation.id)).toEqual([]);
 
@@ -716,7 +792,7 @@ test("samples: a running LIVE is timed per sample, survives a reload, and saves 
   const pinned = () => page.evaluate(() => Object.values<{ pinned_at: number | null }>(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!).items).find((item) => item.pinned_at)?.pinned_at);
   const before = await pinned();
   await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
-  await live.getByRole("button", { name: "Đã ghim Đèn ngủ cảm ứng" }).click();
+  await live.getByRole("button", { name: "Ghim xong Đèn ngủ cảm ứng" }).click();
   expect(await pinned()).toBe(before);
   await live.getByRole("button", { name: "Kết thúc LIVE" }).click();
   await end.getByRole("button", { name: "Lưu 1 mẫu" }).click();
@@ -739,6 +815,53 @@ test("samples: a timed LIVE of an account that is gone can still be discarded, a
   await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Đang LIVE, tính giờ" })).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+test("samples: the screen stays on for as long as a LIVE is timed here", async () => {
+  await open("/samples/");
+  await page.evaluate(() => {
+    // Stands in for the screen wake lock: every lock asked for, so the test can drop one as a hidden page does.
+    const locks: { released: boolean }[] = [];
+    Object.assign(window, { locks });
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => {
+      const lock = { released: false, release: async () => { lock.released = true; } };
+      locks.push(lock);
+      return lock;
+    } } });
+    // As another tab starting a LIVE would.
+    localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - 60_000, items: {} }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  });
+  const locks = () => page.evaluate(() => (window as unknown as { locks: { released: boolean }[] }).locks.map((lock) => lock.released));
+  const shown = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(locks).toEqual([false]);
+  await shown();
+  expect(await locks()).toEqual([false]);
+  await page.evaluate(() => { (window as unknown as { locks: { released: boolean }[] }).locks[0].released = true; });
+  await shown();
+  await expect.poll(locks).toEqual([true, false]);
+  await page.getByRole("button", { name: "Kết thúc LIVE" }).click();
+  const end = page.getByRole("dialog", { name: "Kết thúc LIVE" });
+  await end.getByRole("button", { name: "Bỏ phiên" }).click();
+  await end.getByRole("button", { name: "Bỏ hẳn" }).click();
+  await expect.poll(locks).toEqual([true, true]);
+  // A LIVE forgotten for hours is still shown, without holding the screen: the lock ends at the limit.
+  const startedAgo = (ms: number) => page.evaluate((ago) => {
+    localStorage.setItem("affiliate-report.sample-live", JSON.stringify({ account: "GONE", started_at: Date.now() - ago, items: {} }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  }, ms);
+  await startedAgo(7 * 3_600_000);
+  await expect(page.getByRole("button", { name: "Kết thúc LIVE" })).toBeVisible();
+  await shown();
+  expect(await locks()).toEqual([true, true]);
+  await startedAgo(6 * 3_600_000 - 3_000);
+  await expect.poll(locks).toEqual([true, true, false]);
+  await expect.poll(locks, { timeout: 8_000 }).toEqual([true, true, true]);
+  // The tests after this one start without a LIVE.
+  await page.evaluate(() => {
+    localStorage.removeItem("affiliate-report.sample-live");
+    window.dispatchEvent(new StorageEvent("storage", { key: "affiliate-report.sample-live" }));
+  });
 });
 
 test("samples: a sample meant for a LIVE says so and is picked for one", async () => {
@@ -871,16 +994,60 @@ test("samples: every step pressed by mistake can be taken back from its message"
   await expect(row).toHaveCount(0);
 });
 
+test("samples: the first sample is on the first phone screen, above the bottom navigation", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/samples/");
+  const name = page.getByRole("button", { name: /^Sửa (?!giờ)/ }).first().locator("xpath=ancestor::li").locator("p").first();
+  await expect(name).toBeVisible();
+  // The first paint can still use the system's fallback font, which is wider on some systems and wraps more lines.
+  await page.evaluate(() => document.fonts.ready);
+  const first = (await name.boundingBox())!;
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  const above = await name.evaluate((node) => {
+    const parts: string[] = [];
+    for (let at: Element | null = node; at && at.tagName !== "MAIN"; at = at.parentElement) {
+      for (let block = at.previousElementSibling; block; block = block.previousElementSibling) parts.unshift(`${Math.round(block.getBoundingClientRect().height)}px ${block.textContent?.slice(0, 60)}`);
+    }
+    return parts.join("\n");
+  });
+  expect(first.y + first.height, above).toBeLessThanOrEqual(bar.y);
+  // The filters are one row to swipe, and every one can still be brought into view and pressed.
+  const chips = page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button");
+  const tops = await chips.evaluateAll((all) => [...new Set(all.map((chip) => Math.round(chip.getBoundingClientRect().top)))]);
+  expect(tops).toHaveLength(1);
+  expect((await chips.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await chips.last().click();
+  await expect(chips.last()).toHaveAttribute("aria-pressed", "true");
+  await chips.first().click();
+});
+
 test("samples: a posted video with a full link shows what it earned", async () => {
   await open("/samples/");
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
 });
 
+test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
+  await open("/samples/");
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
+  const dialog = page.getByRole("dialog");
+  const lastDay = (await dialog.locator("[data-day]").last().boundingBox())!;
+  const footer = (await dialog.getByRole("button", { name: "Thêm sản phẩm" }).boundingBox())!;
+  expect(lastDay.y + lastDay.height).toBeLessThanOrEqual(footer.y);
+  // The month arrows stay square, each arrow in its middle.
+  const arrow = dialog.getByRole("button", { name: "Tháng trước" });
+  const outer = (await arrow.boundingBox())!;
+  const icon = (await arrow.locator("svg").boundingBox())!;
+  expect(outer.height).toBe(32);
+  expect(Math.abs(icon.x + icon.width / 2 - (outer.x + outer.width / 2))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(icon.y + icon.height / 2 - (outer.y + outer.height / 2))).toBeLessThanOrEqual(0.5);
+  await page.keyboard.press("Escape");
+});
+
 test("samples: the browser downloads the open deadlines as one calendar file", async () => {
   await open("/samples/");
   const reminder = page.getByRole("button", { name: "Tải lịch nhắc (.ics)" });
-  // Set up once: it must not push down what has to be posted today.
-  const [today, setup] = [await page.getByText("Nhịp cần giữ").boundingBox(), await reminder.boundingBox()];
+  // Set up once: it comes after the samples themselves.
+  const [today, setup] = [await page.getByRole("button", { name: /^Sửa (?!giờ)/ }).last().boundingBox(), await reminder.boundingBox()];
   expect(setup!.y).toBeGreaterThan(today!.y);
   const downloading = page.waitForEvent("download");
   await reminder.click();
@@ -1149,7 +1316,7 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   await dialog.getByRole("checkbox", { name: /^Nồi chiên không dầu/ }).check();
   await dialog.getByRole("button", { name: /^Bắt đầu tính giờ/ }).click();
   const live = page.getByRole("region", { name: /^Đang LIVE/ });
-  await live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" }).click();
+  await live.getByRole("button", { name: "Ghim xong Nồi chiên không dầu 6L" }).click();
   const items = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("affiliate-report.sample-live")!)?.items ?? {}));
   await expect.poll(async () => (await items()).filter((item) => (item as { pinned_at: number | null }).pinned_at !== null).length).toBe(1);
   const before = await items();
@@ -1167,7 +1334,7 @@ test("samples: a deleted sample that is put back stays in the running LIVE, unle
   };
   await remove();
   await undo();
-  await expect(live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" })).toHaveAttribute("aria-pressed", "true");
+  await expect(live.getByRole("button", { name: "Đã ghim Nồi chiên không dầu 6L" })).toHaveText("Đã ghim");
   expect(new Set((await items()).map((item) => JSON.stringify(item)))).toEqual(new Set(before.map((item) => JSON.stringify(item))));
 
   await remove();
@@ -1198,6 +1365,11 @@ test("samples: a sample of an archived account is marked on a narrow screen too"
       const box = (await marked.getByText("Đã lưu trữ", { exact: true }).boundingBox())!;
       expect(box.x + box.width, `badge inside the screen at ${width}px`).toBeLessThanOrEqual(width);
     }
+    await page.getByRole("button", { name: "Trả bằng LIVE" }).click();
+    const accountsOnLive = page.getByRole("dialog").getByLabel("Tài khoản LIVE").locator("option");
+    await expect(accountsOnLive.filter({ hasText: "Sarah Reign" })).toContainText("Sarah Reign (đã lưu trữ) — SARAH.REIGN");
+    await expect(accountsOnLive.filter({ hasText: "Tech Daily" })).not.toContainText("(đã lưu trữ)");
+    await page.keyboard.press("Escape");
   } finally {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open("/accounts/");
@@ -1279,6 +1451,28 @@ const fakeAndroidReminders = () => {
     } } },
   });
 };
+
+test("Android app: notifications blocked under the sample switch are said above the list", async ({ browser }) => {
+  const fresh = await signedIn(browser, async (opened) => {
+    await opened.addInitScript(fakeAndroidReminders);
+    await opened.addInitScript(() => {
+      window.localStorage.setItem("affiliate-report.sample-reminders", "1");
+      const bridge = window as unknown as { Capacitor: { Plugins: { LocalNotifications: { checkPermissions: () => Promise<{ display: string }> } } } };
+      bridge.Capacitor.Plugins.LocalNotifications.checkPermissions = async () => ({ display: "denied" });
+    });
+  });
+  try {
+    await fresh.goto("/samples/");
+    const warning = fresh.getByRole("alert").filter({ hasText: "đang chặn thông báo" });
+    await expect(warning).toHaveCount(1);
+    const chips = fresh.getByRole("group", { name: "Lọc theo hạn chót" });
+    expect((await warning.boundingBox())!.y).toBeLessThan((await chips.boundingBox())!.y);
+    // The switch itself stays after the list.
+    expect((await fresh.getByRole("switch", { name: "Nhắc trên điện thoại" }).boundingBox())!.y).toBeGreaterThan((await chips.boundingBox())!.y);
+  } finally {
+    await fresh.context().close();
+  }
+});
 
 test("Android app: a LIVE reminder is set for the best hour, moved and removed on the Analytics page", async ({ browser }) => {
   const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;
@@ -1368,6 +1562,18 @@ test("a new workspace: every page names the next step and none counts accounts t
     await expect(fresh.getByText("Chưa có tài khoản", { exact: false }).first()).toBeVisible();
     await expect(fresh.locator("body")).not.toContainText("0/0 tài khoản");
     await expect(fresh.getByRole("link", { name: "nhập thêm tệp TikTok" })).toBeVisible();
+    // With no account there is nothing to set a KPI for: the next step only.
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    await expect(fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" })).toBeVisible();
+    await expect(fresh.getByRole("button", { name: /^Chép KPI/ })).toHaveCount(0);
+    await expect(fresh.getByRole("table")).toHaveCount(0);
+    // On a phone the button of the import notice keeps its label on one line.
+    await fresh.setViewportSize({ width: 320, height: 800 });
+    await fresh.goto(new URL("/imports/", fresh.url()).href);
+    const create = fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" });
+    await expect(create).toBeVisible();
+    expect((await create.boundingBox())!.height).toBeLessThanOrEqual(56);
+    await fresh.setViewportSize({ width: 1440, height: 900 });
     await fresh.goto(new URL("/samples/", fresh.url()).href);
     await expect(fresh.getByRole("button", { name: "Thêm hàng mẫu" })).toHaveCount(0);
     await fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" }).click();

@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { AlarmClock, Check, Pin, Radio, ShieldCheck } from "lucide-react";
-import { sampleKeys, updateSample } from "@/lib/api";
+import { loadProductEarnings, sampleKeys, updateSample, whenHistoryLoaded } from "@/lib/api";
 import type { SampleEdit } from "@/lib/sample-undo";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { errorMessage, integer } from "@/lib/format";
+import { compactMoney, errorMessage, integer } from "@/lib/format";
 import { allowLiveTimer, bagTime, clockText, LIVE_SESSION_KEY, metAt, startSession, storedSession, storeSession, togglePin, type LiveItem, type LiveSession, type Unpinned } from "@/lib/sample-live";
 import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN_MINUTES, LIVE_URL, localInputs, viaLive, type SampleTask } from "@/lib/samples";
+import { useApi } from "@/lib/use-api";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
 import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput } from "@/components/ui-system";
@@ -96,6 +97,14 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
   const mine = open.filter((task) => task.account === account);
   const chosen = mine.filter((task) => picked.has(task.id));
   const all = chosen.length === mine.length;
+  // What goes into the basket is worth knowing per product. An extra: an error and nothing found both show nothing.
+  const asked = open.map(({ id, account, product_name }) => ({ id, account, product_name }));
+  const { data: earned } = useApi<Record<number, number>>(
+    `product-earnings:${JSON.stringify(asked)}`,
+    async () => { await whenHistoryLoaded(); return loadProductEarnings(asked); },
+    "",
+    { keepScope: "product-earnings" },
+  );
 
   function toggle(id: number) {
     setPicked((current) => {
@@ -149,7 +158,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
         <Field label="Tài khoản LIVE">
           {({ id }) => (
             <NativeSelect id={id} value={account} onChange={(event) => { setAccount(event.target.value); setPicked(planned(event.target.value)); }}>
-              {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
+              {accounts.map((code) => <option key={code} value={code}>{markedLabel(directory, code)}</option>)}
             </NativeSelect>
           )}
         </Field>
@@ -161,14 +170,14 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
               <li key={task.id}>
                 <label>
                   <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} />
-                  <span>{task.product_name}<small>{countdownText(new Date(task.deadline_at), now)}{viaLive(task) ? " · chờ LIVE" : ""}</small></span>
+                  <span>{task.product_name}<small>{countdownText(new Date(task.deadline_at), now)}{viaLive(task) ? " · chờ LIVE" : ""}{earned?.[task.id] ? ` · hoa hồng ${compactMoney(earned[task.id])} (gồm đang chờ)` : ""}</small></span>
                 </label>
               </li>
             ))}
           </ul>
         </fieldset>
         {running
-          ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
+          ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
           : <>
             <DateTimePicker legend={MET_LEGEND} mode="posted" date={end.date} time={end.time} onDate={(date) => setEnd((current) => ({ ...current, date }))} onTime={(time) => setEnd((current) => ({ ...current, time }))} now={now} max={now} />
             <MetHint />
@@ -180,6 +189,47 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
 }
 
 type Row = { task: SampleTask; key: string; item: LiveItem };
+
+/** The account's label with the archived mark before its code, where a narrow select still shows it. */
+function markedLabel(directory: AccountDirectory, code: string) {
+  const { displayName, inline, archived } = directory.get(code);
+  return archived ? `${displayName} (đã lưu trữ)${inline.slice(displayName.length)}` : inline;
+}
+
+/** A LIVE left running by mistake stops holding the screen this long after it started. */
+const AWAKE_LIMIT_MS = 6 * 3_600_000;
+
+/** The screen stays on while mounted. The browser drops the lock when the page is hidden, so it is taken again on return. */
+function useScreenAwake(startedAt: number) {
+  useEffect(() => {
+    const wakeLock = typeof navigator === "undefined" ? undefined : navigator.wakeLock;
+    if (!wakeLock) return;
+    const until = startedAt + AWAKE_LIMIT_MS;
+    let over = false;
+    let asking = false;
+    let lock: WakeLockSentinel | null = null;
+    const take = async () => {
+      if (asking || Date.now() >= until || document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      asking = true;
+      try {
+        lock = await wakeLock.request("screen");
+        if (over) await lock.release();
+      } catch {
+        // Refused (battery saver): the LIVE is timed all the same.
+      }
+      asking = false;
+    };
+    void take();
+    const limit = window.setTimeout(() => void lock?.release().catch(() => undefined), Math.max(0, until - Date.now()));
+    document.addEventListener("visibilitychange", take);
+    return () => {
+      over = true;
+      window.clearTimeout(limit);
+      document.removeEventListener("visibilitychange", take);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [startedAt]);
+}
 
 /** The LIVE running now, on top of the page: ten minutes in the bag and one pin per sample, then all are saved at once. */
 export function LiveSessionCard({ session, items, directory, onChange, onReturned }: {
@@ -193,6 +243,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
   const [keyOf, setKeyOf] = useState<((id: number) => string | undefined) | null>(null);
   const [ending, setEnding] = useState(false);
   const unpinned = useRef<Record<string, Unpinned>>({});
+  useScreenAwake(session.started_at);
   useEffect(() => {
     let active = true;
     sampleKeys().then((find) => { if (active) setKeyOf(() => find); }, () => undefined);
@@ -209,6 +260,8 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
     else rest.push({ task, key });
   }
   const met = rows.filter(({ item }) => metAt(item, now.getTime()) !== null);
+  // The minutes are up but the pin is missing: the one thing left to do before the LIVE ends.
+  const waiting = rows.filter(({ item }) => item.pinned_at === null && !bagTime(item, now.getTime()).leftMs);
   const put = (key: string, item: LiveItem) => onChange({ ...session, items: { ...session.items, [key]: item } });
 
   return (
@@ -218,15 +271,18 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
         <AccountIdentity directory={directory} code={session.account} markArchived />
         <Button tone="primary" onClick={() => setEnding(true)}>Kết thúc LIVE</Button>
       </div>
-      <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Bấm “Đã ghim” khi ghim sản phẩm trên LIVE.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>
-      <p className="sr-only" role="status">{met.length ? `Đã đáp ứng tiêu chí: ${met.map(({ task }) => task.product_name).join(", ")}` : ""}</p>
+      <p className={styles.subtle}>{rows.length ? `${integer.format(met.length)}/${integer.format(rows.length)} mẫu đã đáp ứng tiêu chí. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”.` : "Không còn mẫu nào chờ trả trong phiên này."}</p>
+      <p className="sr-only" role="status">{[
+        met.length ? `Đã đáp ứng tiêu chí: ${met.map(({ task }) => task.product_name).join(", ")}.` : "",
+        waiting.length ? `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim: ${waiting.map(({ task }) => task.product_name).join(", ")}.` : "",
+      ].filter(Boolean).join(" ")}</p>
       {rows.length ? (
         <ul className={styles.liveList}>
           {rows.map(({ task, key, item }) => {
             const { progress, leftMs } = bagTime(item, now.getTime());
             const done = metAt(item, now.getTime()) !== null;
             return (
-              <li key={key} data-met={done || undefined}>
+              <li key={key} data-met={done || undefined} data-full={!leftMs || undefined}>
                 <div className={styles.liveName}>
                   <strong>{task.product_name}</strong>
                   <small><AlarmClock size={13} aria-hidden="true" />{countdownText(new Date(task.deadline_at), now)}</small>
@@ -237,11 +293,11 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
                     : <span>{leftMs ? `Trong giỏ, còn ${clockText(leftMs + 999)}` : `Đủ ${LIVE_MIN_MINUTES} phút, còn thiếu ghim`}</span>}
                   <span className={styles.liveTrack} role="progressbar" aria-label={`Phút trong giỏ LIVE của ${task.product_name}`} aria-valuemin={0} aria-valuemax={LIVE_MIN_MINUTES} aria-valuenow={Math.floor(progress * LIVE_MIN_MINUTES)}><span style={{ transform: `scaleX(${progress})` }} /></span>
                 </div>
-                <button type="button" className={styles.pin} aria-pressed={item.pinned_at !== null} aria-label={`Đã ghim ${task.product_name}`} onClick={() => {
+                <button type="button" className={styles.pin} data-pinned={item.pinned_at !== null || undefined} aria-label={item.pinned_at !== null ? `Đã ghim ${task.product_name}, bấm để bỏ ghim` : `Ghim xong ${task.product_name}`} onClick={() => {
                   const next = togglePin(item, unpinned.current[key]);
                   if (next.unpinned) unpinned.current[key] = next.unpinned;
                   put(key, next.item);
-                }}>{item.pinned_at !== null ? <Check size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}Đã ghim</button>
+                }}>{item.pinned_at !== null ? <><Check size={16} aria-hidden="true" />Đã ghim</> : <><Pin size={16} aria-hidden="true" />Ghim xong</>}</button>
               </li>
             );
           })}

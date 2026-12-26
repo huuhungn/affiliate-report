@@ -9,10 +9,11 @@
 .page [data-urgency="keeping"] { --urgency: var(--status-info-border); --urgency-soft: var(--status-info-bg); --urgency-text: var(--status-info-text); }
 .page [data-urgency="done"], .wideDialog [data-urgency="done"] { --urgency: var(--success-line); --urgency-soft: var(--success-soft); --urgency-text: var(--success-text); }
 
-.heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.heading { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .headingActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .heading h2 { margin: 0 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
+.legend { display: none; }
 .reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .reminders p:not([role="alert"]) { flex: 1 1 260px; }
 .reminders [role="alert"] { flex: 1 0 100%; }
@@ -76,7 +77,7 @@
 .riskChip { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--danger); color: var(--on-accent); font-size: 0.72rem; font-weight: 800; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
 .chip strong { min-width: 1.6em; padding: 1px 7px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-variant-numeric: tabular-nums; text-align: center; }
 .chip[data-urgency="overdue"] strong { background: var(--urgency-solid); color: var(--on-accent); }
 .chip:hover { border-color: var(--line-strong); }
@@ -185,7 +186,12 @@
 .liveClock { font-variant-numeric: tabular-nums; }
 .liveDot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: live-pulse 1.8s ease-out infinite; }
 .liveList { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+/* Ten minutes in the bag: the whole row changes, seen from across the desk. Amber until the pin is ticked, then green. */
+.liveList li[data-full] { background: var(--warning-soft); animation: live-full 1.2s var(--ease-standard) 2; }
+.liveList li[data-full] :is(.liveName small, .liveBag) { color: var(--warning-text); }
+.liveList li[data-met] { background: var(--success-soft); }
+.liveList li[data-met] :is(.liveName small, .liveBag) { color: var(--success-text); }
 .liveName { display: grid; gap: 1px; min-width: 0; }
 .liveName strong { line-height: 1.35; overflow-wrap: anywhere; }
 .liveName small { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
@@ -194,11 +200,13 @@
 .liveTrack { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-soft); }
 .liveTrack > span { display: block; height: 100%; background: var(--status-info-border); transform-origin: left; transition: transform 1s linear; }
 .liveList li[data-met] .liveTrack > span { background: var(--success-line); }
-.pin { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 700; }
-.pin:hover { border-color: var(--line-strong); }
-.pin[aria-pressed="true"] { border-color: var(--success-line); background: var(--success-soft); color: var(--success-text); }
+/* Outlined while it is something to press, a quiet filled state once pinned; the same width for both. */
+.pin { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 122px; min-height: 44px; padding: 0 12px; border: 2px solid var(--interactive-primary); border-radius: var(--radius-control); background: var(--surface); color: var(--interactive-primary); font-size: 0.84rem; font-weight: 750; white-space: nowrap; }
+.pin:hover { background: var(--teal-soft); }
+.pin[data-pinned] { border-color: transparent; background: var(--success-soft); color: var(--success-text); }
 @keyframes live-pulse { from { box-shadow: 0 0 0 0 var(--danger-line); } to { box-shadow: 0 0 0 8px transparent; } }
 @keyframes live-met { from { opacity: 0; transform: scale(.92); } }
+@keyframes live-full { 50% { box-shadow: inset 0 0 0 3px var(--warning-line); } }
 
 /* Date and time picker */
 .picker { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
@@ -209,7 +217,7 @@
 .calendar { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .calendarHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .calendarMonth { font-weight: 800; font-variant-numeric: tabular-nums; }
-.calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
+.calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
 .calendarNav:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarNav:disabled { opacity: 0.4; cursor: not-allowed; }
 .calendarGrid { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
@@ -243,7 +251,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .keepTrack span, .calendarGrid button, .liveTrack > span { transition: none; }
-  .liveDot, .liveMet { animation: none; }
+  .liveDot, .liveMet, .liveList li[data-full] { animation: none; }
+}
+
+/* A short desktop window: with a mouse the days can be lower, so a dialog shows the whole calendar above its buttons. */
+@media (min-width: 621px) and (max-height: 960px) and (pointer: fine) {
+  .wideDialog .calendarGrid button { min-height: 30px; }
+  .wideDialog .calendarNav { width: 32px; height: 32px; min-height: 32px; }
+  .wideDialog .picker { gap: 6px; padding-block: 8px; }
+  .wideDialog textarea { min-height: 66px; height: 66px; }
+  .wideDialog .form { gap: 10px; }
 }
 
 @media (max-width: 900px) {
@@ -258,6 +275,9 @@
 }
 
 @media (max-width: 620px) {
+  /* One row to swipe. The fade says there is more; the padding lets the last chip out from under it. */
+  .summary { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px 40px 4px 4px; scroll-padding-inline: 4px 40px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .summary .chip { flex: 0 0 auto; }
   /* The ranking by account waits behind a tap, so the list of samples starts on the first screen or close to it. */
   .accountsPanel { gap: 4px; border-top: 1px solid var(--line); }
   .accountsTitle { display: none; }
@@ -271,21 +291,36 @@
 }
 
 @media (max-width: 520px) {
-  .heading { flex-direction: column; }
-  .toolbar { grid-template-columns: 1fr; }
+  /* The page title and the filter counts below already say both, so the first sample moves up. */
+  .heading { flex-direction: column; gap: 0; }
+  .heading > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .focusBreakdown { display: none; }
+  .legend { display: block; }
+  .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .item { grid-template-columns: minmax(0, 1fr); }
   .when { justify-items: start; text-align: left; }
   .keep { justify-items: start; }
-  .chip { flex: 1 1 auto; justify-content: space-between; }
   .headingActions, .liveMode { width: 100%; }
-  .headingActions > button, .liveMode > button { flex: 1 1 auto; }
+  .headingActions > button { flex: 1 1 auto; padding-inline: 8px; white-space: nowrap; }
+  .liveMode > button { flex: 1 1 auto; }
   .liveTop > button { width: 100%; }
   .liveList li { grid-template-columns: minmax(0, 1fr) auto; }
   .liveName { grid-column: 1 / -1; }
-  .nextUp { flex-direction: column; align-items: stretch; }
+  .nextUp { gap: 8px; padding-left: 10px; }
   .focus { gap: 10px; padding: 12px; }
+  .focusMain { gap: 8px; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
+}
+
+@media (min-width: 360px) and (max-width: 520px) {
+  /* One row also with the fourth figure, samples waiting for a LIVE. */
+  .insights { flex-wrap: nowrap; gap: 6px; }
+}
+
+@media (max-width: 340px) {
+  /* The pin button takes its own line so the progress text does not break into three. */
+  .liveList li { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 860px) {
