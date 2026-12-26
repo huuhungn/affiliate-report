@@ -214,6 +214,22 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the buttons, or the first screen shows none of them.
+  // A phone's first screen belongs to the figures: what a comparison leaves out, three lines of it, goes under them.
+  const comparisonBelow = compactDashboard && previousPartial;
+  const comparison = (
+    <div className={styles.context} aria-label="Phạm vi so sánh">
+      <strong>{selectedLabel}</strong>
+      {previousPartial ? (
+        <>
+          <AppTooltip label={`Kỳ trước chưa nhập đủ: ${missingPrevious}`}>
+            {/* Focusable so keyboard users can open the full list too. */}
+            <span className={styles.missingPrevious} tabIndex={0} data-testid="previous-missing">Kỳ trước chưa nhập đủ: {missingPrevious}</span>
+          </AppTooltip>
+          {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
+        </>
+      ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
+    </div>
+  );
   const aside = (
     <div className={styles.headingAside}>
       <span className={styles.freshness}>
@@ -244,18 +260,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <div className={styles.headingStack}>
             <p className={styles.sectionLabel}>Tóm tắt hiệu suất</p>
             <h2 id="today-pulse-title">Kết quả trong phạm vi đang xem</h2>
-            <div className={styles.context} aria-label="Phạm vi so sánh">
-              <strong>{selectedLabel}</strong>
-              {previousPartial ? (
-                <>
-                  <AppTooltip label={`Kỳ trước chưa nhập đủ: ${missingPrevious}`}>
-                    {/* Focusable so keyboard users can open the full list too. */}
-                    <span className={styles.missingPrevious} tabIndex={0} data-testid="previous-missing">Kỳ trước chưa nhập đủ: {missingPrevious}</span>
-                  </AppTooltip>
-                  {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
-                </>
-              ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
-            </div>
+            {comparisonBelow ? null : comparison}
           </div>
           {compactDashboard ? null : aside}
         </div>
@@ -265,6 +270,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
         </div>
+        {comparisonBelow ? comparison : null}
         {compactDashboard ? aside : null}
       </section>
 
