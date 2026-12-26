@@ -1551,6 +1551,11 @@ test("a new workspace: every page names the next step and none counts accounts t
     await expect(fresh.getByText("Chưa có tài khoản", { exact: false }).first()).toBeVisible();
     await expect(fresh.locator("body")).not.toContainText("0/0 tài khoản");
     await expect(fresh.getByRole("link", { name: "nhập thêm tệp TikTok" })).toBeVisible();
+    // With no account there is nothing to set a KPI for: the next step only.
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    await expect(fresh.getByRole("link", { name: "Tạo tài khoản đầu tiên" })).toBeVisible();
+    await expect(fresh.getByRole("button", { name: /^Chép KPI/ })).toHaveCount(0);
+    await expect(fresh.getByRole("table")).toHaveCount(0);
     // On a phone the button of the import notice keeps its label on one line.
     await fresh.setViewportSize({ width: 320, height: 800 });
     await fresh.goto(new URL("/imports/", fresh.url()).href);

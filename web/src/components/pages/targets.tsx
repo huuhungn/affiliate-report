@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
 import { Copy, Save, Sigma, Target, Trash2 } from "lucide-react";
 import { CurrentUser, copyPreviousTargets, deleteTarget, loadMonthlyKpi, loadTargets, saveTarget } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
-import { LoadError, Skeleton, canWrite } from "@/components/ui";
+import { LoadError, Skeleton, canWrite, isOwner } from "@/components/ui";
+import { EmptyState } from "@/components/ui-system";
 import { refreshApi, useApi } from "@/lib/use-api";
 import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, percent, vietnamToday } from "@/lib/format";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
@@ -48,6 +50,17 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
     },
     "Không thể tải mục tiêu.",
   );
+  // No account, nothing to set a KPI for: not even the overall one.
+  if (!accounts.length) {
+    return (
+      <EmptyState
+        icon={Target}
+        title="Chưa có tài khoản để đặt mục tiêu"
+        description={isOwner(user) ? "Tạo tài khoản TikTok trước, rồi đặt KPI hoa hồng mỗi ngày." : "Liên hệ chủ sở hữu để được cấp tài khoản, rồi đặt mục tiêu."}
+        action={isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : null}
+      />
+    );
+  }
   if (error && !data) return <LoadError message={error} onRetry={retry} />;
   if (loading || !data) return <Skeleton rows={1} tall label="Đang tải mục tiêu" />;
 
