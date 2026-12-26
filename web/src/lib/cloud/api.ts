@@ -50,6 +50,7 @@ import { confirmRecordMonth, importReceipt, type ImportReceipt } from "../import
 import { undoImpact } from "./undo-impact.ts";
 import { recordDevice } from "./devices.ts";
 import { maintainAfterImport } from "./compact.ts";
+import { COMPACTION_AGE_MS } from "./compaction-plan.ts";
 import { clearNotices, removeNotice } from "./notices.ts";
 import { clearHomeWidget, widgetCommission, type WidgetCommission } from "../home-widget.ts";
 import { cancelReminders, resumeReminders } from "../reminders.ts";
@@ -508,8 +509,13 @@ export async function uploadExport(account: string, file: File, chooseColumns?: 
   const s = await session();
   const columnAliases = aliasMap(await commands.loadColumnAliases(s.store));
   const outcome = await importFile(s.store, { account, filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), device: s.device, columnAliases, chooseColumns });
-  const rank = (await s.store.loaded()).rankOf.get(outcome.batchId);
-  void maintainAfterImport(s.store, account, s.device);
+  // The import has landed: a connection lost right after it must not read as a failed upload.
+  const loaded = await s.store.loaded().catch(() => null);
+  const rank = loaded?.rankOf.get(outcome.batchId);
+  // A re-imported undone file keeps its old place; compacting it now would take away the way to undo it again.
+  // shortcut: the next upload to this account compacts it, keep a mark on the entry if the undo must outlast that.
+  const keptOldPlace = !outcome.duplicate && loaded?.input.batches.some((batch) => batch.id === outcome.batchId && batch.order < Date.now() - COMPACTION_AGE_MS);
+  if (!keptOldPlace) void maintainAfterImport(s.store, account, s.device);
   // Only after the import landed, and never for a duplicate: its matches were not read here.
   const saved = outcome.rememberable.length ? await commands.saveColumnAliases(s.store, outcome.rememberable).then(() => true, () => false) : false;
   const remembered = new Set(outcome.rememberable.map((item) => item.header));

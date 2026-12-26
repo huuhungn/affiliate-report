@@ -16,9 +16,11 @@ const stubs = {
     onSamples(listener) { globalThis.__session.samples = listener; }
     async settings() { return { accounts: globalThis.__session.accounts ?? {}, prefs: globalThis.__session.prefs }; }
     quotaLifted() { return Boolean(globalThis.__session.quotaLifted); }
-    async loaded() { return { model: globalThis.__session.model }; }
+    async loaded() { return { model: globalThis.__session.model, rankOf: new Map(), input: { batches: globalThis.__session.batches ?? [] } }; }
     dispose() { this.disposed = true; }
   }`,
+  "./importer.ts": "export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; export const importFile = async () => globalThis.__session.outcome; export const undoBatch = 0;",
+  "./compact.ts": "export const maintainAfterImport = async () => { globalThis.__session.compactions++; };",
   "./devices.ts": "export const recordDevice = async () => {};",
   "../reminders.ts": "export const cancelReminders = async () => {}; export const resumeReminders = () => {};",
   "../home-widget.ts": "export const clearHomeWidget = () => {}; export const widgetCommission = async () => ({});",
@@ -176,4 +178,18 @@ test("picked files are ordered by their dates, reading renamed date columns, and
   } finally {
     delete world.prefs;
   }
+});
+
+// Compacting right away would fold the batch into a snapshot, which cannot be undone.
+test("a re-import that kept a place older than the compaction age is not compacted right away", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  world.outcome = { batchId: "b", duplicate: false, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, rejectedRows: [], warnings: [], columnMatches: [], rememberable: [] };
+  world.compactions = 0;
+  const upload = async (order) => {
+    world.batches = [{ id: "b", order }];
+    await api.uploadExport("A", new File(["x"], "a.xlsx"));
+    return world.compactions;
+  };
+  assert.equal(await upload(Date.now() - 91 * day), 0);
+  assert.equal(await upload(Date.now() - 89 * day), 1);
 });
