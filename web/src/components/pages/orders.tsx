@@ -59,7 +59,7 @@ type OrderColumn = {
 
 // Money sits before the ids, so a laptop shows it without scrolling the table sideways.
 const ORDER_COLUMNS: OrderColumn[] = [
-  { key: "order_date", label: "Ngày", sort: "order_date" },
+  { key: "order_date", label: "Ngày", sort: "order_date", className: styles.dateColumn },
   { key: "account", label: "Tài khoản", sort: "account", className: styles.accountColumn },
   { key: "product_name", label: "Sản phẩm", sort: "product_name" },
   { key: "status", label: "Trạng thái", sort: "status" },
@@ -87,8 +87,8 @@ function storedColumns(): OrderColumnKey[] {
 function orderCell(column: OrderColumnKey, row: OrderRow, index: number, directory: AccountDirectory) {
   switch (column) {
     case "account": return <AccountIdentity directory={directory} code={row.account} />;
-    case "order_id": return row.order_id ?? "—";
-    case "sku_id": return row.sku_id ?? "—";
+    case "order_id": return row.order_id ? <span className={styles.code}>{row.order_id}</span> : "—";
+    case "sku_id": return row.sku_id ? <span className={styles.code}>{row.sku_id}</span> : "—";
     case "product_name": return <span className={`${styles.productCell} product-cell`} title={row.product_name ?? undefined}>{row.product_name ?? "—"}</span>;
     case "status": return <StatusBadge status={row.status} />;
     case "order_date": return formatDateTime(row.order_date);

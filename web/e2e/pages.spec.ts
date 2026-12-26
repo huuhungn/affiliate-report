@@ -93,6 +93,21 @@ test("orders: a long account name stays in its column and the money needs no sid
   expect(commission.x + commission.width).toBeLessThanOrEqual(region.x + region.width);
 });
 
+test("orders: the whole order code shows on a laptop, and each account code stays on one line", async () => {
+  await open(`/orders/?${sixtyDays()}`);
+  const table = page.getByRole("region", { name: /^Danh sách đơn hàng/ });
+  await expect(table.locator("tbody tr").first()).toBeVisible();
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const region = (await table.boundingBox())!;
+    const code = table.locator("tbody tr").first().getByText(/^\d{12,}$/).first();
+    const box = (await code.boundingBox())!;
+    expect(box.x + box.width, `order code inside the table at ${width}px`).toBeLessThanOrEqual(region.x + region.width);
+    const wrapped = await table.locator("tbody .account-identity-code").evaluateAll((all) => all.filter((item) => item.getClientRects().length > 1 || item.getBoundingClientRect().height > 20).length);
+    expect(wrapped, `account codes broken at ${width}px`).toBe(0);
+  }
+});
+
 test("orders: only the list this width shows is in the page", async () => {
   await open("/orders/");
   const table = page.locator(".orders-table");
