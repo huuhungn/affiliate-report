@@ -29,7 +29,7 @@ import { routeIsActive } from "@/lib/navigation";
 import { cn } from "@/lib/cn";
 import styles from "./app-shell.module.css";
 
-type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean };
+type NavItem = { href: string; label: string; desc: string; icon: LucideIcon; roles?: Array<CurrentUser["role"]>; mobilePrimary?: boolean; shortLabel?: string };
 
 const navGroups: Array<{ title: string; items: NavItem[] }> = [
   {
@@ -44,8 +44,8 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Vận hành",
     items: [
-      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], mobilePrimary: true },
-      { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard },
+      { href: "/imports", label: "Nhập dữ liệu", desc: "Nhập tệp TikTok .xlsx", icon: UploadCloud, roles: ["operator", "owner"], mobilePrimary: true, shortLabel: "Nhập" },
+      { href: "/samples", label: "Hàng mẫu", desc: "Hạn trả mẫu, đếm ngược", icon: Clapperboard, mobilePrimary: true },
       { href: "/targets", label: "Mục tiêu", desc: "Chỉ tiêu ngày và mục tiêu tháng", icon: Target },
       { href: "/accounts", label: "Tài khoản", desc: "Thêm, sửa và lưu trữ", icon: CircleDollarSign, roles: ["owner"] },
     ],
@@ -101,7 +101,7 @@ function NavLink({ item, active, onClick, compact = false, iconOnly = false, bad
   return (
     <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={iconOnly ? name : undefined} title={iconOnly ? name : undefined} onClick={onClick} className={compact ? "mobile-nav-link" : undefined} data-active={active || undefined}>
       <Icon className="nav-icon" size={compact ? 20 : 18} aria-hidden="true" />
-      <span><strong>{item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
+      <span><strong>{compact ? item.shortLabel ?? item.label : item.label}</strong>{compact ? null : <small>{item.desc}</small>}</span>
       <NavBadge count={badge} />
       {badge && !iconOnly ? <span className="sr-only">, {badge} cần trả gấp</span> : null}
     </Link>
@@ -171,7 +171,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   const groups = useMemo(() => allowedItems(user), [user]);
   useSampleReminders(accountItems);
   const allItems = groups.flatMap((group) => group.items);
-  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 3);
+  const primaryMobile = allItems.filter((item) => item.mobilePrimary).slice(0, 4);
   const moreItems = allItems.filter((item) => !primaryMobile.some((primary) => primary.href === item.href));
   const moreActive = moreItems.some((item) => routeIsActive(pathname, item.href));
   const settingsItems = groups.find((group) => group.title === "Hệ thống")?.items ?? [];
@@ -198,7 +198,6 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   const [summaryReady, setSummaryReady] = useState(false);
   const urgentSamples = useUrgentSampleCount();
   const badgeFor = (item: NavItem) => (item.href === "/samples" ? urgentSamples : 0);
-  const moreUrgent = moreItems.reduce((sum, item) => sum + badgeFor(item), 0);
   const reportPage = REPORT_ROUTES.some((href) => routeIsActive(pathname, href));
   const orderId = orderIdQuery(commandQuery);
   const actions: CommandEntry[] = [];
@@ -386,14 +385,13 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
         {primaryMobile.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} compact badge={badgeFor(item)} />)}
         <button ref={moreButtonRef} className="mobile-nav-link" type="button" aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={moreActive ? "page" : undefined} onClick={() => setMoreOpen(true)}>
           <MoreHorizontal size={20} aria-hidden="true" />
-          <span><strong>Thêm</strong>{moreUrgent ? <span className="sr-only">, {moreUrgent} hàng mẫu cần trả gấp</span> : null}</span>
-          <NavBadge count={moreUrgent} />
+          <span><strong>Thêm</strong></span>
         </button>
       </nav>
 
       <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} restoreFocusRef={moreButtonRef} title="Thêm mục" description="Các khu vực ít dùng hơn trong trung tâm vận hành.">
         <div className="more-sheet-list">
-          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} badge={badgeFor(item)} />)}
+          {moreItems.map((item) => <NavLink key={item.href} item={item} active={routeIsActive(pathname, item.href)} onClick={() => setMoreOpen(false)} />)}
           <p className={styles.signedInAs}>Đang đăng nhập: <strong>{user.email}</strong> ({roleLabel(user.role)})</p>
           <button className="more-sheet-action" type="button" onClick={() => void handleLogout()}><LogOut size={18} aria-hidden="true" />Đăng xuất</button>
         </div>

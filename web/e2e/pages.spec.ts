@@ -455,9 +455,36 @@ test("phone: at 320 px every period preset and navigation label is shown whole",
   await page.setViewportSize({ width: 320, height: 720 });
   await open("/");
   await expect(page.getByRole("button", { name: "Tháng trước", exact: true })).toBeInViewport({ ratio: 1 });
-  const labels = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).locator("strong");
-  expect(await labels.evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)).toBe(0);
+  const bar = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" });
+  // Samples is daily work: a tab of its own, with its urgent count on it.
+  await expect(bar.locator("strong")).toHaveText(["Tổng quan", "Đơn hàng", "Nhập", "Hàng mẫu", "Thêm"]);
+  await expect(bar.getByRole("link", { name: /^Hàng mẫu\s?, \d+ cần trả gấp$/ })).toBeVisible();
+  // Whole: not cut with an ellipsis and on one line.
+  expect(await bar.locator("strong").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth || node.getClientRects()[0].height > 20).map((node) => node.textContent))).toEqual([]);
+  const small = await bar.locator(".mobile-nav-link").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).filter((box) => box.width < 48 || box.height < 48).length);
+  expect(small).toBe(0);
   await page.setViewportSize(size);
+});
+
+test("phone: every link of the More sheet opens its page", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const sheet = page.getByRole("dialog", { name: "Thêm mục" });
+  const more = page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).getByRole("button", { name: "Thêm" });
+  await more.click();
+  await expect(sheet.getByRole("link").first()).toBeVisible();
+  const paths = await sheet.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/targets", "/accounts", "/settings/preferences", "/settings/cloud", "/settings/update"]);
+  await page.keyboard.press("Escape");
+  for (const path of paths) {
+    // Cloud data has no bottom bar: each link starts from the dashboard again.
+    await open("/");
+    await more.click();
+    await sheet.locator(`a[href="${path}"]`).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${path.replace(/\/$/, "")}/?$`));
+    await expect(page.locator("main h2:visible").first()).toBeVisible();
+  }
 });
 
 test("analytics: money received is listed by settlement month and ignores the viewed dates", async () => {
