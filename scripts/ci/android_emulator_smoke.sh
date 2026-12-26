@@ -22,6 +22,7 @@ restart_app
 smoke --phase persist
 smoke --phase reminder
 smoke --phase share
+smoke --phase shortcuts
 # The LIVE countdown notification through the real bridge method: posted, rung on time, cleared.
 smoke --phase live --shots "$GITHUB_WORKSPACE/artifacts/widget"
 # The home screen widget, with its light and dark screenshots; needs the bridge only, so API 24 runs it too.

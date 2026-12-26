@@ -8,7 +8,7 @@ import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, C
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { androidHomeWidget } from "@/lib/android-native";
-import { clearWhenHidden, onWidgetSamplesTap, updateHomeWidget } from "@/lib/home-widget";
+import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-widget";
 import { storedSession, syncLiveTimer } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
 import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, type MetaResponse } from "@/lib/api";
@@ -114,7 +114,7 @@ function useUrgentSampleCount() {
   return counts.overdue + counts.urgent;
 }
 
-/** Android: keeps the phone's reminders in step with the samples and opens them when one, or the widget's lines, is tapped. */
+/** Android: keeps the phone's reminders in step with the samples and opens what a tap outside the app asks for. */
 function useSampleReminders() {
   const samples = useSampleList();
   const now = useNow(60_000);
@@ -123,12 +123,11 @@ function useSampleReminders() {
     if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
   }, [samples, now]);
   useEffect(() => {
-    const open = () => router.push("/samples");
-    const offReminder = onReminderTap(open);
-    const offWidget = onWidgetSamplesTap(open);
+    const offReminder = onReminderTap(() => router.push("/samples"));
+    const offRequest = onAppOpenRequest((path) => router.push(path));
     return () => {
       offReminder();
-      offWidget();
+      offRequest();
     };
   }, [router]);
   useHomeWidget(samples, vietnamToday(now.getTime()));

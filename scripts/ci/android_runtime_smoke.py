@@ -414,8 +414,8 @@ def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict
     ("cold"; the preview has already started the process), and a recreated activity does not repeat it. Going on to
     /samples/ after sign-in is the web's half (web/e2e/pages.spec.ts).
     """
-    def take(page: Page) -> bool:
-        return page.wait_for("[AffiliateReportAndroid.takeSamplesRequest()]")[0]
+    def take(page: Page) -> str:
+        return page.wait_for("[AffiliateReportAndroid.takeOpenRequest()]")[0]
 
     _adb("shell", "am", "force-stop", PACKAGE)
     for start in ("warm", "cold"):
@@ -428,7 +428,7 @@ def _assert_widget_tap(payload: str, sample_line: str, amount_line: str) -> dict
             if page.chrome >= MIN_RENDER_CHROME:
                 # Signed out, the login page still comes first, after a cold start included.
                 page.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
-            if take(page) is not asks or take(page):
+            if take(page) != ("samples" if asks else "") or take(page):
                 raise RuntimeError(f"A {start} tap on {line!r} left the wrong request for the page")
     # The activity still holds the intent of the last tap; a new font size recreates it, which must not ask again.
     page.evaluate("window.ciBeforeRecreation = true")
@@ -494,6 +494,26 @@ def _assert_widget_account(payload: dict, shots: Path, sdk: int) -> None:
     _adb("shell", "am", "force-stop", PACKAGE)
     _send_widget(json.dumps({**payload, "accounts": [], "samples": []}))
     _expect_widget(["Tất cả tài khoản", "Hôm nay", payload["dayAmount"], f"Tháng {int(payload['day'][5:7])}", payload["monthAmount"], "Không còn mẫu nào phải trả"], widget=widget)
+
+
+def _assert_shortcuts() -> dict:
+    """Android knows both app shortcuts, and the intent of each leaves its own request for the page."""
+    if int(_adb("shell", "getprop", "ro.build.version.sdk")) < 25:
+        return {"shortcuts": "none before Android 7.1"}
+    dump = _adb("shell", "dumpsys", "shortcut")
+    for page, action in (("samples", "OPEN_SAMPLES"), ("imports", "OPEN_IMPORTS")):
+        if f"id={page}," not in dump:
+            raise RuntimeError(f"Android does not know the {page} shortcut")
+        # From a cold start, as the launcher starts a static shortcut: in a task of its own.
+        _adb("shell", "am", "force-stop", PACKAGE)
+        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-a", f"{PACKAGE}.{action}", "-n", f"{PACKAGE}/.MainActivity")
+        view = Page()
+        if view.chrome >= MIN_RENDER_CHROME:
+            view.wait_for("location.pathname === '/login/' && document.readyState === 'complete'")
+        asked = view.wait_for("[AffiliateReportAndroid.takeOpenRequest()]")[0]
+        if asked != page:
+            raise RuntimeError(f"The {page} shortcut left {asked!r} for the page")
+    return {"shortcuts": "checked"}
 
 
 def _screenshot(path: Path) -> None:
@@ -568,7 +588,7 @@ def _assert_widget(page: Page, shots: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live", "shortcuts"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.7.0")
     parser.add_argument("--shots", type=Path, default=Path("widget-shots"), help="where the widget screenshots go")
@@ -593,6 +613,8 @@ def main() -> None:
         result = _assert_share(page)
     elif args.phase == "widget":
         result = _assert_widget(page, args.shots)
+    elif args.phase == "shortcuts":
+        result = _assert_shortcuts()
     elif args.phase == "live":
         result = _assert_live_timer(args.shots)
     else:

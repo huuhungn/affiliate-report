@@ -7,8 +7,8 @@ type AffiliateReportAndroidBridge = {
   updateWidget?: (payload: string) => void;
   /** Keeps the running LIVE's countdown notification; "" ends it (APKs built after 3.7.0). */
   updateLiveTimer?: (payload: string) => void;
-  /** True once after a tap on the widget's samples lines (APKs built after 3.6.0). */
-  takeSamplesRequest?: () => boolean;
+  /** The page a widget tap, notification or app shortcut asked for, once; "" is none (APKs built after 3.7.0). */
+  takeOpenRequest?: () => string;
 };
 
 /**
@@ -80,10 +80,10 @@ export function androidLiveTimer() {
   return typeof update === "function" ? (payload: string) => update.call(bridge, payload) : null;
 }
 
-/** Asks the app for a waiting widget tap on the samples lines, or null outside the app (and in APKs without it). */
-export function androidSamplesRequest() {
+/** Asks the app for the page a tap outside it asked for, or null outside the app (and in APKs without it). */
+export function androidOpenRequest() {
   const bridge = androidBridge();
-  const take = bridge?.takeSamplesRequest;
+  const take = bridge?.takeOpenRequest;
   return typeof take === "function" ? () => take.call(bridge) : null;
 }
 

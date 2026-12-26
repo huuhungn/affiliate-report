@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearHomeWidget, clearWhenHidden, onWidgetSamplesTap, updateHomeWidget, WIDGET_SAMPLES, widgetCommission } from "./home-widget.ts";
+import { clearHomeWidget, clearWhenHidden, onAppOpenRequest, updateHomeWidget, WIDGET_SAMPLES, widgetCommission } from "./home-widget.ts";
 import { setAmountsHidden } from "./hide-amounts.ts";
 import { cancelReminders, resumeReminders } from "./reminders.ts";
 
@@ -110,28 +110,31 @@ test("outside the app, in an APK without the method, or when the app refuses, no
   }
 });
 
-test("a tap on the widget's samples lines opens them once: the one that started the app, and later ones", () => {
-  let waiting = true;
-  const bridge = { takeSamplesRequest() { assert.equal(this, bridge); const asked = waiting; waiting = false; return asked; } };
+test("a page asked for outside the app opens once: the tap that started the app, and later ones", () => {
+  let waiting = "samples";
+  const bridge = { takeOpenRequest() { assert.equal(this, bridge); const page = waiting; waiting = ""; return page; } };
   globalThis.window = Object.assign(new EventTarget(), { AffiliateReportAndroid: bridge });
-  const tap = () => window.dispatchEvent(new Event("affiliate-report-open-samples"));
+  const tap = () => window.dispatchEvent(new Event("affiliate-report-open-request"));
   try {
-    let opened = 0;
-    const off = onWidgetSamplesTap(() => opened++);
-    assert.equal(opened, 1);
+    const opened = [];
+    const off = onAppOpenRequest((path) => opened.push(path));
+    assert.deepEqual(opened, ["/samples"]);
     tap(); // nothing waits, so an event alone opens nothing
-    assert.equal(opened, 1);
-    waiting = true;
+    assert.equal(opened.length, 1);
+    waiting = "imports";
     tap();
-    assert.equal(opened, 2);
+    assert.deepEqual(opened, ["/samples", "/imports"]);
+    waiting = "somewhere/else"; // only the two pages the app knows
+    tap();
+    assert.equal(opened.length, 2);
     off();
-    waiting = true;
+    waiting = "samples";
     tap();
-    assert.equal(opened, 2);
+    assert.equal(opened.length, 2);
     // An APK without the method, and a browser.
     for (const without of [{ AffiliateReportAndroid: { updateWidget() {} } }, {}]) {
       globalThis.window = without;
-      onWidgetSamplesTap(() => assert.fail("no app to ask"))();
+      onAppOpenRequest(() => assert.fail("no app to ask"))();
     }
   } finally {
     delete globalThis.window;

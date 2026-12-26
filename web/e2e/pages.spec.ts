@@ -1081,20 +1081,20 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
     await opened.exposeFunction("widgetSent", (payload: string) => { sent.push(payload); });
     await opened.addInitScript(() => {
       // The app's bridge, as after a tap on the widget's samples lines has started it on the login page.
-      const app = window as unknown as { widgetTapped: boolean; widgetSent: (payload: string) => void };
-      app.widgetTapped = location.pathname === "/login/";
+      const app = window as unknown as { asked: string; widgetSent: (payload: string) => void };
+      app.asked = location.pathname === "/login/" ? "samples" : "";
       Object.assign(window, {
         AffiliateReportAndroid: {
           updateWidget: (payload: string) => app.widgetSent(payload),
-          takeSamplesRequest: () => { const asked = app.widgetTapped; app.widgetTapped = false; return asked; },
+          takeOpenRequest: () => { const page = app.asked; app.asked = ""; return page; },
         },
       });
     });
   });
-  const tap = () => fresh.evaluate(() => {
-    (window as unknown as { widgetTapped: boolean }).widgetTapped = true;
-    window.dispatchEvent(new Event("affiliate-report-open-samples"));
-  });
+  const tap = (asked = "samples") => fresh.evaluate((page) => {
+    (window as unknown as { asked: string }).asked = page;
+    window.dispatchEvent(new Event("affiliate-report-open-request"));
+  }, asked);
   const latest = () => JSON.parse(sent.at(-1) || "{}") as { day?: string; dayAmount?: string; monthAmount?: string; samples?: unknown[] };
   const money = /^[1-9][\d.]*\s₫$/;
   try {
@@ -1115,6 +1115,9 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
     await fresh.goto("/settings/cloud/");
     await tap();
     await expect(fresh).toHaveURL(/\/samples\/$/);
+    // The "Nhập tệp" shortcut.
+    await tap("imports");
+    await expect(fresh).toHaveURL(/\/imports\/$/);
     await expect(fresh.locator(".workspace-frame")).toBeVisible();
     await expect.poll(() => latest().dayAmount ?? "").toMatch(money);
 

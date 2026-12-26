@@ -17,9 +17,10 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   (`web/src/lib/home-widget.ts`; `""` clears it on sign-out). `HomeWidgetProvider` keeps that payload in
   private preferences and draws it; the day's label and the sample counts are worked out at each draw.
   A tap on the samples lines sends one fixed action to `MainActivity`, which holds it until a signed-in
-  page takes it (`AffiliateReportAndroid.takeSamplesRequest()`) and opens Samples; nothing else of an
+  page takes it (`AffiliateReportAndroid.takeOpenRequest()`) and opens Samples; nothing else of an
   intent is read, and a recreated activity (unless it still waits for a sign-in) or a reopening from recents
-  does not ask again.
+  does not ask again. The app icon's shortcuts "Hàng mẫu" and "Nhập tệp" (`res/xml/shortcuts.xml`, Android 7.1+) use
+  the same request. Android starts a static shortcut in a fresh task, so a running page loads again.
   Each widget shows all accounts or one (`WidgetConfigActivity`, offered at placement where the launcher asks and on
   a long press from Android 12; placing needs no choice). The payload carries each account's name and figures, by the
   last day of its own orders, and each sample's account; a payload without them still draws. The choice is kept per

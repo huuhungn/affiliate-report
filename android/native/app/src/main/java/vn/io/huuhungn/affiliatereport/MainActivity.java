@@ -59,6 +59,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -86,7 +87,7 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_INSTALL_VERSION = "affiliate_report_install_version";
     private static final String STATE_INSTALL_SIZE = "affiliate_report_install_size";
     private static final String STATE_INSTALL_SHA256 = "affiliate_report_install_sha256";
-    private static final String STATE_SAMPLES_REQUESTED = "affiliate_report_samples_requested";
+    private static final String STATE_OPEN_REQUEST = "affiliate_report_open_request";
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
@@ -145,19 +146,21 @@ public final class MainActivity extends BridgeActivity {
             }
     );
 
-    /** What the widget's samples lines send (HomeWidgetProvider). */
+    /** What the widget's samples lines, the LIVE notification and the "Hàng mẫu" shortcut send. */
     static final String ACTION_OPEN_SAMPLES = "vn.io.huuhungn.affiliatereport.OPEN_SAMPLES";
-    /** A tap on the widget's samples lines, until a signed-in page takes it. */
-    private final AtomicBoolean samplesRequested = new AtomicBoolean();
+    /** The "Nhập tệp" shortcut (res/xml/shortcuts.xml). */
+    static final String ACTION_OPEN_IMPORTS = "vn.io.huuhungn.affiliatereport.OPEN_IMPORTS";
+    /** The page asked for, "samples" or "imports", until a signed-in page takes it; "" is none. */
+    private final AtomicReference<String> openRequest = new AtomicReference<>("");
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // Set either way: BridgeActivity.load() has just passed the starting intent to onNewIntent, on a recreation too, and
         // saved state means the same start again, not another tap: only one still waiting for a sign-in counts.
-        samplesRequested.set(savedInstanceState == null
-                ? asksForSamples(getIntent().getAction(), getIntent().getFlags())
-                : savedInstanceState.getBoolean(STATE_SAMPLES_REQUESTED));
+        openRequest.set(savedInstanceState == null
+                ? requestedPage(getIntent().getAction(), getIntent().getFlags())
+                : savedInstanceState.getString(STATE_OPEN_REQUEST, ""));
         WebView webView = getBridge().getWebView();
         // Capacitor answers a path without a file extension with the root index.html (an SPA's fallback). The export has one
         // index.html per route instead, so pages are served here and everything else is left to Capacitor.
@@ -217,18 +220,21 @@ public final class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (!asksForSamples(intent.getAction(), intent.getFlags())) return;
-        samplesRequested.set(true);
+        String page = requestedPage(intent.getAction(), intent.getFlags());
+        if (page.isEmpty()) return;
+        openRequest.set(page);
         // A page that is already open asks again; one that is still loading asks when it is ready.
-        getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('affiliate-report-open-samples'))", null);
+        getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('affiliate-report-open-request'))", null);
     }
 
     /**
-     * The activity is exported, so any app can send it anything: only this one action counts, and nothing else of the intent
-     * is read. Reopening from recents repeats the intent the task started with.
+     * The activity is exported, so any app can send it anything: only these two actions count, and nothing else of the
+     * intent is read. Reopening from recents repeats the intent the task started with.
      */
-    static boolean asksForSamples(String action, int flags) {
-        return ACTION_OPEN_SAMPLES.equals(action) && (flags & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+    static String requestedPage(String action, int flags) {
+        if ((flags & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
+        if (ACTION_OPEN_SAMPLES.equals(action)) return "samples";
+        return ACTION_OPEN_IMPORTS.equals(action) ? "imports" : "";
     }
 
     private final class AndroidAppBridge {
@@ -270,8 +276,8 @@ public final class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
-        public boolean takeSamplesRequest() {
-            return samplesRequested.getAndSet(false);
+        public String takeOpenRequest() {
+            return openRequest.getAndSet("");
         }
     }
 
@@ -723,7 +729,7 @@ public final class MainActivity extends BridgeActivity {
     @Override
     public void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putBoolean(STATE_SAMPLES_REQUESTED, samplesRequested.get());
+        outState.putString(STATE_OPEN_REQUEST, openRequest.get());
         if (pendingSavedFile != null) {
             outState.putString(STATE_SAVED_FILE, pendingSavedFile.getAbsolutePath());
             outState.putString(STATE_SAVED_REQUEST, pendingSavedRequestId);

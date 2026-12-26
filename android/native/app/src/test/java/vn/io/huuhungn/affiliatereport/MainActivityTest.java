@@ -220,13 +220,14 @@ public final class MainActivityTest {
     }
 
     @Test
-    public void onlyTheWidgetsOwnActionAsksForSamplesAndNotWhenReopenedFromRecents() {
-        String action = MainActivity.ACTION_OPEN_SAMPLES;
-        assertTrue(MainActivity.asksForSamples(action, 0x10000000)); // FLAG_ACTIVITY_NEW_TASK
-        assertFalse(MainActivity.asksForSamples(action, 0x10100000)); // and LAUNCHED_FROM_HISTORY
-        assertFalse(MainActivity.asksForSamples("android.intent.action.MAIN", 0));
-        assertFalse(MainActivity.asksForSamples("android.intent.action.VIEW", 0));
-        assertFalse(MainActivity.asksForSamples(null, 0));
+    public void onlyTheAppsOwnActionsAskForAPageAndNotWhenReopenedFromRecents() {
+        assertEquals("samples", MainActivity.requestedPage(MainActivity.ACTION_OPEN_SAMPLES, 0x10000000)); // FLAG_ACTIVITY_NEW_TASK
+        assertEquals("imports", MainActivity.requestedPage(MainActivity.ACTION_OPEN_IMPORTS, 0x10008000)); // and CLEAR_TASK
+        assertEquals("", MainActivity.requestedPage(MainActivity.ACTION_OPEN_SAMPLES, 0x10100000)); // and LAUNCHED_FROM_HISTORY
+        assertEquals("", MainActivity.requestedPage(MainActivity.ACTION_OPEN_IMPORTS, 0x10100000));
+        assertEquals("", MainActivity.requestedPage("android.intent.action.MAIN", 0));
+        assertEquals("", MainActivity.requestedPage("android.intent.action.VIEW", 0));
+        assertEquals("", MainActivity.requestedPage(null, 0));
     }
 }
 

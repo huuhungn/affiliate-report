@@ -57,6 +57,7 @@ require(
     'android:name="android.permission.USE_EXACT_ALARM"',
     'android:name=".LiveTimer"',
     'android:name=".WidgetConfigActivity"',
+    'android:name="android.app.shortcuts"',
 )
 # One widget, one account: set when placed or later, never needed.
 require(
@@ -81,8 +82,8 @@ require(
     "public String runtimeInfo()",
     "public void updateWidget(String payload)",
     "public void updateLiveTimer(String payload)",
-    # A tap on the widget's samples lines: one fixed action, never a URL from the (exported) activity's intent.
-    "public boolean takeSamplesRequest()",
+    # A widget tap or app shortcut: fixed actions, never a URL from the (exported) activity's intent.
+    "public String takeOpenRequest()",
     "LegacyData.isUnmigrated(",
     # The page verifies the signed feed; the app checks the APK it downloads against it again.
     '"install-apk"',

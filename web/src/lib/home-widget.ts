@@ -1,6 +1,6 @@
 // What the Android home screen widget shows, sent to the app. All figures are computed in the page; the app only keeps
 // them and draws them (HomeWidgetProvider.java). Runs under `node --test`.
-import { androidHomeWidget, androidSamplesRequest } from "./android-native.ts";
+import { androidHomeWidget, androidOpenRequest } from "./android-native.ts";
 import { firstDayOfMonth, formatMoney } from "./format.ts";
 import { amountsHidden, onAmountsHiddenChange } from "./hide-amounts.ts";
 import { isSignedOut } from "./reminders.ts";
@@ -84,18 +84,20 @@ export const clearWhenHidden = () => onAmountsHiddenChange(() => {
 });
 
 /**
- * A tap on the widget's samples lines, the one that started the app included: the app keeps it until a page takes it (the
- * app shell, which only a signed-in user sees, and Cloud data). The event says another tap waits (MainActivity.onNewIntent).
+ * A page asked for outside the app (the widget's samples lines, the LIVE notification, an app shortcut), the tap that
+ * started the app included: the app keeps it until a page takes it (the app shell, which only a signed-in user sees, and
+ * Cloud data). The event says another tap waits (MainActivity.onNewIntent).
  */
-export function onWidgetSamplesTap(open: () => void) {
-  const take = androidSamplesRequest();
+export function onAppOpenRequest(open: (path: "/samples" | "/imports") => void) {
+  const take = androidOpenRequest();
   if (!take) return () => undefined;
   const check = () => {
-    if (take()) open();
+    const page = take();
+    if (page === "samples" || page === "imports") open(`/${page}`);
   };
-  window.addEventListener("affiliate-report-open-samples", check);
+  window.addEventListener("affiliate-report-open-request", check);
   check();
-  return () => window.removeEventListener("affiliate-report-open-samples", check);
+  return () => window.removeEventListener("affiliate-report-open-request", check);
 }
 
 /** Sign-out and an ended session: the widget goes back to asking to open the app. Never blocks the sign-out. */
