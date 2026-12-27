@@ -37,6 +37,17 @@ async function open(path: string) {
   await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
 }
 
+/** Call after a theme switch, before reading colours: reduced motion shortens colour transitions but keeps them, so
+ * text can still have the old theme's ink on the new background. Finished by hand: a headless page that draws no frame
+ * leaves them pending for good. */
+async function settleColours(target: Page) {
+  await expect.poll(() => target.evaluate(() => {
+    const running = document.getAnimations().filter((item) => item instanceof CSSTransition);
+    running.forEach((item) => item.finish());
+    return running.length;
+  })).toBe(0);
+}
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "many", "0.3"], { stdio: "inherit" });
@@ -60,13 +71,7 @@ for (const path of ROUTES) {
     for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      // Reduced motion shortens colour transitions but keeps them; axe must not read a colour halfway between themes.
-      // Finished by hand: a headless page that draws no frame leaves them pending for good.
-      await expect.poll(() => page.evaluate(() => {
-        const running = document.getAnimations().filter((item) => item instanceof CSSTransition);
-        running.forEach((item) => item.finish());
-        return running.length;
-      })).toBe(0);
+      await settleColours(page);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
       expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`), colorScheme).toEqual([]);
     }
@@ -1755,6 +1760,7 @@ test("Android app: a LIVE reminder is set for the best hour, moved and removed o
     await fresh.setViewportSize({ width: 390, height: 844 });
     await fresh.emulateMedia({ colorScheme: "dark" });
     await expect.poll(() => fresh.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await settleColours(fresh);
     const { violations } = await new AxeBuilder({ page: fresh }).include('[aria-label="Nhắc giờ LIVE"]').analyze();
     expect(violations).toEqual([]);
 
