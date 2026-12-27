@@ -334,7 +334,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} behind={behind} slowPacePerDay={slowPerDay} style={widgetStyle("action_alerts")} />
+      <ActionCenter directory={directory} history={history} analytics={analytics} filters={filters} behind={behind} slowPacePerDay={slowPerDay} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -639,8 +639,8 @@ function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, behind, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; behind: boolean; slowPacePerDay: number | null; style: CSSProperties }) {
-  const alerts = buildAlerts(analytics, history, filters, behind, slowPacePerDay);
+function ActionCenter({ analytics, history, filters, directory, behind, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; directory: AccountDirectory; behind: boolean; slowPacePerDay: number | null; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters, directory, behind, slowPacePerDay);
   // Behind, with the card above saying so: nothing else to list, and no "all clear" either.
   const nothingElse = !alerts.length;
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
@@ -673,7 +673,7 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, behind: boolean, slowPacePerDay: number | null): ActionAlert[] {
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, directory: AccountDirectory, behind: boolean, slowPacePerDay: number | null): ActionAlert[] {
   const alerts: ActionAlert[] = [];
   if (slowPacePerDay != null) {
     alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(slowPacePerDay)} mỗi ngày trong ${analytics.target?.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
@@ -689,6 +689,14 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
     const waiting = refused.pending ? ` Còn ${integer.format(refused.pending)} dòng đang chờ quyết toán.` : "";
     const atStake = refused.lost_commission ? ` Hoa hồng ước tính của các dòng mất là ${formatMoney(refused.lost_commission)}.` : "";
     alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${waiting}${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
+  }
+  const cut = analytics.rate_cut;
+  if (cut) {
+    const kind = cut.order_type ? ` (loại đơn: ${cut.order_type})` : "";
+    const where = filters.accounts.length === 1 ? "" : ` ở ${directory.label(cut.account)}`;
+    // The drop can be older than the period: the link shows every order it was counted on.
+    const start = filters.start && filters.start > cut.since ? cut.since : filters.start;
+    alerts.push({ tone: "warning", title: "Tỷ lệ hoa hồng của một sản phẩm giảm", copy: `${cut.label}${where}: từ ${percent(cut.old_rate)} xuống ${percent(cut.new_rate)}, tính trên ${integer.format(cut.orders)} đơn từ ngày ${formatDay(cut.since)}${kind}. Shop có thể đã đổi mức, hết thưởng hoặc đang chạy voucher. Hỏi shop trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, start }, { account: cut.account, product_id: cut.id }), action: "Xem đơn của sản phẩm" });
   }
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   if (!alerts.length && !behind) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
