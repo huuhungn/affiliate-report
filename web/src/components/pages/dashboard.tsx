@@ -187,7 +187,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, analytics.viewed_imported) : null;
   const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;

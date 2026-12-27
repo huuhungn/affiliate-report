@@ -66,6 +66,21 @@ export function importCoverage(model: ReportModel, accounts: readonly string[], 
   return coverage;
 }
 
+/**
+ * `coverage` with each account stretched to the day before its latest import, orders or not, though never past the data
+ * of every account in it: a quiet account with a fresh file is not a missing one. Accounts without a span are left out.
+ */
+export function importReach(model: ReportModel, coverage: ReadonlyMap<string, Span[]>) {
+  const ends = [...coverage].flatMap(([account, spans]) => (spans.length ? [{ account, spans, end: spans[spans.length - 1][1] }] : []));
+  const dataUpTo = ends.reduce((top, { end }) => max(top, end), "");
+  const imported = new Map<string, number>();
+  for (const batch of model.batches) imported.set(batch.account, Math.max(imported.get(batch.account) ?? 0, batch.order));
+  return new Map(ends.map(({ account, spans, end }) => {
+    const reach = min(addDays(bangkokToday(imported.get(account)!), -1), dataUpTo);
+    return [account, { reach, spans: reach > end ? [...spans, [addDays(end, 1), reach] as Span] : spans }];
+  }));
+}
+
 function coverageGaps(spans: readonly Span[], start: string, end: string): Span[] {
   const gaps: Span[] = [];
   let cursor = start;
@@ -541,6 +556,8 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   let previousPeriod = null;
   // What of the viewed range has no file yet; `all` = nothing at all (a new month before its first file).
   let viewedGap: { all: boolean; accounts: string[] } | undefined;
+  // Accounts with something imported in the viewed range.
+  let viewedImported: string[] | undefined;
   let scopeAccounts: string[] = [];
   let current: Line[];
   // The lines of the range whatever their status: they tell which days have data.
@@ -565,13 +582,14 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     const coverage = importCoverage(model, compared, previousStart, previousEnd);
     const hasDays = (spans: Map<string, Span[]>) => [...spans.values()].some((own) => own.length > 0);
     if (request.like_for_like) {
-      // shortcut: coverage is read from order days, so an imported day or month that sold nothing counts as not
-      // imported; read the import dates, as race() does, if sellers with quiet accounts see this too often.
-      const all = !hasDays(importCoverage(model, compared, start, end));
+      // Coverage as the race page reads it, so an imported day or month that sold nothing is a real zero.
+      const reached = importReach(model, importCoverage(model, compared, "2016-01-01", today));
+      const spansIn = (account: string, last: string) => (reached.get(account)?.spans ?? []).filter(([from, to]) => from <= last && to >= start);
+      viewedImported = compared.filter((account) => spansIn(account, end).length);
+      const all = !viewedImported.length;
       // Only the days that are compared, and today is not over; on the first day of a range that is the day itself.
       const last = max(start, min(reachedDay(start, end, today, latestDay), addDays(today, -1)));
-      const viewed = importCoverage(model, compared, start, last);
-      const accounts = compared.filter((account) => all || coverageGaps(viewed.get(account) ?? [], start, last).length);
+      const accounts = compared.filter((account) => all || coverageGaps(spansIn(account, last), start, last).length);
       if (all || accounts.length) viewedGap = { all, accounts };
     }
     if (!viewedGap?.all && hasDays(coverage)) {
@@ -612,6 +630,7 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     summary: total,
     previous_period: previousPeriod,
     ...(viewedGap && { viewed_gap: viewedGap }),
+    ...(viewedImported && { viewed_imported: viewedImported }),
     // Nor is there a pace to carry forward: no forecast rather than one of zero.
     target: target && viewedGap?.all ? { ...target, projected_month_end: null, projected_achievement: null } : target,
     trend,

@@ -31,13 +31,18 @@ export function ownAccountTargets(rows: ReadonlyArray<{ account: string; monthly
  * What is left to earn when the scope has no common target: the accounts with a target of their own, their targets
  * against their own sales only. Targets of some accounts against the sales of all would read far too well.
  */
-export function ownAccountPace(rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>, remainingDays: number) {
+export function ownAccountPace(
+  rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>,
+  remainingDays: number,
+  /** Analytics' `viewed_imported`: while none of these accounts is in it there is no achievement to call slow. */
+  imported?: readonly string[],
+) {
   const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
   if (!own.length) return null;
   // Account by account: a surplus on one must not hide what another still lacks.
   const remaining = own.reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
   const target = own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0);
-  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement: (target - remaining) / target };
+  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement: imported && !own.some((row) => imported.includes(row.account)) ? null : (target - remaining) / target };
 }
 
 export interface TargetPace {
