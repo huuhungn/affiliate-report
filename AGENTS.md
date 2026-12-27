@@ -141,9 +141,10 @@ them: a repo with an old name ends the redirect that keeps v2.0.26+ updating.
 `requirements.txt` and `requirements-api.txt` hold the ranges. `requirements-api.lock.txt` pins every
 package, transitive ones included, with hashes. The release, the installer candidate, `BUILD_EXE.bat`
 and the CI test job install only the lock
-(`pip install --require-hashes --only-binary :all: -r requirements-api.lock.txt`), so the installer that
+(`pip install --no-deps --require-hashes --only-binary :all: -r requirements-api.lock.txt`), so the installer that
 ships has exactly the versions CI tested. `--only-binary` makes a pin without a wheel fail loudly instead
-of building from source with build tools pip does not hash-check. PyInstaller stays a separate exact pin,
+of building from source with build tools pip does not hash-check. `--no-deps` lets the lock leave out
+Pillow: `pystray` asks for it but does not use it on Windows. PyInstaller stays a separate exact pin,
 installed after the lock.
 
 ```bash

@@ -35,6 +35,8 @@ DIGEST_PREFIX = "# inputs-sha256: "
 # up Python 3.12. Changing these arguments changes the digest and so asks for a relock.
 UV_ARGS = (
     "pip", "compile", SOURCE, "--universal", "--python-version", "3.12", "--generate-hashes",
+    # pystray asks for Pillow but does not use it on Windows; installs from the lock run with --no-deps.
+    "--no-emit-package", "pillow",
     "--output-file", LOCK, "--custom-compile-command", COMMAND,
 )
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
