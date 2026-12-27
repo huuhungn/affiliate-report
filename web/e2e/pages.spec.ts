@@ -67,7 +67,13 @@ for (const path of ROUTES) {
     await open(path);
     for (const width of [1440, 1366, 768, 390, 360, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `sideways scroll at ${width}px`, timeout: 3000 }).toBeLessThanOrEqual(0);
+      // Says what sticks out: on 2026-12-27 /samples/ failed here once at 1366px and never again, so the cause is unknown.
+      await expect.poll(() => page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement;
+        if (scrollWidth <= window.innerWidth) return "";
+        const out = [...document.querySelectorAll("body *")].filter((item) => item.getBoundingClientRect().right > window.innerWidth + 0.5);
+        return `page ${scrollWidth}, layout ${clientWidth}, window ${window.innerWidth}: ${out.slice(0, 8).map((item) => `${item.tagName}.${item.getAttribute("class")}`).join(" | ")}`;
+      }), { message: `sideways scroll at ${width}px`, timeout: 3000 }).toBe("");
     }
     for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
       await page.setViewportSize({ width, height: 844 });
