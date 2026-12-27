@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { row } from "./engine-testkit.mjs";
+import { verdictText } from "../sample-check-text.ts";
 import { buildReportModel } from "./report-model.ts";
 import { sampleCheck } from "./sample-check.ts";
 
@@ -45,24 +46,29 @@ test("refused: five lost lines, not four, over both accounts; a full refund is l
   assert.equal(one([...four, { ...refunded, units_refunded: 1 }]).verdict, "unclear");
   // Pending and unknown lines are undecided, so they are no part of either share.
   const undecided = one([...four, ...refusedLines(1), ...lines(3, { status: "pending" }), ...lines(3, { status: "unknown" })]);
-  assert.deepEqual([undecided.decided, undecided.orders, undecided.usual_lost], [5, 3, 5 / 105]);
+  assert.deepEqual([undecided.decided, undecided.orders, undecided.unknown, undecided.usual_lost], [5, 3, 3, 5 / 105]);
+  // A line without a product name counts in the usual share only.
+  const nameless = one([...usual(), ...refusedLines(1, { product_name: null })]);
+  assert.deepEqual([nameless.decided, nameless.usual_lost], [0, 1 / 101]);
 });
 
 test("refused only against the usual share, and it comes before the other verdicts", () => {
   const rows = [...refusedLines(5), ...lines(3, { account: "B" })];
   // Everything else is refused as often: nothing stands out.
   assert.equal(one([...usual(), ...refusedLines(100, { product_name: "Khác" }), ...rows]).verdict, "sells");
-  assert.equal(one([...usual(), ...rows], [back(), back()]).verdict, "refused");
+  assert.equal(one([...usual(), ...rows]).verdict, "refused");
+  // With two empty samples too.
+  assert.equal(one([...usual(), ...refusedLines(5)], [back(), back()]).verdict, "refused");
 });
 
-test("nothing: two empty returned samples, not one, and before sells", () => {
+test("nothing: two empty returned samples, not one, and only when no account sold the name", () => {
   assert.equal(one(usual(), [back()]).verdict, "unclear");
   const two = one(usual(), [back(), back("2026-11-02")]);
   assert.deepEqual([two.verdict, two.empty_samples, two.orders], ["nothing", 2, 0]);
-  // Sold on A only: the samples of B stay empty, and those of A are not.
+  // Sold on A only: the samples of B are not empty either.
   const sold = [...usual(), ...lines(3)];
-  assert.equal(one(sold, [back("2026-11-01", "B"), back("2026-11-01", "B")]).verdict, "nothing");
-  assert.equal(one(sold, [back(), back()]).verdict, "sells");
+  const onB = one(sold, [back("2026-11-01", "B"), back("2026-11-01", "B")]);
+  assert.deepEqual([onB.verdict, onB.empty_samples], ["sells", 0]);
   assert.equal(one(usual(), [back(), back()], { accounts: ["B"] }).empty_samples, 0);
   // An account out of view adds no order.
   assert.equal(one(sold, [], { accounts: ["B"] }).orders, 0);
@@ -70,7 +76,21 @@ test("nothing: two empty returned samples, not one, and before sells", () => {
 
 test("an order that was not accepted leaves the sample empty", () => {
   const rows = [...usual(), ...refusedLines(1), { status: "unknown" }, { units_refunded: 1, final_received: null }];
-  assert.equal(one(rows, [back(), back()]).verdict, "nothing");
+  const empty = one(rows, [back(), back()]);
+  assert.deepEqual([empty.verdict, empty.lost, empty.unknown], ["nothing", 2, 1]);
+});
+
+test("cancelled, refunded and unknown orders never read as no order at all", () => {
+  const text = (rows, returned) => verdictText(one(rows, returned), TODAY);
+  const none = /chưa thấy đơn nào|Chưa có đơn nào/;
+  const cancelled = [...usual(), ...refusedLines(4)];
+  assert.equal(text(cancelled), "Tên này có 4 dòng đơn đã có kết quả, tất cả đều bị huỷ hoặc hoàn.");
+  // A file of that product alone: everything is refused, so nothing stands out.
+  assert.equal(text(refusedLines(30)), "Tên này có 30 dòng đơn đã có kết quả, tất cả đều bị huỷ hoặc hoàn.");
+  assert.equal(text(cancelled, [back(), back()]), "2 mẫu đã trả từ 30 ngày trước trở lên, mới chỉ thấy đơn bị huỷ hoặc hoàn.");
+  const unknown = [...usual(), { status: "unknown" }];
+  assert.doesNotMatch(text(unknown), none);
+  assert.doesNotMatch(text(unknown, [back(), back()]), none);
 });
 
 test("a sample counts as empty only when its 30 days are past and imported", () => {

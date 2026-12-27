@@ -1308,12 +1308,16 @@ test("samples: a pasted product is checked against its own history, and removing
   await names.fill(Array.from({ length: 12 }, (_, n) => `Tên lạ ${n + 1}`).join("\n"));
   await expect(lines).toHaveCount(11);
   await expect(lines.last()).toHaveText("và 2 sản phẩm khác");
+  const fine = "Đã xem lịch sử, không có sản phẩm nào cần cân nhắc.";
+  await expect(dialog.getByRole("status")).toHaveText(fine);
   await names.fill(`  ${sells.toUpperCase()}  \n${empty}\n Tên   lạ e2e`);
+  // Said of the old names: it must not stay while the new ones are unchecked.
+  expect(await dialog.getByRole("status").textContent()).not.toBe(fine);
   await expect(lines).toHaveCount(3);
   // Only a doubtful product offers to be removed.
   await expect(list.getByRole("button")).toHaveCount(1);
   // The doubtful one is first, whatever the order pasted.
-  await expect(lines.first()).toContainText("Đã trả 2 mẫu, chưa thấy đơn nào trong 30 ngày sau mỗi lần trả.");
+  await expect(lines.first()).toContainText("2 mẫu đã trả từ 30 ngày trước trở lên, chưa thấy đơn nào.");
   await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d\./);
   await expect(lines.nth(2)).toContainText("Chưa có đơn nào trùng tên trong tệp đã nhập.");
   await expect(dialog.getByRole("status")).toHaveText("1 sản phẩm nên cân nhắc, xem dưới ô tên.");
@@ -1322,6 +1326,8 @@ test("samples: a pasted product is checked against its own history, and removing
   await list.getByRole("button", { name: `Bỏ khỏi danh sách: ${empty}` }).click();
   await expect(names).toHaveValue(`  ${sells.toUpperCase()}  \n Tên   lạ e2e`);
   await expect(lines).toHaveCount(2);
+  // The button left with its line; the focus is on something a screen reader can name.
+  await expect(dialog.getByRole("group", { name: "Đối chiếu lịch sử bán" })).toBeFocused();
   await save(2);
   await expect(page.getByText("Đã thêm 2 hàng mẫu.")).toBeVisible();
 
@@ -1335,6 +1341,45 @@ test("samples: a pasted product is checked against its own history, and removing
     await edit.getByRole("button", { name: "Xoá hẳn" }).click();
     await expect(edit).toHaveCount(0);
   }
+});
+
+test("samples: saving does not wait for the sales history", async ({ browser }) => {
+  const name = "Lưu khi đang tải e2e";
+  // Signed in with nothing cached, and the order data never arrives: the check of the pasted name stays loading.
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", timezoneId: "Asia/Ho_Chi_Minh" });
+  try {
+    const fresh = await context.newPage();
+    await fresh.route(/https:\/\/.*(?:googleapis\.com|firebaseapp\.com|githubusercontent\.com)/, (route) => route.abort());
+    await fresh.addInitScript(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (database: string, version?: number) => open(database.startsWith("firestore") ? `${database}-unloaded` : database, version);
+    });
+    let held = 0;
+    await fresh.route(/:8088\/.*\/Listen\/channel/, async (route) => {
+      if (route.request().postData()?.includes("chunks")) held += 1;
+      else await route.continue();
+    });
+    await fresh.goto("/samples/?new=1");
+    const dialog = fresh.getByRole("dialog", { name: "Thêm hàng mẫu" });
+    await dialog.getByLabel("Tên sản phẩm").fill(name);
+    await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
+    await dialog.getByRole("button", { name: /^Nhận hàng hôm nay/ }).click();
+    await expect.poll(() => held).toBeGreaterThan(0);
+    await expect(dialog.getByRole("list", { name: "Lịch sử bán của các sản phẩm vừa dán" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(fresh.getByText("Đã thêm 1 hàng mẫu.")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  // Leaves the shared samples as they were.
+  await open("/samples/");
+  await page.getByRole("button", { name: `Sửa ${name}`, exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+  await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+  await expect(edit).toHaveCount(0);
 });
 
 test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
