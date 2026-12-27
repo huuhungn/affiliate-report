@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commissionRow, commissionTone, latestSellingDay, todayPace, todayTitle } from "./today-card.ts";
+import { commissionRow, commissionTone, latestSellingDay, slowPaceAlert, todayPace, todayTitle } from "./today-card.ts";
 
 test("the card is of the morning until noon in Vietnam", () => {
   assert.equal(todayTitle(Date.parse("2026-12-26T11:59:00+07:00")), "Sáng nay");
@@ -90,4 +90,11 @@ test("a last day of the month before does not call this month slow, even with a 
   const slow = { ...pace, behind: true };
   assert.equal(commissionTone(december, slow, "2027-01-04"), "neutral");
   assert.match(commissionRow(december, slow, "2027-01-04", false).note, /^Cần 1\.000\.000\s₫\/ngày$/);
+});
+
+test("the slow-month alert is raised only where the card does not already say the daily need", () => {
+  const card = { perDay: 500, own: null, behind: true };
+  assert.equal(slowPaceAlert(true, card, 500), null);
+  assert.equal(slowPaceAlert(true, null, 500), 500);
+  assert.equal(slowPaceAlert(false, null, 500), null);
 });

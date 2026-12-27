@@ -35,6 +35,9 @@ export function todayPace(
   return remainingDays && perDay != null && (hasTarget || own) ? { perDay, own, behind } : null;
 }
 
+/** The daily need the slow-month alert says, or null: where the card is shown it already says it. */
+export const slowPaceAlert = (behind: boolean, card: TodayPace | null, perDay: number | null | undefined) => (behind && !card ? perDay : null);
+
 /**
  * The widget's "last day with orders" over some accounts: the newest of their days, what they earned on it and how many
  * of the accounts that still sell have it; null when none has sold.

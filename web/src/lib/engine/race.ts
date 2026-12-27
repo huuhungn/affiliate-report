@@ -226,13 +226,13 @@ export const WORTH_DAYS = 30;
 export const MIN_WORTH_ITEMS = 10;
 
 export interface ContentWorth {
-  /** Videos (or LIVEs) with at least one order whose first 30 days are over and imported. */
+  /** Videos (or LIVEs) with at least one order whose first days (30 unless asked otherwise) are over and imported. */
   count: number;
-  /** Median commission of those first 30 days; null under MIN_WORTH_ITEMS. */
+  /** Median commission of those first days; null under MIN_WORTH_ITEMS. */
   median: number | null;
 }
 
-export function contentWorth(model: ReportModel, accounts: readonly string[], today: string, kind: "video" | "live"): ContentWorth {
+export function contentWorth(model: ReportModel, accounts: readonly string[], today: string, kind: "video" | "live", days = WORTH_DAYS): ContentWorth {
   const scope = new Set(accounts);
   const is = kind === "video" ? isVideo : isLive;
   const lines = model.lines.filter((line) => scope.has(line.account));
@@ -249,8 +249,8 @@ export function contentWorth(model: ReportModel, accounts: readonly string[], to
   const earned: number[] = [];
   for (const own of items.values()) {
     const posted = postedAt(own[0].content_id!, own)?.slice(0, 10);
-    if (posted === undefined || daysBetween(posted, today) < WORTH_DAYS) continue;
-    const through = addDays(posted, WORTH_DAYS - 1);
+    if (posted === undefined || daysBetween(posted, today) < days) continue;
+    const through = addDays(posted, days - 1);
     if (!coverage.get(own[0].account)!.some(([from, to]) => from <= posted && through <= to)) continue;
     let sum = 0;
     for (const line of own) {

@@ -48,7 +48,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { DECIDED_STATUSES } from "@/lib/refusals";
-import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, projectedGap, unimportedAccounts } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
@@ -59,8 +59,9 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
-import { monthBehind, todayPace } from "@/lib/today-card";
+import { monthBehind, slowPaceAlert, todayPace } from "@/lib/today-card";
 import { TodayCard } from "./today-card";
+import { TargetNote } from "./target-note";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
@@ -210,9 +211,12 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const layout = preferences.dashboard_layout;
   // The card's pace is this month's: only the view of the whole running month knows what a day still needs.
   const thisMonth = wholeMonth(currentMonth());
-  const cardPace = filters.start === thisMonth.start && filters.end === thisMonth.end
+  const wholeThisMonth = filters.start === thisMonth.start && filters.end === thisMonth.end;
+  const cardPace = wholeThisMonth
     ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
     : null;
+  const gap = wholeThisMonth ? projectedGap(analytics.target, kpi, ownPace?.accounts ?? null) : 0;
+  const ordersNote = ordersPerDay === null ? null : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`;
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.
@@ -315,7 +319,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
                 <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
-                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
+                <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={gap > 0 ? <TargetNote orders={ordersNote} gap={gap} accounts={ownPace?.accounts ?? filters.accounts} days={analytics.target!.remaining_days} /> : ordersNote} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
@@ -324,7 +328,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} slowPacePerDay={behind ? perDay : null} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} slowPacePerDay={slowPaceAlert(behind, cardPace, perDay)} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -608,8 +612,8 @@ function PulseMetric({ label, value, delta, tone = "neutral", primary = false, h
   return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
 
-function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: string }) {
-  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{note ? <small>{note}</small> : null}</dd></div>;
+function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: ReactNode }) {
+  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{typeof note === "string" ? <small>{note}</small> : note}</dd></div>;
 }
 
 /** `value` null = nothing of the period is imported yet, which is not 0 %. */

@@ -86,3 +86,21 @@ export function ordersPerDayNeeded(
   const rows = own ? breakdown.filter((row) => row.account && own.includes(row.account)) : [summary];
   return ordersForCommission(amount, rows.reduce((sum, row) => sum + row.actual_commission, 0), rows.reduce((sum, row) => sum + row.orders, 0));
 }
+
+/**
+ * What the month misses of its target if it keeps its pace; 0 without a forecast or a day left. With targets of their
+ * own only (`own`), account by account, as ownAccountPace counts what remains.
+ */
+export function projectedGap(
+  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; elapsed_days: number; scope_days: number } | null | undefined,
+  rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>,
+  own: readonly string[] | null,
+): number {
+  if (!target || target.projected_month_end === null || !target.remaining_days) return 0;
+  if (!own) return target.monthly_target ? Math.max(target.monthly_target - target.projected_month_end, 0) : 0;
+  const pace = target.scope_days / target.elapsed_days;
+  return rows.filter((row) => own.includes(row.account)).reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0) * pace, 0), 0);
+}
+
+/** How many videos of that median worth close the gap; null when there is no gap or no worth to divide by. */
+export const videosNeeded = (gap: number, median: number | null | undefined) => (gap > 0 && median && median > 0 ? Math.ceil(gap / median) : null);

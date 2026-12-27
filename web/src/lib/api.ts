@@ -812,6 +812,10 @@ export async function loadWidgetCommission(today: string) {
   return viaCloud((cloud) => cloud.loadWidgetCommission(today));
 }
 
+export async function loadVideoWorth(accounts: string[], days: number) {
+  return viaCloud((cloud) => cloud.loadVideoWorth(accounts, days));
+}
+
 export async function loadPayoutForecast(accounts: string[]) {
   return viaCloud((cloud) => cloud.loadPayoutForecast(accounts));
 }

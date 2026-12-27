@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace, projectedGap, videosNeeded } from "./target-draft.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -76,4 +76,25 @@ test("orders per day use the commission per order of the accounts the amount is 
   assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["A"]), 5);
   // Too few orders on those accounts to say, whatever the others have.
   assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["B"]), null);
+});
+
+test("the gap is what the month misses at its pace so far; with own targets, account by account", () => {
+  const target = { monthly_target: 1000, projected_month_end: 600, remaining_days: 10, elapsed_days: 20, scope_days: 30 };
+  assert.equal(projectedGap(target, [], null), 400);
+  assert.equal(projectedGap({ ...target, projected_month_end: 1200 }, [], null), 0);
+  const rows = [
+    { account: "A", monthly_target: 600, actual_commission: 200 },
+    // Far over its own target: that covers none of A's gap.
+    { account: "B", monthly_target: 100, actual_commission: 900 },
+    { account: "C", monthly_target: null, actual_commission: 0 },
+  ];
+  assert.equal(projectedGap({ ...target, monthly_target: null }, rows, ["A", "B"]), 300);
+  // No forecast (nothing imported, another month) or no day left: nothing to say.
+  for (const none of [null, undefined, { ...target, projected_month_end: null }, { ...target, remaining_days: 0 }]) assert.equal(projectedGap(none, rows, null), 0);
+});
+
+test("videos needed round up, and nothing is said without a gap or a video worth above zero", () => {
+  assert.equal(videosNeeded(400, 100), 4);
+  assert.equal(videosNeeded(401, 100), 5);
+  for (const [gap, median] of [[400, 0], [400, null], [0, 100]]) assert.equal(videosNeeded(gap, median), null);
 });

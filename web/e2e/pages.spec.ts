@@ -491,7 +491,20 @@ test("dashboard: a month behind its pace is said on the card and in the action l
     const row = page.getByTestId("today-card").locator('[data-key="commission"]');
     await expect(row).toContainText("Tháng đang chậm");
     await expect(row).toHaveAttribute("data-tone", "warning");
-    await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
+    // The card says the daily need, so the action list does not say it again.
+    await expect(page.getByText("Nhịp mục tiêu đang chậm")).toHaveCount(0);
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const lastDay = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
+    // The last day of a month has no day left to need anything of.
+    if (Number(today.slice(8)) < lastDay) {
+      // The forecast's miss in videos: the seed has well over ten that sold.
+      await expect(page.getByText(/thêm khoảng [\d.]+ video có đơn so với nhịp này/)).toBeVisible();
+      // A range that is not the whole month has no daily need on the card: the alert stays. It needs two days of it done.
+      if (Number(today.slice(8)) >= 3) {
+        await open(`/?start=${today.slice(0, 7)}-02&end=${today.slice(0, 7)}-${lastDay}`);
+        await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
+      }
+    }
   } finally {
     await open("/targets/");
     await common.fill("");

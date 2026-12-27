@@ -287,6 +287,15 @@ export async function loadWidgetCommission(today: string) {
   return kept.totals;
 }
 
+/** What a video earns in its first `days` days (race.ts, imported here for the reason above); null when it is gone. */
+export async function loadVideoWorth(accounts: string[], days: number) {
+  const m = await model();
+  const engine = await import("../engine/race.ts").catch(() => null);
+  if (!engine) return null;
+  const today = bangkokToday(Date.now());
+  return perModel(m, ["video-worth", accounts, days, today], () => engine.contentWorth(m, resolveAccounts(m.settings, accounts.length ? accounts : null), today, "video", days));
+}
+
 export async function loadOrderMonths(accounts: string[]) {
   const m = await model();
   return orderMonths(m, resolveAccounts(m.settings, accounts.length ? accounts : null));
