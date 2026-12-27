@@ -8,9 +8,11 @@ test("the worker answers with the table, with the message that rejects the file,
   let answered;
   globalThis.onmessage = null; // a worker's globals, which Node does not have
   globalThis.postMessage = (answer) => answered(answer);
+  globalThis.Worker = class {};
   t.after(() => {
     delete globalThis.onmessage;
     delete globalThis.postMessage;
+    delete globalThis.Worker;
   });
   await import("./read-worker.ts");
   const ask = (bytes) =>
@@ -32,4 +34,8 @@ test("the worker answers with the table, with the message that rejects the file,
   };
   assert.equal(await ask(bytes), null);
   assert.equal(seen.length, 2);
+  // Without workers inside a worker the unzipper cannot run here, whatever the file.
+  delete globalThis.Worker;
+  assert.equal(await ask(bytes), null);
+  assert.equal(seen.length, 3);
 });
