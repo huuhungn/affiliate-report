@@ -508,45 +508,55 @@ test("dashboard: a month behind its pace is said on the card, and the action lis
     }
     // A realistic target, a twentieth above what the finished days are heading for.
     if (day >= 3 && lastDay - day >= 2) {
-      await open("/");
-      const forecast = page.locator("dl div").filter({ hasText: "Dự báo cuối tháng" }).locator("dd");
-      const amount = async (of: typeof forecast) => Number((await of.innerText()).split("₫")[0].replace(/\D/g, ""));
-      const shown = await amount(forecast);
-      // The forecast takes the finished days' commission over their number, or everything over one day more when that is more.
-      const hero = page.getByTestId("dashboard-metric").filter({ hasText: "Hoa hồng thực tế" }).first().locator("strong").first();
-      const earned = await amount(hero);
-      await open(`/?start=${today}&end=${today}`);
-      const earnedToday = await amount(hero);
-      expect(Math.abs(shown - Math.round(Math.max((earned - earnedToday) / (day - 1), earned / day) * lastDay))).toBeLessThanOrEqual(1);
-      await open("/targets/");
-      await common.fill(String(Math.ceil((shown * 1.05) / lastDay)));
-      await common.press("Enter");
-      await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
-      await open("/");
-      await expect(videos).toBeVisible();
-      // With a target of one account only, the sentence says whose it is. Its own finished days set the target.
-      await open("/targets/");
-      await common.fill("");
-      await common.press("Enter");
-      await expect(page.getByText(/^Đã xoá KPI\/ngày của/)).toBeVisible();
-      await open(`/?account=MEVABE.REVIEW`);
-      const ownDaily = Math.ceil(((await amount(hero)) / (day - 1)) * 1.1);
-      await open("/targets/");
-      const own = page.getByLabel(/^KPI ngày Mẹ và Bé/);
-      const before = await own.inputValue();
-      const save = async (value: string) => {
-        await own.fill(value);
-        await own.press("Enter");
-        await expect(page.getByText(value ? /^Đã lưu KPI\/ngày cho/ : /^Đã xoá KPI\/ngày của/)).toBeVisible();
-      };
-      await save(String(ownDaily));
+      // An account whose last file is old silences the sentence, and an earlier test imports an old file into this one.
+      await open("/accounts/");
+      await page.getByRole("button", { name: "Lưu trữ Kênh mới" }).click();
+      await expect(page.getByRole("button", { name: "Kích hoạt lại Kênh mới" })).toBeVisible();
       try {
-        // With an account that has no target, so that other accounts' own targets are out of the view.
-        await open("/?account=MEVABE.REVIEW&account=TECH.DAILY");
-        await expect(page.getByText(/để Mẹ và Bé .+ đạt mục tiêu riêng cần thêm khoảng [\d.]+ video có đơn/)).toBeVisible();
-      } finally {
+        await open("/");
+        const forecast = page.locator("dl div").filter({ hasText: "Dự báo cuối tháng" }).locator("dd");
+        const amount = async (of: typeof forecast) => Number((await of.innerText()).split("₫")[0].replace(/\D/g, ""));
+        const shown = await amount(forecast);
+        // The forecast takes the finished days' commission over their number, or everything over one day more when that is more.
+        const hero = page.getByTestId("dashboard-metric").filter({ hasText: "Hoa hồng thực tế" }).first().locator("strong").first();
+        const earned = await amount(hero);
+        await open(`/?start=${today}&end=${today}`);
+        const earnedToday = await amount(hero);
+        expect(Math.abs(shown - Math.round(Math.max((earned - earnedToday) / (day - 1), earned / day) * lastDay))).toBeLessThanOrEqual(1);
         await open("/targets/");
-        await save(before);
+        await common.fill(String(Math.ceil((shown * 1.05) / lastDay)));
+        await common.press("Enter");
+        await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
+        await open("/");
+        await expect(videos).toBeVisible();
+        // With a target of one account only, the sentence says whose it is. Its own finished days set the target.
+        await open("/targets/");
+        await common.fill("");
+        await common.press("Enter");
+        await expect(page.getByText(/^Đã xoá KPI\/ngày của/)).toBeVisible();
+        await open(`/?account=MEVABE.REVIEW`);
+        const ownDaily = Math.ceil(((await amount(hero)) / (day - 1)) * 1.1);
+        await open("/targets/");
+        const own = page.getByLabel(/^KPI ngày Mẹ và Bé/);
+        const before = await own.inputValue();
+        const save = async (value: string) => {
+          await own.fill(value);
+          await own.press("Enter");
+          await expect(page.getByText(value ? /^Đã lưu KPI\/ngày cho/ : /^Đã xoá KPI\/ngày của/)).toBeVisible();
+        };
+        await save(String(ownDaily));
+        try {
+          // With an account that has no target, so that other accounts' own targets are out of the view.
+          await open("/?account=MEVABE.REVIEW&account=TECH.DAILY");
+          await expect(page.getByText(/để Mẹ và Bé .+ đạt mục tiêu riêng cần thêm khoảng [\d.]+ video có đơn/)).toBeVisible();
+        } finally {
+          await open("/targets/");
+          await save(before);
+        }
+      } finally {
+        await open("/accounts/");
+        await page.getByRole("button", { name: "Kích hoạt lại Kênh mới" }).click();
+        await expect(page.getByRole("button", { name: "Lưu trữ Kênh mới" })).toBeVisible();
       }
     }
   } finally {
