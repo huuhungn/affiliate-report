@@ -80,13 +80,13 @@ class Page:
         self.ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=60, suppress_origin=True)
         self.calls = 0
 
-    def evaluate(self, expression: str):
+    def evaluate(self, expression: str, gesture: bool = False):
         self.calls += 1
         call = self.calls
         self.ws.send(json.dumps({
             "id": call,
             "method": "Runtime.evaluate",
-            "params": {"expression": expression, "awaitPromise": True, "returnByValue": True},
+            "params": {"expression": expression, "awaitPromise": True, "returnByValue": True, "userGesture": gesture},
         }))
         while True:
             message = json.loads(self.ws.recv())
@@ -610,9 +610,30 @@ def _assert_widget(page: Page, shots: Path) -> dict:
     return {"widget": "drawn", **result}
 
 
+def _assert_back(page: Page) -> dict:
+    """Android's Back closes an open dialog and stays on the route; the next one goes back."""
+    if page.chrome < MIN_RENDER_CHROME:
+        print(f"Skipping Back: WebView Chrome {page.chrome} < {MIN_RENDER_CHROME}", file=sys.stderr)
+        return {"back": "skipped"}
+    page.wait_for("typeof window.affiliateReportBack === 'function'")
+    start = page.evaluate("location.href")
+    # The signed-out page has no layer of its own, so one is put there, on a history entry to go back from. Chrome skips an
+    # entry that was added without a touch, hence the gesture.
+    page.evaluate(
+        "history.pushState(history.state, '', '#back'),"
+        " document.body.appendChild(document.createElement('dialog')).showModal(), true",
+        gesture=True,
+    )
+    _adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    page.wait_for("!document.querySelector('dialog[open]') && location.hash === '#back'")
+    _adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    page.wait_for(f"location.href === {json.dumps(start)}")
+    return {"back": "dialog closed, then went back"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live", "shortcuts"), required=True)
+    parser.add_argument("--phase", choices=("seed", "persist", "install-update", "refuse-update", "can-render", "reminder", "share", "widget", "live", "shortcuts", "back"), required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--expected-version", default="3.8.0")
     parser.add_argument("--shots", type=Path, default=Path("widget-shots"), help="where the widget screenshots go")
@@ -633,6 +654,8 @@ def main() -> None:
         result = _check(page, {**seeded, "version": args.expected_version, "legacy_unmigrated": legacy})
     elif args.phase == "reminder":
         result = _assert_reminder(page)
+    elif args.phase == "back":
+        result = _assert_back(page)
     elif args.phase == "share":
         result = _assert_share(page)
     elif args.phase == "widget":

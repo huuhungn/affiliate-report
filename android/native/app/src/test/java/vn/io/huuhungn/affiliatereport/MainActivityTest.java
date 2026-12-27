@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -14,6 +15,52 @@ import java.nio.file.Files;
 import org.junit.Test;
 
 public final class MainActivityTest {
+    @Test
+    public void backStaysWithAPageThatClosedALayerAndGoesBackOtherwise() {
+        StringBuilder done = new StringBuilder();
+        MainActivity.BackGate gate = new MainActivity.BackGate();
+        Runnable goBack = () -> done.append("back ");
+        Runnable leave = () -> done.append("leave ");
+        gate.ask(goBack, leave).onReceiveValue("true");
+        assertEquals("", done.toString());
+        // A page without the function, a script that failed and an empty page all answer something else.
+        gate.ask(goBack, leave).onReceiveValue("false");
+        gate.ask(goBack, leave).onReceiveValue("null");
+        assertEquals("back back ", done.toString());
+    }
+
+    @Test
+    public void aPageThatNeverAnswersDoesNotKeepBackAndOnlyTheFirstAnswerCounts() {
+        StringBuilder done = new StringBuilder();
+        MainActivity.BackGate gate = new MainActivity.BackGate();
+        Runnable goBack = () -> done.append("back ");
+        Runnable leave = () -> done.append("leave ");
+        android.webkit.ValueCallback<String> hung = gate.ask(goBack, leave);
+        hung.onReceiveValue(null);
+        hung.onReceiveValue("false");
+        assertEquals("leave ", done.toString());
+        done.setLength(0);
+        android.webkit.ValueCallback<String> answered = gate.ask(goBack, leave);
+        answered.onReceiveValue("true");
+        answered.onReceiveValue(null);
+        assertEquals("", done.toString());
+    }
+
+    @Test
+    public void aBackPressedWhileOneStillWaitsIsIgnored() {
+        MainActivity.BackGate gate = new MainActivity.BackGate();
+        Runnable nothing = () -> {};
+        android.webkit.ValueCallback<String> first = gate.ask(nothing, nothing);
+        assertNull(gate.ask(nothing, nothing));
+        first.onReceiveValue("false");
+        android.webkit.ValueCallback<String> second = gate.ask(nothing, nothing);
+        // The late timeout of the first one does not open the gate while the second still waits.
+        first.onReceiveValue(null);
+        assertNull(gate.ask(nothing, nothing));
+        second.onReceiveValue(null);
+        assertNotNull(gate.ask(nothing, nothing));
+    }
+
     @Test
     public void onlyTheBundledAppOriginIsTrusted() {
         assertTrue(MainActivity.isTrustedAppUrl("https://localhost/settings/update/"));

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Browser, type Page, type Route } from "@playwright/test";
 
 // Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
 test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
@@ -1441,6 +1441,136 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
   await expect(notes.getByRole("listitem")).toHaveText([line]);
   await notes.getByRole("button", { name: /^Xoá ghi chú ngày/ }).click();
   await expect(notes).toHaveCount(0);
+});
+
+/** Firestore gets the writes sent during `check` only afterwards, so whatever saves stays busy (ACK_WAIT_MS at most). */
+async function whileSaving(check: () => Promise<void>) {
+  const writes = /google\.firestore\.v1\.Firestore\/Write\//;
+  const held: Route[] = [];
+  await page.route(writes, (route) => { held.push(route); });
+  try {
+    await check();
+  } finally {
+    await page.unroute(writes);
+    for (const route of held) await route.continue();
+  }
+}
+
+test("Android Back closes the topmost layer as Escape does, and nothing else", async () => {
+  /** What MainActivity asks before it leaves the page. */
+  const back = () => page.evaluate(() => window.affiliateReportBack?.());
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open("/");
+  const url = page.url();
+  expect(await back()).toBe(false);
+
+  // Between two stacked layers none may hear Escape for a moment: a dialog that is still open keeps Back anyway.
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="between-layers" role="dialog" data-state="open"></div>'));
+  expect(await back()).toBe(true);
+  await page.evaluate(() => document.getElementById("between-layers")!.remove());
+
+  // The filter sheet is this app's own, not a Radix layer.
+  const toggle = page.locator(".filter-toggle");
+  const filters = page.locator(".filter-body.is-open");
+  await toggle.click();
+  await expect(filters).toBeVisible();
+  await page.keyboard.press("Control+K");
+  await expect(page.locator('[role="dialog"][data-state="open"]')).toHaveCount(1);
+  expect(await back()).toBe(true);
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await expect(filters).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(filters).toHaveCount(0);
+  expect(await back()).toBe(false);
+  await toggle.click();
+  await filters.locator('input[type="date"]').first().focus();
+  await page.keyboard.press("Escape");
+  await expect(filters).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  // On a wide screen the same panel is part of the page, not a layer over it.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toggle.click();
+  expect(await back()).toBe(false);
+  await expect(filters).toBeVisible();
+  await toggle.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const sheet = page.getByRole("dialog", { name: "Thêm mục" });
+  await page.locator('button.mobile-nav-link[aria-haspopup="dialog"]').click();
+  await expect(sheet).toBeVisible();
+  // A second layer above the sheet: only the top one goes.
+  await page.keyboard.press("Control+K");
+  // Counted by attribute: the sheet leaves the accessibility tree while something lies on top of it.
+  const layers = page.locator('[role="dialog"]');
+  await expect(layers).toHaveCount(2);
+  // The sheet has given up the top: Radix says so with the same render that hands Escape over.
+  await expect(layers.first()).toHaveCSS("pointer-events", "none");
+  expect(await back()).toBe(true);
+  await expect(layers).toHaveCount(1);
+  await expect(sheet).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(layers).toHaveCount(0);
+
+  const menu = page.getByRole("dialog", { name: "Chia sẻ" });
+  await page.getByRole("button", { name: /^Chia sẻ($|,)/ }).click();
+  await expect(menu).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(menu).toHaveCount(0);
+  expect(await back()).toBe(false);
+  expect(page.url()).toBe(url);
+
+  // A native modal dialog, which no script's Escape reaches.
+  await open("/settings/cloud/");
+  const erase = page.getByRole("button", { name: "Xoá dữ liệu và tài khoản" });
+  await erase.click();
+  const confirm = page.getByRole("dialog", { name: "Xoá vĩnh viễn dữ liệu đám mây và tài khoản?" });
+  await expect(confirm).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(confirm).toBeHidden();
+  expect(await back()).toBe(false);
+  // The page heard it too: it can ask again.
+  await erase.click();
+  await expect(confirm).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(confirm).toBeHidden();
+
+  // A confirmation at work refuses, and Back still counts as taken.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open("/analytics/");
+  const trigger = page.getByRole("form", { name: "Phạm vi báo cáo" }).getByRole("button", { name: /Chế độ xem|Back e2e/ });
+  const views = page.getByRole("dialog", { name: "Chế độ xem đã lưu" });
+  await trigger.click();
+  await views.getByLabel("Tên chế độ xem mới").fill("Back e2e");
+  await views.getByLabel("Tên chế độ xem mới").press("Enter");
+  await views.getByRole("button", { name: /^X(óa|oá)/ }).click();
+  const remove = page.getByRole("dialog", { name: /^Xóa chế độ xem/ });
+  await whileSaving(async () => {
+    await remove.getByRole("button", { name: "Xóa chế độ xem" }).click();
+    await expect(remove.getByRole("button", { name: "Huỷ" })).toBeDisabled();
+    expect(await back()).toBe(true);
+    await expect(remove).toBeVisible();
+    // Chromium lets a page refuse only so many close requests in a row.
+    for (let press = 0; press < 6; press++) await page.keyboard.press("Escape");
+    await expect(remove).toBeVisible();
+  });
+  await expect(remove).toBeHidden();
+
+  // So does a Radix dialog that is saving.
+  await open("/");
+  await page.getByRole("button", { name: "Thêm ghi chú", exact: true }).click();
+  const note = page.getByRole("dialog", { name: "Thêm ghi chú" });
+  await note.getByLabel("Nội dung", { exact: true }).fill("Back e2e");
+  await whileSaving(async () => {
+    await note.getByRole("button", { name: "Lưu ghi chú" }).click();
+    await expect(note.getByRole("button", { name: "Huỷ" })).toBeDisabled();
+    expect(await back()).toBe(true);
+    await expect(note).toBeVisible();
+  });
+  await expect(note).toHaveCount(0);
+  // Leave the chart without a note, as the tests after this one expect.
+  await page.getByRole("list", { name: "Ghi chú trên biểu đồ" }).getByRole("button", { name: /^Xoá ghi chú ngày/ }).click();
+  await expect(page.locator("[data-note]")).toHaveCount(0);
 });
 
 test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {

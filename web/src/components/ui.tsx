@@ -91,10 +91,13 @@ export function ConfirmDialog({
       ref={ref}
       aria-labelledby={`${id}-title`}
       aria-busy={busy || undefined}
+      // Chromium lets a page refuse only so many close requests in a row, so the browser is told not to make any.
+      closedby={busy ? "none" : undefined}
       onClose={() => setPhrase("")}
       onCancel={(event) => {
         event.preventDefault();
-        onCancel();
+        // Like the disabled cancel button: Escape and Android's Back do not close a dialog that is at work.
+        if (!busy) onCancel();
       }}
     >
       <h2 id={`${id}-title`}>{title}</h2>

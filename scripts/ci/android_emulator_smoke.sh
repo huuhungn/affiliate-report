@@ -20,6 +20,7 @@ sleep 2
 smoke --phase persist
 restart_app
 smoke --phase persist
+smoke --phase back
 smoke --phase reminder
 smoke --phase share
 smoke --phase shortcuts
