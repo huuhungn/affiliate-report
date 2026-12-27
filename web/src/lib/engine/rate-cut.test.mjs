@@ -54,6 +54,12 @@ test("the older orders may be from before the period, but the product must sell 
   assert.equal(report(rows, { status: ["settled"] }), null);
 });
 
+test("a period that ends before the newest order gets no answer, since the rate may have moved again", () => {
+  const rows = [...sold(1, same(8, 10)), ...sold(9, same(6, 8))];
+  assert.equal(report(rows, { end: "2026-12-13" }), null);
+  assert.equal(report(rows, { end: "2026-12-14" }).new_rate, 0.08);
+});
+
 test("of two drops the one that costs more is named", () => {
   const drop = (id, gmv) => [...sold(1, same(8, 10)), ...sold(9, same(6, 8))].map((line) => ({ ...line, product_id: id, gmv, estimated_commission: (line.estimated_commission / 100_000) * gmv }));
   assert.equal(report([...drop("small", 50_000), ...drop("large", 500_000), ...drop("middle", 100_000)]).id, "large");

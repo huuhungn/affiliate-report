@@ -19,8 +19,9 @@ const at = (lines: readonly Line[], value: number) => lines.filter((line) => Mat
  * The lines of one product, oldest first, end in a run at a clearly lower rate than the lines just before it.
  *
  * A stored line has no rate, only its estimated commission and GMV. A voucher shrinks the base the commission is
- * counted on but not the GMV, so single lines read too low and never too high: the best of the newest lines is the
- * rate, and a drop counts only when enough orders and at least half of the run share it.
+ * counted on but not the GMV, so single lines read too low: the best of the newest lines is the rate, and a drop
+ * counts only when enough orders and at least half of the run share it. One voucher on every new order, or the end of
+ * a bonus, still looks like a drop, so the alert names those causes too.
  */
 function dropAtEnd(lines: readonly Line[]) {
   if (lines.length < 2 * MIN_ORDERS) return null;
@@ -41,14 +42,14 @@ function dropAtEnd(lines: readonly Line[]) {
 /**
  * The recent drop that costs the most, among products still selling in the period. Only lines of one account, order
  * type and commission type are compared: a shop-ads order pays another rate than a normal one. The older orders may be
- * from before the period.
+ * from before the period, but a period that ends before the newest order gets no answer: the rate may have moved since.
  */
 export function rateCut(model: ReportModel, request: Request) {
   const { query } = scope(model, request);
   if (query.statuses?.length) return null;
   const groups = new Map<string, Line[]>();
   let newest = "";
-  for (const line of filterLines(model.lines, { ...query, start: null })) {
+  for (const line of filterLines(model.lines, { ...query, start: null, end: null })) {
     if (line.day !== null && line.day > newest) newest = line.day;
     if (!line.product_id || !line.order_date || line.gmv <= 0 || line.estimated_commission <= 0) continue;
     const key = JSON.stringify([line.account, line.product_id, line.order_type, line.commission_type]);
@@ -56,7 +57,7 @@ export function rateCut(model: ReportModel, request: Request) {
     if (group) group.push(line);
     else groups.set(key, [line]);
   }
-  if (!newest) return null;
+  if (!newest || (query.end && query.end < newest)) return null;
   const oldest = addDays(newest, -FRESH_DAYS);
   let worst: { id: string; label: string; account: string; order_type: string | null; old_rate: number; new_rate: number; since: string; orders: number } | null = null;
   let most = 0;

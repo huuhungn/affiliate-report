@@ -2516,7 +2516,7 @@ test("a new workspace: every page names the next step and none counts accounts t
   }
 });
 
-// Last in the file: it imports orders into months nothing else reads.
+// Last in the file: it imports orders into a month nothing else reads, and into the last two weeks.
 test("dashboard: a product that loses its orders and one whose commission rate dropped are named, and their links list the lines", async ({ browser }) => {
   test.setTimeout(180_000);
   // Its own shops and sign-in: the tests above reseed the emulator.
@@ -2534,10 +2534,11 @@ test("dashboard: a product that loses its orders and one whose commission rate d
     };
     return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
   }), ...Array.from({ length: 20 }, (_, index) => {
-    // In April: 8 normal orders at 10%, then 6 at 8%, and 6 shop-ads orders that always paid 5%.
+    // One a day until yesterday: 8 normal orders at 10%, then 6 at 8%, and 6 shop-ads orders that always paid 5%.
     const ads = index >= 14;
+    const day = new Date(Date.now() + 7 * 3_600_000 - (ads ? index - 13 : 14 - index) * 86_400_000).toISOString().slice(0, 10).split("-").reverse().join("/");
     const cells: Record<string, string> = {
-      "ID đơn hàng": `78${index}`, "ID SKU": "cut", "ID sản phẩm": "cut", "Tên sản phẩm": "Quạt mini để bàn", "Ngày đặt hàng": `${String((ads ? index - 9 : index) + 1).padStart(2, "0")}/04/2025 09:00:00`,
+      "ID đơn hàng": `78${index}`, "ID SKU": "cut", "ID sản phẩm": "cut", "Tên sản phẩm": "Quạt mini để bàn", "Ngày đặt hàng": `${day} 09:00:00`,
       "Trạng thái quyết toán đơn hàng": "Đang chờ", "Loại đơn hàng": ads ? "Quảng cáo cửa hàng" : "Đơn hàng thường", "GMV": "100000", "Hoa hồng tiêu chuẩn ước tính": ads ? "5000" : index < 8 ? "10000" : "8000", "Số món bán ra": "1",
     };
     return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
@@ -2558,7 +2559,7 @@ test("dashboard: a product that loses its orders and one whose commission rate d
   await page.getByRole("link", { name: "Xem các dòng đã chốt" }).click();
   await expect(page.getByRole("heading", { name: "30 đơn trong bộ lọc" })).toBeVisible();
 
-  await open("/?start=2025-04-01&end=2025-04-30&account=TECH.DAILY");
+  await open(`/?${sixtyDays()}&account=TECH.DAILY`);
   await expect(page.getByText("Quạt mini để bàn: từ 10,0% xuống 8,0%, tính trên 6 đơn từ ngày", { exact: false })).toContainText("(loại đơn: Đơn hàng thường)");
   await page.getByRole("link", { name: "Xem đơn của sản phẩm" }).click();
   await expect(page.getByRole("heading", { name: "20 đơn trong bộ lọc" })).toBeVisible();
