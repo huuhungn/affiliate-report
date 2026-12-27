@@ -8,7 +8,7 @@ import { LoadError, canWrite } from "@/components/ui";
 import { EmptyState, Field, IconButton, LoadingState, NativeSelect, Progress, SegmentedControl } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { loadReportModel, type CurrentUser } from "@/lib/api";
-import { contentWorth, extraPerMonth, milestones, MIN_WORTH_ITEMS, nightOrders, race, standing, type ContentWorth, type Milestones, type Night, type Race } from "@/lib/engine/race";
+import { contentWorth, extraPerMonth, milestones, MIN_WORTH_ITEMS, nightOrders, race, standing, verdict, type ContentWorth, type Milestones, type Night, type Race } from "@/lib/engine/race";
 import { activeAccountCodes, addDays, resolveAccounts } from "@/lib/engine/report-model";
 import { formatDay, formatMoney, formatShortDay, integer, percent, raceMonthName, vietnamToday } from "@/lib/format";
 import { amountsHidden } from "@/lib/hide-amounts";
@@ -130,16 +130,17 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
   const day = line.length;
   const now = day ? line[day - 1] : null;
   const previousName = name(new Date(Date.parse(`${run.month}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 7));
-  const passed = at && ghost && at.now > ghost.total && ghost.total > 0;
+  const said = at && ghost ? verdict(ghost, at) : null;
+  const passed = said?.kind === "passed";
   const names = (codes: string[]) => codes.map((code) => directory.label(code)).join(", ");
 
   const headline = fresh ? <>{fresh}</>
     : now === null ? <>Chưa có ngày nào của {name(run.month)} để đua.</>
     : !ghost ? (against === "last" && run.best ? <>Chưa có dữ liệu {previousName} để so.</> : <>Đã chạy được <em>{formatMoney(now)}</em> trong {name(run.month)}.</>)
-    : passed ? <>Đã vượt cả {ghostName} thêm <em>{formatMoney(at.now - ghost.total)}</em></>
-    : !at || Math.abs(at.diff) < 1_000 ? <>Đang ngang sức với {ghostName}</>
-    : at.diff > 0 ? <>Đang nhanh hơn <em>{formatMoney(at.diff)}</em> so với {ghostName}</>
-    : <>Còn cách <em>{formatMoney(-at.diff)}</em> so với {ghostName}</>;
+    : said?.kind === "passed" ? <>Đã vượt cả {ghostName} thêm <em>{formatMoney(said.amount)}</em></>
+    : !said || said.kind === "level" ? <>Đang ngang sức với {ghostName}</>
+    : said.kind === "ahead" ? <>Đang nhanh hơn <em>{formatMoney(said.amount)}</em> so với {ghostName}</>
+    : <>Còn cách <em>{formatMoney(said.amount)}</em> so với {ghostName}</>;
 
   return (
     <section className={styles.hero} aria-labelledby="race-title" data-standing={at && !fresh ? (at.diff >= 0 ? "ahead" : "behind") : undefined}>

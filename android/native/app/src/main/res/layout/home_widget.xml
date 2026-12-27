@@ -64,6 +64,13 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- This month against the best one; only where there is room (HomeWidgetData.raceLine). -->
+        <TextView
+            android:id="@+id/widget_race"
+            style="@style/WidgetCounts"
+            android:layout_height="14dp"
+            android:visibility="gone" />
+
         <!-- The samples part: tapping it opens the Samples page. -->
         <LinearLayout
             android:id="@+id/widget_samples"

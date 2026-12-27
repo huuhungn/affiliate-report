@@ -29,7 +29,7 @@ public class HomeWidgetProvider extends AppWidgetProvider {
     /** With a larger font every line needs about 125dp; a lower widget gives up the product's name. */
     static final int ROOMY_DP = 130;
     /** The account's name takes a line more, so a widget of one account gives up the product's name up to this height. */
-    private static final int ACCOUNT_ROOMY_DP = ROOMY_DP + 15;
+    static final int ACCOUNT_ROOMY_DP = ROOMY_DP + 15;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -157,6 +157,14 @@ public class HomeWidgetProvider extends AppWidgetProvider {
         amount(views, R.id.widget_day_amount, dayLabel, data.dayAmount);
         views.setTextViewText(R.id.widget_month_label, data.monthLabel());
         amount(views, R.id.widget_month_amount, data.monthLabel(), data.monthAmount);
+        String race = data.raceLine(heightDp, account != null, fontScale, now);
+        views.setViewVisibility(R.id.widget_race, race == null ? View.GONE : View.VISIBLE);
+        if (race != null) {
+            views.setTextViewText(R.id.widget_race, race);
+            views.setContentDescription(R.id.widget_race, race.replaceAll("•+\\u00a0?₫?", "đã ẩn"));
+            // As for the amounts: Android 7 would cut a long gap on a narrow widget without it.
+            views.setTextViewTextSize(R.id.widget_race, TypedValue.COMPLEX_UNIT_DIP, Math.min(10f, 300f / race.length()));
+        }
 
         HomeWidgetData.Sample nearest = data.nearest(now);
         int openSamples = nearest == null ? View.GONE : View.VISIBLE;

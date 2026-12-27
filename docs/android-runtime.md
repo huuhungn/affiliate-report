@@ -27,6 +27,12 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   last day of its own orders, and each sample's account; a payload without them still draws. The choice is kept per
   widget id as the account code, which shows nowhere without a payload, so sign-out leaves it; `onDeleted` drops it.
   A chosen account that is removed or archived shows all accounts under the label "Tất cả tài khoản".
+  The payload may also carry one printed line per scope: this month against the best month at the last day compared, by
+  the Race page's own rules (`bestRace` in `web/src/lib/engine/race.ts`). It is left out when there is nothing to
+  compare, when an account left out of the comparison earned in either month, or when missing days could turn the answer
+  round. A file counts as covering its first to its last order day, so one whose first or last day has no order leaves
+  days missing and can hide the line. A payload without it still draws, and an app without the line ignores it. The line
+  may count pending orders only in part, unlike the month's amount above it; the widget's settings screen says so.
 - The LIVE countdown: the page passes the running LIVE's counts to `AffiliateReportAndroid.updateLiveTimer`
   (`web/src/lib/sample-live.ts`; `""` ends it: LIVE ended or discarded, sign-out, ended session). `LiveTimer` posts an
   ongoing notification whose chronometer counts down to the moment the sample added last has had its 10 minutes, so
@@ -115,6 +121,8 @@ falls back to a signing key.
   does not wait for that. Its text follows the system font size only as far as the 110dp box holds; with a larger font a widget
   lower than 130dp drops the product's name so that the amounts, the counts and the deadline stay whole. A widget of
   one account spends a 14dp line on its name, drops the product's name below 145dp and there scales no line past 1.1.
+  The race line takes a 14dp line too and shows only where it pushes nothing out: from 130dp (145dp with the account's
+  name), 15dp more with a larger font, or at the normal font size on a lower widget of all accounts with no sample left.
 - The `widget` phase of the emulator smoke reads the widget from a preview activity only the `ci` flavor has,
   which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start), sets a real widget id to
   one account on the settings screen and uploads light, dark, large-font and account screenshots. The `live` phase

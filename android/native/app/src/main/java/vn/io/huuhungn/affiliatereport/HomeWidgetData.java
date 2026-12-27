@@ -21,6 +21,7 @@ final class HomeWidgetData {
     /** Mirrors WIDGET_ACCOUNTS in home-widget.ts. */
     static final int MAX_ACCOUNTS = 100;
     private static final int MAX_AMOUNT_CHARS = 40;
+    private static final int MAX_RACE_CHARS = 80;
     private static final int MAX_CODE_CHARS = 64;
     private static final int MAX_NAME_CHARS = 200;
     private static final TimeZone VIETNAM = TimeZone.getTimeZone("Asia/Ho_Chi_Minh");
@@ -49,13 +50,16 @@ final class HomeWidgetData {
         final String day;
         final String dayAmount;
         final String monthAmount;
+        /** The line about the best month; "" when there is none. */
+        final String race;
 
-        Account(String code, String name, String day, String dayAmount, String monthAmount) {
+        Account(String code, String name, String day, String dayAmount, String monthAmount, String race) {
             this.code = code;
             this.name = name;
             this.day = day;
             this.dayAmount = dayAmount;
             this.monthAmount = monthAmount;
+            this.race = race;
         }
     }
 
@@ -63,14 +67,16 @@ final class HomeWidgetData {
     final String day;
     final String dayAmount;
     final String monthAmount;
+    private final String race;
     private final int redDays;
     private final List<Sample> samples;
     final List<Account> accounts;
 
-    private HomeWidgetData(String day, String dayAmount, String monthAmount, int redDays, List<Sample> samples, List<Account> accounts) {
+    private HomeWidgetData(String day, String dayAmount, String monthAmount, String race, int redDays, List<Sample> samples, List<Account> accounts) {
         this.day = day;
         this.dayAmount = dayAmount;
         this.monthAmount = monthAmount;
+        this.race = race;
         this.redDays = redDays;
         this.samples = samples;
         this.accounts = accounts;
@@ -92,7 +98,7 @@ final class HomeWidgetData {
         for (Sample sample : samples) {
             if (sample.account.equals(account.code)) own.add(sample);
         }
-        return new HomeWidgetData(account.day, account.dayAmount, account.monthAmount, redDays, own, accounts);
+        return new HomeWidgetData(account.day, account.dayAmount, account.monthAmount, account.race, redDays, own, accounts);
     }
 
     /** Null for anything that is not a whole, bounded payload. */
@@ -117,17 +123,23 @@ final class HomeWidgetData {
                 for (int index = 0; index < sent.length(); index++) {
                     JSONObject item = sent.getJSONObject(index);
                     Account account = new Account(item.getString("code"), item.getString("name"), item.getString("day"),
-                            item.getString("dayAmount"), item.getString("monthAmount"));
+                            item.getString("dayAmount"), item.getString("monthAmount"), raceOf(item));
                     if (account.code.isEmpty() || account.code.length() > MAX_CODE_CHARS
                             || account.name.isEmpty() || account.name.length() > MAX_NAME_CHARS
                             || !isDay(account.day) || !isAmount(account.dayAmount) || !isAmount(account.monthAmount)) return null;
                     accounts.add(account);
                 }
             }
-            return new HomeWidgetData(day, dayAmount, monthAmount, json.getInt("redDays"), samples, accounts);
+            return new HomeWidgetData(day, dayAmount, monthAmount, raceOf(json), json.getInt("redDays"), samples, accounts);
         } catch (JSONException | StackOverflowError unreadable) { // the parser recurses once per nested bracket
             return null;
         }
+    }
+
+    /** Optional, and never a reason to refuse the payload: an older page sends none. */
+    private static String raceOf(JSONObject json) {
+        String race = json.isNull("race") ? "" : json.optString("race");
+        return race.length() <= MAX_RACE_CHARS ? race : "";
     }
 
     private static boolean isDay(String day) {
@@ -153,6 +165,17 @@ final class HomeWidgetData {
             if (sample.until > now) return sample;
         }
         return null;
+    }
+
+    /**
+     * The line about the best month, or null: there is none, or it would push the samples lines out. It takes a line, so
+     * it needs a tall widget (taller still with a larger font), or, at the normal font size, one for all accounts with no
+     * sample left to return.
+     */
+    String raceLine(int heightDp, boolean accountShown, float fontScale, long now) {
+        int needed = (accountShown ? HomeWidgetProvider.ACCOUNT_ROOMY_DP : HomeWidgetProvider.ROOMY_DP) + (fontScale > 1f ? 15 : 0);
+        boolean fits = heightDp >= needed || !accountShown && fontScale <= 1f && nearest(now) == null;
+        return fits && !race.isEmpty() ? race : null;
     }
 
     /** web/src/lib/samples.ts's rules: overdue from the deadline on, "soon" within redDays calendar days. */
