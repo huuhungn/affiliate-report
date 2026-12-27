@@ -30,7 +30,7 @@ import { liveSessions } from "../engine/live-sessions.ts";
 import { sampleEarnings } from "../engine/sample-earnings.ts";
 import { productEarnings, sampleShops, type ReturnedSample } from "../engine/sample-shops.ts";
 import { sampleCheck, type CheckedReturn } from "../engine/sample-check.ts";
-import { contentDates, videoLife } from "../engine/video-life.ts";
+import { videoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
 import { KPI_HELP } from "../engine/kpi-definitions.ts";
@@ -286,6 +286,14 @@ export async function loadWidgetCommission(today: string) {
   return kept.totals;
 }
 
+export async function loadFilmNext(accounts: string[]) {
+  const m = await model();
+  const today = bangkokToday(Date.now());
+  // Imported here, like the race it reads: neither belongs to the chunk every page loads.
+  const { filmNext } = await import("../engine/film-next.ts");
+  return perModel(m, ["film-next", accounts, today], () => filmNext(m, resolveAccounts(m.settings, accounts.length ? accounts : null), today));
+}
+
 export async function loadOrderMonths(accounts: string[]) {
   const m = await model();
   return orderMonths(m, resolveAccounts(m.settings, accounts.length ? accounts : null));
@@ -297,9 +305,7 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   const now = Date.now();
   return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
     const report = analytics(m, { ...asked, like_for_like: true }, now);
-    const result = { ...report, ...withPreviousDays(m, asked, report) } as unknown as AnalyticsResponse;
-    const dates = contentDates(m, result.content.map((row) => row.id));
-    return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
+    return { ...report, ...withPreviousDays(m, asked, report) } as unknown as AnalyticsResponse;
   });
 }
 

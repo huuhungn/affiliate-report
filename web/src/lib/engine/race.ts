@@ -18,7 +18,7 @@ export const MIN_DECIDED_LINES = 20;
 export const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && !line.final_received;
 
 /** What a line counts for: expected to be kept when there is a keep rate, else its actual commission. */
-function worth(line: Line, keep: number | null) {
+export function worth(line: Line, keep: number | null) {
   if (keep === null) return line.actual_commission;
   if (refunded(line)) return 0;
   return line.status === "pending" ? line.actual_commission * keep : line.actual_commission;

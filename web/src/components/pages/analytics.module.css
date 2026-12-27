@@ -401,13 +401,6 @@
   white-space: nowrap;
 }
 
-.dimensionLabel[data-mono="true"],
-.dimensionCell[data-mono="true"] {
-  font-family: var(--font-mono);
-  font-size: 0.84rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .dimensionCell {
   max-width: 28ch;
   overflow: hidden;
