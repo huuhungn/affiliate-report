@@ -32,6 +32,10 @@ test("undecided lines count neither for the product nor for the overall share", 
   assert.deepEqual([found.id, found.decided, found.lost, found.overall_rate], ["bad", 6, 6, 6 / 126]);
 });
 
+test("no estimate in the export is no amount, not an amount of zero", () => {
+  assert.equal(report([...earning(), ...lines(6, "bad", "ineligible", { estimated_commission: 0 })]).lost_commission, null);
+});
+
 test("four lost lines are not enough", () => {
   assert.equal(report([...earning(), ...refused(4, "bad")]), null);
 });

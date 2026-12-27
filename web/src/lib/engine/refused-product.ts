@@ -34,5 +34,6 @@ export function refusedProduct(model: ReportModel, request: Request) {
   const worst = mostRefusedProduct([...products.values()], overall);
   if (!worst) return null;
   const { id, label, lost_commission } = worst;
-  return { id, label, decided: worst.decided, lost: worst.lost, refunded: worst.refunded, lost_commission, overall_rate: overall! };
+  // null: the export carries no estimate on these lines, and "0" would say nothing was at stake.
+  return { id, label, decided: worst.decided, lost: worst.lost, refunded: worst.refunded, lost_commission: lost_commission || null, overall_rate: overall! };
 }

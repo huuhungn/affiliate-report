@@ -374,8 +374,8 @@ export type AnalyticsDimensionRow = {
 };
 
 export type AnalyticsResponse = {
-  /** The product losing far more of its decided lines than the scope; lost_commission is the export's estimate for them. */
-  refused_product: { id: string; label: string; decided: number; lost: number; refunded: number; lost_commission: number; overall_rate: number } | null;
+  /** The product losing far more of its decided lines than the scope; lost_commission is the export's estimate for them, null without one. */
+  refused_product: { id: string; label: string; decided: number; lost: number; refunded: number; lost_commission: number | null; overall_rate: number } | null;
   filters: {
     accounts: string[];
     start: string | null;
