@@ -334,7 +334,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter accountLabel={directory.label} history={history} analytics={analytics} filters={filters} behind={behind} slowPacePerDay={slowPerDay} style={widgetStyle("action_alerts")} />
+      <ActionCenter directory={directory} history={history} analytics={analytics} filters={filters} behind={behind} slowPacePerDay={slowPerDay} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -639,8 +639,8 @@ function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, accountLabel, behind, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; accountLabel: AccountDirectory["label"]; behind: boolean; slowPacePerDay: number | null; style: CSSProperties }) {
-  const alerts = buildAlerts(analytics, history, filters, accountLabel, behind, slowPacePerDay);
+function ActionCenter({ analytics, history, filters, directory, behind, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; directory: AccountDirectory; behind: boolean; slowPacePerDay: number | null; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters, directory, behind, slowPacePerDay);
   // Behind, with the card above saying so: nothing else to list, and no "all clear" either.
   const nothingElse = !alerts.length;
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
@@ -673,7 +673,7 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, accountLabel: AccountDirectory["label"], behind: boolean, slowPacePerDay: number | null): ActionAlert[] {
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, directory: AccountDirectory, behind: boolean, slowPacePerDay: number | null): ActionAlert[] {
   const alerts: ActionAlert[] = [];
   if (slowPacePerDay != null) {
     alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(slowPacePerDay)} mỗi ngày trong ${analytics.target?.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
@@ -693,7 +693,7 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
   const cut = analytics.rate_cut;
   if (cut) {
     const kind = cut.order_type ? ` (loại đơn: ${cut.order_type})` : "";
-    const where = filters.accounts.length === 1 ? "" : ` ở ${accountLabel(cut.account)}`;
+    const where = filters.accounts.length === 1 ? "" : ` ở ${directory.label(cut.account)}`;
     // The drop can be older than the period: the link shows every order it was counted on.
     const start = filters.start && filters.start > cut.since ? cut.since : filters.start;
     alerts.push({ tone: "warning", title: "Tỷ lệ hoa hồng của một sản phẩm giảm", copy: `${cut.label}${where}: từ ${percent(cut.old_rate)} xuống ${percent(cut.new_rate)}, tính trên ${integer.format(cut.orders)} đơn từ ngày ${formatDay(cut.since)}${kind}. Shop có thể đã đổi mức, hết thưởng hoặc đang chạy voucher. Hỏi shop trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, start }, { account: cut.account, product_id: cut.id }), action: "Xem đơn của sản phẩm" });
