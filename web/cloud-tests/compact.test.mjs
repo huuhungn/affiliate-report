@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getDocFromServer, Timestamp } from "firebase/firestore";
-import { adminList, client, device, mod, resetEmulators, stop } from "./harness.mjs";
+import { adminList, client, device, fixture, mod, resetEmulators, stop } from "./harness.mjs";
 const { compactAccount, commitCompaction, maintainAfterImport } = await import("../src/lib/cloud/compact.ts");
 const { planCompaction } = await import("../src/lib/cloud/compaction-plan.ts");
 const { setWhole, runTx } = await import("../src/lib/cloud/write.ts");
@@ -207,5 +207,102 @@ test("compaction commits once under concurrency and preserves rows before deleti
   } finally {
     await stop(other);
     await stop(c);
+  }
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const file = (name) => ({ account: "A", filename: name, bytes: fixture(name), device });
+const SAMPLE = file("affiliate_orders_e2e-sample.xlsx");
+const committedIn = async (c) => {
+  const shards = await c.store.readShards(await c.store.serverIndex());
+  return Object.fromEntries([...shards.values()].flatMap((doc) => Object.entries(doc.batches)));
+};
+const folded = async (c) => {
+  await c.store.serverIndex();
+  const { current, history, changes } = (await c.store.loaded()).fold;
+  return { current, history, changes };
+};
+
+/**
+ * Account A holds `SAMPLE` moved 200 days back, between three older and three newer copies of it that differ in one
+ * line, so compaction of the copies has something to gain and undoing the sample has an older version to bring back.
+ */
+async function seedAroundOldImport(c) {
+  await mod.commands.createAccount(c.store, { code: "A", display_name: "A" });
+  const { batchId } = await mod.importer.importFile(c.store, SAMPLE);
+  const rows = (await c.store.loaded()).input.batches[0].rows;
+  const other = rows.map((row, at) => (at ? row : { ...row, h: "other", estimated_commission: row.estimated_commission + 1 }));
+  const chunks = encodeChunks(other);
+  const index = await c.store.serverIndex();
+  const [shardId, shard] = [...(await c.store.readShards(index))][0];
+  const then = Date.now() - 200 * DAY;
+  const batches = { [batchId]: { ...shard.batches[batchId], importedAt: Timestamp.fromMillis(then), order: then } };
+  for (const day of [-3, -2, -1, 1, 2, 3]) {
+    const id = `copy${day}`;
+    const order = then + day * DAY;
+    batches[id] = { ...shard.batches[batchId], fileSha: id, filename: `${id}.xlsx`, importedAt: Timestamp.fromMillis(order), order, rowCount: other.length, plannedChunkCount: chunks.length, chunkCount: chunks.length, attemptId: "abc12345" };
+    for (const [at, chunk] of chunks.entries()) await setWhole(c.store.refs.chunk(`${id}~abc12345~00${at}`), { ...chunk, batchId: id, attemptId: "abc12345", index: at });
+  }
+  await setWhole(c.store.refs.shard(shardId), { schema: 1, batches });
+  await setWhole(c.store.refs.index, { ...index, shards: { ...index.shards, [shardId]: index.shards[shardId] + 1 } });
+  c.store.invalidate();
+  return batchId;
+}
+
+for (const reimportedFirst of [true, false]) {
+  test(`an old file imported again survives a newer upload and can be undone ${reimportedFirst ? "before" : "after"} it`, async () => {
+    await resetEmulators();
+    const c = await client(`compact-reimport-${reimportedFirst}`);
+    try {
+      const old = await seedAroundOldImport(c);
+      await mod.importer.undoBatch(c.store, old);
+      const without = await folded(c);
+      await mod.importer.importFile(c.store, SAMPLE);
+      const withOld = await folded(c);
+      const newer = (await mod.importer.importFile(c.store, file("affiliate_orders_e2e-ids.xlsx"))).batchId;
+      assert.equal(await compactAccount(c.store, "A", device), true); // what the upload does next
+      assert.equal((await committedIn(c))[old].state, "committed");
+      const [first, second] = reimportedFirst ? [old, newer] : [newer, old];
+      await mod.importer.undoBatch(c.store, first);
+      if (!reimportedFirst) assert.deepEqual(await folded(c), withOld);
+      await mod.importer.undoBatch(c.store, second);
+      assert.deepEqual(await folded(c), without);
+    } finally {
+      await stop(c);
+    }
+  });
+}
+
+test("the undo window of an old file imported again holds across devices, accounts and interrupted uploads", async () => {
+  await resetEmulators();
+  const a = await client("compact-reimport-a");
+  const b = await client("compact-reimport-b");
+  try {
+    const old = await seedAroundOldImport(a);
+    await mod.commands.createAccount(a.store, { code: "B", display_name: "B" });
+    await mod.importer.undoBatch(a.store, old);
+    const without = await folded(a);
+    // The re-import is interrupted after its claim; the retry runs on the other device.
+    await b.store.ready;
+    const entry = (await committedIn(b))[old];
+    const base = { ...entry, attemptId: "lost-attempt", undoneAt: null };
+    for (const key of ["state", "staleAttempts", "importedAt", "order"]) delete base[key];
+    await runTx(a.store.db, (tx) => mod.importer.claimStep(tx, a.store, { account: "A", batchId: old, attemptId: "lost-attempt", clock: Date.now(), base, repair: false }));
+    await mod.importer.importFile(b.store, SAMPLE);
+    // Another upload stops after its claim, then a second account and the same one are uploaded to and compacted.
+    await runTx(b.store.db, (tx) => mod.importer.claimStep(tx, b.store, { account: "A", batchId: "interrupted", attemptId: "lost-attempt", clock: Date.now(), base, repair: false }));
+    await mod.importer.importFile(b.store, { ...SAMPLE, account: "B" });
+    await compactAccount(b.store, "B", device);
+    assert.equal(await compactAccount(b.store, "A", device), true);
+    assert.equal((await committedIn(a))[old].state, "committed");
+    const before = (await folded(a)).history;
+    await mod.importer.undoBatch(a.store, old);
+    const after = await folded(a);
+    assert.notDeepEqual(after.history, before);
+    assert.deepEqual([after.current.filter((row) => row.business_key.startsWith("A|")), after.changes.get("copy-1")], [without.current.filter((row) => row.business_key.startsWith("A|")), without.changes.get("copy-1")]);
+
+  } finally {
+    await stop(a);
+    await stop(b);
   }
 });

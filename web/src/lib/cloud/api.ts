@@ -512,8 +512,7 @@ export async function uploadExport(account: string, file: File, chooseColumns?: 
   // The import has landed: a connection lost right after it must not read as a failed upload.
   const loaded = await s.store.loaded().catch(() => null);
   const rank = loaded?.rankOf.get(outcome.batchId);
-  // A re-imported undone file keeps its old place; compacting it now would take away the way to undo it again.
-  // shortcut: the next upload to this account compacts it, keep a mark on the entry if the undo must outlast that.
+  // Compaction leaves a file imported again alone (`reimportedAt`); right after such an upload it does not run at all.
   const keptOldPlace = !outcome.duplicate && loaded?.input.batches.some((batch) => batch.id === outcome.batchId && batch.order < Date.now() - COMPACTION_AGE_MS);
   if (!keptOldPlace) void maintainAfterImport(s.store, account, s.device);
   // Only after the import landed, and never for a duplicate: its matches were not read here.

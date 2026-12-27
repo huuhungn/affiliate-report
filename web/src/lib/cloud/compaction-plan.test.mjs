@@ -73,6 +73,26 @@ test("batches with repeated rows retain their original chunks for exact backup a
   assert.equal(planCompaction(repeated, live.map((item) => ({ ...item, entry: { ...item.entry, rowCount: 2 } })), "A", now), null);
 });
 
+test("a file imported again is left out until it has aged from that upload, unless it is already compacted", () => {
+  const { input, live } = fixture();
+  const batches = [...input.batches, { id: "b4", order: 4, rows: [row] }];
+  const all = [...live, { id: "b4", shardId: "A_2026", account: "A", entry: { state: "committed", order: 4, rowCount: 1 } }];
+  const marked = (at, state) => all.map((item) => (item.id === "b2" ? { ...item, entry: { ...item.entry, state, reimportedAt: { toMillis: () => at } } } : item));
+  // Left out while its undo window runs; the batches around it still compact.
+  assert.deepEqual(planCompaction({ batches }, marked(now - 1, "committed"), "A", now).rows[0].seen, ["b1", "b3", "b4"]);
+  assert.deepEqual(planCompaction({ batches }, marked(1, "committed"), "A", now).rows[0].seen, ["b1", "b2", "b3", "b4"]);
+  // An older release compacts it without knowing the mark: its rows are in that snapshot, so it must stay covered.
+  const first = planCompaction({ batches }, all, "A", now);
+  const later = [5, 6, 7].map((n) => ({ id: `b${n}`, order: n, rows: [row] }));
+  const nextLive = [
+    ...marked(now - 1, "compacted").map((item) => ({ ...item, entry: { ...item.entry, state: "compacted" } })),
+    { id: first.id, shardId: "A_2026", account: "A", entry: { state: "committed", order: 4, rowCount: 1 } },
+    ...later.map((batch) => ({ id: batch.id, shardId: "A_2026", account: "A", entry: { state: "committed", order: batch.order, rowCount: 1 } })),
+  ];
+  const again = { batches: [...batches.map(({ id, order }) => ({ id, order })), ...later], snapshot: first.rows };
+  assert.deepEqual(planCompaction(again, nextLive, "A", now).rows[0].seen, ["b1", "b2", "b3", "b4", "b5", "b6", "b7"]);
+});
+
 test("young, incomplete and non-overlapping inputs do not trigger compaction", () => {
   const { input, live } = fixture();
   assert.equal(planCompaction(input, live, "A", 1), null);

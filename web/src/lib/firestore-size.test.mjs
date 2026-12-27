@@ -48,6 +48,8 @@ const WORST_ENTRY = {
   state: "compacted",
   undoneAt: TS,
   uploadedBy: { deviceId: "d".repeat(36), label: "l".repeat(40) },
+  columnsSha: "f".repeat(64),
+  reimportedAt: TS,
 };
 const BATCH_ID = "x".repeat(36);
 
