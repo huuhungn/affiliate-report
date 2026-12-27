@@ -1439,6 +1439,8 @@ test("chart: a day takes a note on both pages, and the period before is drawn be
   await expect(add).toBeFocused();
   await page.getByRole("button", { name: "Hoàn tác", exact: true }).click();
   await expect(notes.getByRole("listitem")).toHaveText([line]);
+  // The note is back on screen before its write is confirmed, and a delete is ignored until then.
+  await expect(notes.getByRole("button", { name: /^Xoá ghi chú ngày/ })).not.toHaveAttribute("aria-busy");
   await notes.getByRole("button", { name: /^Xoá ghi chú ngày/ }).click();
   await expect(notes).toHaveCount(0);
 });
