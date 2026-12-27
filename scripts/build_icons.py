@@ -10,13 +10,14 @@ còn Android vẫn giữ nguyên icon mặc định của Android Studio, nên h
     python -m scripts.build_icons --check    # chỉ báo lệch, exit 1 nếu có
 
 Rasterize bằng Chromium của Playwright (repo không có cairosvg, còn Playwright thì đã sẵn
-cho e2e), rồi đóng .ico bằng Pillow.
+cho e2e), rồi đóng .ico.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -73,13 +74,14 @@ def render(specs: list[dict], workdir: Path) -> None:
 
 
 def build_ico(parts: list[Path], target: Path) -> None:
-    # Pillow chỉ có mặt trên Windows: requirements-api.txt ghim pystray theo
-    # sys_platform == "win32" và Pillow đi kèm nó. Import ở cấp module sẽ làm mọi test chỉ
-    # đọc hằng số từ file này vỡ ngay trên CI Linux, nên nhập ngay trước lúc dùng.
-    from PIL import Image
-
-    largest = Image.open(parts[-1]).convert("RGBA")
-    largest.save(target, format="ICO", sizes=[(size, size) for size in ICO_SIZES])
+    # An .ico is a directory of PNG files: 6 bytes of header, 16 per entry; 0 stands for 256.
+    images = [part.read_bytes() for part in parts]
+    offset = 6 + 16 * len(images)
+    entries = b""
+    for size, image in zip(ICO_SIZES, images, strict=True):
+        entries += struct.pack("<4B2H2I", size % 256, size % 256, 0, 0, 1, 32, len(image), offset)
+        offset += len(image)
+    target.write_bytes(struct.pack("<3H", 0, 1, len(images)) + entries + b"".join(images))
 
 
 def main() -> int:

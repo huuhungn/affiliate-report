@@ -164,19 +164,26 @@ def _clear_instance_state(state_path: Path, url: str | None = None) -> None:
         pass
 
 
+class _IconFile:
+    """The .ico as it is: on Windows pystray only calls save() on its image, so Pillow is not needed."""
+
+    def __init__(self, path: Path):
+        self._data = path.read_bytes()
+
+    def save(self, target, format=None):
+        target.write(self._data)
+
+
 def _start_tray(icon_path: Path, url: str, shutdown: Callable[[], None]):
     if os.name != "nt":
         return None, None
 
     os.environ.setdefault("PYSTRAY_BACKEND", "win32")
     import pystray
-    from PIL import Image
 
-    with Image.open(icon_path) as source:
-        image = source.convert("RGBA")
     tray = pystray.Icon(
         "AffiliateReport",
-        image,
+        _IconFile(icon_path),
         "Affiliate Report",
         menu=pystray.Menu(
             pystray.MenuItem(

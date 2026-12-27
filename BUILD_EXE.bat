@@ -18,7 +18,7 @@ if errorlevel 1 (
 )
 
 echo [1/4] Cai dependencies production va PyInstaller...
-"%PYTHON%" -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt
+"%PYTHON%" -m pip install --disable-pip-version-check --no-deps --require-hashes --only-binary :all: -r requirements-api.lock.txt
 if errorlevel 1 goto :error
 "%PYTHON%" -m pip install --disable-pip-version-check "pyinstaller==6.21.0"
 if errorlevel 1 goto :error
@@ -32,7 +32,7 @@ if not exist "web\out\index.html" goto :missing_web
 
 echo [3/4] Dong goi TikTokAffiliateReport.exe...
 if exist "dist\TikTokAffiliateReport.exe" del /q "dist\TikTokAffiliateReport.exe"
-"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --name TikTokAffiliateReport --specpath build --distpath "%APP_STAGE%" --workpath build\pyinstaller-work --icon "%CD%\packaging\app.ico" --add-data "%CD%\packaging\app.ico;packaging" --add-data "%CD%\web\out;web" --collect-submodules uvicorn --copy-metadata uvicorn --hidden-import h11 --hidden-import pystray._win32 --exclude-module PIL._imagingmath --hidden-import affiliate_report.auth --hidden-import affiliate_report.api --hidden-import affiliate_report.legacy_data --hidden-import affiliate_report.updater --hidden-import affiliate_report.version desktop_launcher.py
+"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --name TikTokAffiliateReport --specpath build --distpath "%APP_STAGE%" --workpath build\pyinstaller-work --icon "%CD%\packaging\app.ico" --add-data "%CD%\packaging\app.ico;packaging" --add-data "%CD%\web\out;web" --collect-submodules uvicorn --copy-metadata uvicorn --hidden-import h11 --hidden-import pystray._win32 --exclude-module PIL --hidden-import affiliate_report.auth --hidden-import affiliate_report.api --hidden-import affiliate_report.legacy_data --hidden-import affiliate_report.updater --hidden-import affiliate_report.version desktop_launcher.py
 if errorlevel 1 goto :error
 
 echo [4/4] Kiem tra khong nhung database nguoi dung...
