@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace, videoGap, videosNeeded } from "./target-draft.ts";
+import { vietnamToday } from "./format.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -55,7 +56,15 @@ test("pace without a common target counts only the accounts that have one, on bo
 });
 
 test("pace: running, finished and future ranges", () => {
-  assert.deepEqual(targetPace("2026-12-01", "2026-12-31", "2026-12-24"), { elapsed: 24 / 31, remainingDays: 7 });
+  const december = (today) => targetPace("2026-12-01", "2026-12-31", today);
+  // Today is not over: it is one of the days left and no part of the pace. First, middle and last day.
+  assert.deepEqual(december("2026-12-01"), { elapsed: 0, remainingDays: 31 });
+  assert.deepEqual(december("2026-12-24"), { elapsed: 23 / 31, remainingDays: 8 });
+  assert.deepEqual(december("2026-12-31"), { elapsed: 30 / 31, remainingDays: 1 });
+  // Either side of midnight in Vietnam.
+  assert.equal(december(vietnamToday(Date.parse("2026-12-26T23:59:00+07:00"))).remainingDays, 6);
+  assert.equal(december(vietnamToday(Date.parse("2026-12-27T00:01:00+07:00"))).remainingDays, 5);
+  // A past and a future month.
   assert.deepEqual(targetPace("2026-11-01", "2026-11-30", "2026-12-24"), { elapsed: 1, remainingDays: 0 });
   assert.deepEqual(targetPace("2027-01-01", "2027-01-31", "2026-12-24"), { elapsed: 0, remainingDays: 31 });
 });

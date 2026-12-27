@@ -54,8 +54,9 @@ export function ownAccountPace(
 }
 
 export interface TargetPace {
-  /** Share of the range that has passed; 1 once it is over, 0 before it starts. Today counts as passed. */
+  /** Share of the range in finished days; 1 once it is over, 0 before it starts and on its first day. */
   elapsed: number;
+  /** Days of the range left, today included: it is not over. */
   remainingDays: number;
 }
 
@@ -63,8 +64,8 @@ const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
 
 export function targetPace(start: string, end: string, today: string): TargetPace {
   const total = dayNumber(end) - dayNumber(start) + 1;
-  const passed = Math.min(Math.max(dayNumber(today) - dayNumber(start) + 1, 0), total);
-  return { elapsed: total > 0 ? passed / total : 1, remainingDays: total - passed };
+  const finished = Math.min(Math.max(dayNumber(today) - dayNumber(start), 0), total);
+  return { elapsed: total > 0 ? finished / total : 1, remainingDays: total - finished };
 }
 
 /** Fewer orders than this say little about what an order earns. */

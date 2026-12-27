@@ -154,7 +154,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
           <p className="section-label">Mục tiêu hoa hồng mỗi ngày (KPI)</p>
           <h2>Lập mục tiêu tháng {monthLabel(month)}</h2>
           <p className="subtle">
-            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && pace.elapsed ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
+            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && from <= vietnamToday() ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
           </p>
         </div>
         {writable ? (

@@ -497,20 +497,22 @@ test("dashboard: a month behind its pace is said on the card, and the action lis
     const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
     const [day, lastDay] = [Number(today.slice(8)), new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate()];
     const videos = page.getByText(/cần thêm khoảng [\d.]+ video có đơn trong \d+ ngày còn lại \(nếu đăng ngay\)/);
+    // Today is one of the days left.
+    await expect(page.locator("dl div").filter({ hasText: "Ngày còn lại" }).locator("dd")).toHaveText(String(lastDay - day + 1));
     // A target of 900 million is beyond any number of videos: nothing is said.
     await expect(videos).toHaveCount(0);
     // A range that is not the whole month has no daily need on the card: the alert stays. It needs two finished days.
-    if (day >= 3 && day < lastDay) {
+    if (day >= 3) {
       await open(`/?start=${today.slice(0, 7)}-02&end=${today.slice(0, 7)}-${lastDay}`);
       await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
     }
     // A realistic target, a twentieth above what the finished days are heading for.
-    if (day >= 3 && lastDay - day >= 3) {
+    if (day >= 3 && lastDay - day >= 2) {
       await open("/");
       const forecast = page.locator("dl div").filter({ hasText: "Dự báo cuối tháng" }).locator("dd");
       const shown = Number((await forecast.innerText()).split("₫")[0].replace(/\D/g, ""));
       await open("/targets/");
-      await common.fill(String(Math.ceil(((shown * day) / (day - 1)) * 1.05 / lastDay)));
+      await common.fill(String(Math.ceil((shown * 1.05) / lastDay)));
       await common.press("Enter");
       await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
       await open("/");
