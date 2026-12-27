@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, ReactNode, useId, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { formatDay, firstDayOfMonth, lastDayOfMonth, currentMonth, lastDays, previousMonth, statusLabel, wholeMonth } from "@/lib/format";
 import { buildFilterHref, orderPageSize } from "@/lib/filter-query";
@@ -71,6 +71,22 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
   const [draft, setDraft] = useState(applied);
   const [error, setError] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const backdropRef = useRef<HTMLButtonElement>(null);
+  // Narrow screens show this panel as a sheet over the page, and Escape (which Android's Back sends too) closes it like
+  // any other layer. A Radix layer above it takes the key first. Wide screens have no backdrop: the panel is part of the page.
+  useEffect(() => {
+    if (!filtersOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (!backdropRef.current?.getClientRects().length) return;
+      event.preventDefault();
+      setFiltersOpen(false);
+      toggleRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [filtersOpen]);
   // Another scope arrived: start over from it, but keep the form mounted so the button just pressed keeps the focus.
   const [draftKey, setDraftKey] = useState(filterKey);
   if (draftKey !== filterKey) {
@@ -154,7 +170,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
       {/* Mở sẵn toàn bộ bộ lọc ngốn gần 300px trên mọi màn hình, đẩy số liệu xuống dưới nếp
           gấp. Mặc định chỉ hiện một dòng tóm tắt phạm vi đang xem; bấm mới mở ra để chỉnh. */}
       <div className="filter-head">
-        <button className="filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls={filterBodyId} onClick={() => setFiltersOpen((open) => !open)}>
+        <button ref={toggleRef} className="filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls={filterBodyId} onClick={() => setFiltersOpen((open) => !open)}>
           <SlidersHorizontal size={18} aria-hidden="true" />
           <span className="filter-summary"><strong>Phạm vi báo cáo</strong><small>{compactSummary}</small></span>
           {narrowedScopes ? <span className="filter-count" aria-label={`${narrowedScopes} nhóm bộ lọc đang thu hẹp`}>{narrowedScopes}</span> : null}
@@ -168,7 +184,7 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
         </div>
         {actions ? <div className="filter-head-actions">{actions}</div> : null}
       </div>
-      {filtersOpen ? <button className="mobile-filter-overlay" type="button" aria-label="Đóng bộ lọc" onClick={() => setFiltersOpen(false)} /> : null}
+      {filtersOpen ? <button ref={backdropRef} className="mobile-filter-overlay" type="button" aria-label="Đóng bộ lọc" onClick={() => setFiltersOpen(false)} /> : null}
       <div id={filterBodyId} className={`filter-body${filtersOpen ? " is-open" : ""}`}>
         <div className="mobile-filter-sheet-head">
           <span><SlidersHorizontal size={18} aria-hidden="true" /><strong>Bộ lọc báo cáo</strong></span>

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -17,28 +18,47 @@ public final class MainActivityTest {
     @Test
     public void backStaysWithAPageThatClosedALayerAndGoesBackOtherwise() {
         StringBuilder done = new StringBuilder();
+        MainActivity.BackGate gate = new MainActivity.BackGate();
         Runnable goBack = () -> done.append("back ");
         Runnable leave = () -> done.append("leave ");
-        MainActivity.backAnswer(goBack, leave).onReceiveValue("true");
+        gate.ask(goBack, leave).onReceiveValue("true");
         assertEquals("", done.toString());
         // A page without the function, a script that failed and an empty page all answer something else.
-        MainActivity.backAnswer(goBack, leave).onReceiveValue("false");
-        MainActivity.backAnswer(goBack, leave).onReceiveValue("null");
+        gate.ask(goBack, leave).onReceiveValue("false");
+        gate.ask(goBack, leave).onReceiveValue("null");
         assertEquals("back back ", done.toString());
     }
 
     @Test
     public void aPageThatNeverAnswersDoesNotKeepBackAndOnlyTheFirstAnswerCounts() {
         StringBuilder done = new StringBuilder();
-        android.webkit.ValueCallback<String> hung = MainActivity.backAnswer(() -> done.append("back "), () -> done.append("leave "));
+        MainActivity.BackGate gate = new MainActivity.BackGate();
+        Runnable goBack = () -> done.append("back ");
+        Runnable leave = () -> done.append("leave ");
+        android.webkit.ValueCallback<String> hung = gate.ask(goBack, leave);
         hung.onReceiveValue(null);
         hung.onReceiveValue("false");
         assertEquals("leave ", done.toString());
         done.setLength(0);
-        android.webkit.ValueCallback<String> answered = MainActivity.backAnswer(() -> done.append("back "), () -> done.append("leave "));
+        android.webkit.ValueCallback<String> answered = gate.ask(goBack, leave);
         answered.onReceiveValue("true");
         answered.onReceiveValue(null);
         assertEquals("", done.toString());
+    }
+
+    @Test
+    public void aBackPressedWhileOneStillWaitsIsIgnored() {
+        MainActivity.BackGate gate = new MainActivity.BackGate();
+        Runnable nothing = () -> {};
+        android.webkit.ValueCallback<String> first = gate.ask(nothing, nothing);
+        assertNull(gate.ask(nothing, nothing));
+        first.onReceiveValue("false");
+        android.webkit.ValueCallback<String> second = gate.ask(nothing, nothing);
+        // The late timeout of the first one does not open the gate while the second still waits.
+        first.onReceiveValue(null);
+        assertNull(gate.ask(nothing, nothing));
+        second.onReceiveValue(null);
+        assertNotNull(gate.ask(nothing, nothing));
     }
 
     @Test

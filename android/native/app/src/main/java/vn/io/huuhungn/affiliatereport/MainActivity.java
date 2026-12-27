@@ -91,7 +91,8 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_OPEN_REQUEST = "affiliate_report_open_request";
     // web/src/lib/android-back.ts; a page without it, an older one or none loaded yet, answers false.
     private static final String CLOSE_LAYER_SCRIPT = "!!(window.affiliateReportBack && window.affiliateReportBack())";
-    private static final long BACK_ANSWER_MILLIS = 1500;
+    // A slow phone reading a large file is busy for seconds, not hung.
+    private static final long BACK_ANSWER_MILLIS = 5000;
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
@@ -227,29 +228,40 @@ public final class MainActivity extends BridgeActivity {
         getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('affiliate-report-open-request'))", null);
     }
 
+    private final BackGate backGate = new BackGate();
+
     /** Back closes the page's topmost layer first; only when the page had none does it leave the page or the app. */
     private void onBack() {
         WebView page = getBridge().getWebView();
-        ValueCallback<String> answer = backAnswer(() -> {
+        ValueCallback<String> answer = backGate.ask(() -> {
             if (page.canGoBack()) page.goBack();
             else moveTaskToBack(true);
         }, () -> moveTaskToBack(true));
+        if (answer == null) return;
         page.postDelayed(() -> answer.onReceiveValue(null), BACK_ANSWER_MILLIS);
         page.evaluateJavascript(CLOSE_LAYER_SCRIPT, answer);
     }
 
-    /**
-     * The first answer decides. Null is the timeout: a page that hangs cannot go back either, so the app is left rather
-     * than Back being swallowed.
-     */
-    static ValueCallback<String> backAnswer(Runnable goBack, Runnable leave) {
-        boolean[] answered = {false};
-        return value -> {
-            if (answered[0]) return;
-            answered[0] = true;
-            if (value == null) leave.run();
-            else if (!"true".equals(value)) goBack.run();
-        };
+    /** One Back at a time is put to the page: more of them while it is busy would each act once it wakes up. */
+    static final class BackGate {
+        private boolean waiting;
+
+        /**
+         * Null while an earlier Back still waits. Otherwise the first answer decides; a null answer is the timeout: a page
+         * that hangs cannot go back either, so the app is left rather than Back being swallowed.
+         */
+        ValueCallback<String> ask(Runnable goBack, Runnable leave) {
+            if (waiting) return null;
+            waiting = true;
+            boolean[] answered = {false};
+            return value -> {
+                if (answered[0]) return;
+                answered[0] = true;
+                waiting = false;
+                if (value == null) leave.run();
+                else if (!"true".equals(value)) goBack.run();
+            };
+        }
     }
 
     /**

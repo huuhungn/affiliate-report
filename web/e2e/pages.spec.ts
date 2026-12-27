@@ -1465,6 +1465,37 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   const url = page.url();
   expect(await back()).toBe(false);
 
+  // Between two stacked layers none may hear Escape for a moment: a dialog that is still open keeps Back anyway.
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="between-layers" role="dialog" data-state="open"></div>'));
+  expect(await back()).toBe(true);
+  await page.evaluate(() => document.getElementById("between-layers")!.remove());
+
+  // The filter sheet is this app's own, not a Radix layer.
+  const toggle = page.locator(".filter-toggle");
+  const filters = page.locator(".filter-body.is-open");
+  await toggle.click();
+  await expect(filters).toBeVisible();
+  await page.keyboard.press("Control+K");
+  await expect(page.locator('[role="dialog"][data-state="open"]')).toHaveCount(1);
+  expect(await back()).toBe(true);
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await expect(filters).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(filters).toHaveCount(0);
+  expect(await back()).toBe(false);
+  await toggle.click();
+  await filters.locator('input[type="date"]').first().focus();
+  await page.keyboard.press("Escape");
+  await expect(filters).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  // On a wide screen the same panel is part of the page, not a layer over it.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toggle.click();
+  expect(await back()).toBe(false);
+  await expect(filters).toBeVisible();
+  await toggle.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+
   const sheet = page.getByRole("dialog", { name: "Thêm mục" });
   await page.locator('button.mobile-nav-link[aria-haspopup="dialog"]').click();
   await expect(sheet).toBeVisible();
@@ -1518,6 +1549,9 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
     await remove.getByRole("button", { name: "Xóa chế độ xem" }).click();
     await expect(remove.getByRole("button", { name: "Huỷ" })).toBeDisabled();
     expect(await back()).toBe(true);
+    await expect(remove).toBeVisible();
+    // Chromium lets a page refuse only so many close requests in a row.
+    for (let press = 0; press < 6; press++) await page.keyboard.press("Escape");
     await expect(remove).toBeVisible();
   });
   await expect(remove).toBeHidden();

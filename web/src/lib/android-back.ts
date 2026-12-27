@@ -16,5 +16,6 @@ export function closeTopLayer(): boolean {
   // Radix layers (dialog, sheet, popover, tooltip) listen for the key themselves and cancel it when they take it.
   const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   (document.activeElement ?? document.body).dispatchEvent(escape);
-  return escape.defaultPrevented;
+  // Right after one of two stacked layers closes, the other does not hear the key yet: it is still not the page's turn.
+  return escape.defaultPrevented || document.querySelector('[role="dialog"][data-state="open"]') !== null;
 }
