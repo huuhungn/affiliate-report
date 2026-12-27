@@ -535,7 +535,7 @@ function wholeAmounts(raw: Record<string, string>, fractions: ReadonlySet<string
     const amount = pyStrip(text.slice(minus?.[0].length ?? 0).replaceAll("₫", "").replaceAll("VND", ""));
     const count = COUNT_FIELDS.has(field) ? /^(\p{Nd}+)[.,]0{1,2}$/u.exec(amount) : null;
     const last = amount.match(GROUPS)?.at(-1);
-    if (!count && (/\([^()]*\p{Nd}[^()]*\)/u.test(amount) || (last !== undefined && Array.from(last).length !== 4))) {
+    if (!count && (/\([^()\p{Nd}]*\p{Nd}[^()]*\)/u.test(amount) || (last !== undefined && Array.from(last).length !== 4))) {
       throw new ValueError(`${field}: số ${pyRepr(pyStrip(text))} không đúng định dạng`);
     }
     if (count) put(field, (minus ? "-" : "") + count[1]);
