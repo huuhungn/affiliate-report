@@ -277,7 +277,9 @@ export function parseDate(value: RawValue, field?: string): string | null {
 
 export function normalizeStatus(value: RawValue): string {
   if (nullish(value)) return "unknown";
-  return STATUS_MAP.get(pyStrip(pyStr(value as string | number)).toLowerCase()) ?? "unknown";
+  // STATUS_MAP is pinned to parser.py's table, so the other ways to write a status are folded onto its keys.
+  const text = pyStrip(pyStr(value as string | number)).normalize("NFC").toLowerCase().replace("huỷ", "hủy");
+  return STATUS_MAP.get(text) ?? "unknown";
 }
 
 export function normalizeRow(row: RawRow, account: string): NormalizedRow {
@@ -374,12 +376,16 @@ const NOT_XLSX_MESSAGE = "Excel file format cannot be determined, you must speci
 // Python lets BadZipFile, KeyError and the like escape (a 500); here every unreadable workbook is a ValueError.
 const UNREADABLE_MESSAGE = "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx hợp lệ.";
 
-async function readTable(data: Uint8Array | ArrayBuffer): Promise<string[][]> {
+async function readTable(data: Uint8Array | ArrayBuffer, fractions: Set<string>): Promise<string[][]> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (!(bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new ValueError(NOT_XLSX_MESSAGE);
   try {
     const sheet = await readSheet(bytes, { trim: false, parseNumber, worker: false });
-    return sheet.map((row) => row.map(cellToString));
+    return sheet.map((row, r) => row.map((cell, c) => {
+      const text = cellToString(cell);
+      if (typeof cell === "object" && cell !== null && "numberText" in cell && !/^-?\d+$/.test(text)) fractions.add(`${r - 1}:${c}`);
+      return text;
+    }));
   } catch (error) {
     throw new ValueError(UNREADABLE_MESSAGE, { cause: error });
   }
@@ -407,10 +413,13 @@ export interface ExportTable {
   header: string[];
   rawHeader: string[];
   dataRows: string[][];
+  /** "data row:column" of the numeric cells with a fraction, which as text look like a thousands separator. */
+  fractions?: ReadonlySet<string>;
 }
 
 export async function loadExport(data: Uint8Array | ArrayBuffer): Promise<ExportTable> {
-  let table = await readTable(data);
+  const fractions = new Set<string>();
+  let table = await readTable(data, fractions);
   // pandas drops trailing empty cells and rows, then pads every row to the widest one.
   const lastRow = table.findLastIndex((row) => row.some((cell) => cell !== ""));
   table = table.slice(0, lastRow + 1);
@@ -423,7 +432,7 @@ export async function loadExport(data: Uint8Array | ArrayBuffer): Promise<Export
       `File có ${dataRows.length.toLocaleString("en-US")} dòng, vượt giới hạn ${MAX_IMPORT_ROWS.toLocaleString("en-US")} dòng`,
     );
   }
-  return { header: mangleDupeNames(table[0] ?? []), rawHeader: table[0] ?? [], dataRows };
+  return { header: mangleDupeNames(table[0] ?? []), rawHeader: table[0] ?? [], dataRows, fractions };
 }
 
 // `remembered` pairs apply to a header that occurs once in the file only; `confirmed` pairs are the user's explicit choice
@@ -432,7 +441,8 @@ function renameColumns({ header, rawHeader }: ExportTable, remembered?: ColumnAl
   // Rename only when the file lacks the canonical column, so two columns never end up with one name.
   const original = new Set(header);
   const columns = header.map((name) => {
-    const canonical = HEADER_ALIASES.get(name);
+    const composed = name.normalize("NFC"); // separate accents look the same and are the same column
+    const canonical = HEADER_ALIASES.get(composed) ?? (EXPECTED_SET.has(composed) ? composed : undefined);
     return canonical !== undefined && !original.has(canonical) ? canonical : name;
   });
   const applied: ColumnAlias[] = [];
@@ -489,6 +499,28 @@ export function inspectTable(table: ExportTable, remembered?: ColumnAliases, con
   return { missing: [...missing.filter((item) => item.required), ...missing.filter((item) => !item.required)], unmatched, applied };
 }
 
+// "12.345", "-1.234.567" or "7,500": text whose every group after a separator has three digits.
+const GROUPED = /^[^.,()]*(?:[.,]\p{Nd}{3})+[^.,()\p{Nd}]*$/u;
+
+/**
+ * The amounts of a row as whole đồng, where parser.py kept every digit it saw: a numeric cell with a fraction is rounded,
+ * and text whose last group is not three digits, or in parentheses, rejects the row instead of being guessed.
+ */
+function wholeAmounts(raw: Record<string, string>, fractions: ReadonlySet<string>): Record<string, string> {
+  const out = fractions.size ? { ...raw } : raw;
+  for (const field of INT_FIELDS) {
+    const text = raw[field];
+    if (text === undefined) continue;
+    if (fractions.has(field)) {
+      const value = Number(text);
+      out[field] = String(Math.sign(value) * Math.round(Math.abs(value)));
+    } else if (/[.,()]/.test(text) && !GROUPED.test(text) && /\p{Nd}/u.test(text)) {
+      throw new ValueError(`${field}: số ${pyRepr(pyStrip(text))} không đúng định dạng`);
+    }
+  }
+  return out;
+}
+
 /**
  * Reads a TikTok export. A broken row comes back as `{_row_number, _rejected}` so the rest of the file still
  * imports; only a file that cannot be read, lacks columns or has too many rows throws, always as a ValueError. `warnings` mirrors the
@@ -500,15 +532,14 @@ export async function readXlsx(
   account: string,
   extraAliases?: ColumnAliases,
 ): Promise<{ rows: ImportRow[]; warnings: string[] }> {
-  return parseExport(await loadExport(data), account, extraAliases);
+  return parseExport(await loadExport(data), account, extraAliases, undefined, true);
 }
 
-/** `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. */
 /**
  * A sort key for how far an export has got: its latest settlement date, then its latest order date. A later export of the
  * same range never has an earlier one, so files picked together are imported in this order. Null when the file cannot be
  * dated: a date column is missing (renamed and not matched yet) or both are empty.
- * shortcut: ranges that only overlap, or changes with no settlement date, can tie or sort wrong; the upload receipt warns.
+ * shortcut: with no shared line to prove the order (see oldestFirst), ranges that only overlap can sort wrong.
  */
 export function exportRecency(table: ExportTable, remembered?: ColumnAliases): string | null {
   const { columns } = renameColumns(table, remembered);
@@ -531,8 +562,43 @@ export function exportRecency(table: ExportTable, remembered?: ColumnAliases): s
   return settled === null || ordered === null || !(settled + ordered).trim() ? null : settled + ordered;
 }
 
-export function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases): { rows: ImportRow[]; warnings: string[] } {
-  const { dataRows } = table;
+/** The lines an export shows as still pending, and those it shows at an end (settled or ineligible). */
+export function lineProgress(table: ExportTable, remembered?: ColumnAliases): { pending: Set<string>; final: Set<string> } {
+  const { columns } = renameColumns(table, remembered);
+  const [order, sku, status] = ["ID đơn hàng", "ID SKU", "Trạng thái quyết toán đơn hàng"].map((name) => columns.indexOf(name));
+  const pending = new Set<string>();
+  const final = new Set<string>();
+  for (const cells of table.dataRows) {
+    const state = normalizeStatus(cells[status]);
+    if (state === "unknown" || nullish(cells[order]) || nullish(cells[sku])) continue;
+    (state === "pending" ? pending : final).add(`${pyStrip(cells[order])}|${pyStrip(cells[sku])}`);
+  }
+  return { pending, final };
+}
+
+/**
+ * Files in the order to import them: by `key` (exportRecency), except that a file showing a line pending goes before one
+ * that shows the same line settled or ineligible. A line does not go back, so that is proof whatever the dates say. Files
+ * that contradict each other keep the date order.
+ */
+export function oldestFirst<T extends { key: string; pending: ReadonlySet<string>; final: ReadonlySet<string> }>(files: readonly T[]): T[] {
+  const left = [...files].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const behind = (a: T, b: T) => [...a.pending].some((line) => b.final.has(line));
+  const proven = left.flatMap((a) => left.filter((b) => a !== b && behind(a, b) && !behind(b, a)).map((b) => [a, b]));
+  const ordered: T[] = [];
+  while (left.length) {
+    const next = left.findIndex((file) => !proven.some(([older, newer]) => newer === file && left.includes(older)));
+    ordered.push(...left.splice(Math.max(next, 0), 1));
+  }
+  return ordered;
+}
+
+/**
+ * `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. Only
+ * readXlsx, which the Python oracle pins, reads amounts `asPython`.
+ */
+export function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases, asPython = false): { rows: ImportRow[]; warnings: string[] } {
+  const { dataRows, fractions } = table;
   const { columns } = renameColumns(table, remembered, confirmed);
 
   const warnings: string[] = [];
@@ -556,7 +622,9 @@ export function parseExport(table: ExportTable, account: string, remembered?: Co
     const rowNumber = offset + 2; // row 1 of the Excel file is the header
     const raw: Record<string, string> = Object.fromEntries(columns.map((name, i) => [name, cells[i]]));
     try {
-      return { ...normalizeRow(raw, account), _raw: raw, _row_number: rowNumber };
+      const inRow = fractions?.size ? columns.filter((_, i) => fractions.has(`${offset}:${i}`)) : [];
+      const amounts = asPython ? raw : wholeAmounts(raw, new Set(inRow));
+      return { ...normalizeRow(amounts, account), _raw: raw, _row_number: rowNumber };
     } catch (error) {
       if (!(error instanceof ValueError)) throw error;
       return { _row_number: rowNumber, _rejected: { row_number: rowNumber, reason: error.message } };

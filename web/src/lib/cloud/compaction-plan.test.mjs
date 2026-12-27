@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planCompaction, COMPACTION_AGE_MS } from "./compaction-plan.ts";
+import { compactionNow, planCompaction, COMPACTION_AGE_MS } from "./compaction-plan.ts";
 import { ORDER_COLUMNS } from "../engine/fold.ts";
 
 const now = 2 * COMPACTION_AGE_MS;
@@ -101,4 +101,19 @@ test("young, incomplete and non-overlapping inputs do not trigger compaction", (
   const unique = { batches: input.batches.map((batch) => ({ ...batch, rows: [{ ...row, h: batch.id }] })) };
   assert.equal(planCompaction(unique, live, "A", now), null);
   assert.equal(planCompaction(input, live, "B", now), null);
+});
+
+test("compaction time is the device clock, never past the newest import of the account as the server stamped it", () => {
+  const at = (ms) => ({ toMillis: () => ms });
+  const shards = new Map([
+    ["A_2026", { batches: {
+      b1: { state: "committed", importedAt: at(10) },
+      b2: { state: "committed", importedAt: at(5), reimportedAt: at(30) },
+      b3: { state: "undone", importedAt: at(20) },
+      "snapshot-A-b1": { state: "committed", importedAt: at(999) },
+    } }],
+    ["B_2026", { batches: { b9: { state: "committed", importedAt: at(500) } } }],
+  ]);
+  assert.equal(compactionNow(shards, "A", 1000), 30, "a fast clock");
+  assert.equal(compactionNow(shards, "A", 7), 7, "a slow clock only keeps more files undoable");
 });
