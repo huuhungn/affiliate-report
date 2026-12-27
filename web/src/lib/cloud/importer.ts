@@ -140,7 +140,9 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
   // A batch that has had a place keeps it (repair, import again after undo, retry of either): a new place would make an
   // older export the newest, and its pending lines would replace settled ones.
-  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current) } : p.stamp ?? { importedAt: serverTimestamp() };
+  // Keeping the place must not cost the upload its undo, so it also records when this happened. A restore
+  // records nothing of its own, but must not erase what an upload recorded.
+  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current), ...(!p.stamp ? { reimportedAt: serverTimestamp() } : current.reimportedAt ? { reimportedAt: current.reimportedAt } : {}) } : p.stamp ?? { importedAt: serverTimestamp() };
   putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
   return { shardId, entry: null, dropped: previous.slice(0, -2) };
 }

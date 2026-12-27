@@ -12,11 +12,14 @@ export interface CompactionPlan {
   rows: SnapshotRow[];
 }
 
-/** Select a complete old prefix of one account; never silently compact missing rows or partial snapshots. */
+// Compacting ends a batch's undo. A file uploaded again keeps its old place, so its age counts from that upload.
+const ageFrom = ({ entry }: LiveEntry) => Math.max(orderOf(entry), (entry.state === "committed" && entry.reimportedAt?.toMillis()) || 0);
+
+/** Select the old batches of one account; never silently compact missing rows or partial snapshots. */
 export function planCompaction(input: FoldInput, live: readonly LiveEntry[], account: string, now: number): CompactionPlan | null {
   const entries = live.filter((item) => item.account === account);
   const originals = entries.filter((item) => !isSnapshotId(item.id)).sort((a, b) => orderOf(a.entry) - orderOf(b.entry) || a.id.localeCompare(b.id));
-  const old = originals.filter((item) => orderOf(item.entry) < now - COMPACTION_AGE_MS);
+  const old = originals.filter((item) => ageFrom(item) < now - COMPACTION_AGE_MS);
   if (old.filter((item) => item.entry.state === "committed").length < 3) return null;
   const covered = new Set(old.map((item) => item.id));
   const snapshots = entries.filter((item) => isSnapshotId(item.id) && item.entry.state === "committed");

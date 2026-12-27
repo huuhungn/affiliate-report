@@ -35,6 +35,8 @@ export interface Entry {
   uploadedBy: { deviceId: string; label: string };
   /** Fingerprint of the extra column matches the batch was read with; absent when none were needed. */
   columnsSha?: string;
+  /** When a file was uploaded again into the place it already had (`order`); compaction ages the batch from here. */
+  reimportedAt?: { toMillis(): number } | null;
 }
 
 export interface ShardDoc {
