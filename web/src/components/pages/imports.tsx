@@ -257,8 +257,19 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     setNotice(null);
     setProcessedFiles(0);
     setMessage("");
+    justPicked.current = true;
     setFileQueue(Array.from(list));
   }
+
+  // On a phone the import button is below the screen once files are listed. Scrolls only: focus stays where it is.
+  const actionBarRef = useRef<HTMLDivElement>(null);
+  const justPicked = useRef(false);
+  useEffect(() => {
+    if (!justPicked.current || !actionBarRef.current) return;
+    justPicked.current = false;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    actionBarRef.current.scrollIntoView({ block: "nearest", behavior: still ? "instant" : "smooth" });
+  }, [fileQueue]);
 
   // The whole window takes the drop: a file that misses the box would otherwise make the browser leave the app.
   useEffect(() => {
@@ -433,7 +444,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   return (
     <div className={`${styles.pageGrid} imports-workflow-page`}>
       <section className={styles.workflow}>
-        <div className={styles.sectionHeading}>
+        <div className={styles.sectionHeading} data-returning={history?.length ? "" : undefined}>
           <div>
             <p className="section-label">Nhập dữ liệu</p>
             <h2>Đưa tệp TikTok vào đúng tài khoản</h2>
@@ -517,7 +528,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   </ol>
                 </div>
                 <p className={styles.safetyNote}><ShieldAlert size={17} aria-hidden="true" /> Sau khi đọc tệp, hệ thống so mã đơn và SKU với các tài khoản khác và cảnh báo nếu trùng bất thường. Tệp vẫn được lưu để không mất dữ liệu.</p>
-                <div className={styles.importActionBar}>
+                <div className={styles.importActionBar} ref={actionBarRef}>
                   <div><strong>{selectedAccount ? <>Nhập vào {directory.label(selectedAccount)}</> : "Chưa chọn tài khoản"}</strong><span>{selectedAccount ? "Kiểm tra lại tài khoản trước khi tiếp tục." : "Chọn tài khoản ở bước 1 để nhập."}</span></div>
                   <button className="primary" type="button" onClick={() => void submit()} disabled={busy}>{busy ? `Đang nhập ${integer.format(processedFiles + 1)}/${integer.format(fileQueue.length)}…` : "Nhập dữ liệu"}</button>
                 </div>

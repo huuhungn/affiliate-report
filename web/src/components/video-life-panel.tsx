@@ -1,3 +1,4 @@
+import { ExternalLink } from "lucide-react";
 import { loadVideoLife, type PostingSlot, type VideoLife, type VideoLifeRow } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
 import type { UrlFilters } from "@/components/filters";
@@ -6,6 +7,7 @@ import { formatDay, formatMoney, integer, percent } from "@/lib/format";
 import { WEEKDAYS } from "@/lib/order-hours";
 import { DAYPARTS } from "@/lib/posting-time";
 import { COVERAGE_ESTIMATE } from "@/lib/trend";
+import { tiktokVideoUrl } from "@/lib/samples";
 import { useApi } from "@/lib/use-api";
 import styles from "./video-life-panel.module.css";
 
@@ -27,12 +29,20 @@ function LifeBar({ shares, last }: { shares: (number | null)[]; last: string }) 
   );
 }
 
+/** The id alone does not tell a seller which video it is: this opens it on TikTok. */
+export function VideoLink({ contentId }: { contentId: string }) {
+  const href = tiktokVideoUrl(contentId);
+  if (!href) return null;
+  return <a className={styles.videoLink} href={href} target="_blank" rel="noreferrer" aria-label={`Mở video ${contentId}`}>Mở video<ExternalLink size={14} aria-hidden="true" /></a>;
+}
+
 function VideoRow({ row, account }: { row: VideoLifeRow; account: string | null }) {
   return (
     <li>
       <div className={styles.head}><strong>{postedText(row.posted_at)}</strong><b>{formatMoney(row.actual_commission)}</b></div>
       <small>{row.posted_at ? `Lúc ${row.posted_at.slice(11, 16)} · ${row.age_days ? `${integer.format(row.age_days)} ngày tuổi` : "hôm nay"} · ` : ""}{integer.format(row.orders)} đơn trong kỳ{account ? ` · ${account}` : ""}</small>
       <small className={styles.code}>Mã {row.content_id}</small>
+      <VideoLink contentId={row.content_id} />
       {row.shares ? <LifeBar shares={row.shares} last="Sau 30 ngày" /> : (
         <p className={styles.unknown}>{row.gap ? "Tệp đã nhập chưa phủ hết 30 ngày đầu nên chưa biết hoa hồng đến lúc nào." : "Không đọc được ngày đăng từ mã này nên chưa chia được theo tuổi."}</p>
       )}

@@ -65,7 +65,7 @@ test.beforeEach(async () => {
 for (const path of ROUTES) {
   test(`${path} fits every width and has no accessibility violation in either theme`, async () => {
     await open(path);
-    for (const width of [1440, 768, 390, 320]) {
+    for (const width of [1440, 1366, 768, 390, 360, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `sideways scroll at ${width}px`, timeout: 3000 }).toBeLessThanOrEqual(0);
     }
@@ -335,6 +335,94 @@ test("race: a link to the milestones lands on them, and the video stepper stays 
 });
 
 const fixture = (name: string) => join(__dirname, "..", "..", "tests", "fixtures", name);
+const phone = { width: 360, height: 780 };
+
+test("phone: an order's details are one line each and no amount drops its currency sign", async () => {
+  await page.setViewportSize(phone);
+  await open(`/orders/?${sixtyDays()}`);
+  const details = page.locator("details.order-detail").first();
+  await details.locator("> summary").click();
+  const tops = await details.locator("> span").evaluateAll((all) => all.map((line) => line.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(8);
+  await open(`/?${sixtyDays()}`);
+  const amounts = page.getByTestId("dashboard-metric").locator("strong").filter({ hasText: "₫" });
+  await expect(amounts.first()).toBeVisible();
+  const lines = await amounts.evaluateAll((all) => all.map((amount) => { const range = document.createRange(); range.selectNodeContents(amount); return range.getBoundingClientRect().height / parseFloat(getComputedStyle(amount).fontSize); }));
+  expect(Math.max(...lines)).toBeLessThan(2);
+});
+
+test("phone: the file button and then the import button are on the screen", async () => {
+  await page.setViewportSize(phone);
+  await open("/imports/?account=TECH.DAILY");
+  await expect(page.getByRole("heading", { name: "Đưa tệp TikTok vào đúng tài khoản" })).toBeHidden();
+  const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
+  const pick = (await page.locator('label[for="import-files"]').boundingBox())!;
+  // Linux lays this screen out taller than Windows.
+  expect(bar.y - (pick.y + pick.height)).toBeGreaterThanOrEqual(80);
+  await page.getByLabel("Tệp Excel đã xuất từ TikTok").setInputFiles(fixture("affiliate_orders_e2e-sample.xlsx"));
+  const start = page.getByRole("button", { name: "Nhập dữ liệu", exact: true });
+  await expect.poll(async () => { const at = (await start.boundingBox())!; return at.y + at.height; }).toBeLessThanOrEqual(bar.y);
+});
+
+test("back finds the analytics tab and the samples filter again, and a product chip names its product", async () => {
+  await open(`/analytics/?${sixtyDays()}`);
+  await page.getByRole("tab", { name: "Sản phẩm & nội dung" }).click();
+  await expect(page).toHaveURL(/tab=commerce/);
+  await page.getByRole("link", { name: "Đơn hàng" }).first().click();
+  await expect(page).toHaveURL(/\/orders\//);
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Sản phẩm & nội dung" })).toHaveAttribute("aria-selected", "true");
+
+  await open("/samples/");
+  const overdue = page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Quá hạn/ });
+  await overdue.click();
+  await expect(page).toHaveURL(/filter=overdue/);
+  await page.getByRole("link", { name: "Đơn hàng" }).first().click();
+  await expect(page).toHaveURL(/\/orders\//);
+  await page.goBack();
+  await expect(overdue).toHaveAttribute("aria-pressed", "true");
+
+  await open(`/orders/?${sixtyDays()}&product_id=173000000000005`);
+  const chip = page.getByRole("group", { name: "Bộ lọc đang áp dụng" }).getByRole("button");
+  await expect(chip).toHaveText(/^Sản phẩm (?!173000000000005)\S/);
+});
+
+test("phone: large text cuts no button of the next sample to return, and the small actions take a finger", async () => {
+  await page.setViewportSize(phone);
+  await open("/samples/");
+  const heights = (name: RegExp, role: "button" | "link") => page.getByRole("main").getByRole(role, { name }).evaluateAll((all) => all.map((item) => item.getBoundingClientRect().height));
+  await expect.poll(async () => (await heights(/^Ghi nhận/, "button")).length).toBeGreaterThan(0);
+  for (const height of [...await heights(/^Ghi nhận/, "button"), ...await heights(/^Mở video/, "link")]) expect(height).toBeGreaterThanOrEqual(44);
+  expect((await heights(/^Mở video/, "link")).length).toBeGreaterThan(0);
+  // Android's text zoom scales every font size and no box.
+  await page.evaluate(() => {
+    const sizes = [...document.querySelectorAll<HTMLElement>("body *")].map((node) => [node, parseFloat(getComputedStyle(node).fontSize)] as const);
+    sizes.forEach(([node, size]) => { node.style.fontSize = `${size * 2}px`; });
+  });
+  const edges = await page.locator('[class*="nextUp"] button, [class*="focusTitle"], [class*="insights"] > div').evaluateAll((all) => all.map((item) => item.getBoundingClientRect().right));
+  expect(edges.length).toBeGreaterThan(1);
+  expect(Math.max(...edges)).toBeLessThanOrEqual(phone.width);
+});
+
+test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
+  await open("/samples/");
+  for (const opener of [page.getByRole("button", { name: "Thêm hàng mẫu" }).first(), page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first()]) {
+    await opener.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("analytics: a video can be opened on TikTok from its product and from the video panel", async () => {
+  await open(`/analytics/?tab=commerce&account=SARAH.REIGN&${sixtyDays()}`);
+  const link = /^https:\/\/www\.tiktok\.com\/@_\/video\/\d+$/;
+  await expect(page.getByRole("main").getByRole("link", { name: /^Mở video \d+$/ }).first()).toHaveAttribute("href", link);
+  await page.getByRole("link", { name: "Xem chi tiết Đèn ngủ cảm ứng" }).first().press("Enter");
+  await expect(page.getByRole("dialog").getByRole("link", { name: /^Mở video \d+$/ }).first()).toHaveAttribute("href", link);
+  await page.keyboard.press("Escape");
+});
 
 test("imports: no account is assumed, a failed file can be sent again, and new files start clean", async () => {
   await open("/imports/");
@@ -367,6 +455,20 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await expect(page.getByTestId("import-receipt").getByRole("listitem")).toHaveText(["2 đơn mới", "Hoa hồng thực tế +40.000 ₫"]);
   await expect(start).toHaveCount(0);
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("Kênh mới");
+
+  // A phone keyboard picks the letter case of the undo phrase itself; the page still sends its own copy on.
+  await page.locator("#recent-imports").getByRole("article").first().getByRole("button", { name: /^Hoàn tác/ }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("textbox");
+  await expect(box).toHaveAttribute("autocapitalize", "characters");
+  const phrase = (await dialog.locator("label strong").innerText()).toLowerCase();
+  const confirm = dialog.getByRole("button").last();
+  await box.fill(`${phrase}0`);
+  await expect(confirm).toBeDisabled();
+  await box.fill(` ${phrase} `);
+  await confirm.click();
+  await expect(page.getByText(/^Đã hoàn tác affiliate_orders_e2e-sample\.xlsx/)).toBeVisible({ timeout: 45_000 });
+  await expect(files).toBeEnabled();
 
   await files.setInputFiles(fixture("affiliate_orders_e2e-hours.xlsx"));
   await expect(results).toHaveCount(0);

@@ -83,7 +83,8 @@ export function ConfirmDialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const ready = !confirmation || phrase.trim() === confirmation;
+  // Phone keyboards choose the letter case themselves; the caller sends its own copy of the phrase on, not this text.
+  const ready = !confirmation || phrase.trim().toUpperCase() === confirmation.toUpperCase();
   return (
     <dialog
       data-slot="dialog"
@@ -105,7 +106,7 @@ export function ConfirmDialog({
       {confirmation ? (
         <div className="field">
           <label htmlFor={`${id}-phrase`}>Nhập chính xác <strong>{confirmation}</strong></label>
-          <input id={`${id}-phrase`} value={phrase} autoComplete="off" onChange={(event) => setPhrase(event.target.value)} />
+          <input id={`${id}-phrase`} value={phrase} autoComplete="off" autoCapitalize="characters" onChange={(event) => setPhrase(event.target.value)} />
           {/* Không khớp thì nút Xác nhận chỉ mờ đi, không nói lý do — dễ khiến tưởng app treo. */}
           {phrase && !ready ? <small className="hint" aria-live="polite">Chưa khớp với cụm ở trên.</small> : null}
         </div>

@@ -208,3 +208,5 @@
     margin-bottom: 6px;
   }
 }
+
+.videoLink { display: inline-flex; justify-self: start; align-items: center; gap: 4px; min-height: 44px; color: var(--teal); font-size: 0.84rem; font-weight: 700; }

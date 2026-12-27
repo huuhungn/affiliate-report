@@ -13,6 +13,7 @@ import { videoPostedAt } from "@/lib/engine/video-date";
 import { moveItem, storedSession, type LiveSession } from "@/lib/sample-live";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useApi } from "@/lib/use-api";
+import { useQueryState } from "@/lib/use-query-state";
 import {
   matchesSearch,
   EXTENSION_DAYS,
@@ -45,6 +46,7 @@ import {
   spanText,
   timeOfDay,
   urgencyCounts,
+  tiktokVideoUrl,
   viaLive,
   type AccountPriority,
   type SampleTask,
@@ -78,7 +80,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
   const items = useSampleList();
   const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
-  const [filter, setFilter] = useState<Filter>("open");
+  const [filter, setFilter] = useQueryState("filter", FILTERS);
   const searchParams = useSearchParams();
   // The dashboard's sample alert opens this page with ?account= when it is scoped to one account.
   const [account, setAccount] = useState(() => {
@@ -889,7 +891,7 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
 /** Marks a sample returned: at the time its video went up (from a full link, else now) or its LIVE ended; or corrects that, or undoes it. */
 function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask; /** The video or LIVE that looks like the return. */ found?: LikelyReturn; now: Date; onClose: () => void; onSaved: (task: SampleTask) => void }) {
   const formId = useId();
-  const foundVideo = found && !found.live ? `https://www.tiktok.com/@_/video/${found.content_id}` : "";
+  const foundVideo = found && !found.live ? tiktokVideoUrl(found.content_id) : "";
   const [initial] = useState(() => localInputs(task.posted_at ? new Date(task.posted_at) : now));
   /** What the user chose; from then on neither the link nor the found LIVE moves the time. */
   const [picked, setPicked] = useState<{ date: string; time: string } | null>(null);

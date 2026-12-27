@@ -2,7 +2,6 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
@@ -13,6 +12,7 @@ import { LoadError, Skeleton, StateCard, StatusBadge, canWrite } from "@/compone
 import { SegmentedControl } from "@/components/ui-system";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
+import { useQueryState } from "@/lib/use-query-state";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, receivedGapText, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
@@ -45,8 +45,7 @@ const TABS = ["finance", "accounts", "commerce", "hours", "settlement", "quality
 export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }: { user: CurrentUser; filters: UrlFilters; directory: AccountDirectory; kpiDefinitions?: Record<string, KpiDefinition> }) {
   const compact = useNarrowViewport();
   // Held here and not in the tabs: changing a filter shows the skeleton, which unmounts them.
-  const linkedTab = useSearchParams().get("tab") ?? "";
-  const [tab, setTab] = useState(TABS.includes(linkedTab) ? linkedTab : TABS[0]);
+  const [tab, setTab] = useQueryState("tab", TABS);
   // The tab answers the press at once; its charts mount in the render after that.
   const panel = useDeferredValue(tab);
   const scopeKey = JSON.stringify([filters.accounts, filters.statuses, filters.start, filters.end]);

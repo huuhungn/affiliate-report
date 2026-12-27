@@ -110,6 +110,7 @@
 .columnToggle input { min-height: auto; }
 
 .tableWrap {
+  position: relative; /* Keeps the screen reader text of the cells inside the scroll box. */
   max-height: min(64vh, 720px);
   margin: 0 12px;
   overflow: auto;
@@ -207,9 +208,10 @@
 
 .details { min-width: 120px; }
 .details > summary, .history > summary { cursor: pointer; color: var(--accent-strong); font-weight: 750; }
-.details[open] { display: grid; gap: 6px; }
-.details > span { color: var(--ink-soft); line-height: 1.45; }
-.history { display: grid; gap: 5px; margin-top: 5px; padding-top: 7px; border-top: 1px solid var(--line); }
+.details > span, .details > .history { margin-top: 6px; }
+/* A grid on <details> does not reach its children in Chromium, so each line is a block of its own. */
+.details > span, .history > span { display: block; color: var(--ink-soft); line-height: 1.45; }
+.history { padding-top: 7px; border-top: 1px solid var(--line); }
 
 @media (max-width: 900px) {
   .toolbar { position: static; grid-template-columns: 1fr; box-shadow: none; }

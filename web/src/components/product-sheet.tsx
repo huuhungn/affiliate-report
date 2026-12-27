@@ -5,7 +5,7 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import type { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton } from "@/components/ui";
 import { AppDialog } from "@/components/ui-system";
-import { postedText } from "@/components/video-life-panel";
+import { postedText, VideoLink } from "@/components/video-life-panel";
 import { formatDay, formatMoney, integer, percent } from "@/lib/format";
 import { useSampleList } from "@/lib/sample-store";
 import { countdownText, samplesNamed, sampleStage, STAGE_LABELS } from "@/lib/samples";
@@ -61,7 +61,7 @@ function Videos({ detail, accountOf }: { detail: ProductDetail; accountOf: (code
         <ol className={styles.list}>
           {videos.map((video) => (
             <li key={`${video.account}|${video.content_id}`}>
-              <div><strong>{postedText(video.posted_at)}</strong><small>{integer.format(video.orders)} đơn{accountOf(video.account)}</small><small className={styles.code}>Mã {video.content_id}</small></div>
+              <div><strong>{postedText(video.posted_at)}</strong><small>{integer.format(video.orders)} đơn{accountOf(video.account)}</small><small className={styles.code}>Mã {video.content_id}</small><VideoLink contentId={video.content_id} /></div>
               <b>{formatMoney(video.actual_commission)}</b>
             </li>
           ))}

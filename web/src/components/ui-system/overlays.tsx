@@ -2,11 +2,27 @@
 
 import { Dialog, Popover, Tooltip } from "radix-ui";
 import { Info, X } from "lucide-react";
-import { useId, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import styles from "./styles.module.css";
 
+/** These dialogs have no Radix trigger, so Radix leaves focus on the page body: give it back to what had it. */
+function useReturnFocus(restoreFocusRef?: RefObject<HTMLElement | null>) {
+  const opener = useRef<Element | null>(null);
+  return {
+    onOpenAutoFocus: () => { opener.current = document.activeElement; },
+    onCloseAutoFocus: (event: Event) => {
+      const target = restoreFocusRef?.current ?? opener.current;
+      // A row that left the page with its button has nothing to return to.
+      if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body) return;
+      event.preventDefault();
+      target.focus();
+    },
+  };
+}
+
 export function AppDialog({ open, onOpenChange, title, description, children, footer, bodyLabel, restoreFocusRef, className }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; footer?: ReactNode; /** Names a body that has nothing to focus, so the keyboard can reach and scroll it. */ bodyLabel?: string; restoreFocusRef?: RefObject<HTMLElement | null>; className?: string }) {
+  const returnFocus = useReturnFocus(restoreFocusRef);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -14,11 +30,7 @@ export function AppDialog({ open, onOpenChange, title, description, children, fo
         <Dialog.Content
           className={cn(styles.dialog, className)}
           data-motion="pop"
-          onCloseAutoFocus={(event) => {
-            if (!restoreFocusRef?.current) return;
-            event.preventDefault();
-            restoreFocusRef.current.focus();
-          }}
+          {...returnFocus}
         >
           <div className={styles.dialogHeader}>
             <div><Dialog.Title>{title}</Dialog.Title>{description ? <Dialog.Description>{description}</Dialog.Description> : null}</div>
@@ -33,17 +45,14 @@ export function AppDialog({ open, onOpenChange, title, description, children, fo
 }
 
 export function Sheet({ open, onOpenChange, title, description, children, restoreFocusRef, className }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; restoreFocusRef?: RefObject<HTMLElement | null>; className?: string }) {
+  const returnFocus = useReturnFocus(restoreFocusRef);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
         <Dialog.Content
           className={cn(styles.sheet, className)}
-          onCloseAutoFocus={(event) => {
-            if (!restoreFocusRef?.current) return;
-            event.preventDefault();
-            restoreFocusRef.current.focus();
-          }}
+          {...returnFocus}
         >
           <div className={styles.sheetGrabber} aria-hidden="true" />
           <div className={styles.dialogHeader}>
