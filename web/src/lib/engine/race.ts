@@ -15,7 +15,7 @@ const HISTORY_DAYS = 180;
 export const MIN_DECIDED_LINES = 20;
 
 /** What a line counts for: expected to be kept when there is a keep rate, else its actual commission. */
-function worth(line: Line, keep: number | null) {
+export function worth(line: Line, keep: number | null) {
   if (keep === null) return line.actual_commission;
   if (refunded(line)) return 0;
   return line.status === "pending" ? line.actual_commission * keep : line.actual_commission;

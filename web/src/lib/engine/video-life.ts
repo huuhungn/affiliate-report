@@ -183,7 +183,7 @@ export function videoLife(model: ReportModel, request: Request, nowMs: number, t
   };
 }
 
-/** What each content id of the content list is and when it was made, by id. */
+/** What each of the content `ids` is and when it was made, by id. */
 export function contentDates(model: ReportModel, ids: readonly string[]): Record<string, { content_type: string | null; posted_at: string | null }> {
   const found = new Map<string, Line[]>(ids.map((id) => [id, []]));
   for (const line of model.lines) if (line.content_id !== null) found.get(line.content_id)?.push(line);

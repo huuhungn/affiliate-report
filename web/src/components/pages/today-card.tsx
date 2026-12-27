@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { queryString } from "@/lib/api";
+import { queryString, type FilmNext } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { vietnamToday } from "@/lib/format";
+import { formatDay, formatMoney, vietnamToday } from "@/lib/format";
+import { shortName } from "@/lib/home-widget";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useSampleList } from "@/lib/sample-store";
@@ -16,8 +17,8 @@ type Row = { key: string; tone: "neutral" | "success" | "warning" | "danger"; va
 
 const integer = new Intl.NumberFormat("vi-VN");
 
-/** What needs a look before anything else: the most urgent sample, the last day's commission and when to post. */
-export function TodayCard({ selected, accounts, directory, pace, recent, posting, pending }: {
+/** What needs a look before anything else: the most urgent sample, the last day's commission and what to film or when to post. */
+export function TodayCard({ selected, accounts, directory, pace, recent, posting, film, pending }: {
   /** The account filter of the page; empty means every account. */
   selected: string[];
   accounts: string[];
@@ -25,7 +26,9 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
   pace: TodayPace | null;
   recent: WidgetCommission | undefined;
   posting: { index: number } | null | undefined;
-  /** `recent` and `posting` are still being worked out. */
+  /** The product to film again; it takes the place of the posting time. */
+  film: FilmNext | undefined;
+  /** `recent`, `posting` and `film` are still being worked out. */
   pending: boolean;
 }) {
   const samples = useSampleList();
@@ -42,7 +45,16 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
       href: day ? `/orders${queryString({ start: day, end: day, account: pace?.own ?? selected })}` : "/targets",
     });
   }
-  if (posting) {
+  if (film) {
+    const account = (selected.length || accounts.length) > 1 ? ` · ${directory.label(film.account)}` : "";
+    rows.push({
+      key: "film",
+      tone: "neutral",
+      value: `Quay lại: ${shortName(film.product_name)}`,
+      note: `Mức giữa ${formatMoney(film.per_video)}/video · nghỉ ${integer.format(film.rested)} ngày tính đến ${formatDay(film.data_to).slice(0, 5)}${account}`,
+      href: `/analytics${queryString({ tab: "commerce", account: selected.length === 1 ? selected[0] : undefined })}#quay-lai`,
+    });
+  } else if (posting) {
     rows.push({
       key: "posting",
       tone: "neutral",

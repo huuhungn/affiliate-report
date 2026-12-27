@@ -74,6 +74,17 @@
   line-height: 1.35;
 }
 
+/* A product name of any length stays on one line: the card must stay on a phone's first screen. */
+.row[data-key="film"] .text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.row[data-key="film"] strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note,
 .alert {
   color: var(--text-secondary);
@@ -86,6 +97,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A long account name must not push the headline figures off a phone's first screen. */
+.row[data-key="film"] .note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .alert {
