@@ -141,14 +141,19 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   // Bumped after every import, undo or phone upload so the last-import line refetches even when
   // the change did not touch the newest history row (e.g. undoing an older import of this account).
   const [importRevision, setImportRevision] = useState(0);
+  const historyRequest = useRef(0);
   const refreshHistory = useCallback(async () => {
+    // Refreshes can overlap: only the latest one may show its answer.
+    const request = ++historyRequest.current;
     try {
       const data = await loadImportHistory(20);
-      setHistory(data.items);
-      setHistoryError("");
+      if (request === historyRequest.current) {
+        setHistory(data.items);
+        setHistoryError("");
+      }
       return data.items;
     } catch (reason) {
-      setHistoryError(errorMessage(reason, "Không thể tải lịch sử nhập."));
+      if (request === historyRequest.current) setHistoryError(errorMessage(reason, "Không thể tải lịch sử nhập."));
       throw reason;
     }
   }, []);
