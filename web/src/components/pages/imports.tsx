@@ -11,7 +11,7 @@ import { ImportOverlapWarning } from "@/components/import-overlap-warning";
 import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { ColumnMappingDialog } from "@/components/column-mapping-dialog";
 import { Alert, Button } from "@/components/ui-system";
-import { invalidateApiCache, useApi } from "@/lib/use-api";
+import { invalidateApiCache, onApiRefresh, useApi } from "@/lib/use-api";
 import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays } from "@/lib/format";
 import { useOnline } from "@/lib/use-online";
 import type { AccountDirectory } from "@/lib/account-directory";
@@ -167,6 +167,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     }
     void load();
   }, [refreshHistory]);
+  // An import started before the page was left, or on another device, ends without this page: list it all the same.
+  useEffect(() => onApiRefresh(() => void refreshHistory().catch(() => undefined)), [refreshHistory]);
   const freshness = useAccountFreshness(accounts, importRevision);
   const guideOpen = guidePref ? guidePref === "open" : importedAccounts !== null && (selectedAccount ? !importedAccounts.has(selectedAccount) : !importedAccounts.size);
   // The palette's import action opens /imports?pick=file: focus the file picker so Enter or Space

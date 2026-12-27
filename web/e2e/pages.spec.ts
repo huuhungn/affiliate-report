@@ -604,6 +604,8 @@ test("imports: coming back while an import runs cannot start a second one", asyn
   }
   await expect(page.getByLabel("Tệp Excel đã xuất từ TikTok")).toBeEnabled({ timeout: 45_000 });
   await expect(page.getByText("Một lần nhập đang chạy")).toHaveCount(0);
+  // The page that started the import is gone: this one lists it by itself.
+  await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("affiliate_orders_e2e-hours.xlsx");
 });
 
 test("imports: a dropped file joins the queue instead of leaving the app", async () => {
