@@ -6,6 +6,7 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { LoadError, Skeleton } from "@/components/ui";
 import { FRESH_DAYS, MIN_VIDEOS, RECENT_DAYS, REST_DAYS } from "@/lib/film-next-limits";
 import { formatDay, formatMoney, integer, vietnamToday } from "@/lib/format";
+import { tiktokVideoUrl } from "@/lib/samples";
 import { useApi } from "@/lib/use-api";
 import page from "@/components/pages/analytics.module.css";
 import styles from "./video-life-panel.module.css";
@@ -37,7 +38,7 @@ export function FilmNextPanel({ accounts, directory }: { accounts: string[]; dir
                 <small>{integer.format(item.videos)} video có đơn, mức giữa {formatMoney(item.per_video)} trong 30 ngày đầu</small>
                 <small>Video có đơn gần nhất đăng {formatDay(item.last_posted).slice(0, 5)}, nghỉ {integer.format(item.rested)} ngày tính đến {formatDay(item.data_to)} · {RECENT_DAYS} ngày gần đây có {integer.format(item.recent_orders)} đơn</small>
                 {item.not_yet.length ? <small>Chưa thấy đơn thành công ở: {item.not_yet.map(directory.label).join(", ")}</small> : null}
-                <a className={page.link} href={`https://www.tiktok.com/@_/video/${item.best_video}`} target="_blank" rel="noreferrer" aria-label={`Mở video bán tốt nhất: ${item.product_name}`}>Mở video bán tốt nhất</a>
+                <a className={page.link} href={tiktokVideoUrl(item.best_video)} target="_blank" rel="noreferrer" aria-label={`Mở video bán tốt nhất: ${item.product_name}`}>Mở video bán tốt nhất</a>
               </li>
             ))}
           </ol>
