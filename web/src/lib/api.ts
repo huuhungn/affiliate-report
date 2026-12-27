@@ -3,6 +3,7 @@ import { CLOUD_EXPORT_PREFIX } from "./cloud-export.ts";
 import type { ColumnAlias, ColumnPlan } from "./engine/parser.ts";
 import type { Cashflow } from "./engine/cashflow.ts";
 import type { PayoutForecast } from "./engine/payout-forecast.ts";
+import type { FilmNext } from "./engine/film-next.ts";
 import type { Mover, Movers } from "./engine/movers.ts";
 import type { PreviousDay } from "./engine/previous-days.ts";
 import type { ProductDetail } from "./engine/product-detail.ts";
@@ -368,9 +369,6 @@ export type AnalyticsDimensionRow = {
   ineligible_rate: number | null;
   cancelled_orders: number;
   cancellation_rate: number | null;
-  /** Content rows only: "Video", "LIVE"... as exported, and the Vietnam time its id was made, when the id tells. */
-  content_type?: string | null;
-  posted_at?: string | null;
 };
 
 export type AnalyticsResponse = {
@@ -800,7 +798,7 @@ export type OrderHoursResponse = {
   actual_commission: number;
 };
 
-export type { Cashflow, SampleCheck, LikelyReturn, LiveSession, LiveSessions, Mover, Movers, PayoutForecast, PostingSlot, ProductDetail, SampleShop, VideoEarnings, VideoLife, VideoLifeRow };
+export type { Cashflow, FilmNext, SampleCheck, LikelyReturn, LiveSession, LiveSessions, Mover, Movers, PayoutForecast, PostingSlot, ProductDetail, SampleShop, VideoEarnings, VideoLife, VideoLifeRow };
 
 /** Resolves once the cloud history is folded: a report asked for after this does not pay for that. */
 export async function whenHistoryLoaded() {
@@ -810,6 +808,10 @@ export async function whenHistoryLoaded() {
 /** For the Android home screen widget. */
 export async function loadWidgetCommission(today: string) {
   return viaCloud((cloud) => cloud.loadWidgetCommission(today));
+}
+
+export async function loadFilmNext(accounts: string[]) {
+  return viaCloud((cloud) => cloud.loadFilmNext(accounts));
 }
 
 export async function loadPayoutForecast(accounts: string[]) {

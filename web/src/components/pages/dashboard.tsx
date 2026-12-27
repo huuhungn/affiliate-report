@@ -21,8 +21,10 @@ import {
   loadImportHistory,
   loadMonthlyKpi,
   loadPayoutForecast,
+  loadFilmNext,
   loadVideoLife,
   loadWidgetCommission,
+  type FilmNext,
   type VideoLife,
   whenHistoryLoaded,
   type PayoutForecast,
@@ -83,7 +85,7 @@ type DashboardData = {
 };
 
 /** What the period does not change: loaded after the headline, and only again for another scope or day. */
-type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast; recent: WidgetCommission; posting: VideoLife["best_daypart"] };
+type LongRangeData = { streakDays: AnalyticsResponse["trend"]; forecast: PayoutForecast; recent: WidgetCommission; posting: VideoLife["best_daypart"]; film: FilmNext | undefined };
 
 type ActionAlert = {
   tone: "success" | "warning" | "danger" | "info";
@@ -136,14 +138,19 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       // This half is the heavy one: the headline renders and paints before it is computed.
       await whenHistoryLoaded();
       await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      const [year, forecast, recent, videos] = await Promise.all([
+      const [year, forecast, recent, videos, films] = await Promise.all([
         // Streaks and records of "7 days" would be no records at all: they always read the last twelve months.
         loadAnalytics({ accounts: scope.accounts, statuses: filters.statuses, start: `${monthsBack(11)}-01`, end: today }),
         loadPayoutForecast(filters.accounts),
         loadWidgetCommission(today),
         loadVideoLife({ accounts: filters.accounts }),
+        // Only a hint: without it the card says when to post, and the rest of this half is not lost with it.
+        loadFilmNext(filters.accounts).catch(() => {
+          console.warn("The film-again suggestion was not loaded.");
+          return [];
+        }),
       ]);
-      return { streakDays: year.trend, forecast, recent, posting: videos.best_daypart };
+      return { streakDays: year.trend, forecast, recent, posting: videos.best_daypart, film: films[0] };
     },
     "Không thể tính chuỗi ngày và tiền sắp về.",
   );
@@ -256,7 +263,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
       {error ? <div className={styles.loadError}><LoadError inline message={error} onRetry={retry} /></div> : null}
       {summary.order_lines === 0 ? <DataRangeHint range={dataRange} className={styles.dataRange} /> : null}
       {wholeScope && !setup.hasTarget ? <DashboardFirstRun user={user} setup={setup} compact /> : null}
-      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={cardPace} recent={longRange.data?.recent} posting={longRange.data?.posting} pending={longRange.loading} />
+      <TodayCard selected={filters.accounts} accounts={accounts} directory={directory} pace={cardPace} recent={longRange.data?.recent} posting={longRange.data?.posting} film={longRange.data?.film} pending={longRange.loading} />
       <section className={styles.pulse} style={widgetStyle("today_pulse")} data-widget-id="today_pulse" aria-labelledby="today-pulse-title">
         <div className={styles.heading}>
           <div className={styles.headingStack}>
