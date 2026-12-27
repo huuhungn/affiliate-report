@@ -23,7 +23,7 @@ async function workbook(rows, header = (name) => name) {
   const values = rows.map((row) => EXPECTED_HEADERS.map((name) => row[name] ?? VALUES[name] ?? ""));
   return loadExport(new Uint8Array(await sheetToXlsx({ name: "Orders", columns: EXPECTED_HEADERS.map(header), rows: values, dateColumns: [] })));
 }
-const read = async (rows, header) => parseExport(await workbook(rows, header), "A").rows;
+const read = async (rows, header) => (await parseExport(await workbook(rows, header), "A")).rows;
 const commission = "Hoa hồng tiêu chuẩn ước tính";
 
 test("a numeric cell is rounded to whole đồng instead of losing its point", async () => {
@@ -48,7 +48,7 @@ test("text that is not grouped by thousands rejects its row instead of being gue
 // parser.py's reading of the same workbook: what every cell the app has no reason to change must still give.
 const both = async (rows) => {
   const table = await workbook(rows);
-  return [parseExport(table, "A").rows, parseExport(table, "A", undefined, undefined, true).rows];
+  return [(await parseExport(table, "A")).rows, (await parseExport(table, "A", undefined, undefined, true)).rows];
 };
 
 test("the rate columns are read as before: the row stays, with the same value and hash", async () => {
@@ -88,7 +88,7 @@ test("a header is not renamed to a column name another header already took", asy
   const at = table.header.indexOf("PIT ước tính");
   const header = [...table.header, "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)"];
   header[at] = "PIT ước tính".normalize("NFD");
-  const [row] = parseExport({ header, rawHeader: header, dataRows: table.dataRows.map((cells) => [...cells, "2.000"]) }, "A").rows;
+  const [row] = (await parseExport({ header, rawHeader: header, dataRows: table.dataRows.map((cells) => [...cells, "2.000"]) }, "A")).rows;
   assert.equal(row["PIT ước tính"], 1000);
 });
 
@@ -114,7 +114,7 @@ test("on the oracle's fixtures the app reads every row as before, hashes include
     const golden = JSON.parse(readFileSync(`${GOLDEN}${file}`, "utf8"));
     if (golden.error) continue;
     const table = await loadExport(new Uint8Array(readFileSync(`${GOLDEN}${golden.fixture}`)));
-    const { rows } = parseExport(table, golden.account);
+    const { rows } = await parseExport(table, golden.account);
     assert.equal(rows.length, golden.rows.length);
     rows.forEach((row, index) => {
       const before = golden.rows[index];

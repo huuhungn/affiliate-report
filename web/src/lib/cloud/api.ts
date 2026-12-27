@@ -18,7 +18,7 @@ import type {
   UploadResponse,
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import { exportRecency, lineProgress, loadExport, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
+import { exportRecency, lineProgress, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
@@ -44,6 +44,7 @@ import { perModel } from "./per-model.ts";
 import { sheetToXlsx } from "./export-xlsx.ts";
 import { aliasMap } from "./column-aliases.ts";
 import { importFile, MAX_UPLOAD_BYTES, undoBatch, type Device } from "./importer.ts";
+import { readExport } from "./read-export.ts";
 import { CloudError } from "./sample-model.ts";
 import { accountItems, preferences, STATUSES } from "./settings-model.ts";
 import { CloudStore } from "./store.ts";
@@ -509,7 +510,7 @@ export async function oldestExportFirst(files: File[]): Promise<File[]> {
     let progress = { pending: new Set<string>(), final: new Set<string>() };
     try {
       if (file.size <= MAX_UPLOAD_BYTES) {
-        const table = await loadExport(new Uint8Array(await file.arrayBuffer()));
+        const table = await readExport(new Uint8Array(await file.arrayBuffer()));
         const recency = exportRecency(table, columnAliases);
         if (recency === null) return files;
         key = recency;

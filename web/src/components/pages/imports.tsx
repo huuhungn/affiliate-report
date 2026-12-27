@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, CheckCircle2, ChevronDown, FileCheck2, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
 import { AccountFreshness, ApiError, ColumnAlias, ColumnPlan, CurrentUser, ImportHistoryRow, ImportWarning, RejectedRow, UndoImportPreview, UploadResponse, forgetColumnAlias, loadAnalytics, loadImportHistory, previewUndoImport, undoImport, uploadExport, oldestExportFirst, visibleRejectedRows } from "@/lib/api";
 import { RecentImports } from "@/components/recent-imports";
@@ -99,6 +99,18 @@ function LastImportLine({ row, loaded, error }: { row?: AccountFreshness; loaded
   );
 }
 
+// An import goes on after the page is left, so this outlives the page: coming back must not start a second one.
+let importRunning = false;
+const importWatchers = new Set<() => void>();
+function watchImport(changed: () => void) {
+  importWatchers.add(changed);
+  return () => { importWatchers.delete(changed); };
+}
+function setImportRunning(running: boolean) {
+  importRunning = running;
+  for (const changed of importWatchers) changed();
+}
+
 export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: CurrentUser; accounts: string[]; directory: AccountDirectory; maxUploadMb: number }) {
   const searchParams = useSearchParams();
   const [account, setAccount] = useState(searchParams.get("account") ?? "");
@@ -110,7 +122,9 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
   const [results, setResults] = useState<FileResult[]>([]);
   // Where the results went: a retry goes there too, whatever the account box says by then.
   const [resultAccount, setResultAccount] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const running = useSyncExternalStore(watchImport, () => importRunning, () => false);
+  const busy = working || running;
   const [currentFile, setCurrentFile] = useState("");
   const [processedFiles, setProcessedFiles] = useState(0);
   const [undo, setUndo] = useState<UndoImportPreview | null>(null);
@@ -307,7 +321,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     if (!again) setNotice(null);
     setProcessedFiles(0);
     setCurrentFile("");
-    setBusy(true);
+    setImportRunning(true);
     setMessage("Đang chuẩn bị nhập…");
     const newBatches: number[] = [];
     let newFiles = 0;
@@ -377,7 +391,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
       const before = again && notice ? notice : { rows: 0, files: 0, batches: [] };
       setNotice({ account: target, rows: before.rows + newRows, files: before.files + newFiles, batches: [...before.batches, ...newBatches] });
     }
-    setBusy(false);
+    setImportRunning(false);
     setCurrentFile("");
     setFileQueue([]);
     finishedRun.current = true;
@@ -449,6 +463,8 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
             </li>
           ))}
         </ol>
+
+        {running && !fileQueue.length ? <Alert tone="info" title="Một lần nhập đang chạy">Các tệp chọn lúc trước vẫn đang được nhập. Hãy đợi xong rồi chọn tệp mới.</Alert> : null}
 
         {!accounts.length ? <div className={`${styles.emptyState} guided-empty-state`} role="status"><div><p className="section-label">Chưa có tài khoản khả dụng</p><h3>{isOwner(user) ? "Tạo tài khoản trước khi nhập dữ liệu" : "Liên hệ chủ sở hữu để được cấp tài khoản"}</h3><p>{isOwner(user) ? "Mỗi tệp TikTok phải được gắn với một tài khoản để chống trùng và lập báo cáo đúng phạm vi." : "Bạn chưa có phạm vi tài khoản được phép nhập. Hệ thống đã khóa chọn tệp và thao tác gửi."}</p></div>{isOwner(user) ? <Link className="button-link" href="/accounts">Tạo tài khoản đầu tiên</Link> : null}</div> : <div className={styles.importStages}>
           <section className={styles.stage} aria-labelledby="import-account-title">

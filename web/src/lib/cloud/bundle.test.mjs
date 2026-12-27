@@ -44,3 +44,9 @@ test("the exported release bundle carries no emulator host, demo project or read
   const found = files(OUT).filter((file) => /demo-affiliate-report|127\.0\.0\.1:9099|__cloudMeter/.test(readFileSync(file, "utf8")));
   assert.deepEqual(found, [], "an emulator build is in web/out; rebuild without NEXT_PUBLIC_FIREBASE_EMULATOR");
 });
+
+// Next publishes such a file for a worker named in code the server build also compiles. tsconfig.json covers web/out,
+// so the next build would fail on it, and one build alone does not show that.
+test("the export carries no TypeScript source", { skip: !existsSync(OUT) && !REQUIRED && "no web/out: run `pnpm build` first" }, () => {
+  assert.deepEqual(readdirSync(OUT, { recursive: true }).filter((name) => /\.tsx?$/.test(name)), []);
+});

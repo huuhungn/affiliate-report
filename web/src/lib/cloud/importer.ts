@@ -2,9 +2,10 @@
 // and commit are separate steps so no transaction spans thousands of documents, and every step can be retried.
 import { Timestamp, serverTimestamp } from "firebase/firestore";
 import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
-import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, isValidExportFilename, loadExport, parseExport } from "../engine/parser.ts";
+import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, isValidExportFilename, parseExport } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
+import { readExport } from "./read-export.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { MAX_FILENAME_BYTES, MAX_LABEL_CHARS, MAX_SHARD_BATCHES, SCHEMA, chunkId, chunkIds, neighbourShardIds, orderOf, shardIdFor, truncateUtf8, type Entry, type EntryStats, type ShardDoc } from "./entries.ts";
 import { batchIdFor, newAttemptId } from "./ids.ts";
@@ -172,7 +173,8 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   if (!settings.accounts?.[account]) throw new CloudError("Không tìm thấy account.", 404);
   if (!settings.accounts[account].active) throw new CloudError("Account này đang ẩn, hãy bật lại trước khi nhập.");
 
-  const batchId = await batchIdFor(account, fileSha256(bytes));
+  const fileSha = fileSha256(bytes);
+  const batchId = await batchIdFor(account, fileSha);
   const duplicate = (stats: EntryStats): ImportOutcome => ({ duplicate: true, batchId, stats, rejectedRows: [], warnings: [], columnMatches: [], rememberable: [] });
   const zero: EntryStats = { inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
 
@@ -190,7 +192,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
 
   const unreadable = (error: unknown) => (error instanceof ValueError ? new CloudError(error.message) : error);
   // The sheet is read once: the plan comes from it, and so do the rows below.
-  const table = await loadExport(bytes).catch((error) => {
+  const table = await readExport(bytes).catch((error) => {
     throw unreadable(error);
   });
   const remembered = input.columnAliases;
@@ -202,13 +204,9 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   if (repair && (repair.columnsSha ?? "") !== matchesSha) {
     throw new CloudError("Tệp này đã được nhập với cách ghép cột khác nên chưa khôi phục được. Hãy ghép cột giống lần nhập trước, hoặc bỏ cách ghép đã lưu nếu lần trước không dùng.", 409);
   }
-  const parsed = (() => {
-    try {
-      return parseExport(table, account, remembered, chosenMap);
-    } catch (error) {
-      throw unreadable(error);
-    }
-  })();
+  const parsed = await parseExport(table, account, remembered, chosenMap).catch((error) => {
+    throw unreadable(error);
+  });
   const accepted: OrderRow[] = [];
   const rejectedRows: ImportOutcome["rejectedRows"] = [];
   for (const row of parsed.rows) {
@@ -234,7 +232,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   const attemptId = input.attemptId ?? newAttemptId();
   const clock = now();
   const base = {
-    fileSha: fileSha256(bytes),
+    fileSha,
     filename: truncateUtf8(filename, MAX_FILENAME_BYTES),
     rowCount: accepted.length,
     plannedChunkCount: chunks.length,
