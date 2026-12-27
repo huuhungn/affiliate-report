@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setAmountsHidden } from "./hide-amounts.ts";
+import { refreshRecap } from "./recap-sync.ts";
 import { cancelReminders, liveReminders, nextRecapAt, onReminderTap, RECAP_ID, recapOn, planDigests, planLiveReminders, REMINDER_DAYS, resumeReminders, setLiveReminder, setRecapOn, setRemindersOn, syncLiveReminders, syncRecap, syncReminders } from "./reminders.ts";
 
 const sample = (id, deadline_at, extra = {}) => ({ id, account: "A", product_name: `Mẫu ${id}`, deadline_at, status: "todo", extended: false, video_url: null, note: null, posted_at: null, ...extra });
@@ -80,6 +82,7 @@ function fakePhone() {
       assert.ok(notifications.every((item) => item.isExactNotification === (Boolean(item.schedule.on) && phone.exact === "granted") && !("every" in item.schedule)));
       assert.ok(notifications.every((item) => item.largeBody === item.body), "the whole sentence can be read");
       phone.pending = [...without(phone.pending, notifications), ...notifications];
+      phone.shown = without(phone.shown, notifications); // Android takes a shown one off when its id is scheduled again
     },
     getDeliveredNotifications: async () => ({ notifications: phone.shown }),
     removeDeliveredNotifications: async ({ notifications }) => { calls.push(`remove ${notifications.length}`); phone.shown = without(phone.shown, notifications); },
@@ -400,6 +403,7 @@ test("the recap rings the next Sunday at 20:00 in Vietnam, across the new year t
   assert.equal(at("2026-12-28T00:00:00"), "2027-01-03T13:00:00.000Z");
 });
 
+const isRecap = (id) => id === RECAP_ID || id === RECAP_ID + 1;
 const write = (good) => (at) => ({ good, next: `Đọc lúc ${at.toISOString()}.` });
 
 test("Android: one recap is pending, replaced only on a change, and the other reminders are left alone", async () => {
@@ -420,24 +424,30 @@ test("Android: one recap is pending, replaced only on a change, and the other re
     await syncRecap(null, NOW); // data not at hand: the plan stays
     await syncRecap(write("Hai."), NOW);
     assert.deepEqual(calls.splice(0), ["schedule 1", "cancel 1", "schedule 1"]);
-    const mine = phone.pending.filter(({ id }) => id === RECAP_ID);
+    const mine = phone.pending.filter(({ id }) => isRecap(id));
     assert.deepEqual([mine.length, mine[0].body, mine[0].schedule.at, phone.pending.length], [1, "Hai. Đọc lúc 2026-12-13T13:00:00.000Z.", "2026-12-13T13:00:00.000Z", others + 1]);
+    const first = mine[0];
     // The sample and LIVE plans do not take it for theirs.
     await syncReminders([], NOW);
     await syncLiveReminders([], NOW);
-    assert.deepEqual(phone.pending.map(({ id }) => id), [RECAP_ID]);
-    // A late alarm at 20:05 is not replaced by next week's; after an hour it is.
-    calls.splice(0);
-    await syncRecap(write("Hai."), new Date("2026-12-13T13:05:00Z"));
-    assert.equal(phone.pending[0].schedule.at, "2026-12-13T13:00:00.000Z");
-    // While this week's is on screen it is left there through Monday: scheduling its id again would take it down.
-    phone.shown = [{ ...phone.pending[0], tag: undefined }];
-    calls.splice(0);
-    await syncRecap(write("Hai."), new Date("2026-12-14T16:59:00Z"));
-    assert.deepEqual(calls, []);
-    phone.shown = [];
-    await syncRecap(write("Hai."), new Date("2026-12-13T14:05:00Z"));
-    assert.equal(phone.pending[0].schedule.at, "2026-12-20T13:00:00.000Z");
+    assert.deepEqual(phone.pending.map(({ id }) => id), [first.id]);
+    // Sunday 20:03, the inexact alarm not rung yet: next week's goes beside it, under the other id.
+    await syncRecap(write("Ba."), new Date("2026-12-13T13:03:00Z"));
+    assert.deepEqual(phone.pending.map((item) => item.schedule.at), ["2026-12-13T13:00:00.000Z", "2026-12-20T13:00:00.000Z"]);
+    const second = phone.pending[1];
+    assert.ok(isRecap(second.id) && second.id !== first.id);
+    // Delivered, and the app not opened for two days: this week's stays in the tray while next Sunday's is written.
+    phone.pending = [second];
+    phone.shown = [{ ...first, tag: undefined }];
+    await syncRecap(write("Bốn."), new Date("2026-12-15T01:00:00Z"));
+    assert.deepEqual([phone.shown.map(({ id }) => id), phone.pending.map(({ id }) => id)], [[first.id], [second.id]]);
+    // The week after takes the first id again.
+    await syncRecap(write("Năm."), new Date("2026-12-20T13:03:00Z"));
+    assert.deepEqual(phone.pending.map(({ id }) => id), [second.id, first.id]);
+    // Signing out takes both.
+    phone.shown = [{ ...second, tag: undefined }];
+    await cancelReminders();
+    assert.deepEqual([phone.pending, phone.shown], [[], []]);
   } finally {
     await cancelReminders();
     resumeReminders();
@@ -468,8 +478,11 @@ test("Android: sign-out, switching off and a permission taken back leave no reca
     assert.equal(await setRecapOn(true), "denied");
     let opened = "";
     const stop = onReminderTap((path) => { opened = path; });
-    phone.tapped({ notification: { id: RECAP_ID } });
-    assert.equal(opened, "/race/#tong-ket");
+    for (const id of [RECAP_ID, RECAP_ID + 1]) {
+      opened = "";
+      phone.tapped({ notification: { id } });
+      assert.equal(opened, "/race/#tong-ket");
+    }
     phone.tapped({ notification: { id: 20_000 } });
     assert.equal(opened, "/samples");
     stop();
@@ -486,6 +499,63 @@ test("Android: a recap switch the phone lost comes back while its notification i
     await lost.syncRecap(null, NOW);
     assert.deepEqual([lost.recapOn(), phone.pending.length, recapOn()], [true, 1, true]);
   } finally {
+    delete globalThis.window;
+  }
+});
+
+const AMOUNTS = write("Hoa hồng tăng 5.000\u00a0₫.");
+const carried = (phone) => [...phone.pending, ...phone.shown].filter(({ body }) => /\d\s*₫/.test(body));
+
+test("Android: hiding the amounts takes a planned or shown recap with one off at once, whatever happens next", async () => {
+  const { phone } = fakePhone();
+  const late = new Date("2026-12-13T13:03:00Z");
+  try {
+    resumeReminders();
+    await setRecapOn(true);
+    // Sunday 20:03, before the inexact alarm rang.
+    await syncRecap(AMOUNTS, NOW);
+    setAmountsHidden(true);
+    await syncRecap(write("Hoa hồng tăng ••• ₫."), late);
+    assert.deepEqual(carried(phone), []);
+    // Permission taken back: the old plan must not come back with the permission.
+    setAmountsHidden(false);
+    await syncRecap(AMOUNTS, NOW);
+    phone.allowed = "denied";
+    setAmountsHidden(true);
+    await syncRecap(write("Hoa hồng tăng ••• ₫."), NOW);
+    assert.deepEqual(carried(phone), []);
+    phone.allowed = "granted";
+    // The report cannot be loaded (here: the cloud module does not resolve under node).
+    setAmountsHidden(false);
+    await syncRecap(AMOUNTS, NOW);
+    phone.shown = [{ ...phone.pending[0], tag: undefined }];
+    setAmountsHidden(true);
+    await assert.rejects(refreshRecap([], NOW));
+    assert.deepEqual(carried(phone), []);
+  } finally {
+    setAmountsHidden(false);
+    await cancelReminders();
+    resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+test("Android: a shown recap with no amount stays when the amounts are hidden", async () => {
+  const { phone } = fakePhone();
+  try {
+    resumeReminders();
+    await setRecapOn(true);
+    await syncRecap(write("Chuỗi 5 ngày."), NOW);
+    phone.shown = [{ ...phone.pending[0], tag: undefined }];
+    phone.pending = [];
+    setAmountsHidden(true);
+    await syncRecap(null, NOW);
+    await syncRecap(write("Chuỗi 5 ngày."), new Date("2026-12-14T01:00:00Z"));
+    assert.equal(phone.shown.length, 1);
+  } finally {
+    setAmountsHidden(false);
+    await cancelReminders();
+    resumeReminders();
     delete globalThis.window;
   }
 });

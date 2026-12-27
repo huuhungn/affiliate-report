@@ -1823,7 +1823,7 @@ const fakeAndroidReminders = () => {
   const without = (gone: Array<{ id: number }>) => held.filter(({ id }) => !gone.some((item) => item.id === id));
   Object.assign(window, {
     liveHeld: () => held.filter(({ id }) => id >= 900_000_000),
-    recapHeld: () => held.filter(({ id }) => id === 800_000_000),
+    recapHeld: () => held.filter(({ id }) => id === 800_000_000 || id === 800_000_001),
     AffiliateReportAndroid: { runtimeInfo: () => JSON.stringify({ version: "3.7.0", legacyUnmigrated: false }) },
     Capacitor: { Plugins: { LocalNotifications: {
       checkPermissions: async () => ({ display: "granted" }),
@@ -1912,6 +1912,8 @@ test("weekly recap: on the Race page in both themes, and in the Android app a Su
   const section = page.locator("#tong-ket");
   await expect(section.getByRole("heading", { level: 2 })).toHaveText(/^Tuần \d\d\/\d\d – \d\d\/\d\d$/);
   await expect(section).toContainText("Nên làm:");
+  // Accounts without a file for the week are not counted, so the page never says all of them are.
+  await expect(section).not.toContainText("mọi tài khoản");
   for (const width of [390, 320]) {
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
@@ -1931,7 +1933,7 @@ test("weekly recap: on the Race page in both themes, and in the Android app a Su
   await expect(page.getByRole("switch", { name: "Tổng kết tuần tối Chủ Nhật" })).toHaveCount(0);
 
   const fresh = await signedIn(browser, async (opened) => { await opened.addInitScript(fakeAndroidReminders); });
-  const held = () => fresh.evaluate(() => (window as unknown as { recapHeld: () => Array<{ body: string; schedule: { at?: string } }> }).recapHeld());
+  const held = () => fresh.evaluate(() => (window as unknown as { recapHeld: () => Array<{ id: number; body: string; schedule: { at?: string } }> }).recapHeld());
   try {
     await fresh.setViewportSize({ width: 390, height: 844 });
     await fresh.goto(new URL("/samples/", fresh.url()).href);
@@ -1946,9 +1948,10 @@ test("weekly recap: on the Race page in both themes, and in the Android app a Su
     expect(new Date(recap.schedule.at!).getUTCDay()).toBe(0);
     if (process.env.RECAP_SHOTS) await fresh.getByRole("group", { name: "Nhắc hạn ngoài ứng dụng" }).screenshot({ path: join(process.env.RECAP_SHOTS, "weekly-recap-switch.png") });
 
-    await fresh.evaluate(() => (window as unknown as { tapNotification: (id: number) => void }).tapNotification(800_000_000));
+    await fresh.evaluate((id) => (window as unknown as { tapNotification: (id: number) => void }).tapNotification(id), recap.id);
     await expect(fresh).toHaveURL(/\/race\/#tong-ket$/);
     await expect(fresh.locator("#tong-ket")).toBeInViewport();
+    await expect(fresh.locator("#tong-ket")).toBeFocused();
 
     // Hidden amounts: the words are written again, with no figure of money in them.
     await fresh.evaluate(() => localStorage.setItem("tiktok-affiliate-hide-amounts", "1"));

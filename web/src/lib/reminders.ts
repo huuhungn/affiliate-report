@@ -262,8 +262,13 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
 
 const RECAP_KEY = "affiliate-report.weekly-recap";
 const RECAP_CHANNEL = "weekly-recap";
-/** One notification, always this one: far above the sample plan's day numbers and below the LIVE ids. */
+/**
+ * This and the next number, far above the sample plan's day numbers and below the LIVE ids. The weeks take them in turn,
+ * so scheduling next Sunday's leaves this week's on screen, or waiting for a late alarm.
+ */
 export const RECAP_ID = 800_000_000;
+const isRecap = (id: number) => id === RECAP_ID || id === RECAP_ID + 1;
+const recapId = (at: Date) => RECAP_ID + (Math.floor(vietnamDay(at.getTime()) / 7) % 2);
 export const RECAP_HOUR = 20;
 
 /** The next Sunday 20:00 in Vietnam after `now`. */
@@ -294,19 +299,27 @@ export async function setRecapOn(on: boolean): Promise<"on" | "off" | "denied"> 
 let recapApplied: string | null = null;
 
 /**
- * Keeps the one pending recap in step: `write` gives the words for the Sunday they will be read, null when the data is
- * not at hand, which leaves a switched-on plan as it is. Shares the queue of the other plans.
+ * Keeps next Sunday's recap in step: `write` gives the words for when they will be read, null when the data is not at
+ * hand, which leaves a switched-on plan as it is. Shares the queue of the other plans.
  */
 export function syncRecap(write: ((at: Date) => Recap | null) | null, now: Date): Promise<void> {
   const plugin = androidNotifications();
   if (!plugin) return Promise.resolve();
   const run = queue.catch(() => undefined).then(async () => {
-    const mine = async () => (await plugin.getPending()).notifications.filter(({ id }) => id === RECAP_ID);
+    const pending = (await plugin.getPending()).notifications.filter(({ id }) => isRecap(id));
     // As the sample switch: one the WebView lost comes back while Android still holds its notification.
-    if (recapApplied === null && !signedOut && storedSwitch(RECAP_KEY) === null && (await mine()).length) {
+    if (recapApplied === null && !signedOut && storedSwitch(RECAP_KEY) === null && pending.length) {
       window.localStorage.setItem(RECAP_KEY, "1");
     }
     const on = !signedOut && recapOn();
+    const shown = (await plugin.getDeliveredNotifications()).notifications.filter(({ id }) => isRecap(id));
+    // Before anything can return: a switched-off recap goes, and so does one that names an amount that is hidden now.
+    const unwanted = ({ body }: { body?: string }) => !on || (amountsHidden() && /\d\s*₫/.test(body ?? ""));
+    const stale = shown.filter(unwanted);
+    const gone = pending.filter(unwanted);
+    if (stale.length) await plugin.removeDeliveredNotifications({ notifications: stale.map(({ id, tag }) => ({ id, tag })) });
+    if (gone.length) await plugin.cancel({ notifications: gone.map(({ id }) => ({ id })) });
+    if (stale.length || gone.length) recapApplied = null;
     if (on && !write) return;
     const at = nextRecapAt(now);
     const recap = on ? write!(at) : null;
@@ -315,20 +328,13 @@ export function syncRecap(write: ((at: Date) => Recap | null) | null, now: Date)
     recapApplied = null;
     // A permission taken back must not be asked for again from a plan that runs by itself.
     if (recap && (await plugin.checkPermissions()).display !== "granted") return;
-    const shown = (await plugin.getDeliveredNotifications()).notifications.filter(({ id }) => id === RECAP_ID);
-    const pending = await mine();
-    // Scheduling the same id takes the shown one off the screen, so this week's stays up through Monday. An inexact
-    // alarm can also be late: within an hour of Sunday 20:00 the one still waiting is not replaced.
-    const since = now.getTime() - (at.getTime() - 7 * DAY_MS);
-    if (on && (shown.length ? !amountsHidden() && since < DAY_MS + 4 * HOUR_MS : pending.length && since < HOUR_MS)) return;
-    if (pending.length) await plugin.cancel({ notifications: [{ id: RECAP_ID }] });
-    // One already on screen may name amounts that are hidden now.
-    if (shown.length && (!on || amountsHidden())) await plugin.removeDeliveredNotifications({ notifications: shown.map(({ id, tag }) => ({ id, tag })) });
+    const id = recapId(at);
+    if (pending.some((item) => item.id === id && !gone.includes(item))) await plugin.cancel({ notifications: [{ id }] });
     if (recap) {
       const body = `${recap.good} ${recap.next}`;
       await plugin.schedule({
         notifications: [{
-          id: RECAP_ID,
+          id,
           title: "Tổng kết tuần của bạn",
           body,
           largeBody: body,
@@ -367,7 +373,7 @@ export function resumeReminders() {
 /** A tap on a notification, the one that started the app included (Capacitor keeps it for the first listener). */
 export function onReminderTap(open: (path: string) => void) {
   const handle = androidNotifications()?.addListener("localNotificationActionPerformed", (event) => {
-    open(event?.notification?.id === RECAP_ID ? "/race/#tong-ket" : "/samples");
+    open(isRecap(event?.notification?.id ?? 0) ? "/race/#tong-ket" : "/samples");
   });
   return () => void handle?.remove();
 }

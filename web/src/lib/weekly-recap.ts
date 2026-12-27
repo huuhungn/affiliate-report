@@ -1,19 +1,20 @@
 // The weekly recap: one true good thing about the week and one thing to do next, for the Race page and the Sunday
 // notification. Runs under `node --test`. It reads no clock: `now` bounds the data, `at` is when the words are read.
-import { importCoverage } from "./engine/analytics.ts";
+import { importCoverage, orderHours, type Span } from "./engine/analytics.ts";
 import { race, standing } from "./engine/race.ts";
 import { activeAccountCodes, addDays, weekday, type Line, type ReportModel } from "./engine/report-model.ts";
-import { formatMoney, formatShortDay, integer, vietnamToday } from "./format.ts";
+import { formatMoney, formatShortDay, integer, monthsBack, raceMonthName, vietnamToday } from "./format.ts";
+import { amountsHidden } from "./hide-amounts.ts";
+import { shortName } from "./home-widget.ts";
 import { bestOrderHour, hourRange, WEEKDAYS } from "./order-hours.ts";
 import { byPriority, stillPostable, type SampleTask } from "./samples.ts";
 import { streakModel } from "./streaks.ts";
 
-export type Recap = { good: string; next: string };
+/** `monday` starts the week it is about. */
+export type Recap = { good: string; next: string; monday: string };
 
-/** How far back a "best day in N weeks" or a streak is looked for. */
-const LOOKBACK_DAYS = 182;
 const HOURS_DAYS = 28;
-/** A product is only "new" against at least this much earlier history. */
+/** A product is only "new" for an account whose files cover this many days before the week. */
 const PRODUCT_HISTORY_DAYS = 14;
 
 /** Monday of the recapped week: the week of yesterday, so on Monday it is still the one that just ended. */
@@ -24,37 +25,69 @@ export const recapWeek = (at: Date) => {
 
 const dayName = (day: string) => `${WEEKDAYS[weekday(day)]} ${formatShortDay(day)}`;
 
-/** Null = no order was ever imported, so there is nothing to say. */
-export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], now: Date, at: Date = now): Recap | null {
+/**
+ * Each account with an order ever and the days its files cover up to `yesterday`, counted as race() counts them: an
+ * import covers its account up to the day before it, orders or not, though never past the data of every account.
+ */
+function coveredSpans(model: ReportModel, accounts: readonly string[], yesterday: string) {
+  const found = [...importCoverage(model, accounts, "2016-01-01", yesterday)].filter(([, spans]) => spans.length);
+  const dataUpTo = found.reduce((top, [, spans]) => (spans.at(-1)![1] > top ? spans.at(-1)![1] : top), "");
+  return new Map(found.map(([account, spans]) => {
+    const end = spans.at(-1)![1];
+    const imported = Math.max(...model.batches.filter((batch) => batch.account === account).map((batch) => batch.order));
+    const before = addDays(vietnamToday(imported), -1);
+    const reach = before > dataUpTo ? dataUpTo : before;
+    return [account, reach > end ? [...spans, [addDays(end, 1), reach] as Span] : spans];
+  }));
+}
+
+/**
+ * Null = no order was ever imported, so there is nothing to say. `orLastWeek` (the page) shows the week before while the
+ * new one has no covered day.
+ */
+export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], now: Date, at: Date = now, orLastWeek = false): Recap | null {
   const accounts = activeAccountCodes(model.settings);
   const scope = new Set(accounts);
   const lines = model.lines.filter((line): line is Line & { day: string } => line.day !== null && !line.ineligible && scope.has(line.account));
   if (!lines.length) return null;
 
-  const monday = recapWeek(at);
-  const sunday = addDays(monday, 6);
-  const today = vietnamToday(now.getTime());
   // Today's orders are still coming in, so it is never compared with a whole day.
-  const end = addDays(today, -1) < sunday ? addDays(today, -1) : sunday;
-  const first = addDays(monday, -LOOKBACK_DAYS);
-  const coverage = importCoverage(model, accounts, first, end);
+  const today = vietnamToday(now.getTime());
+  const coverage = coveredSpans(model, accounts, addDays(today, -1));
   const covers = (account: string, day: string) => coverage.get(account)!.some(([from, to]) => from <= day && day <= to);
-  const running = accounts.filter((account) => coverage.get(account)!.some(([, to]) => to >= monday));
-  const allCover = (day: string) => running.every((account) => covers(account, day));
-  const days: string[] = [];
-  for (let day = monday; running.length && day <= end; day = addDays(day, 1)) if (allCover(day)) days.push(day);
+  /** The accounts with data since `monday`, and the days of that week all of them have. */
+  const weekFrom = (monday: string) => {
+    const running = [...coverage.keys()].filter((account) => coverage.get(account)!.some(([, to]) => to >= monday));
+    const days: string[] = [];
+    for (let day = monday; running.length && day < today && day <= addDays(monday, 6); day = addDays(day, 1)) {
+      if (running.every((account) => covers(account, day))) days.push(day);
+    }
+    return { monday, running, days };
+  };
+  let shown = weekFrom(recapWeek(at));
+  if (!shown.days.length && orLastWeek) {
+    const before = weekFrom(addDays(shown.monday, -7));
+    if (before.days.length) shown = before;
+  }
+  const { monday, running, days } = shown;
   if (!days.length) {
     // Said this way it stays true when a file came in on another device since this was written.
-    return { good: "Đến giờ nhìn lại tuần này.", next: "Nhập tệp TikTok mới nhất rồi xem tuần này đi đến đâu." };
+    return { monday, good: "Đến giờ nhìn lại tuần này.", next: "Nhập tệp TikTok mới nhất rồi xem tuần này đi đến đâu." };
   }
 
+  const sunday = addDays(monday, 6);
   const last = days[days.length - 1];
   const whole = days.length === weekday(last) + 1;
   const prefix = !whole ? `Tính ${days.length} ngày có dữ liệu, đến ${dayName(last)}: ` : last < sunday ? `Tính đến ${dayName(last)}: ` : "";
+  const allCover = (day: string) => running.every((account) => covers(account, day));
+  /** Ends every sentence whose figures leave accounts out. */
+  const share = (counted: number) => (counted < coverage.size ? ` (${integer.format(counted)}/${integer.format(coverage.size)} tài khoản)` : "");
 
-  return { good: prefix + goodThing(), next: nextThing() };
+  return { monday, good: prefix + goodThing(), next: nextThing() };
 
   function goodThing() {
+    // The twelve months the dashboard's streaks and records read.
+    const first = `${monthsBack(11, today.slice(0, 7))}-01`;
     const counted = new Set(days);
     const members = new Set(running);
     const week = lines.filter((line) => counted.has(line.day) && members.has(line.account));
@@ -66,10 +99,7 @@ export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], no
       const before = new Set(days.map((day) => addDays(day, -7)));
       const sum = (of: Set<string>) => lines.reduce((value, line) => value + (of.has(line.day) && comparable.has(line.account) ? line.actual_commission : 0), 0);
       const up = sum(counted) - sum(before);
-      if (up >= 1_000) {
-        const some = comparable.size < running.length ? ` (${integer.format(comparable.size)} tài khoản đủ dữ liệu)` : "";
-        return `Hoa hồng tăng ${formatMoney(up)} so với cùng các ngày tuần trước${some}.`;
-      }
+      if (up >= 1_000) return `Hoa hồng tăng ${formatMoney(up)} so với cùng các ngày tuần trước${share(comparable.size)}.`;
     }
 
     const byDay = new Map<string, { orders: Set<string>; commission: number }>();
@@ -87,7 +117,7 @@ export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], no
       let lower = 0;
       for (let day = addDays(monday, -1); day >= first && allCover(day) && commissionOn(day) < commissionOn(top); day = addDays(day, -1)) lower++;
       const weeks = Math.floor(lower / 7);
-      if (weeks >= 2) return `${dayName(top)} là ngày hoa hồng cao nhất trong hơn ${integer.format(weeks)} tuần: ${formatMoney(commissionOn(top))}.`;
+      if (weeks >= 2) return `${dayName(top)} là ngày hoa hồng cao nhất trong hơn ${integer.format(weeks)} tuần: ${formatMoney(commissionOn(top))}${share(running.length)}.`;
     }
 
     const rows = [];
@@ -96,20 +126,22 @@ export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], no
     }
     const streak = streakModel(rows);
     if (streak.status === "ready" && streak.currentStreak && streak.currentStreak.length >= 3) {
-      return `Chuỗi ngày có đơn đang là ${integer.format(streak.currentStreak.length)} ngày.`;
+      const { start, length } = streak.currentStreak;
+      // Nothing known about the day before it: the streak may be longer.
+      const atLeast = rows.some((row) => row.period === addDays(start, -1)) ? "" : "ít nhất ";
+      return `Chuỗi ngày có đơn đang là ${atLeast}${integer.format(length)} ngày${share(running.length)}.`;
     }
 
     const productOf = (line: Line) => line.product_id || line.product_name;
-    const historyFrom = addDays(monday, -PRODUCT_HISTORY_DAYS);
-    if (lines.some((line) => line.day <= historyFrom)) {
-      const known = new Set(lines.filter((line) => line.day < monday).map(productOf));
-      const fresh = week.find((line) => line.product_name && !known.has(productOf(line)));
-      if (fresh) return `Có đơn đầu tiên từ một sản phẩm mới: ${fresh.product_name}.`;
-    }
+    const history = Array.from({ length: PRODUCT_HISTORY_DAYS }, (_, index) => addDays(monday, -index - 1));
+    const settled = new Set(running.filter((account) => history.every((day) => covers(account, day))));
+    const known = new Set(lines.filter((line) => line.day < monday).map(productOf));
+    const fresh = week.find((line) => settled.has(line.account) && line.product_name && !known.has(productOf(line)));
+    if (fresh) return `Có đơn đầu tiên từ một sản phẩm mới: ${shortName(fresh.product_name!)}${share(running.length)}.`;
 
     // A slower week: what did come in, with no praise attached.
     const orders = new Set(week.map((line) => line.order_key)).size;
-    return orders ? `Đã có ${integer.format(orders)} đơn, hoa hồng ${formatMoney(total)}.` : "Tuần này đã có dữ liệu để tuần sau so sánh.";
+    return orders ? `Đã có ${integer.format(orders)} đơn, hoa hồng ${formatMoney(total)}${share(running.length)}.` : `Đã có dữ liệu để tuần sau so sánh${share(running.length)}.`;
   }
 
   function nextThing() {
@@ -118,26 +150,29 @@ export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], no
     if (due.length) {
       const deadline = Date.parse(due[0].deadline_at);
       const day = formatShortDay(vietnamToday(deadline));
-      const when = deadline < at.getTime() ? `quá hạn từ ${day}, còn trả bù được` : `hạn ${day}`;
-      return `Trả ${integer.format(due.length)} hàng mẫu, làm trước ${due[0].product_name} (${when}).`;
+      // The date comes before the name, so a notification cut short still shows it.
+      const when = deadline < at.getTime() ? `quá hạn từ ${day} (còn trả bù được)` : `hạn gần nhất ${day}`;
+      return `Trả ${integer.format(due.length)} hàng mẫu, ${when}: ${shortName(due[0].product_name)}.`;
     }
 
-    const run = race(model, accounts, today);
+    const run = race(model, running, today);
     const ghost = run.best;
-    const pace = ghost && run.month === vietnamToday(at.getTime()).slice(0, 7) ? standing(run, ghost) : null;
+    // Not on the month's last evening: there is no day left to do it in.
+    const open = run.month === addDays(vietnamToday(at.getTime()), 1).slice(0, 7);
+    const pace = ghost && open && !amountsHidden() ? standing(run, ghost) : null;
     if (pace && pace.diff < 0 && pace.perDay !== null) {
       const need = formatMoney(Math.ceil(pace.perDay / 1_000) * 1_000);
-      return `Nhắm ${need} mỗi ngày từ ${formatShortDay(addDays(run.cutoff!, 1))} đến hết tháng để bằng tháng ${Number(ghost!.month.slice(5))}.`;
+      return `Nhắm ${need} mỗi ngày từ ${formatShortDay(addDays(run.cutoff!, 1))} đến hết tháng để bằng ${raceMonthName(ghost!.month, run.month)}${share(running.length - ghost!.leftOut.length)}.`;
     }
 
-    const newest = lines.reduce((top, line) => (line.day > top && line.day < today ? line.day : top), "");
+    const counted = lines.filter((line) => running.includes(line.account) && line.day < today);
+    const newest = counted.reduce((top, line) => (line.day > top ? line.day : top), "");
     if (newest) {
       const since = addDays(newest, 1 - HOURS_DAYS);
-      const placed = new Map(lines.filter((line) => line.day >= since && line.day <= newest && (line.order_date?.length ?? 0) > 10)
-        .map((line) => [line.order_key, +line.order_date!.slice(11, 13)]));
-      const best = bestOrderHour([...placed.values()].map((hour) => ({ hour, orders: 1 })));
+      const from = counted.reduce((low, line) => (line.day >= since && line.day < low ? line.day : low), newest);
+      const best = bestOrderHour(orderHours(model, { account: running, start: from, end: newest }).cells);
       if (best && best.orders >= 3) {
-        return `Đăng video hoặc LIVE trước khung ${hourRange(best.hour)}: ${integer.format(best.orders)}/${integer.format(best.total)} đơn của ${HOURS_DAYS} ngày đến ${formatShortDay(newest)} rơi vào khung này.`;
+        return `Đăng video hoặc LIVE trước khung ${hourRange(best.hour)}: ${integer.format(best.orders)}/${integer.format(best.total)} đơn từ ${formatShortDay(from)} đến ${formatShortDay(newest)} rơi vào khung này${share(running.length)}.`;
       }
     }
     return "Nhập tệp TikTok mới để tuần sau có thêm số mà so.";
