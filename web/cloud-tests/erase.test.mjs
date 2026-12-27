@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
+import { deleteApp, initializeApp } from "firebase/app";
+import { connectAuthEmulator, inMemoryPersistence, initializeAuth, signInWithEmailAndPassword } from "firebase/auth";
+import { connectFirestoreEmulator, initializeFirestore, memoryLocalCache, memoryLruGarbageCollector } from "firebase/firestore";
 import { adminList, client, device, fixture, mod, PASSWORD, resetEmulators, stop, OWNER } from "./harness.mjs";
 
+const { emulatorHosts, firebaseConfig } = await import("../src/lib/firebase-config.ts");
 const { eraseCloudData, eraseAccount, reauthenticate } = await import("../src/lib/cloud/erase.ts");
 const { createAccount, createSamples, deleteSample, saveTarget } = mod.commands;
 const NOW = Date.now();
@@ -72,4 +76,34 @@ test("erasing the account removes the data and the sign-in; a recent-login deman
   const again = mod.app.openCloud("erase-account-again");
   await assert.rejects(mod.auth.signIn(again, OWNER, PASSWORD), (error) => /user-not-found|invalid-credential/.test(error.code));
   await mod.app.closeCloud(again);
+});
+
+test("a device that was closed during an erase shows the new import, not the erased orders it still holds", async () => {
+  await resetEmulators();
+  const a = await seeded("erase-other-device");
+  // The app's cache survives a restart; the default one in Node forgets a document once nothing listens to it.
+  const app = initializeApp(firebaseConfig, "erase-closed-device");
+  const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+  connectAuthEmulator(auth, emulatorHosts.auth, { disableWarnings: true });
+  const db = initializeFirestore(app, { localCache: memoryLocalCache({ garbageCollector: memoryLruGarbageCollector() }) });
+  connectFirestoreEmulator(db, emulatorHosts.firestoreHost, emulatorHosts.firestorePort);
+  await signInWithEmailAndPassword(auth, OWNER, PASSWORD);
+  const storage = mod.store.memoryStorage();
+  const files = async (store) => (await store.loaded()).model.batches.map((batch) => batch.filename);
+  let b = new mod.store.CloudStore(db, a.uid, storage);
+  try {
+    assert.deepEqual(await files(b), ["affiliate_orders_e2e-sample.xlsx"]);
+    b.dispose();
+
+    await eraseCloudData(a.store);
+    await createAccount(a.store, { code: "SARAH.REIGN", display_name: "Sarah" });
+    a.store.invalidate();
+    await mod.importer.importFile(a.store, { account: "SARAH.REIGN", filename: "affiliate_orders_e2e-hours.xlsx", bytes: fixture("affiliate_orders_e2e-hours.xlsx"), device });
+
+    b = new mod.store.CloudStore(db, a.uid, storage);
+    assert.deepEqual(await files(b), ["affiliate_orders_e2e-hours.xlsx"]);
+  } finally {
+    b.dispose();
+    await deleteApp(app);
+  }
 });

@@ -55,7 +55,8 @@ export interface ImportOutcome {
 /** Chunk and shard writes of other attempts or other devices may race; this is the one place that decides who won. */
 function bumpIndex(tx: Tx, store: CloudStore, indexSnap: { exists(): boolean; data(): unknown }, shardId: string) {
   const index = indexSnap.data() as IndexDoc | undefined;
-  const rev = (index?.shards?.[shardId] ?? 0) + 1;
+  // At least the time: after an erase the count restarts, and must never reach a number another device remembers.
+  const rev = Math.max(index?.shards?.[shardId] ?? 0, Date.now()) + 1;
   if (indexSnap.exists()) tx.updateFields(store.refs.index, [[shardRevPath(shardId), rev]]);
   else tx.setWhole(store.refs.index, { schema: SCHEMA, shards: { [shardId]: rev }, settingsRev: 0 });
 }
