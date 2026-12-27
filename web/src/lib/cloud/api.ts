@@ -490,7 +490,7 @@ export const forgetColumnAlias = async (header: string) => commands.forgetColumn
  */
 export async function oldestExportFirst(files: File[]): Promise<File[]> {
   const columnAliases = aliasMap(await commands.loadColumnAliases(await store()));
-  const dated: { file: File; key: string; pending: Set<string>; final: Set<string> }[] = [];
+  const dated: { file: File; key: string; modified: number; name: string; pending: Set<string>; final: Set<string> }[] = [];
   for (const file of files) { // one at a time: each may be 20 MB
     let key = "";
     let progress = { pending: new Set<string>(), final: new Set<string>() };
@@ -505,7 +505,7 @@ export async function oldestExportFirst(files: File[]): Promise<File[]> {
     } catch {
       // The import reports why this file cannot be read.
     }
-    dated.push({ file, key, ...progress });
+    dated.push({ file, key, modified: file.lastModified, name: file.name, ...progress });
   }
   return oldestFirst(dated).map((item) => item.file);
 }

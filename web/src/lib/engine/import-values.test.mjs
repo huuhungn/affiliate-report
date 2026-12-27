@@ -40,9 +40,56 @@ test("text that is not grouped by thousands rejects its row instead of being gue
   const rows = await read(bad.map((value) => ({ [commission]: value })));
   assert.deepEqual(rows.map((row) => row._rejected?.reason), bad.map((value) => `${commission}: số '${value}' không đúng định dạng`));
 
-  const good = ["39.800", "1,234 VND", "₫ -5,000", "39800", "1.000.000 ₫", "/", "abc"];
+  const good = ["39.800", "1,234 VND", "39800", "1.000.000 ₫", "/", "abc"];
   const kept = await read(good.map((value) => ({ [commission]: value })));
-  assert.deepEqual(kept.map((row) => row.estimated_commission), [39800, 1234, 5000, 39800, 1000000, 0, 0]);
+  assert.deepEqual(kept.map((row) => row.estimated_commission), [39800, 1234, 39800, 1000000, 0, 0]);
+});
+
+// parser.py's reading of the same workbook: what every cell the app has no reason to change must still give.
+const both = async (rows) => {
+  const table = await workbook(rows);
+  return [parseExport(table, "A").rows, parseExport(table, "A", undefined, undefined, true).rows];
+};
+
+test("the rate columns are read as before: the row stays, with the same value and hash", async () => {
+  const rates = ["Tiêu chuẩn", "Quảng cáo cửa hàng", "TikTok thưởng", "Đối tác thưởng", "Phần chia doanh thu"];
+  const [app, old] = await both(rates.flatMap((column) => ["8.5%", "12.5%", "8.5%/5%", "-0.5%", "(1.5%)"].map((value) => ({ [column]: value }))));
+  assert.equal(app.length, 25);
+  assert.deepEqual(app, old);
+  // A numeric cell in a rate column is not rounded either.
+  const [numeric, before] = await both([{ "Tiêu chuẩn": 0.085 }]);
+  assert.deepEqual(numeric, before);
+});
+
+test("amounts and counts the old reading got right are not touched", async () => {
+  const same = ["0.00", "0,0", "(0)", "(0.00)", "-0.0", "39.800 đ.", "1234.", "VNĐ.39800", "39.800 (VND)", "-5,000"];
+  const columns = [commission, "Số món bán ra", "Số món đã hoàn tiền"];
+  const [app, old] = await both(columns.flatMap((column) => same.map((value) => ({ [column]: value }))));
+  assert.deepEqual(app.map((row) => row._rejected), app.map(() => undefined));
+  assert.deepEqual(app, old);
+});
+
+test("a count written with zero decimals is that count, not ten or a hundred times it", async () => {
+  const rows = await read(["1", "1.0", "1,00", 1].map((value) => ({ "Số món bán ra": value })));
+  assert.deepEqual(rows.map((row) => row.units_sold), [1, 1, 1, 1]);
+  assert.equal(new Set(rows.map((row) => row.normalized_hash)).size, 1);
+  const [fraction, grouped] = await read(["1.5", "1.000"].map((value) => ({ "Số món bán ra": value })));
+  assert.equal(fraction._rejected.reason, "Số món bán ra: số '1.5' không đúng định dạng");
+  assert.equal(grouped.units_sold, 1000);
+});
+
+test("a minus behind a currency sign, or written as U+2212, is a minus", async () => {
+  const rows = await read(["₫ -5,000", "VND -5.000", "đ -5.000", "\u22125.000", "₫\u22125.000", "-₫5.000"].map((value) => ({ [commission]: value })));
+  assert.deepEqual(rows.map((row) => row.estimated_commission), [-5000, -5000, -5000, -5000, -5000, -5000]);
+});
+
+test("a header is not renamed to a column name another header already took", async () => {
+  const table = await workbook([{ "PIT ước tính": "1.000" }]);
+  const at = table.header.indexOf("PIT ước tính");
+  const header = [...table.header, "Ước tính thuế thu nhập cá nhân - do nhà sáng tạo chi trả (người bán nộp thay)"];
+  header[at] = "PIT ước tính".normalize("NFD");
+  const [row] = parseExport({ header, rawHeader: header, dataRows: table.dataRows.map((cells) => [...cells, "2.000"]) }, "A").rows;
+  assert.equal(row["PIT ước tính"], 1000);
 });
 
 test("a status with separate accents or the other accent placement is read like the usual one", async () => {
@@ -61,6 +108,7 @@ test("headers with separate accents are the TikTok columns, with the same row ha
 test("on the oracle's fixtures the app reads every row as before, hashes included, except the odd amounts", async (t) => {
   const rejected = new Set();
   const rounded = new Set();
+  const signed = new Set();
   let same = 0;
   for (const file of readdirSync(GOLDEN).filter((name) => name.endsWith(".xlsx.json"))) {
     const golden = JSON.parse(readFileSync(`${GOLDEN}${file}`, "utf8"));
@@ -73,6 +121,7 @@ test("on the oracle's fixtures the app reads every row as before, hashes include
       const fractions = table.header.filter((name, at) => INT_FIELDS.has(name) && table.fractions.has(`${index}:${at}`));
       if (row._rejected && !before._rejected) rejected.add(row._rejected.reason);
       else if (fractions.length && !before._rejected) for (const name of fractions) rounded.add(`${name} ${before._raw[name]} -> ${row[name]}`);
+      else if (row["Giá"] !== before["Giá"]) signed.add(`Giá ${before._raw["Giá"]} -> ${row["Giá"]}`);
       else {
         assert.deepStrictEqual(row, before, `${golden.fixture} row ${before._row_number}`);
         same++;
@@ -82,6 +131,7 @@ test("on the oracle's fixtures the app reads every row as before, hashes include
   t.diagnostic(`${same} rows unchanged`);
   // Only the synthetic fixtures' deliberately odd cells.
   assert.deepEqual([...rejected], ["Giá: số '1.5' không đúng định dạng"]);
+  assert.deepEqual([...signed], ["Giá ₫ -5,000 -> -5000"]);
   assert.deepEqual([...rounded].sort(), ["Giá -0.4 -> 0", "Giá 1.5 -> 2", "Giá 12.5 -> 13", "Thưởng ước tính -2500.75 -> -2501"]);
 });
 
@@ -92,7 +142,7 @@ const sorted = async (files) => {
   const items = [];
   for (const [name, rows] of files) {
     const table = await workbook(rows);
-    items.push({ name, key: parser.exportRecency(table), ...parser.lineProgress(table) });
+    items.push({ name, modified: 0, key: parser.exportRecency(table), ...parser.lineProgress(table) });
   }
   return parser.oldestFirst(items).map((item) => item.name);
 };

@@ -17,7 +17,8 @@ const ageFrom = ({ entry }: LiveEntry) => Math.max(orderOf(entry), (entry.state 
 
 /**
  * "Now" for compaction: the device clock, but never past the account's newest import as the server stamped it, so a fast
- * clock cannot end the undo of recent files. Snapshots carry a device's time and do not count.
+ * clock cannot end the undo of recent files. Snapshots carry a device's time and do not count. Batches migrated from the
+ * local app carry the old device's time too and do count: the bound is only as good as that clock was.
  */
 export function compactionNow(shards: ReadonlyMap<string, ShardDoc>, account: string, deviceNow: number): number {
   let newest = 0;

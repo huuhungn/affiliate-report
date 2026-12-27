@@ -181,6 +181,17 @@ test("picked files are ordered by their dates, reading renamed date columns, and
   }
 });
 
+test("picked files with the same date and no shared proof go by their file time, then by name", async () => {
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const sheet = [["Ngày đặt hàng", "Ngày quyết toán hoa hồng"], ["01/03/2026 08:00:00", ""]].map((cells) => cells.map((value) => ({ value, type: String })));
+  const bytes = await (await writeXlsxFile(sheet).toBlob()).arrayBuffer();
+  const file = (name, lastModified) => new File([bytes], name, { lastModified });
+  const names = async (files) => (await api.oldestExportFirst(files)).map((item) => item.name);
+  const picked = [file("b.xlsx", 2000), file("c.xlsx", 1000), file("a.xlsx", 2000)];
+  assert.deepEqual(await names(picked), ["c.xlsx", "a.xlsx", "b.xlsx"]);
+  assert.deepEqual(await names([...picked].reverse()), ["c.xlsx", "a.xlsx", "b.xlsx"]);
+});
+
 // Compacting right away would fold the batch into a snapshot, which cannot be undone.
 test("a re-import that kept a place older than the compaction age is not compacted right away", async () => {
   const day = 24 * 60 * 60 * 1000;

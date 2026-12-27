@@ -17,7 +17,7 @@ export interface ProductVideo {
 export interface ProductDetail {
   now: Summary;
   before: Summary | null;
-  /** The product was sold under more than one name, so the ranking has more than one row of it. */
+  /** The product was sold under more than one name; its figures, like its one row of the ranking, cover them all. */
   renamed: boolean;
   /** Every name its orders of the range carry. */
   names: string[];

@@ -439,11 +439,13 @@ export async function loadExport(data: Uint8Array | ArrayBuffer): Promise<Export
 // for this import and may also map a repeated header (its first copy keeps the plain name).
 function renameColumns({ header, rawHeader }: ExportTable, remembered?: ColumnAliases, confirmed?: ColumnAliases): { columns: string[]; applied: ColumnAlias[] } {
   // Rename only when the file lacks the canonical column, so two columns never end up with one name.
-  const original = new Set(header);
+  const held = new Set(header);
   const columns = header.map((name) => {
     const composed = name.normalize("NFC"); // separate accents look the same and are the same column
     const canonical = HEADER_ALIASES.get(composed) ?? (EXPECTED_SET.has(composed) ? composed : undefined);
-    return canonical !== undefined && !original.has(canonical) ? canonical : name;
+    if (canonical === undefined || held.has(canonical)) return name;
+    held.add(canonical);
+    return canonical;
   });
   const applied: ColumnAlias[] = [];
   if (!remembered?.size && !confirmed?.size) return { columns, applied };
@@ -499,24 +501,45 @@ export function inspectTable(table: ExportTable, remembered?: ColumnAliases, con
   return { missing: [...missing.filter((item) => item.required), ...missing.filter((item) => !item.required)], unmatched, applied };
 }
 
-// "12.345", "-1.234.567" or "7,500": text whose every group after a separator has three digits.
-const GROUPED = /^[^.,()]*(?:[.,]\p{Nd}{3})+[^.,()\p{Nd}]*$/u;
+// Most cells: "/", blank, "199000" or "-1.234.567". There is nothing to check in them.
+const PLAIN = /^(?:\/|-?\d+(?:\.\d{3})*)?$/;
+// In INT_FIELDS only because parser.py lists them: rates ("8.5%", "8.5%/5%") that feed no figure. Read as before.
+const RATE_FIELDS: ReadonlySet<string> = new Set(["Tiêu chuẩn", "Quảng cáo cửa hàng", "TikTok thưởng", "Đối tác thưởng", "Phần chia doanh thu"]);
+// A minus with nothing but currency marks before it. parser.py saw only "-" as the very first character.
+const LEADING_MINUS = /^(?:[\s₫đĐ]|VND|VNĐ)*[-−]/u;
+// A decimal or thousands mark with its digits, between digits or opening the number (not the dot of "VNĐ.39800").
+const GROUPS = /(?<=\p{Nd}|^[-−+]?)[.,]\p{Nd}+/gu;
 
 /**
- * The amounts of a row as whole đồng, where parser.py kept every digit it saw: a numeric cell with a fraction is rounded,
- * and text whose last group is not three digits, or in parentheses, rejects the row instead of being guessed.
+ * The amounts and counts of a row, where parser.py kept every digit it saw. Only the cells it got wrong change: a numeric
+ * cell with a fraction is rounded, a minus behind a currency sign or written as U+2212 counts, a count with zero decimals
+ * is that count, and other text with a decimal part, or digits in parentheses, rejects the row instead of being guessed.
  */
 function wholeAmounts(raw: Record<string, string>, fractions: ReadonlySet<string>): Record<string, string> {
-  const out = fractions.size ? { ...raw } : raw;
+  let out = raw;
+  const put = (field: string, value: string) => {
+    if (out === raw) out = { ...raw };
+    out[field] = value;
+  };
   for (const field of INT_FIELDS) {
     const text = raw[field];
-    if (text === undefined) continue;
+    if (text === undefined || RATE_FIELDS.has(field)) continue;
     if (fractions.has(field)) {
       const value = Number(text);
-      out[field] = String(Math.sign(value) * Math.round(Math.abs(value)));
-    } else if (/[.,()]/.test(text) && !GROUPED.test(text) && /\p{Nd}/u.test(text)) {
+      put(field, String(Math.sign(value) * Math.round(Math.abs(value))));
+      continue;
+    }
+    // A zero was read as zero however it is written.
+    if (PLAIN.test(text) || !Array.from(text).some((char) => isDecimalDigit(char) && decimalDigitValue(char) > 0)) continue;
+    const minus = LEADING_MINUS.exec(text);
+    const amount = pyStrip(text.slice(minus?.[0].length ?? 0).replaceAll("₫", "").replaceAll("VND", ""));
+    const count = COUNT_FIELDS.has(field) ? /^(\p{Nd}+)[.,]0{1,2}$/u.exec(amount) : null;
+    const last = amount.match(GROUPS)?.at(-1);
+    if (!count && (/\([^()]*\p{Nd}[^()]*\)/u.test(amount) || (last !== undefined && Array.from(last).length !== 4))) {
       throw new ValueError(`${field}: số ${pyRepr(pyStrip(text))} không đúng định dạng`);
     }
+    if (count) put(field, (minus ? "-" : "") + count[1]);
+    else if (minus) put(field, `-${text.slice(minus[0].length)}`);
   }
   return out;
 }
@@ -577,12 +600,13 @@ export function lineProgress(table: ExportTable, remembered?: ColumnAliases): { 
 }
 
 /**
- * Files in the order to import them: by `key` (exportRecency), except that a file showing a line pending goes before one
- * that shows the same line settled or ineligible. A line does not go back, so that is proof whatever the dates say. Files
- * that contradict each other keep the date order.
+ * Files in the order to import them: by `key` (exportRecency), then file time, then name, except that a file showing a
+ * line pending goes before one that shows the same line settled or ineligible. A line is taken not to go back, so that is
+ * proof whatever the dates say. Files that contradict each other keep the sorted order.
  */
-export function oldestFirst<T extends { key: string; pending: ReadonlySet<string>; final: ReadonlySet<string> }>(files: readonly T[]): T[] {
-  const left = [...files].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+export function oldestFirst<T extends { key: string; modified: number; name: string; pending: ReadonlySet<string>; final: ReadonlySet<string> }>(files: readonly T[]): T[] {
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const left = [...files].sort((a, b) => compare(a.key, b.key) || a.modified - b.modified || compare(a.name, b.name));
   const behind = (a: T, b: T) => [...a.pending].some((line) => b.final.has(line));
   const proven = left.flatMap((a) => left.filter((b) => a !== b && behind(a, b) && !behind(b, a)).map((b) => [a, b]));
   const ordered: T[] = [];
