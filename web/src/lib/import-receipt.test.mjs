@@ -10,7 +10,7 @@ const receipt = (lines, batches) => importReceipt(lines, new Set(batches), "2026
 
 test("an upload that changed nothing has nothing to report", () => {
   const result = receipt(history(["a|1|x", ["old", row("1", 100)]]), ["new"]);
-  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, recordDay: null, recordMonth: null, milestone: null });
+  assert.deepEqual(result, { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, reopenedOrders: 0, reopenedMoney: 0, recordDay: null, recordMonth: null, milestone: null });
 });
 
 test("new orders count orders, not lines, and a new line of a known order is not a new order", () => {
@@ -127,9 +127,23 @@ test("settled lines an upload put back to pending are counted with the money the
   assert.equal(result.unsettledMoney, 135);
 });
 
+test("ineligible lines an upload put back to pending are counted with the commission they add back", () => {
+  const result = receipt(
+    history(
+      ["a|1|x", ["mid", row("1", 100, "ineligible")], ["late", row("1", 100)]],
+      ["a|1|y", ["mid", row("1", 50, "ineligible")], ["late", row("1", 50)]],
+      ["a|2|x", ["mid", row("2", 10, "ineligible")], ["late", row("2", 10, "settled")]],
+    ),
+    ["late"],
+  );
+  assert.equal(result.reopenedOrders, 1);
+  assert.equal(result.reopenedMoney, 150);
+  assert.equal(result.unsettledOrders, 0);
+});
+
 // An undone file imported again keeps its old place, so a newer import may still be the one on screen.
 test("lines a newer import still wins are not reported as changed by the upload", () => {
-  const nothing = { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, recordDay: null, recordMonth: null, milestone: null };
+  const nothing = { changedLines: 0, newOrders: 0, settledOrders: 0, settledMoney: 0, commissionChange: 0, ineligibleOrders: 0, ineligibleMoney: 0, unsettledOrders: 0, unsettledMoney: 0, reopenedOrders: 0, reopenedMoney: 0, recordDay: null, recordMonth: null, milestone: null };
   assert.deepEqual(receipt(history(["a|1|x", ["again", row("1", 100)], ["newer", row("1", 200)]]), ["again"]), nothing);
   // A line only the upload has is new; its order was already there with the newer import's line.
   const result = receipt(history(["a|1|x", ["again", row("1", 100)], ["newer", row("1", 200)]], ["a|1|y", ["again", row("1", 50)]]), ["again"]);

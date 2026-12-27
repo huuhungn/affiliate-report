@@ -18,7 +18,7 @@ import type {
   UploadResponse,
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
-import { exportRecency, loadExport, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
+import { exportRecency, lineProgress, loadExport, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
@@ -491,26 +491,29 @@ export const forgetColumnAlias = async (header: string) => commands.forgetColumn
 
 /** `chooseColumns` is asked when a renamed file lacks required columns (after the duplicate check); null cancels the import. */
 /**
- * Files picked together, oldest export first, so the newest one wins (exportRecency). If one cannot be dated they keep
+ * Files picked together, oldest export first, so the newest one wins (oldestFirst). If one cannot be dated they keep
  * the picked order: guessing would put it first or last. Unreadable ones fail at import, wherever they stand.
  */
 export async function oldestExportFirst(files: File[]): Promise<File[]> {
   const columnAliases = aliasMap(await commands.loadColumnAliases(await store()));
-  const dated: { file: File; key: string }[] = [];
+  const dated: { file: File; key: string; modified: number; name: string; pending: Set<string>; final: Set<string> }[] = [];
   for (const file of files) { // one at a time: each may be 20 MB
     let key = "";
+    let progress = { pending: new Set<string>(), final: new Set<string>() };
     try {
       if (file.size <= MAX_UPLOAD_BYTES) {
-        const recency = exportRecency(await loadExport(new Uint8Array(await file.arrayBuffer())), columnAliases);
+        const table = await loadExport(new Uint8Array(await file.arrayBuffer()));
+        const recency = exportRecency(table, columnAliases);
         if (recency === null) return files;
         key = recency;
+        progress = lineProgress(table, columnAliases);
       }
     } catch {
       // The import reports why this file cannot be read.
     }
-    dated.push({ file, key });
+    dated.push({ file, key, modified: file.lastModified, name: file.name, ...progress });
   }
-  return dated.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((item) => item.file);
+  return oldestFirst(dated).map((item) => item.file);
 }
 
 export async function uploadExport(account: string, file: File, chooseColumns?: (plan: ColumnPlan) => Promise<ColumnAlias[] | null>): Promise<UploadResponse> {

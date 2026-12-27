@@ -72,10 +72,11 @@ function Videos({ detail, accountOf }: { detail: ProductDetail; accountOf: (code
   );
 }
 
-/** Samples are matched by name, so a product without a sample of exactly that name says nothing. */
-function Samples({ name, accounts, accountOf }: { name: string; accounts: readonly string[]; accountOf: (code: string) => string }) {
+/** Samples are matched by name, so a product without a sample of exactly one of its names says nothing. */
+function Samples({ names, accounts, accountOf }: { names: readonly string[]; accounts: readonly string[]; accountOf: (code: string) => string }) {
   const now = useNow(60_000);
-  const samples = samplesNamed(useSampleList() ?? [], name, accounts);
+  const list = useSampleList() ?? [];
+  const samples = [...new Set(names.flatMap((name) => samplesNamed(list, name, accounts)))];
   if (!samples.length) return null;
   return (
     <section aria-labelledby="product-samples">
@@ -136,7 +137,7 @@ export function ProductSheet({ product, filters, data, incomplete, directory, or
           </div>
           <DailyTrend trend={data.trend} daily={detail.daily} />
           <Videos detail={detail} accountOf={accountOf} />
-          <Samples name={product.label} accounts={filters.accounts.length ? filters.accounts : directory.accounts} accountOf={accountOf} />
+          <Samples names={detail.names} accounts={filters.accounts.length ? filters.accounts : directory.accounts} accountOf={accountOf} />
         </div>
       )}
     </AppDialog>
