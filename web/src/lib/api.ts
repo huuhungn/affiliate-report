@@ -43,6 +43,8 @@ export type MonthlyKpiRow = {
   actual_commission: number;
   gap: number | null;
   target_achievement: number | null;
+  /** The app's addition for the targets page: the achievement its pace colour reads (engine/days-left.ts). */
+  pace_achievement?: number | null;
   // "Hiệu suất gộp" — kể cả đơn Không đủ điều kiện. Chỉ để theo dõi sức bán, KHÔNG dùng thay
   // actual_commission/target_achievement khi quyết định đã đạt mục tiêu hay chưa.
   combined_commission: number;
@@ -404,6 +406,10 @@ export type AnalyticsResponse = {
     remaining_days: number;
     required_per_remaining_day: number | null;
     projected_month_end: number | null;
+    /** The app's additions (engine/days-left.ts): the share a pace rule reads, and today's commission by account. */
+    pace_achievement: number | null;
+    unfinished_commission: Record<string, number>;
+    finished_days: number;
     projected_achievement: number | null;
   } | null;
   trend: AnalyticsTrendRow[];
@@ -808,6 +814,10 @@ export async function whenHistoryLoaded() {
 /** For the Android home screen widget. */
 export async function loadWidgetCommission(today: string) {
   return viaCloud((cloud) => cloud.loadWidgetCommission(today));
+}
+
+export async function loadVideoWorth(accounts: string[], days: number) {
+  return viaCloud((cloud) => cloud.loadVideoWorth(accounts, days));
 }
 
 export async function loadFilmNext(accounts: string[]) {

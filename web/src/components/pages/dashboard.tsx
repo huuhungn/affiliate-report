@@ -50,7 +50,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { DECIDED_STATUSES } from "@/lib/refusals";
-import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts, videoGap } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
@@ -61,8 +61,9 @@ import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
 import { StreaksCard, streakHint } from "./dashboard-streaks";
-import { monthBehind, todayPace } from "@/lib/today-card";
+import { cardLastDay, monthBehind, slowPaceAlert, todayPace } from "@/lib/today-card";
 import { TodayCard } from "./today-card";
+import { TargetNote } from "./target-note";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { MonthRecapDialog, MonthRecapEntry, useRecapInvitation, type MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
@@ -194,8 +195,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics)) : null;
-  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics), analytics.target.unfinished_commission, analytics.target.finished_days) : null;
+  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : analytics.target?.pace_achievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
   const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
@@ -220,6 +221,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const cardPace = filters.start === thisMonth.start && filters.end === thisMonth.end
     ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
     : null;
+  const slowPerDay = slowPaceAlert(behind, perDay, cardPace, cardLastDay(longRange.data?.recent, cardPace, filters.accounts, accounts), today, longRange.loading);
+  const videos = videoGap({ start: filters.start, end: filters.end, today, target: analytics.target, rows: kpi, own: ownPace?.accounts ?? null, unimported: unimportedAccounts(analytics), notFullyImported: [...notFullyImported] });
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.
@@ -320,7 +323,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? null : <p className={styles.sectionLabel}>Nhịp cần duy trì</p>}
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
-                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} />
+                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} names={videos.accounts?.map((account) => directory.label(account)) ?? null} days={videos.days} /> : undefined} />
                 <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
                 <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
@@ -331,7 +334,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </div>
       </section>
 
-      <ActionCenter history={history} analytics={analytics} filters={filters} slowPacePerDay={behind ? perDay : null} style={widgetStyle("action_alerts")} />
+      <ActionCenter history={history} analytics={analytics} filters={filters} behind={behind} slowPacePerDay={slowPerDay} style={widgetStyle("action_alerts")} />
 
       <DashboardDisclosure
         compact={compactDashboard}
@@ -615,8 +618,8 @@ function PulseMetric({ label, value, delta, tone = "neutral", primary = false, h
   return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
 
-function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: string }) {
-  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{note ? <small>{note}</small> : null}</dd></div>;
+function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: ReactNode }) {
+  return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{typeof note === "string" ? <small>{note}</small> : note}</dd></div>;
 }
 
 /** `value` null = nothing of the period is imported yet, which is not 0 %. */
@@ -636,14 +639,16 @@ function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
 }
 
 /** Its own component: the sample countdown ticks every minute, and only this list should redraw for it. */
-function ActionCenter({ analytics, history, filters, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; slowPacePerDay: number | null | undefined; style: CSSProperties }) {
-  const alerts = buildAlerts(analytics, history, filters, slowPacePerDay);
+function ActionCenter({ analytics, history, filters, behind, slowPacePerDay, style }: { analytics: AnalyticsResponse; history: ImportHistoryRow[]; filters: UrlFilters; behind: boolean; slowPacePerDay: number | null; style: CSSProperties }) {
+  const alerts = buildAlerts(analytics, history, filters, behind, slowPacePerDay);
+  // Behind, with the card above saying so: nothing else to list, and no "all clear" either.
+  const nothingElse = !alerts.length;
   const allClear = alerts.length === 1 && alerts[0].tone === "success";
   return (
-    <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
+    <section className={clsx(styles.surface, styles.actionCenter)} data-quiet={allClear || nothingElse ? "true" : undefined} style={style} data-widget-id="action_alerts" aria-labelledby="action-center-title">
       <div className={styles.panelHeading}>
-        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Dữ liệu không có cảnh báo" : "Việc cần xử lý tiếp theo"}</h2></div>
-        <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>
+        <div><p className={styles.sectionLabel}>Trung tâm hành động</p><h2 id="action-center-title">{allClear ? "Dữ liệu không có cảnh báo" : nothingElse ? "Không có cảnh báo khác" : "Việc cần xử lý tiếp theo"}</h2></div>
+        {nothingElse ? null : <span className={styles.alertCount}>{allClear ? "Đã kiểm tra" : `${alerts.length} tín hiệu`}</span>}
       </div>
       <ol className={styles.alertList}>
         {alerts.map((alert) => (
@@ -668,7 +673,7 @@ function freshRejections(history: ImportHistoryRow[]): number {
 const scopedHref = (path: string, filters: UrlFilters, tab?: string) =>
   `${path}${queryString({ month: filters.month, start: filters.start, end: filters.end, account: filters.accounts, status: filters.statuses, tab })}`;
 
-function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, slowPacePerDay: number | null | undefined): ActionAlert[] {
+function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], filters: UrlFilters, behind: boolean, slowPacePerDay: number | null): ActionAlert[] {
   const alerts: ActionAlert[] = [];
   if (slowPacePerDay != null) {
     alerts.push({ tone: "warning", title: "Nhịp mục tiêu đang chậm", copy: `Cần ${formatMoney(slowPacePerDay)} mỗi ngày trong ${analytics.target?.remaining_days} ngày còn lại.`, href: scopedHref("/targets", filters), action: "Mở trang Mục tiêu" });
@@ -686,7 +691,7 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
     alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${waiting}${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
   }
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
-  if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
+  if (!alerts.length && !behind) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
 }
 

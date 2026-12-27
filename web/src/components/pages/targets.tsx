@@ -154,7 +154,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
           <p className="section-label">Mục tiêu hoa hồng mỗi ngày (KPI)</p>
           <h2>Lập mục tiêu tháng {monthLabel(month)}</h2>
           <p className="subtle">
-            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && pace.elapsed ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
+            Tiến độ tính từ {viDay(from)} đến {viDay(to)}{pace.remainingDays && from <= vietnamToday() ? `, còn ${integer.format(pace.remainingDays)} ngày` : ""}.
           </p>
         </div>
         {writable ? (
@@ -208,7 +208,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
               <div className={styles.progressCell} role="cell">
                 {row?.gap == null ? <span>{current === null ? "Chưa có KPI" : "Chưa có đơn"}</span> : (
                   <>
-                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
+                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(row.pace_achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
                     <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
                     <span>
                       {row.gap >= 0 ? `Vượt ${formatMoney(row.gap)}` : `Còn thiếu ${formatMoney(-row.gap)}`}

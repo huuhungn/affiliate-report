@@ -8,7 +8,7 @@ import type { WidgetCommission } from "@/lib/home-widget";
 import { DAYPARTS } from "@/lib/posting-time";
 import { useSampleList } from "@/lib/sample-store";
 import { accountPriorities, byPriority, countdownText, stillPostable, urgencyCounts, type SampleTask } from "@/lib/samples";
-import { commissionRow, latestSellingDay, todayTitle, type TodayPace } from "@/lib/today-card";
+import { cardLastDay, commissionRow, todayTitle, type TodayPace } from "@/lib/today-card";
 import { useNow } from "@/lib/use-now";
 import styles from "./today-card.module.css";
 
@@ -33,10 +33,9 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
 }) {
   const samples = useSampleList();
   const now = useNow(60_000);
-  const scope = selected.length ? selected : accounts;
   const sample = sampleRow(samples ?? [], selected, now, directory);
   const rows: Row[] = sample ? [sample] : [];
-  const last = recent ? latestSellingDay(recent.accounts, pace?.own ?? scope) : null;
+  const last = cardLastDay(recent, pace, selected, accounts);
   const commission = commissionRow(last, pace, vietnamToday(now.getTime()), pending);
   if (commission) {
     const { day, ...row } = commission;
@@ -47,7 +46,7 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
     });
   }
   if (film) {
-    const account = scope.length > 1 ? ` · ${directory.label(film.account)}` : "";
+    const account = (selected.length || accounts.length) > 1 ? ` · ${directory.label(film.account)}` : "";
     rows.push({
       key: "film",
       tone: "neutral",

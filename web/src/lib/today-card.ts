@@ -56,6 +56,22 @@ const sameMonth = (day: string, today: string) => day.slice(0, 7) === today.slic
 /** The month is only called behind on data that reaches into it: a last day of the month before says nothing about it. */
 const slow = (last: LastDay | null, pace: TodayPace, today: string) => pace.behind && (!last || sameMonth(last.day, today));
 
+/** The commission line calls the month slow, and says with it what each day needs. */
+const saysSlow = (last: LastDay | null, pace: TodayPace, today: string) => slow(last, pace, today) && pace.perDay > 0;
+
+/** The last day with orders the card shows: of the accounts with a target of their own when only those count. */
+export const cardLastDay = (recent: Pick<WidgetCommission, "accounts"> | undefined, pace: TodayPace | null, selected: readonly string[], accounts: readonly string[]) =>
+  (recent ? latestSellingDay(recent.accounts, pace?.own ?? (selected.length ? selected : accounts)) : null);
+
+/**
+ * The daily need the slow-month alert says, or null: not while the month is on pace, and not where the card's commission
+ * line says the same. While the card still loads (`pending`) the alert waits, or it would show and then vanish.
+ */
+export function slowPaceAlert(behind: boolean, perDay: number | null | undefined, card: TodayPace | null, last: LastDay | null, today: string, pending: boolean) {
+  if (!behind || (card && ((pending && !last) || saysSlow(last, card, today)))) return null;
+  return perDay ?? null;
+}
+
 export function commissionTone(
   last: LastDay | null,
   pace: TodayPace | null,
@@ -87,7 +103,7 @@ export function commissionRow(
   if (!pace) return { tone, value, note: "Hoa hồng ngày gần nhất có đơn", day: last!.day };
   const done = pace.perDay <= 0;
   const need = `${formatMoney(pace.perDay)}/ngày`;
-  const behind = slow(last, pace, today) && !done ? "Tháng đang chậm" : "";
+  const behind = saysSlow(last, pace, today) ? "Tháng đang chậm" : "";
   const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản`
     : pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");

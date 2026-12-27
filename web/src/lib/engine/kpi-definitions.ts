@@ -85,3 +85,19 @@ export const KPI_DEFINITIONS: Readonly<Record<string, KpiDefinition>> = {
 export const KPI_HELP: Readonly<Record<string, Pick<KpiDefinition, "label" | "definition" | "formula">>> = Object.fromEntries(
   Object.entries(KPI_DEFINITIONS).map(([key, { label, definition, formula }]) => [key, { label, definition, formula }]),
 );
+
+/** The app's own wording where it counts differently from the Python endpoint (see targetSnapshot): today is a day left. */
+export const APP_KPI_HELP: typeof KPI_HELP = {
+  ...KPI_HELP,
+  projected_month_end: {
+    ...KPI_HELP.projected_month_end,
+    definition:
+      "Hoa hồng thực tế sẽ đạt tới cuối khoảng ngày đang xem nếu giữ nhịp trung bình của các ngày đã trọn, hoặc nhịp tính cả hôm nay nếu cao hơn. Chỉ có khi khoảng ngày nằm trong tháng hiện tại, đã qua ít nhất một ngày trọn và không lọc theo trạng thái.",
+    formula: "Hoa hồng của các ngày trước hôm nay chia cho số ngày đó (hoặc toàn bộ số đã kiếm chia cho số ngày tính cả hôm nay, nếu cách này cao hơn), nhân với số ngày trong phạm vi, rồi làm tròn. Không bao giờ thấp hơn số đã kiếm được.",
+  },
+  required_per_remaining_day: {
+    ...KPI_HELP.required_per_remaining_day,
+    definition: "Hoa hồng thực tế cần có mỗi ngày, tính cả hôm nay, để kịp mục tiêu tháng. Chỉ có khi xem tháng hiện tại và không lọc theo trạng thái.",
+    formula: "Còn thiếu (theo số liệu đã nhập) chia cho số ngày còn lại, tính cả hôm nay, rồi làm tròn.",
+  },
+};

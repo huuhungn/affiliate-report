@@ -245,3 +245,14 @@ test("the widget's race says nothing when an account left out of it earned in ei
   // A shop that stopped long ago has nothing in either month.
   assert.equal(said(daily("B", "2026-09-01", "2026-09-05", 10)).kind, "passed");
 });
+
+test("a video is worth only what its first `days` days earned, and counts once those days are over", () => {
+  const cover = [sale("A", "2026-09-01", 0), sale("A", "2026-12-25", 0)];
+  // Ten videos: 100 on the day they are posted, 9000 more a week later.
+  const ten = Array.from({ length: 10 }, (_, n) => [video("2026-11-01", 100, n), sale("A", "2026-11-08", 9000, { content_type: "Video", content_id: idAt("2026-11-01", n) })]).flat();
+  assert.deepEqual(contentWorth(modelOf(["A", [...cover, ...ten]]), ALL, "2026-12-26", "video", 5), { count: 10, median: 100 });
+  assert.equal(contentWorth(modelOf(["A", [...cover, ...ten]]), ALL, "2026-12-26", "video").median, 9100);
+  // Posted 5 days ago: its 5 days are over; posted 4 days ago: not yet.
+  const fresh = [video("2026-12-21", 1, 90), video("2026-12-22", 1, 91)];
+  assert.equal(contentWorth(modelOf(["A", [...cover, ...ten, ...fresh]]), ALL, "2026-12-26", "video", 5).count, 11);
+});

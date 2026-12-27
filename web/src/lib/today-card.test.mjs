@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commissionRow, commissionTone, latestSellingDay, todayPace, todayTitle } from "./today-card.ts";
+import { commissionRow, commissionTone, latestSellingDay, slowPaceAlert, todayPace, todayTitle } from "./today-card.ts";
 
 test("the card is of the morning until noon in Vietnam", () => {
   assert.equal(todayTitle(Date.parse("2026-12-26T11:59:00+07:00")), "Sáng nay");
@@ -90,4 +90,22 @@ test("a last day of the month before does not call this month slow, even with a 
   const slow = { ...pace, behind: true };
   assert.equal(commissionTone(december, slow, "2027-01-04"), "neutral");
   assert.match(commissionRow(december, slow, "2027-01-04", false).note, /^Cần 1\.000\.000\s₫\/ngày$/);
+});
+
+test("the slow-month alert is dropped only where the card's line says the month is slow", () => {
+  const card = { perDay: 500, own: null, behind: true };
+  const last = { day: "2026-12-26", commission: 100, accounts: 1, of: 1 };
+  const alert = (changes) => {
+    const { behind, pace, day, pending } = { behind: true, pace: card, day: last, pending: false, ...changes };
+    return slowPaceAlert(behind, 500, pace, day, "2026-12-27", pending);
+  };
+  assert.equal(alert({}), null);
+  assert.equal(alert({ day: null }), null);
+  // No card, or a card whose last day with orders is of the month before: it does not call the month slow.
+  assert.equal(alert({ pace: null }), 500);
+  assert.equal(alert({ day: { ...last, day: "2026-11-30" } }), 500);
+  assert.match(commissionRow({ ...last, day: "2026-11-30" }, card, "2026-12-27", false).note, /^Cần 500/);
+  assert.equal(alert({ behind: false }), null);
+  // Still loading: wait for the card instead of showing a line that vanishes.
+  assert.equal(alert({ day: null, pending: true }), null);
 });

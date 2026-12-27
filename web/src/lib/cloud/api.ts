@@ -20,6 +20,7 @@ import type {
 import type { SampleTask } from "../samples.ts";
 import { exportRecency, lineProgress, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
+import { unfinishedCommission, withPaceAchievement, withTodayLeft } from "../engine/days-left.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
@@ -34,7 +35,7 @@ import { sampleCheck, type CheckedReturn } from "../engine/sample-check.ts";
 import { videoLife } from "../engine/video-life.ts";
 import { type DataRange, dailySheet, importHistory, ordersSheet, monthlyKpi, orderIds, orderMonths, orders, overview } from "../engine/reports.ts";
 import { activeAccountCodes, resolveAccounts, utcIsoformat, type ReportSettings } from "../engine/report-model.ts";
-import { KPI_HELP } from "../engine/kpi-definitions.ts";
+import { APP_KPI_HELP } from "../engine/kpi-definitions.ts";
 import { invalidateApiCache, refreshApi } from "../use-api.ts";
 import { type Cloud, openCloud } from "./app.ts";
 import { onAuthStateChanged } from "firebase/auth";
@@ -191,7 +192,7 @@ export async function loadMeta() {
     account_items: items,
     statuses: STATUSES,
     max_upload_mb: MAX_UPLOAD_BYTES / 1024 / 1024,
-    kpi_definitions: KPI_HELP,
+    kpi_definitions: APP_KPI_HELP,
   } satisfies Pick<MetaResponse, "accounts" | "account_items" | "statuses" | "max_upload_mb" | "kpi_definitions">;
 }
 
@@ -288,6 +289,15 @@ export async function loadWidgetCommission(today: string) {
   return kept.totals;
 }
 
+/** What a video earns in its first `days` days (race.ts, imported here for the reason above); null when it is gone. */
+export async function loadVideoWorth(accounts: string[], days: number) {
+  const m = await model();
+  const engine = await import("../engine/race.ts").catch(() => null);
+  if (!engine) return null;
+  const today = bangkokToday(Date.now());
+  return perModel(m, ["video-worth", accounts, days, today], () => engine.contentWorth(m, resolveAccounts(m.settings, accounts.length ? accounts : null), today, "video", days));
+}
+
 export async function loadFilmNext(accounts: string[]) {
   const m = await model();
   const today = bangkokToday(Date.now());
@@ -307,7 +317,9 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   const now = Date.now();
   return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
     const report = analytics(m, { ...asked, like_for_like: true }, now);
-    return { ...report, ...withPreviousDays(m, asked, report), refused_product: refusedProduct(m, asked) } as unknown as AnalyticsResponse;
+    const today = bangkokToday(now);
+    const target = withTodayLeft(report.target, report.filters.start, today, unfinishedCommission(m.lines, report.filters.accounts, today, report.filters.start, report.filters.end ?? today));
+    return { ...report, ...withPreviousDays(m, asked, report), target, refused_product: refusedProduct(m, asked) } as unknown as AnalyticsResponse;
   });
 }
 
@@ -379,7 +391,11 @@ export async function loadOrders(filters: Filters) {
 export const loadOrderIds = async (filters: Filters) => orderIds(await model(), request(filters));
 
 export async function loadMonthlyKpi(filters: Filters) {
-  return monthlyKpi(await model(), { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
+  const m = await model();
+  const result = monthlyKpi(m, { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
+  const today = bangkokToday(Date.now());
+  const unfinished = unfinishedCommission(m.lines, resolveAccounts(m.settings, filters.accounts?.length ? filters.accounts : null), today, filters.start, filters.end ?? today);
+  return { ...result, items: withPaceAchievement(result.items, unfinished, today, filters.start) };
 }
 
 /** The Excel files of the two report pages, as xlsx bytes (the desktop server's `/orders/export.xlsx` and `/reports/daily.xlsx`). */
