@@ -383,6 +383,8 @@ export type AnalyticsResponse = {
   };
   summary: AnalyticsSummary;
   // partial: some scope account has days in the range that were never imported (listed in missing).
+  /** Accounts with compared days of the viewed range and no file; `empty` = nothing of the range at all, `all` = none of them has. */
+  viewed_gap?: { all: boolean; accounts: string[]; empty: string[] };
   previous_period: {
     range: { start: string; end: string };
     summary: AnalyticsSummary;

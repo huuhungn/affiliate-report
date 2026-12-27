@@ -16,7 +16,7 @@ import { useNarrowViewport } from "@/lib/use-media-query";
 import { qualityIssueCount, qualityIssues, rejectedAllTime } from "@/lib/data-quality";
 import { agingBucketLabel, formatDateTime, formatDay, formatMoney, receivedGapText, integer, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { HEAT_STEPS, WEEKDAYS, WEEKDAYS_SHORT, heatLevel, hourRange, moneyInUnit, moneyUnit, peakCells, type OrderHoursMetric } from "@/lib/order-hours";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, comparisonNote, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import { CashByMonth } from "@/components/cash-by-month";
 import { MoversPanel } from "@/components/movers-panel";
 import { ProductSheet } from "@/components/product-sheet";
@@ -63,8 +63,8 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
   if (loading) return <Skeleton rows={4} tall label="Đang tải Phân tích" />;
   if (!data) return <StateCard text="Chưa có dữ liệu phân tích." />;
 
-  const previousPartial = data.previous_period?.partial ?? false;
-  const previous = previousPartial ? undefined : data.previous_period?.summary;
+  const noComparison = comparisonNote(data.previous_period, data.viewed_gap);
+  const previous = noComparison ? undefined : data.previous_period?.summary;
   const commissionDelta = previous ? data.summary.actual_commission - previous.actual_commission : null;
   const soVanDe = qualityIssueCount(data.data_quality);
   const periodHref = (period: string) => periodOrdersHref(period, data.filters.group_by, { accounts: filters.accounts, statuses: filters.statuses }, data.filters);
@@ -95,7 +95,7 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
           </span>
         </div>
         <div className={styles.metricRail}>
-          <InsightMetric primary signal label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(data.summary.actual_commission)} note={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <InsightMetric primary signal label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(data.summary.actual_commission)} note={commissionDelta == null ? noComparison! : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={commissionDelta == null ? "neutral" : commissionDelta < 0 ? "danger" : "success"} />
           <InsightMetric signal label="Tỷ lệ hoa hồng" help={kpiDefinitions.effective_commission_rate} value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
           <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={receivedGapText(data.summary.final_received_variance)} />
           <InsightMetric signal label="Chất lượng dữ liệu" value={soVanDe ? `${integer.format(soVanDe)} vấn đề` : "Sạch"} note={soVanDe ? "Có dòng cần kiểm tra" : "Không có ngoại lệ trong phạm vi"} tone={soVanDe ? "warning" : "success"} />
@@ -155,7 +155,7 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
 
         <Tabs.Content value="commerce" className={styles.tabPanel}>
           {panel === "commerce" ? <>
-            <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} incomplete={incomplete} /></section>
+            <section className={styles.surface}><div className={styles.panelHeading}><div><p className={styles.sectionLabel}>So với kỳ trước</p><h2>Tăng, giảm và mới</h2></div></div><MoversPanel filters={filters} period={data.previous_period} viewed={data.viewed_gap} incomplete={incomplete} /></section>
             <DimensionLeaderboard title="Sản phẩm dẫn đầu" eyebrow="Hiệu suất sản phẩm" rows={data.products} total={data.summary.actual_commission} orderHref={productHref} onOpen={(row, link) => { productLink.current = link; setProduct({ row, scopeKey }); }} />
             {product ? <ProductSheet product={product.row} filters={filters} data={data} incomplete={incomplete} directory={directory} ordersHref={productHref(product.row)!} restoreFocusRef={productLink} onClose={() => setProduct(null)} /> : null}
             <DimensionLeaderboard title="Cửa hàng tạo doanh thu" eyebrow="Đóng góp cửa hàng" rows={data.shops} total={data.summary.actual_commission} orderHref={idHref("shop_id")} />

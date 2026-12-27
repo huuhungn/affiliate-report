@@ -48,13 +48,13 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { mostRefusedProduct } from "@/lib/refusals";
-import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
 import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
 import { renderSummaryCard } from "@/lib/summary-image";
-import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
+import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, comparisonNote, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { streakModel } from "@/lib/streaks";
 import { DashboardFirstRun } from "./dashboard-first-run";
@@ -160,7 +160,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const summary = analytics.summary;
   // A partly imported previous range is no baseline: show which accounts are missing instead of a delta.
   const previousPartial = analytics.previous_period?.partial ?? false;
-  const previous = previousPartial ? undefined : analytics.previous_period?.summary;
+  const viewedGap = analytics.viewed_gap;
+  const noComparison = comparisonNote(analytics.previous_period, viewedGap);
+  const previous = noComparison ? undefined : analytics.previous_period?.summary;
   const missingPrevious = [...new Set(analytics.previous_period?.missing.map((gap) => directory.label(gap.account)))].join(", ");
   // One click to a like-for-like comparison: the API's scope minus the accounts with a previous-range gap.
   const comparableAccounts = previousPartial ? fullyImportedAccounts(analytics.filters.accounts, analytics.previous_period?.missing ?? []).filter((account) => !analytics.coverage?.never_imported.includes(account)) : [];
@@ -185,7 +187,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days) : null;
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics)) : null;
   const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
@@ -225,6 +227,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           </AppTooltip>
           {comparableAccounts.length ? <Link className={styles.link} href={comparableHref}>So sánh {comparableAccounts.length} tài khoản đã nhập đủ</Link> : null}
         </>
+      ) : viewedGap ? (
+        <span data-testid="previous-range">{viewedGap.all ? noComparison : `${noComparison}: ${viewedGap.accounts.map((account) => directory.label(account)).join(", ")}`}</span>
       ) : <span data-testid="previous-range">{analytics.previous_period ? `So với ${formatDay(analytics.previous_period.range.start)} – ${formatDay(analytics.previous_period.range.end)}` : "Chưa có kỳ trước để so sánh"}</span>}
     </div>
   );
@@ -263,9 +267,9 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           {compactDashboard ? null : aside}
         </div>
         <div className={styles.metricRail}>
-          <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={previousPartial ? "Kỳ trước chưa nhập đủ" : commissionDelta == null ? "Chưa có kỳ so sánh" : deltaMoney(commissionDelta)} tone={previousPartial ? "neutral" : commissionDelta != null && commissionDelta < 0 ? "danger" : "success"} />
+          <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? noComparison! : deltaMoney(commissionDelta)} tone={commissionDelta == null ? "neutral" : commissionDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="GMV thực tế" help={kpiDefinitions.actual_gmv} value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
-          <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={previousPartial ? "neutral" : orderDelta != null && orderDelta < 0 ? "danger" : "success"} />
+          <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={orderDelta == null ? "neutral" : orderDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
         </div>
         {compactDashboard ? comparison : null}
@@ -280,11 +284,11 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <div className={styles.targetBody}>
             {hasTarget ? (
               <div className={styles.achievement}>
-                <ProgressRing value={progress} tone={achievementTone(targetAchievement)} />
+                <ProgressRing value={viewedGap?.all ? null : progress} tone={achievementTone(targetAchievement)} />
                 <div className={styles.targetFigures}>
-                  <strong>{formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
+                  <strong>{viewedGap?.all ? "Chưa có dữ liệu" : formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
                   <span>trên {formatMoney(monthlyTarget)} mục tiêu{crossMonth ? ` của ${rangeMonths.length} tháng` : ""}</span>
-                  <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(progress.toFixed(1))}><span style={{ width: `${progress}%` }} /></div>
+                  <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={viewedGap?.all ? undefined : Number(progress.toFixed(1))} aria-valuetext={viewedGap?.all ? "Chưa có dữ liệu" : undefined}><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
             ) : (
@@ -608,17 +612,18 @@ function PaceRow({ label, value, tone = "neutral", help, note }: { label: string
   return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{note ? <small>{note}</small> : null}</dd></div>;
 }
 
-function ProgressRing({ value, tone }: { value: number; tone: string }) {
+/** `value` null = nothing of the period is imported yet, which is not 0 %. */
+function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
   const radius = 43;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (value / 100) * circumference;
+  const offset = circumference - ((value ?? 0) / 100) * circumference;
   return (
     <div className={styles.ring} data-tone={tone}>
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <circle className={styles.ringTrack} cx="50" cy="50" r={radius} />
         <circle className={styles.ringValue} cx="50" cy="50" r={radius} strokeDasharray={circumference} strokeDashoffset={offset} />
       </svg>
-      <strong>{Math.round(value)}%</strong>
+      <strong>{value == null ? "—" : `${Math.round(value)}%`}</strong>
     </div>
   );
 }

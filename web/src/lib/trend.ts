@@ -3,6 +3,14 @@
 
 import { formatMoney, formatShortDay } from "./format.ts";
 
+/** Why a period has no comparison to show, or null when it has one. `viewed` is analytics' `viewed_gap`. */
+export function comparisonNote(previous: { partial: boolean } | null | undefined, viewed: { all: boolean } | undefined) {
+  if (viewed?.all) return "Kỳ đang xem chưa nhập dữ liệu";
+  if (previous?.partial) return "Kỳ trước chưa nhập đủ";
+  if (viewed) return "Kỳ này chưa nhập đủ";
+  return previous ? null : "Chưa có kỳ so sánh";
+}
+
 /** The days a note can sit on: imports are read from the same first day (engine/video-life.ts). */
 export const NOTE_DAYS = { first: "2016-01-01", last: "2099-12-31" } as const;
 

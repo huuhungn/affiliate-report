@@ -1,7 +1,7 @@
 // The "Đường đua" page: the seller against their own past, and nobody else. Not part of the Python oracle. Like the
 // other engine modules it reads no clock: `today` is the Vietnam date of the request.
 import { MILESTONES, nextMilestone, reached } from "../milestones.ts";
-import { importCoverage, type Span } from "./analytics.ts";
+import { importCoverage, importReach, type Span } from "./analytics.ts";
 import { addDays, dayNumber, daysBetween, daysInMonth, fromDayNumber, median, type Line, type ReportModel } from "./report-model.ts";
 import { videoKey } from "./sample-earnings.ts";
 import { isLive, isVideo, postedAt } from "./video-life.ts";
@@ -119,15 +119,7 @@ export function race(model: ReportModel, accounts: readonly string[], today: str
   const ends = [...coverage].flatMap(([account, spans]) => (spans.length ? [{ account, end: spans[spans.length - 1][1] }] : []));
   const dataUpTo = ends.reduce<string | null>((top, { end }) => (top === null || end > top ? end : top), null);
 
-  const imported = new Map<string, number>();
-  for (const batch of model.batches) imported.set(batch.account, Math.max(imported.get(batch.account) ?? 0, batch.order));
-  // An import covers its account up to the day before it, orders or not, though never past the data of every account.
-  const covered = new Map(ends.map(({ account, end }) => {
-    const before = addDays(vietnamDay(imported.get(account)!), -1);
-    const reach = before > dataUpTo! ? dataUpTo! : before;
-    const spans = coverage.get(account)!;
-    return [account, { reach, spans: reach > end ? [...spans, [addDays(end, 1), reach] as Span] : spans }];
-  }));
+  const covered = importReach(model, coverage);
   const hasOrders = (account: string, of: string) => coverage.get(account)!.some(([from, to]) => from <= dayOfMonth(of, monthDays(of)) && to >= dayOfMonth(of, 1));
 
   const running = ends.map(({ account }) => account).filter((account) => hasOrders(account, month) && covered.get(account)!.reach >= start);

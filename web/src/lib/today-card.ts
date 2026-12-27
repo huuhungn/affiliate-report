@@ -51,6 +51,11 @@ export function latestSellingDay(accounts: WidgetCommission["accounts"], codes: 
   return { day, commission: onDay.reduce((sum, account) => sum + account.dayCommission, 0), accounts: onDay.length, of };
 }
 
+const sameMonth = (day: string, today: string) => day.slice(0, 7) === today.slice(0, 7);
+
+/** The month is only called behind on data that reaches into it: a last day of the month before says nothing about it. */
+const slow = (last: LastDay | null, pace: TodayPace, today: string) => pace.behind && (!last || sameMonth(last.day, today));
+
 export function commissionTone(
   last: LastDay | null,
   pace: TodayPace | null,
@@ -59,9 +64,10 @@ export function commissionTone(
   if (!pace) return "neutral";
   // Nothing left to earn this month.
   if (pace.perDay <= 0) return "success";
-  if (pace.behind) return "warning";
-  // An unfinished day, or one some accounts have no file for yet, cannot be held against what all of them need.
-  if (!last || last.day >= today || last.accounts < last.of) return "neutral";
+  if (slow(last, pace, today)) return "warning";
+  // An unfinished day, one of an earlier month, or one some accounts have no file for yet cannot be held against
+  // what all of them need this month.
+  if (!last || last.day >= today || last.accounts < last.of || !sameMonth(last.day, today)) return "neutral";
   return last.commission >= pace.perDay ? "success" : "warning";
 }
 
@@ -81,13 +87,13 @@ export function commissionRow(
   if (!pace) return { tone, value, note: "Hoa hồng ngày gần nhất có đơn", day: last!.day };
   const done = pace.perDay <= 0;
   const need = `${formatMoney(pace.perDay)}/ngày`;
-  const behind = pace.behind && !done ? "Tháng đang chậm" : "";
+  const behind = slow(last, pace, today) && !done ? "Tháng đang chậm" : "";
   const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản`
     : pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");
   if (!last) {
     return { tone, value: done ? "Đã đủ mục tiêu tháng" : `Cần ${need}`, note: note(behind || "Mục tiêu tháng này", accounts), day: null };
   }
-  const against = done ? "Đã đủ mục tiêu tháng" : behind ? `${behind} · cần ${need}` : `${last.commission >= pace.perDay ? "Đạt mức" : "Cần"} ${need}`;
+  const against = done ? "Đã đủ mục tiêu tháng" : behind ? `${behind} · cần ${need}` : `${sameMonth(last.day, today) && last.commission >= pace.perDay ? "Đạt mức" : "Cần"} ${need}`;
   return { tone, value, note: note(against, accounts), day: last.day };
 }

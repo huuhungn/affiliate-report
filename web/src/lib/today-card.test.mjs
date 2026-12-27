@@ -77,3 +77,17 @@ test("the line says how many accounts have the day, and that the month is behind
   assert.match(commissionRow({ ...last, accounts: 1 }, pace, "2026-12-26", false).note, / · 1\/2 tài khoản$/);
   assert.match(commissionRow(last, { ...pace, behind: true }, "2026-12-26", false).note, /^Tháng đang chậm · cần 1\.000\.000\s₫\/ngày$/);
 });
+
+test("a day of the month before is not held against this month's need", () => {
+  const december = { ...last, day: "2026-12-31", commission: 1 };
+  assert.equal(commissionTone(december, pace, "2027-01-02"), "neutral");
+  assert.match(commissionRow(december, pace, "2027-01-02", false).note, /^Cần 1\.000\.000\s₫\/ngày$/);
+  assert.match(commissionRow({ ...december, commission: 9_000_000 }, pace, "2027-01-02", false).note, /^Cần /);
+});
+
+test("a last day of the month before does not call this month slow, even with a target behind", () => {
+  const december = { ...last, day: "2026-12-31" };
+  const slow = { ...pace, behind: true };
+  assert.equal(commissionTone(december, slow, "2027-01-04"), "neutral");
+  assert.match(commissionRow(december, slow, "2027-01-04", false).note, /^Cần 1\.000\.000\s₫\/ngày$/);
+});
