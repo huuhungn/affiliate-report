@@ -23,7 +23,7 @@ const stubs = {
   "./compact.ts": "export const maintainAfterImport = async () => { globalThis.__session.compactions++; };",
   "./devices.ts": "export const recordDevice = async () => {};",
   "../reminders.ts": "export const cancelReminders = async () => {}; export const resumeReminders = () => {};",
-  "../home-widget.ts": "export const clearHomeWidget = () => {}; export const widgetCommission = async () => ({});",
+  "../home-widget.ts": "export const clearHomeWidget = () => {}; export const widgetCommission = async (today, load, accounts, raced) => ({ today, race: raced() });",
   "./commands.ts": `export class SampleIds {} export const reconcileOutbox = async () => {}; export const sampleList = (_ids, items) => items;
     export const createView = 0, loadViews = 0;`,
 };
@@ -32,6 +32,7 @@ registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "@/lib/api") return url("export const loadSamples = () => globalThis.__session.loadSamples();");
     if (specifier === "../sample-store") return next("../sample-store.ts", context);
+    if (specifier === "../engine/race.ts" && globalThis.__session.raceChunkGone) throw new Error("chunk gone");
     const parent = context.parentURL ?? "";
     if (parent.endsWith("/cloud/api.ts") && Object.hasOwn(stubs, specifier) && specifier !== "./commands.ts") return url(stubs[specifier]);
     return next(specifier, context);
@@ -192,4 +193,16 @@ test("a re-import that kept a place older than the compaction age is not compact
   };
   assert.equal(await upload(Date.now() - 91 * day), 0);
   assert.equal(await upload(Date.now() - 89 * day), 1);
+});
+
+test("a race chunk that no longer loads leaves the widget figures without the line", async () => {
+  // A tab left open across a deploy asks for a file that is gone; the streak and coming cash are asked for beside this.
+  world.accounts = { A: { displayName: "A", displayOrder: 0, active: true } };
+  world.model = buildReportModel({ batches: [] }, [], { accounts: world.accounts, targets: {} });
+  world.raceChunkGone = true;
+  try {
+    assert.deepEqual(await api.loadWidgetCommission("2026-12-25"), { today: "2026-12-25", race: null });
+  } finally {
+    world.raceChunkGone = false;
+  }
 });

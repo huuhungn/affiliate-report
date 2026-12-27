@@ -234,3 +234,14 @@ test("the widget's race: the best month at the same day, only when the missing d
   assert.equal(gappy(10), null);
   assert.equal(gappy(5000).kind, "ahead");
 });
+
+test("the widget's race says nothing when an account left out of it earned in either month", () => {
+  const a = [...daily("A", "2026-11-01", "2026-11-30", 1000), ...daily("A", "2026-12-01", "2026-12-10", 4000)];
+  const said = (b, commission = a) => bestRace(race(modelOf(["A", commission], ["B", b, "2026-12-11"]), ALL, "2026-12-11"));
+  // B earned in the best month and has no December file: "past the best month" would leave its share out.
+  assert.equal(said(daily("B", "2026-11-01", "2026-11-30", 1_000_000)), null);
+  // B sells only since December: "behind" would leave its share out.
+  assert.equal(said(daily("B", "2026-12-01", "2026-12-10", 1_000_000), [...daily("A", "2026-11-01", "2026-11-30", 1000), ...daily("A", "2026-12-01", "2026-12-10", 100)]), null);
+  // A shop that stopped long ago has nothing in either month.
+  assert.equal(said(daily("B", "2026-09-01", "2026-09-05", 10)).kind, "passed");
+});

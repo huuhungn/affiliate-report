@@ -29,8 +29,10 @@ in Firestore under the signed-in account. `MainActivity` adds what the export ca
   A chosen account that is removed or archived shows all accounts under the label "Tất cả tài khoản".
   The payload may also carry one printed line per scope: this month against the best month at the last day compared, by
   the Race page's own rules (`bestRace` in `web/src/lib/engine/race.ts`). It is left out when there is nothing to
-  compare or when missing days could turn the answer round. A payload without it still draws, and an app without the
-  line ignores it.
+  compare, when an account left out of the comparison earned in either month, or when missing days could turn the answer
+  round. A file counts as covering its first to its last order day, so one whose first or last day has no order leaves
+  days missing and can hide the line. A payload without it still draws, and an app without the line ignores it. The line
+  may count pending orders only in part, unlike the month's amount above it; the widget's settings screen says so.
 - The LIVE countdown: the page passes the running LIVE's counts to `AffiliateReportAndroid.updateLiveTimer`
   (`web/src/lib/sample-live.ts`; `""` ends it: LIVE ended or discarded, sign-out, ended session). `LiveTimer` posts an
   ongoing notification whose chronometer counts down to the moment the sample added last has had its 10 minutes, so

@@ -270,16 +270,16 @@ const widgetTotals = new WeakMap<object, { today: string; totals: Promise<Widget
 /** Kept per model: the shell, which asks, mounts again on every page change. */
 export async function loadWidgetCommission(today: string) {
   const m = await model();
-  // Imported here so the race stays out of the chunk every page loads.
-  const { bestRace, race } = await import("../engine/race.ts");
   let kept = widgetTotals.get(m);
   if (kept?.today !== today) {
     // The names as the pages show them (account-directory).
     const accounts = activeAccountCodes(m.settings).map((code) => ({ code, name: m.settings.accounts[code].displayName?.trim() || code }));
-    kept = { today, totals: widgetCommission(today, async (range, only) => {
+    // Imported here so the race stays out of the chunk every page loads. A tab left open across a deploy may no longer
+    // find it: the figures go without the line, or the streak and coming cash asked for beside them would be lost too.
+    kept = { today, totals: import("../engine/race.ts").catch(() => null).then((engine) => widgetCommission(today, async (range, only) => {
       const { items, data_range } = overview(m, request({ ...range, accounts: only }));
       return { overview: items, dataRange: data_range };
-    }, accounts, (only) => bestRace(race(m, resolveAccounts(m.settings, only ?? null), today))) };
+    }, accounts, (only) => (engine ? engine.bestRace(engine.race(m, resolveAccounts(m.settings, only ?? null), today)) : null))) };
     widgetTotals.set(m, kept);
   }
   return kept.totals;

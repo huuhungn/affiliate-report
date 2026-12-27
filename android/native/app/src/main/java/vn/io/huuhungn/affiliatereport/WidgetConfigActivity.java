@@ -53,6 +53,7 @@ public class WidgetConfigActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) title.setAccessibilityHeading(true);
         list.addHeaderView(title, null, false);
         if (accounts.isEmpty()) list.addFooterView(line(R.string.widget_config_signed_out, 14), null, false);
+        list.addFooterView(line(R.string.widget_race_note, 14), null, false);
         // Rows of at least 48dp that wrap at a large font and say which one is chosen.
         list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, names));
         list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
