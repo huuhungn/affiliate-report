@@ -37,6 +37,8 @@ test("only the not-found page is noindex, and it starts no bootstrap request", a
   const noindex = page.locator('meta[name="robots"][content*="noindex"]');
   await page.goto("/");
   await expect(noindex).toHaveCount(0);
+  // A signed-out reader is sent on a moment after the load; left in flight, that would cancel the next goto.
+  await page.waitForURL("**/login/");
 
   const response = await page.goto("/no-such-page/");
   expect(response?.status()).toBe(404);

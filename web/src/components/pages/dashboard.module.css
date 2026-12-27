@@ -1234,7 +1234,7 @@
 
   .metric > strong,
   .metric[data-primary="true"] > strong {
-    font-size: 1.12rem;
+    font-size: min(1.12rem, 4.1vw); /* Hundreds of millions and their currency sign on one line at 360px. */
   }
 
   .achievement {
@@ -1281,6 +1281,12 @@
   .metric + .metric {
     border-inline-start: 0;
     border-block-start: 1px solid var(--border-subtle);
+  }
+
+  /* One column has the room. */
+  .metric > strong,
+  .metric[data-primary="true"] > strong {
+    font-size: 1.12rem;
   }
 
   .achievement {

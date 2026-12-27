@@ -28,19 +28,19 @@
 .focus[data-tone="urgent"] { --focus-line: var(--danger-line); --focus-bg: var(--danger-wash); --focus-ink: var(--danger-strong); }
 .focus[data-tone="soon"] { --focus-line: var(--warning-line); --focus-bg: var(--warning-soft); --focus-ink: var(--warning-text); }
 .focus[data-tone="calm"] { --focus-line: var(--success-line); --focus-bg: var(--success-soft); --focus-ink: var(--success-text); }
-.focusMain { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.focusMain { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; min-width: 0; }
 .focusTitle { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--focus-ink, var(--ink)); font-size: 1.12rem; font-weight: 820; letter-spacing: -0.015em; }
 .focusBreakdown { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .focusBreakdown span { padding: 2px 9px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .focusBreakdown span[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
-.nextUp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--urgency); }
-.nextText { display: grid; gap: 2px; min-width: 0; }
+.nextUp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--urgency); }
+.nextText { display: grid; flex: 1 1 8em; gap: 2px; min-width: 0; } /* With large text the button drops below. */
 .nextUp > button { flex: none; } /* Beside a long name the text gives way, not the button. */
 .nextLabel { color: var(--ink-soft); font-size: 0.72rem; font-weight: 800; }
 .nextText strong { overflow-wrap: anywhere; line-height: 1.35; }
 .nextMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 0.8rem; }
 .insights { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0; }
-.insights div { display: grid; gap: 2px; }
+.insights div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .insights dt { color: var(--ink-soft); font-size: 0.74rem; font-weight: 700; }
 .insights dd { margin: 0; font-size: 0.98rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 
@@ -275,6 +275,8 @@
 }
 
 @media (max-width: 620px) {
+  .videoLink { min-height: 44px; }
+  .likely > button[data-size="sm"] { min-height: 44px; }
   /* One row to swipe. The fade says there is more; the padding lets the last chip out from under it. */
   .summary { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px 40px 4px 4px; scroll-padding-inline: 4px 40px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
   .summary .chip { flex: 0 0 auto; }

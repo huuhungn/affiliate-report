@@ -12,6 +12,7 @@ import {
   deadlineFromInputs,
   deadlineUrgency,
   groupOpenSamples,
+  tiktokVideoUrl,
   videoContentId,
   keepLiveUntil,
   keepState,
@@ -262,4 +263,10 @@ test("the search finds a name typed with combining tone marks, other case or spa
 test("removing a name from the pasted text keeps every other line as typed", () => {
   const text = "  Quạt   mini x2 \nĐèn ngủ\n\n đèn   NGỦ \nĐèn ngủ (quà)\n";
   assert.equal(textWithoutName(text, productNameKey("Đèn ngủ")), "  Quạt   mini x2 \n\nĐèn ngủ (quà)\n");
+});
+
+test("a video link is built from a content id only, and reads back as the same id", () => {
+  assert.equal(tiktokVideoUrl("7551234567890123456"), "https://www.tiktok.com/@_/video/7551234567890123456");
+  assert.equal(videoContentId(tiktokVideoUrl("7551234567890123456")), "7551234567890123456");
+  for (const id of ["", "abc", "12/../live", "12?x=1"]) assert.equal(tiktokVideoUrl(id), "", id);
 });

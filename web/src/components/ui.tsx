@@ -57,6 +57,7 @@ export function ConfirmDialog({
   title,
   confirmLabel = "Xác nhận",
   confirmation,
+  anyCase = false,
   busy = false,
   children,
   onConfirm,
@@ -66,6 +67,8 @@ export function ConfirmDialog({
   title: string;
   confirmLabel?: string;
   confirmation?: string;
+  /** Takes the phrase in any letter case. Only for what can be imported again; never for erasing. */
+  anyCase?: boolean;
   busy?: boolean;
   children?: ReactNode;
   onConfirm: () => void;
@@ -83,7 +86,9 @@ export function ConfirmDialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const ready = !confirmation || phrase.trim() === confirmation;
+  // Phone keyboards choose the letter case themselves; the caller sends its own copy of the phrase on, not this text.
+  const cased = (text: string) => (anyCase ? text.toUpperCase() : text);
+  const ready = !confirmation || cased(phrase.trim()) === cased(confirmation);
   return (
     <dialog
       data-slot="dialog"
@@ -105,7 +110,7 @@ export function ConfirmDialog({
       {confirmation ? (
         <div className="field">
           <label htmlFor={`${id}-phrase`}>Nhập chính xác <strong>{confirmation}</strong></label>
-          <input id={`${id}-phrase`} value={phrase} autoComplete="off" onChange={(event) => setPhrase(event.target.value)} />
+          <input id={`${id}-phrase`} value={phrase} autoComplete="off" autoCapitalize="characters" onChange={(event) => setPhrase(event.target.value)} />
           {/* Không khớp thì nút Xác nhận chỉ mờ đi, không nói lý do — dễ khiến tưởng app treo. */}
           {phrase && !ready ? <small className="hint" aria-live="polite">Chưa khớp với cụm ở trên.</small> : null}
         </div>

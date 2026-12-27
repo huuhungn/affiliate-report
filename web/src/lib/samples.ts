@@ -336,6 +336,11 @@ export function samplesNamed(tasks: readonly SampleTask[], productName: string, 
   return tasks.filter((task) => productNameKey(task.product_name) === key && (!accounts.length || accounts.includes(task.account))).sort(byPriority);
 }
 
+/** A link that opens a video by the content id of the order export, without knowing its channel; "" for any other text. */
+export function tiktokVideoUrl(contentId: string): string {
+  return /^\d+$/.test(contentId) ? `https://www.tiktok.com/@_/video/${contentId}` : "";
+}
+
 /** The content id in a full TikTok link, as the order export names it; null for a short link, which does not carry it. */
 export function videoContentId(url: string | null): string | null {
   return url?.match(/^https?:\/\/(?:[\w-]+\.)*tiktok\.com\/[^?#]*\/(?:video|photo)\/(\d+)/i)?.[1] ?? null;

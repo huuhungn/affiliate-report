@@ -185,8 +185,8 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   const startRow = total ? data.offset + 1 : 0;
   const endRow = Math.min(data.offset + orders.length, total);
   const idFilters = [
-    ...filters.productIds.map((id) => ({ key: "product_id" as const, id, label: "Sản phẩm" })),
-    ...filters.shopIds.map((id) => ({ key: "shop_id" as const, id, label: "Cửa hàng" })),
+    ...filters.productIds.map((id) => ({ key: "product_id" as const, id, label: "Sản phẩm", name: orders.find((row) => row.product_id === id)?.product_name || id })),
+    ...filters.shopIds.map((id) => ({ key: "shop_id" as const, id, label: "Cửa hàng", name: id })),
   ];
   const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds };
 
@@ -230,9 +230,9 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <span className={styles.toolbarLabel}>Đang lọc</span>
           <div className={styles.chipList}>
             {filters.search ? <span className={styles.chip}>Tìm: {filters.search}</span> : null}
-            {idFilters.map(({ key, id, label }) => (
-              <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${id}`} onClick={() => removeIdFilter(key, id)}>
-                {label} {id}
+            {idFilters.map(({ key, id, label, name }) => (
+              <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${name}`} onClick={() => removeIdFilter(key, id)}>
+                {label} {name}
                 <X size={14} aria-hidden="true" />
               </button>
             ))}
