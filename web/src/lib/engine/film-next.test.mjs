@@ -87,8 +87,13 @@ test("a video whose 30th day is today is not over", () => {
 });
 
 test("a video that sold several products counts only this product's lines", () => {
-  const [found] = run([...videos(), video("2026-10-08", 9_000, "P2"), ...recent()]);
+  const [found] = run([...videos(), video("2026-10-01", 150, "P2"), ...recent()]);
   assert.deepEqual([found.product_id, found.per_video], ["P1", 200]);
+});
+
+test("in videos that sell several products, a product is held against products, not against whole videos", () => {
+  const beside = ["2026-10-01", "2026-10-08", "2026-10-15"].map((day, n) => video(day, [100, 300, 200][n], "P2"));
+  assert.deepEqual(products(run([...videos(), ...beside, ...recent()])), ["P1"]);
 });
 
 test("a video that cannot be dated is ignored", () => {

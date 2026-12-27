@@ -83,7 +83,7 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
       if (line.day !== null && line.day >= since && line.day <= data_to && accepted(line)) product.orders.add(line.order_no);
     }
 
-    const totals: number[] = []; // what each whole video earned in its first 30 days, on anything
+    const shares: number[] = []; // what each whole video earned in its first 30 days, on each of its products
     for (const [content_id, ofVideo] of videos) {
       const posted = postedAt(content_id, ofVideo)?.slice(0, 10);
       if (posted === undefined) continue;
@@ -91,23 +91,22 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
       // The same videos contentWorth() of race.ts reads: the first 30 days are over and imported.
       const whole = daysBetween(posted, today) >= WORTH_DAYS && spans.some(([from, to]) => from <= posted && through <= to);
       const values = new Map<string, number>(); // what this video's first 30 days earned, per product
-      let total = 0;
       for (const line of ofVideo) {
-        const earned = line.day !== null && line.day <= through ? worth(line, keep) : 0;
-        total += earned;
         const key = productOf(line);
-        if (key) values.set(key, (values.get(key) ?? 0) + earned);
+        if (key) values.set(key, (values.get(key) ?? 0) + (line.day !== null && line.day <= through ? worth(line, keep) : 0));
       }
-      if (whole) totals.push(total);
       for (const [key, value] of values) {
         const product = products.get(key)!;
         if (posted > product.last) product.last = posted;
-        if (whole) product.videos.push({ content_id, value });
+        if (!whole) continue;
+        product.videos.push({ content_id, value });
+        shares.push(value);
       }
     }
 
-    // Unlike contentWorth(), from the first video on: a product is never suggested beside far better ones.
-    const usual = median(totals);
+    // What a product usually earns in one of the account's videos, however few they are. Like with like: a video that
+    // sold several products is not held against each of them as one sum.
+    const usual = median(shares);
     for (const [key, { named, orders, last, videos: counted }] of products) {
       if (counted.length < MIN_VIDEOS || orders.size < MIN_RECENT_ORDERS) continue;
       const rested = daysBetween(last, data_to);

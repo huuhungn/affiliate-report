@@ -41,7 +41,7 @@ export function FilmNextPanel({ accounts, directory }: { accounts: string[]; dir
               </li>
             ))}
           </ol>
-        ) : <p className={page.empty}>Chưa có sản phẩm nào đủ điều kiện: cần {MIN_VIDEOS} video có đơn đã đủ 30 ngày, video gần nhất cách ít nhất {REST_DAYS} ngày, vẫn có đơn gần đây và dữ liệu đơn mới trong vòng {FRESH_DAYS} ngày.</p>}
+        ) : <p className={page.empty}>Chưa có sản phẩm nào đủ điều kiện: cần {MIN_VIDEOS} video có đơn đã đủ 30 ngày, mức giữa không thấp hơn mức các video của tài khoản thường mang về, video gần nhất cách ít nhất {REST_DAYS} ngày, vẫn có đơn gần đây và dữ liệu đơn mới trong vòng {FRESH_DAYS} ngày.</p>}
         <p className={page.footnote}>Chỉ tính video đã có đơn, vì tệp xuất không có video chưa bán được. Đơn đang chờ tính theo tỷ lệ thường giữ được của tài khoản, khi đã đủ đơn cũ để biết. Không theo kỳ đang lọc. Đây là số đã qua, không phải dự báo.</p>
       </> : null}
     </section>
