@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { queryString, type FilmNext } from "@/lib/api";
 import type { AccountDirectory } from "@/lib/account-directory";
-import { formatMoney, vietnamToday } from "@/lib/format";
+import { formatDay, formatMoney, vietnamToday } from "@/lib/format";
 import { shortName } from "@/lib/home-widget";
 import type { WidgetCommission } from "@/lib/home-widget";
 import { DAYPARTS } from "@/lib/posting-time";
@@ -52,7 +52,7 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
       key: "film",
       tone: "neutral",
       value: `Quay lại: ${shortName(film.product_name)}`,
-      note: `Mức giữa ${formatMoney(film.per_video)}/video · nghỉ ${integer.format(film.rested)} ngày${account}`,
+      note: `Mức giữa ${formatMoney(film.per_video)}/video · nghỉ ${integer.format(film.rested)} ngày tính đến ${formatDay(film.data_to).slice(0, 5)}${account}`,
       href: `/analytics${queryString({ tab: "commerce", account: selected.length === 1 ? selected[0] : undefined })}#quay-lai`,
     });
   } else if (posting) {

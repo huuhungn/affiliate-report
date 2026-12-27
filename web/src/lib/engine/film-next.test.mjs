@@ -104,19 +104,70 @@ test("pending orders count for what is expected to be kept", () => {
   assert.equal(run([...history, ...pending, ...recent()])[0].per_video, 100);
 });
 
-test("a product under the account's usual video is left out", () => {
-  const others = (commission) => Array.from({ length: 10 }, (_, n) => video(addDays("2026-10-02", n * 2 + 1), commission, `Q${n}`));
+/** A video of its own, named apart from the others of that day. */
+const other = (day, commission, n, extra = {}) => video(day, commission, `Q${n}`, { content_id: idAt(day, n), ...extra });
+
+test("a product under the account's usual video is left out, however few the videos are", () => {
+  const others = (commission, count = 10) => Array.from({ length: count }, (_, n) => other(addDays("2026-10-02", n), commission, n + 1));
   assert.deepEqual(run([...videos(), ...others(500), ...recent()]), []);
   assert.deepEqual(products(run([...videos(), ...others(150), ...recent()])), ["P1"]);
+  assert.deepEqual(products(run([...videos(), ...others(200), ...recent()])), ["P1"], "as good as usual is enough");
+  assert.deepEqual(run([video("2026-10-01", 2), video("2026-10-08", 2), video("2026-10-15", 2), ...others(500_000, 4), ...recent()]), [], "no ten videos needed to know the usual");
+});
+
+test("the usual video is the account's own", () => {
+  const rich = Array.from({ length: 10 }, (_, n) => other(addDays("2026-10-02", n), 500, n + 1));
+  const model = modelOf(["A", [...videos(), ...recent()]], ["B", [...rich, sale("2026-12-26", 1, "P2")]]);
+  assert.deepEqual(filmNext(model, ["B", "A"], TODAY).map((item) => item.account), ["A"]);
 });
 
 test("a renamed product keeps one suggestion, under the name of its latest order", () => {
   const [found] = run([...videos(), sale("2026-12-20", 50), sale("2026-12-26", 50, "P1", { product_name: "new name" }), sale("2026-12-25", 50, "P1", { product_name: null })]);
   assert.equal(found.product_name, "new name");
   assert.equal(found.recent_orders, 3);
+  // The file lists the newest order first.
+  assert.equal(run([...videos(), sale("2026-12-26", 50, "P1", { product_name: "new name" }), sale("2026-12-20", 50)])[0].product_name, "new name");
 });
 
-test("accounts that have not sold it: only those with data, and a refused order is not a sale", () => {
+test("a line without the product's id belongs to the product of that name", () => {
+  const bare = { product_id: null, product_name: "name of P1" };
+  const [found] = run([...videos().slice(1), video("2026-10-01", 100, "P1", bare), sale("2026-12-20", 50, "P1", bare), sale("2026-12-26", 50, "P1", bare)]);
+  assert.deepEqual([found.product_id, found.videos, found.recent_orders], ["P1", 3, 2]);
+});
+
+test("a LIVE or a shop tab is no video: not in the median, not a day of filming", () => {
+  const content = (day, type) => sale(day, 9_000, "P1", { content_type: type, content_id: idAt(day, 7) });
+  const [found] = run([...videos(), content("2026-10-02", "LIVE"), content("2026-12-25", "LIVE"), content("2026-10-03", "Tiệm"), ...recent()]);
+  assert.deepEqual([found.videos, found.per_video, found.last_posted], [3, 200, "2026-10-15"]);
+});
+
+test("a video whose first 30 days are only partly imported is left out", () => {
+  // The first file ends 25 days into the video of 10-20; the second starts after its 30th day.
+  const model = modelOf(["A", [...videos(), video("2026-10-20", 9_000), sale("2026-11-14", 1, "P2")]], ["A", recent()]);
+  const [found] = filmNext(model, ["A"], TODAY);
+  assert.deepEqual([found.videos, found.per_video, found.last_posted], [3, 200, "2026-10-20"]);
+});
+
+test("each account has its own keep rate", () => {
+  const history = Array.from({ length: 20 }, () => sale("2026-09-30", 100, "P9", refused));
+  const pending = videos().map((item) => ({ ...item, status: "pending" }));
+  const model = modelOf(["A", [...pending, ...recent()]], ["B", [...history, sale("2026-12-26", 1, "P2")]]);
+  assert.equal(filmNext(model, ALL, TODAY)[0].per_video, 200);
+});
+
+test("a quiet account is read up to where its file reaches, not to its last order", () => {
+  const model = modelOf(["A", [...videos(), sale("2026-12-14", 50), sale("2026-12-16", 50)], "2026-12-27"], ["B", [sale("2026-12-26", 1, "P2")]]);
+  const [found] = filmNext(model, ALL, TODAY);
+  assert.deepEqual([found.data_to, found.rested, found.recent_orders], ["2026-12-26", 72, 2]);
+});
+
+test("an order after the data's last day is not counted yet", () => {
+  // The file was imported on the day of its newest order: that day is not over.
+  const model = modelOf(["A", [...videos(), sale("2026-12-26", 50), sale(TODAY, 50)], TODAY]);
+  assert.deepEqual(filmNext(model, ALL, TODAY), []);
+});
+
+test("accounts where no successful order was seen: only those with fresh data", () => {
   const model = modelOf(
     ["A", [...videos(), ...recent()]],
     ["B", [sale("2026-12-26", 10, "P1", refused)]],
@@ -126,15 +177,26 @@ test("accounts that have not sold it: only those with data, and a refused order 
   assert.deepEqual(filmNext(model, ["A"], TODAY)[0].not_yet, []);
   const sold = modelOf(["A", [...videos(), ...recent()]], ["B", [sale("2026-12-26", 10)]]);
   assert.deepEqual(filmNext(sold, ALL, TODAY)[0].not_yet, []);
+  const old = modelOf(["A", [...videos(), ...recent()]], ["B", [sale("2025-06-01", 10, "P2")]]);
+  assert.deepEqual(filmNext(old, ALL, TODAY)[0].not_yet, [], "B's last file is 18 months old: it may have sold it since");
 });
 
 test("best median first, then the longest rested, the product and the account; three at most", () => {
-  const made = (product, commission, days) => [...days.map((day) => video(day, commission, product)), sale("2026-12-20", 50, product), sale("2026-12-26", 50, product)];
+  const made = (product, commission, days) => [...days.map((day) => video(day, commission, product, { content_id: idAt(day, Number(product.slice(1))) })), sale("2026-12-20", 50, product), sale("2026-12-26", 50, product)];
   const early = ["2026-10-01", "2026-10-02", "2026-10-03"];
   const later = ["2026-10-04", "2026-10-05", "2026-10-06"];
-  const rows = [...made("P4", 100, early), ...made("P3", 100, later), ...made("P2", 100, later), ...made("P1", 300, later)];
+  // Three more cheap videos keep the account's usual at 100.
+  const cheap = [0, 1, 2].map((n) => other("2026-10-07", 100, 20 + n));
+  const rows = [...made("P4", 100, early), ...made("P3", 100, later), ...made("P2", 100, later), ...made("P1", 300, later), ...cheap];
   assert.deepEqual(products(run(rows)), ["P1", "P4", "P2"]);
   assert.deepEqual(filmNext(modelOf(["A", rows]), ALL, TODAY, 4).map((item) => item.product_id), ["P1", "P4", "P2", "P3"]);
   const both = filmNext(modelOf(["B", made("P1", 100, early)], ["A", made("P1", 100, early)]), ["B", "A"], TODAY);
-  assert.deepEqual(both.map((item) => item.account), ["A", "B"]);
+  assert.deepEqual(both.map((item) => item.account), ["A"]);
+});
+
+test("a product has one row, on the account it earns most on, so three places hold three products", () => {
+  const made = (product, commission) => [1, 2, 3].map((day) => video(`2026-10-0${day}`, commission, product, { content_id: idAt(`2026-10-0${day}`, Number(product.slice(1))) }))
+    .concat(sale("2026-12-20", 50, product), sale("2026-12-26", 50, product));
+  const model = modelOf(["A", [...made("P1", 500), ...made("P2", 500), ...made("P3", 500)]], ["B", made("P1", 900)]);
+  assert.deepEqual(filmNext(model, ALL, TODAY).map((item) => [item.product_id, item.account]), [["P1", "B"], ["P2", "A"], ["P3", "A"]]);
 });

@@ -3,7 +3,7 @@
 import { FRESH_DAYS, MIN_RECENT_ORDERS, MIN_VIDEOS, RECENT_DAYS, REST_DAYS } from "../film-next-limits.ts";
 import { importCoverage, importReach } from "./analytics.ts";
 import { identity } from "./identity.ts";
-import { contentWorth, keepRate, refunded, worth, WORTH_DAYS } from "./race.ts";
+import { keepRate, refunded, worth, WORTH_DAYS } from "./race.ts";
 import { addDays, compareText, daysBetween, median, type Line, type ReportModel } from "./report-model.ts";
 import { isVideo, postedAt } from "./video-life.ts";
 
@@ -25,7 +25,7 @@ export interface FilmNext {
   data_to: string;
   /** Content id of the video in the median that earned most on it. */
   best_video: string;
-  /** Accounts with imported data and no accepted order of it. */
+  /** Accounts with data no older than FRESH_DAYS and no accepted order of it. */
   not_yet: string[];
 }
 
@@ -44,14 +44,14 @@ interface Product {
   videos: { content_id: string; value: number }[];
 }
 
-/** `accounts` is the resolved (active) scope. */
+/** `accounts` is the resolved (active) scope. One row per product: the account it earns most on. */
 export function filmNext(model: ReportModel, accounts: readonly string[], today: string, top = 3): FilmNext[] {
   const scope = new Set(accounts);
   const lines = model.lines.filter((line) => scope.has(line.account));
   const productOf = identity(lines, "product_id", "product_name");
   const coverage = importCoverage(model, accounts, "2016-01-01", today);
-  // Accounts that never had an import are not in it: nothing is said of them.
-  const reach = importReach(model, coverage);
+  // Nothing is said of an account that never had an import, or whose data is too old to say what it sells now.
+  const current = [...importReach(model, coverage)].filter(([, { reach }]) => daysBetween(reach, today) <= FRESH_DAYS);
 
   const byAccount = new Map<string, Line[]>();
   const sellers = new Map<string, Set<string>>(); // product -> accounts with an accepted order of it
@@ -65,8 +65,7 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
   }
 
   const found: FilmNext[] = [];
-  for (const [account, { reach: data_to }] of reach) {
-    if (daysBetween(data_to, today) > FRESH_DAYS) continue;
+  for (const [account, { reach: data_to }] of current) {
     const own = byAccount.get(account) ?? [];
     const keep = keepRate(own, today);
     const since = addDays(data_to, 1 - RECENT_DAYS);
@@ -84,17 +83,22 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
       if (line.day !== null && line.day >= since && line.day <= data_to && accepted(line)) product.orders.add(line.order_no);
     }
 
+    const totals: number[] = []; // what each whole video earned in its first 30 days, on anything
     for (const [content_id, ofVideo] of videos) {
       const posted = postedAt(content_id, ofVideo)?.slice(0, 10);
       if (posted === undefined) continue;
       const through = addDays(posted, WORTH_DAYS - 1);
-      // The same videos contentWorth() reads: the first 30 days are over and imported.
+      // The same videos contentWorth() of race.ts reads: the first 30 days are over and imported.
       const whole = daysBetween(posted, today) >= WORTH_DAYS && spans.some(([from, to]) => from <= posted && through <= to);
       const values = new Map<string, number>(); // what this video's first 30 days earned, per product
+      let total = 0;
       for (const line of ofVideo) {
+        const earned = line.day !== null && line.day <= through ? worth(line, keep) : 0;
+        total += earned;
         const key = productOf(line);
-        if (key) values.set(key, (values.get(key) ?? 0) + (line.day !== null && line.day <= through ? worth(line, keep) : 0));
+        if (key) values.set(key, (values.get(key) ?? 0) + earned);
       }
+      if (whole) totals.push(total);
       for (const [key, value] of values) {
         const product = products.get(key)!;
         if (posted > product.last) product.last = posted;
@@ -102,12 +106,13 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
       }
     }
 
-    const usual = contentWorth(model, [account], today, "video").median;
+    // Unlike contentWorth(), from the first video on: a product is never suggested beside far better ones.
+    const usual = median(totals);
     for (const [key, { named, orders, last, videos: counted }] of products) {
       if (counted.length < MIN_VIDEOS || orders.size < MIN_RECENT_ORDERS) continue;
       const rested = daysBetween(last, data_to);
       const per_video = median(counted.map((video) => video.value));
-      if (rested < REST_DAYS || per_video <= 0 || (usual !== null && per_video < usual)) continue;
+      if (rested < REST_DAYS || per_video <= 0 || per_video < usual) continue;
       const best = counted.reduce((high, video) => (video.value > high.value ? video : high));
       found.push({
         account,
@@ -120,11 +125,10 @@ export function filmNext(model: ReportModel, accounts: readonly string[], today:
         recent_orders: orders.size,
         data_to,
         best_video: best.content_id,
-        not_yet: [...reach.keys()].filter((other) => !sellers.get(key)?.has(other)),
+        not_yet: current.map(([other]) => other).filter((other) => !sellers.get(key)?.has(other)),
       });
     }
   }
-  return found
-    .sort((a, b) => b.per_video - a.per_video || compareText(a.last_posted, b.last_posted) || compareText(a.product_id, b.product_id) || compareText(a.account, b.account))
-    .slice(0, top);
+  found.sort((a, b) => b.per_video - a.per_video || compareText(a.last_posted, b.last_posted) || compareText(a.product_id, b.product_id) || compareText(a.account, b.account));
+  return found.filter((item, at) => found.findIndex((other) => other.product_id === item.product_id) === at).slice(0, top);
 }

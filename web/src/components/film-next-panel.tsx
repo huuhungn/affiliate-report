@@ -19,6 +19,8 @@ export function FilmNextPanel({ accounts, directory }: { accounts: string[]; dir
     if (window.location.hash !== "#quay-lai") return;
     section.current?.scrollIntoView();
     section.current?.focus({ preventScroll: true });
+    // Landed: left in the address, it would take the focus again each time this tab is opened.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, []);
   return (
     <section ref={section} id="quay-lai" tabIndex={-1} className={page.surface} aria-labelledby="film-next-title">
@@ -32,15 +34,15 @@ export function FilmNextPanel({ accounts, directory }: { accounts: string[]; dir
               <li key={`${item.account}|${item.product_id}`}>
                 <strong>{item.product_name}</strong>
                 {accounts.length === 1 ? null : <small>{directory.label(item.account)}</small>}
-                <small>{integer.format(item.videos)} video từng bán, mức giữa {formatMoney(item.per_video)} trong 30 ngày đầu</small>
-                <small>Video gần nhất đăng {formatDay(item.last_posted).slice(0, 5)}, nghỉ {integer.format(item.rested)} ngày tính đến {formatDay(item.data_to)} · {RECENT_DAYS} ngày gần đây có {integer.format(item.recent_orders)} đơn</small>
-                {item.not_yet.length ? <small>Chưa có đơn ở: {item.not_yet.map(directory.label).join(", ")}</small> : null}
-                <a className={page.link} href={`https://www.tiktok.com/@_/video/${item.best_video}`} target="_blank" rel="noreferrer">Mở video bán tốt nhất</a>
+                <small>{integer.format(item.videos)} video có đơn, mức giữa {formatMoney(item.per_video)} trong 30 ngày đầu</small>
+                <small>Video có đơn gần nhất đăng {formatDay(item.last_posted).slice(0, 5)}, nghỉ {integer.format(item.rested)} ngày tính đến {formatDay(item.data_to)} · {RECENT_DAYS} ngày gần đây có {integer.format(item.recent_orders)} đơn</small>
+                {item.not_yet.length ? <small>Chưa thấy đơn thành công ở: {item.not_yet.map(directory.label).join(", ")}</small> : null}
+                <a className={page.link} href={`https://www.tiktok.com/@_/video/${item.best_video}`} target="_blank" rel="noreferrer" aria-label={`Mở video bán tốt nhất: ${item.product_name}`}>Mở video bán tốt nhất</a>
               </li>
             ))}
           </ol>
-        ) : <p className={page.empty}>Chưa có sản phẩm nào đủ điều kiện: cần {MIN_VIDEOS} video có đơn đã đủ 30 ngày, video gần nhất cách ít nhất {REST_DAYS} ngày, vẫn có đơn gần đây và tệp mới trong {FRESH_DAYS} ngày.</p>}
-        <p className={page.footnote}>Chỉ tính video đã có đơn, vì tệp xuất không có video chưa bán được. Không theo kỳ đang lọc. Đây là số đã qua, không phải dự báo.</p>
+        ) : <p className={page.empty}>Chưa có sản phẩm nào đủ điều kiện: cần {MIN_VIDEOS} video có đơn đã đủ 30 ngày, video gần nhất cách ít nhất {REST_DAYS} ngày, vẫn có đơn gần đây và dữ liệu đơn mới trong vòng {FRESH_DAYS} ngày.</p>}
+        <p className={page.footnote}>Chỉ tính video đã có đơn, vì tệp xuất không có video chưa bán được. Đơn đang chờ tính theo tỷ lệ thường giữ được của tài khoản, khi đã đủ đơn cũ để biết. Không theo kỳ đang lọc. Đây là số đã qua, không phải dự báo.</p>
       </> : null}
     </section>
   );

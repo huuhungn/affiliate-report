@@ -453,7 +453,7 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   await expect(rows).toHaveText([
     /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
     /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày · (\d+ tài khoản có mục tiêu|\d+\/\d+ tài khoản)$/,
-    /^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày · .+/,
+    /^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày tính đến \d{2}\/\d{2} · .+/,
   ]);
   // All of it on the first screen, above the bottom bar.
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
@@ -676,23 +676,33 @@ test("analytics: products and shops show the commission rate they really paid", 
   expect(Math.abs((commission / gmv) * 100 - rate)).toBeLessThan(0.06);
 });
 
-test("film again: the card row lands on its section, and goes when the files are stale", async ({ browser }) => {
-  await open("/?account=SARAH.REIGN");
+test("film again: the card row lands on its section once, and goes when the files are stale", async ({ browser }) => {
+  // The account whose videos have a product that stands out; its name is long.
+  await open("/?account=MEVABE.REVIEW");
   const row = page.getByTestId("today-card").locator('[data-key="film"]');
   // One account is viewed, so the row does not name it and the link keeps it.
-  await expect(row).toHaveText(/^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày$/);
-  await expect(row).toHaveAttribute("href", /\/analytics\/?\?tab=commerce&account=SARAH\.REIGN#quay-lai$/);
+  await expect(row).toHaveText(/^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày tính đến \d{2}\/\d{2}$/);
+  await expect(row).toHaveAttribute("href", /\/analytics\/?\?tab=commerce&account=MEVABE\.REVIEW#quay-lai$/);
   await row.click();
   const section = page.locator("#quay-lai");
   await expect(section).toBeFocused();
   await expect(section).toBeInViewport();
+  await expect(page).toHaveURL(/\/analytics\/?\?tab=commerce&account=MEVABE\.REVIEW$/);
   const products = section.getByRole("list", { name: "Sản phẩm nên quay lại" }).getByRole("listitem");
-  await expect(products.first()).toContainText(/\d+ video từng bán, mức giữa [\d.]+\s₫ trong 30 ngày đầu/);
-  await expect(products.first()).toContainText(/Video gần nhất đăng \d{2}\/\d{2}, nghỉ \d+ ngày tính đến \d{2}\/\d{2}\/\d{4} · 14 ngày gần đây có \d+ đơn/);
-  await expect(products.first().getByRole("link", { name: "Mở video bán tốt nhất" })).toHaveAttribute("href", /^https:\/\/www\.tiktok\.com\/@_\/video\/\d{19}$/);
-  await expect(section.getByText(/Chưa có đơn ở/)).toHaveCount(0);
+  await expect(products.first()).toContainText(/\d+ video có đơn, mức giữa [\d.]+\s₫ trong 30 ngày đầu/);
+  await expect(products.first()).toContainText(/Video có đơn gần nhất đăng \d{2}\/\d{2}, nghỉ \d+ ngày tính đến \d{2}\/\d{2}\/\d{4} · 14 ngày gần đây có \d+ đơn/);
+  await expect(products.first().getByRole("link", { name: /^Mở video bán tốt nhất: ./ })).toHaveAttribute("href", /^https:\/\/www\.tiktok\.com\/@_\/video\/\d{19}$/);
+  await expect(section.getByText(/Chưa thấy đơn thành công ở/)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).include("#quay-lai").analyze()).violations).toEqual([]);
   await expect(page.getByRole("heading", { name: "Nội dung chuyển đổi" })).toHaveCount(0);
+
+  // Back on the tab later, the focus stays on the tab, so the arrow keys pass it.
+  await page.getByRole("tab", { name: "Tài khoản", exact: true }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(products.first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Sản phẩm & nội dung" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Giờ đặt" })).toBeFocused();
 
   await open("/analytics/?tab=commerce");
   // With several accounts viewed, each product says whose it is.

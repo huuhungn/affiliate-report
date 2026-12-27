@@ -145,7 +145,10 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
         loadWidgetCommission(today),
         loadVideoLife({ accounts: filters.accounts }),
         // Only a hint: without it the card says when to post, and the rest of this half is not lost with it.
-        loadFilmNext(filters.accounts).catch(() => []),
+        loadFilmNext(filters.accounts).catch(() => {
+          console.warn("The film-again suggestion was not loaded.");
+          return [];
+        }),
       ]);
       return { streakDays: year.trend, forecast, recent, posting: videos.best_daypart, film: films[0] };
     },
