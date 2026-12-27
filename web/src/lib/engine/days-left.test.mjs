@@ -151,6 +151,14 @@ test("targets of their own: each account's pace leaves out its own today", () =>
   assert.equal(gap({ ...found, unfinished_commission: { A: 200_000 } }, rescued), null);
 });
 
+test("a range that starts inside the month is coloured by its own finished days", () => {
+  // 9 to 20 December seen on the 10th: nothing on the 9th, 180,000 today, so a pace of 90,000 against 100,000 a day.
+  const row = { account: "A", month: "2026-12-01", monthly_target: 1_200_000, actual_commission: 180_000, target_achievement: 0.15 };
+  const [found] = withPaceAchievement([row], { A: 180_000 }, "2026-12-10", "2026-12-09");
+  assert.equal(found.pace_achievement, 90_000 / 1_200_000);
+  assert.equal(monthBehind({ scope_days: 12, elapsed_days: 2, remaining_days: 11 }, found.pace_achievement), true);
+});
+
 test("the targets page colours the running month by finished days, account by account", () => {
   const row = (account, month, monthly_target, actual_commission) => ({ account, month, monthly_target, actual_commission, target_achievement: monthly_target ? actual_commission / monthly_target : null });
   const rows = [row("A", "2026-12-01", 1000, 200), row("B", "2026-12-01", 1000, 1200), row("ALL", "2026-12-01", 2000, 1400), row("A", "2026-11-01", 1000, 200), row("C", "2026-12-01", null, 5)];

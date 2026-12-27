@@ -1,6 +1,14 @@
 // The KPI input shows grouped digits while it is typed; everything else works on the plain number.
 
-import { forecast, paced } from "./engine/days-left.ts";
+// The pace rule lives here and not in engine/days-left.ts: pages import this file, and that one brings the file parser along.
+/**
+ * What the pace gives the `gone` finished days: their own commission, or their share of everything with today in it.
+ * Today is at least one of the days of a running range, so `forecast` is never below what is already earned.
+ */
+export const paced = (actual: number, unfinished: number, gone: number) => Math.max(actual - unfinished, (actual * gone) / (gone + 1));
+
+/** The end of a range of `scope` days at that pace. At least one finished day. */
+export const forecast = (actual: number, unfinished: number, gone: number, scope: number) => (paced(actual, unfinished, gone) / gone) * scope;
 
 /**
  * Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". Leading zeros stay while

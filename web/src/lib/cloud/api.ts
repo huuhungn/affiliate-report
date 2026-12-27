@@ -394,7 +394,7 @@ export async function loadMonthlyKpi(filters: Filters) {
   const result = monthlyKpi(m, { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
   const today = bangkokToday(Date.now());
   const unfinished = unfinishedCommission(m.lines, resolveAccounts(m.settings, filters.accounts?.length ? filters.accounts : null), today, filters.start, filters.end ?? today);
-  return { ...result, items: withPaceAchievement(result.items, unfinished, today) };
+  return { ...result, items: withPaceAchievement(result.items, unfinished, today, filters.start) };
 }
 
 /** The Excel files of the two report pages, as xlsx bytes (the desktop server's `/orders/export.xlsx` and `/reports/daily.xlsx`). */

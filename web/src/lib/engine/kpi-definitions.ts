@@ -92,7 +92,7 @@ export const APP_KPI_HELP: typeof KPI_HELP = {
   projected_month_end: {
     ...KPI_HELP.projected_month_end,
     definition:
-      "Hoa hồng thực tế sẽ đạt tới cuối khoảng ngày đang xem nếu giữ nhịp trung bình của các ngày đã trọn. Chỉ có khi khoảng ngày nằm trong tháng hiện tại, đã qua ít nhất một ngày trọn và không lọc theo trạng thái.",
+      "Hoa hồng thực tế sẽ đạt tới cuối khoảng ngày đang xem nếu giữ nhịp trung bình của các ngày đã trọn, hoặc nhịp tính cả hôm nay nếu cao hơn. Chỉ có khi khoảng ngày nằm trong tháng hiện tại, đã qua ít nhất một ngày trọn và không lọc theo trạng thái.",
     formula: "Hoa hồng của các ngày trước hôm nay chia cho số ngày đó (hoặc toàn bộ số đã kiếm chia cho số ngày tính cả hôm nay, nếu cách này cao hơn), nhân với số ngày trong phạm vi, rồi làm tròn. Không bao giờ thấp hơn số đã kiếm được.",
   },
   required_per_remaining_day: {
