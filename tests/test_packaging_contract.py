@@ -126,8 +126,9 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert "--hidden-import affiliate_report.updater" in batch
     assert "--hidden-import affiliate_report.version" in batch
     assert "--hidden-import pystray._win32" in batch
-    # GHSA-rr9w-vmjp-9cg9 has no patched Pillow yet; the tray icon does not need ImageMath.
-    assert "--exclude-module PIL._imagingmath" in batch
+    # pystray hands the .ico through on Windows, so neither the lock nor the build carries Pillow.
+    assert "--exclude-module PIL " in batch
+    assert "\npillow==" not in Path("requirements-api.lock.txt").read_text(encoding="utf-8").lower()
     assert '--add-data "%CD%\\packaging\\app.ico;packaging"' in batch
     assert 'pystray==0.19.5; sys_platform == "win32"' in Path("requirements-api.txt").read_text(encoding="utf-8")
     assert "TikTokAffiliateReport.SingleInstance" in Path("desktop_launcher.py").read_text(encoding="utf-8")
@@ -785,12 +786,7 @@ def test_local_android_emulator_scripts_cover_supported_api_levels_and_cleanup()
 
 
 def _png_size(path: Path) -> tuple[int, int]:
-    """Đọc kích thước PNG từ khối IHDR, không cần Pillow.
-
-    Pillow chỉ có trên Windows (đi kèm pystray, mà requirements-api.txt ghim theo
-    sys_platform == "win32"), nên test hợp đồng không được phụ thuộc vào nó — nếu không
-    nó xanh ở máy Windows và đỏ trên CI Linux.
-    """
+    """Đọc kích thước PNG từ khối IHDR."""
     raw = path.read_bytes()
     assert raw[:8] == b"\x89PNG\r\n\x1a\n", f"{path}: không phải PNG"
     return int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")
@@ -807,6 +803,22 @@ def _ico_sizes(path: Path) -> list[tuple[int, int]]:
         # 0 trong trường bề rộng/cao nghĩa là 256 — ICO chỉ dành một byte cho mỗi chiều.
         sizes.append((raw[entry] or 256, raw[entry + 1] or 256))
     return sorted(sizes)
+
+
+def test_ico_holds_each_rendered_png_unchanged(tmp_path):
+    from scripts.build_icons import ICO_SIZES, build_ico
+
+    parts = []
+    for size in ICO_SIZES:
+        parts.append(tmp_path / f"{size}.png")
+        parts[-1].write_bytes(b"\x89PNG" + bytes([size % 256]) * size)
+    target = tmp_path / "app.ico"
+    build_ico(parts, target)
+    raw = target.read_bytes()
+    assert _ico_sizes(target) == [(size, size) for size in ICO_SIZES]
+    for index, part in enumerate(parts):
+        length, offset = (int.from_bytes(raw[6 + index * 16 + at:][:4], "little") for at in (8, 12))
+        assert raw[offset:offset + length] == part.read_bytes()
 
 
 def test_app_icons_are_generated_from_the_single_svg_source():
@@ -884,7 +896,7 @@ def test_version_pins_stay_in_sync_with_app_version():
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-LOCK_INSTALL = "-m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-api.lock.txt"
+LOCK_INSTALL = "-m pip install --disable-pip-version-check --no-deps --require-hashes --only-binary :all: -r requirements-api.lock.txt"
 PYINSTALLER_INSTALL = '-m pip install --disable-pip-version-check "pyinstaller==6.21.0"'
 
 
