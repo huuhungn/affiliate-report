@@ -40,6 +40,28 @@ test("a renamed product is one product, and says so", () => {
     { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
   const detail = productDetail(renamed, december, "p", null);
   assert.deepEqual([detail.now.actual_commission, detail.renamed], [500, true]);
+  // The sheet lists the samples of every name.
+  assert.deepEqual(detail.names, ["Lamp", "Old lamp"]);
+});
+
+test("the app ranks a renamed product and shop by id, under the latest name; the oracle path keeps one row per name", () => {
+  const shop = { shop_id: "s", shop_name: "Shop" };
+  const rows = [
+    line(1, "2026-12-09", 60, { ...shop, product_name: "Lamp SALE", shop_name: "Shop SALE" }),
+    line(2, "2026-12-01", 60, shop),
+    line(3, "2026-12-10", 100, { product_id: "q", product_name: "Fan", shop_id: "t", shop_name: "Other" }),
+    // Without an id there is nothing to join on.
+    line(4, "2026-12-02", 5, { product_id: null, product_name: "One", shop_id: null }),
+    line(5, "2026-12-03", 4, { product_id: null, product_name: "Two", shop_id: null }),
+  ];
+  const model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [{ id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: "" }],
+    { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
+  const now = Date.parse("2026-12-31T12:00:00+07:00");
+  const ranked = (list) => list.map((item) => [item.id, item.label, item.actual_commission]);
+  const app = analytics(model, { ...december, like_for_like: true }, now);
+  assert.deepEqual(ranked(app.products), [["p", "Lamp SALE", 120], ["q", "Fan", 100], ["unknown", "One", 5], ["unknown", "Two", 4]]);
+  assert.deepEqual(ranked(app.shops).slice(0, 2), [["s", "Shop SALE", 120], ["t", "Other", 100]]);
+  assert.deepEqual(ranked(analytics(model, december, now).products).slice(0, 3), [["q", "Fan", 100], ["p", "Lamp", 60], ["p", "Lamp SALE", 60]]);
 });
 
 test("videos past the listed ones are summed, and a range before that was not imported is not compared", () => {

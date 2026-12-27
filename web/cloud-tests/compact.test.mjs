@@ -8,21 +8,37 @@ const { setWhole, runTx, createBatch } = await import("../src/lib/cloud/write.ts
 const { encodeChunks } = await import("../src/lib/engine/chunk.ts");
 const { ORDER_COLUMNS } = await import("../src/lib/engine/fold.ts");
 
-async function seed(c) {
+async function seed(c, importedAt = (n) => n) {
   await mod.commands.createAccount(c.store, { code: "A", display_name: "A" });
   const row = { ...Object.fromEntries(ORDER_COLUMNS.map((key) => [key, null])), business_key: "A|1", h: "h", status: "settled", gmv: 100, units_sold: 1, units_refunded: 0, estimated_commission: 10 };
   const batches = {};
   for (let n = 1; n <= 3; n++) {
     const id = `b${n}`;
-    batches[id] = { fileSha: id, filename: `${id}.xlsx`, importedAt: Timestamp.fromMillis(n), order: n, rowCount: 1, plannedChunkCount: 1, chunkCount: 1, attemptId: "abc12345", staleAttempts: [], spanFirst: null, spanLast: null, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, state: "committed", undoneAt: null, uploadedBy: device };
+    batches[id] = { fileSha: id, filename: `${id}.xlsx`, importedAt: Timestamp.fromMillis(importedAt(n)), order: importedAt(n), rowCount: 1, plannedChunkCount: 1, chunkCount: 1, attemptId: "abc12345", staleAttempts: [], spanFirst: null, spanLast: null, stats: { inserted: 1, updated: 0, unchanged: 0, rejected: 0 }, state: "committed", undoneAt: null, uploadedBy: device };
     await setWhole(c.store.refs.chunk(`${id}~abc12345~000`), { ...encodeChunks([row])[0], batchId: id, attemptId: "abc12345", index: 0 });
   }
+  // The upload that maintenance follows: compaction reads "now" from the account's newest import. Undone, so it holds no rows.
+  batches.latest = { ...batches.b3, fileSha: "latest", filename: "latest.xlsx", importedAt: Timestamp.now(), order: Date.now(), plannedChunkCount: 0, chunkCount: 0, state: "undone", undoneAt: Timestamp.now() };
   await setWhole(c.store.refs.shard("A_2026"), { schema: 1, batches });
   await setWhole(c.store.refs.index, { schema: 1, shards: { A_2026: 1 }, settingsRev: 0 });
   await c.store.serverIndex();
   c.store.invalidate();
   return c.store.loaded();
 }
+
+test("a device clock that runs fast does not end the undo of recent files", async () => {
+  await resetEmulators();
+  const c = await client("compact-clock");
+  try {
+    const yesterday = Date.now() - 86400000;
+    await seed(c, (n) => yesterday + n);
+    assert.equal(await compactAccount(c.store, "A", device, Date.now() + 365 * 86400000), false);
+    const batches = (await getDocFromServer(c.store.refs.shard("A_2026"))).data().batches;
+    assert.deepEqual(["b1", "b2", "b3"].map((id) => batches[id].state), ["committed", "committed", "committed"]);
+  } finally {
+    await stop(c);
+  }
+});
 
 test("post-import maintenance reports failure without rejecting and clears the notice after retry", async () => {
   await resetEmulators();

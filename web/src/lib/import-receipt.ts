@@ -20,6 +20,9 @@ export type ImportReceipt = {
   /** Orders whose settled lines this upload put back to pending, and the received money that took off the reports. */
   unsettledOrders: number;
   unsettledMoney: number;
+  /** Orders whose ineligible lines this upload put back to pending, and the commission that put back on the reports. */
+  reopenedOrders: number;
+  reopenedMoney: number;
   /** A best day or month that beats every one there was before this upload; null when it made none. */
   recordDay: Pick<StreakRecord, "period" | "value"> | null;
   recordMonth: Pick<StreakRecord, "period" | "value"> | null;
@@ -46,6 +49,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
   const ineligible = new Set<string>();
   const unsettled = new Set<string>();
   let unsettledMoney = 0;
+  const reopened = new Set<string>();
+  let reopenedMoney = 0;
   const daysBefore = new Map<string, StreakRow>();
   const daysAfter = new Map<string, StreakRow>();
   let changedLines = 0;
@@ -82,6 +87,10 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
         unsettled.add(order);
         unsettledMoney += (before.final_received ?? 0) - (after.final_received ?? 0);
       }
+      if (before?.status === "ineligible" && after.status === "pending") {
+        reopened.add(order);
+        reopenedMoney += actual(after);
+      }
     }
     if (accounts && !accounts.has(account)) continue;
     // Over every imported day, not only from..to: milestones are lifetime.
@@ -115,6 +124,8 @@ export function importReceipt(history: ReadonlyMap<string, readonly ReceiptVersi
     ineligibleMoney,
     unsettledOrders: unsettled.size,
     unsettledMoney,
+    reopenedOrders: reopened.size,
+    reopenedMoney,
     recordDay,
     recordMonth,
     milestone: milestonePassed(lifetimeBefore, lifetimeAfter),

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { mostRefusedProduct } from "./refusals.ts";
 
-const row = (id, order_lines, refused) => ({ id, label: id, order_lines, ineligible_rate: order_lines ? refused / order_lines : null });
+const row = (id, decided, lost) => ({ id, label: id, decided, lost });
 
 test("a product far above the overall refused share is named", () => {
   assert.equal(mostRefusedProduct([row("fine", 200, 18), row("bad", 60, 24)], 0.1)?.id, "bad");
@@ -18,6 +18,10 @@ test("chance, few refusals and a certain but tiny difference stay quiet", () => 
   assert.equal(mostRefusedProduct([row("few", 5, 4)], 0.05), null);
   assert.equal(mostRefusedProduct([row("tiny", 20_000, 2_400)], 0.1), null);
   assert.equal(mostRefusedProduct([row("none", 0, 0)], 0.1), null);
+});
+
+test("half of ten lines at a usual tenth is chance when every product of a shop is tested", () => {
+  assert.equal(mostRefusedProduct([row("chance", 10, 5)], 0.1), null);
 });
 
 test("without an overall share there is nothing to compare with", () => {

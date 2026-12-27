@@ -17,8 +17,10 @@ export interface ProductVideo {
 export interface ProductDetail {
   now: Summary;
   before: Summary | null;
-  /** The product was sold under more than one name, so the ranking has more than one row of it. */
+  /** The product was sold under more than one name; its figures, like its one row of the ranking, cover them all. */
   renamed: boolean;
+  /** Every name its orders of the range carry. */
+  names: string[];
   /** Actual commission by order day; a day without orders is absent. */
   daily: Record<string, number>;
   videos: ProductVideo[];
@@ -59,6 +61,7 @@ export function productDetail(model: ReportModel, request: Request, productId: s
     now: summary(lines),
     before: previous && summary(linesOf(previous)),
     renamed: new Set(lines.map((line) => line.product_name)).size > 1,
+    names: [...new Set(lines.map((line) => line.product_name).filter((name) => name !== null))],
     daily,
     videos: listed.map((video) => ({ ...video, posted_at: dates[video.content_id].posted_at })),
     more_videos: { videos: rest.length, actual_commission: rest.reduce((sum, video) => sum + video.actual_commission, 0) },

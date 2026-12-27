@@ -310,21 +310,30 @@ export interface DimensionRow {
   cancellation_rate: number | null;
 }
 
-/** reports._dimension: the top products, shops or contents by actual commission, then actual GMV. */
-function dimension(lines: readonly Line[], kind: "product" | "shop" | "content", top: number): DimensionRow[] {
+/**
+ * reports._dimension: the top products, shops or contents by actual commission, then actual GMV. parser.py gave each name
+ * of a product or shop its own row; `byId` (the app) keeps one per id, under the name of its latest order, as movers does.
+ */
+function dimension(lines: readonly Line[], kind: "product" | "shop" | "content", top: number, byId = false): DimensionRow[] {
   const [idColumn, labelColumn] = (kind === "product" ? ["product_id", "product_name"] : kind === "shop" ? ["shop_id", "shop_name"] : ["content_id", "content_type"]) as [
     "product_id" | "shop_id" | "content_id",
     "product_name" | "shop_name" | "content_type",
   ];
   // id -> label -> lines: two lookups per line instead of a joined key string.
-  const groups = new Map<string, Map<string, { id: string; label: string; lines: Line[] }>>();
+  const groups = new Map<string, Map<string, { id: string; label: string; named: string; lines: Line[] }>>();
   for (const line of lines) {
     const id = label(line[idColumn]);
     const name = label(line[labelColumn]);
     let named = groups.get(id);
     if (!named) groups.set(id, (named = new Map()));
-    let group = named.get(name);
-    if (!group) named.set(name, (group = { id, label: name, lines: [] }));
+    // Lines without an id cannot be told apart, so their names still separate them.
+    const joined = byId && kind !== "content" && id !== "unknown";
+    let group = named.get(joined ? "" : name);
+    if (!group) named.set(joined ? "" : name, (group = { id, label: name, named: "", lines: [] }));
+    if (joined && line[labelColumn] && (line.day ?? "") >= group.named) {
+      group.label = name;
+      group.named = line.day ?? "";
+    }
     group.lines.push(line);
   }
   return [...groups.values()]
@@ -634,8 +643,8 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     coverage: trendCoverage,
     status_breakdown: breakdown(current, "status"),
     account_breakdown: breakdown(current, "account"),
-    products: dimension(current, "product", top),
-    shops: dimension(current, "shop", top),
+    products: dimension(current, "product", top, request.like_for_like),
+    shops: dimension(current, "shop", top, request.like_for_like),
     content: dimension(current, "content", top),
     settlement: settlement(current, today),
     data_quality: dataQuality(model, current, accounts, rangeCover),

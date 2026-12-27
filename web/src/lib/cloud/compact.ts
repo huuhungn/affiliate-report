@@ -1,6 +1,6 @@
 import { getDocFromServer, Timestamp } from "firebase/firestore";
 import { encodeChunks } from "../engine/chunk.ts";
-import { planCompaction, type CompactionPlan } from "./compaction-plan.ts";
+import { compactionNow, planCompaction, type CompactionPlan } from "./compaction-plan.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { chunkIds, liveEntries, orderOf, type Entry, type ShardDoc } from "./entries.ts";
 import { newAttemptId } from "./ids.ts";
@@ -120,7 +120,7 @@ export async function compactAccount(store: CloudStore, account: string, device:
   const loaded = await store.loaded();
   const live = liveEntries(shards);
   if (live.some((entry) => entry.account === account && !loaded.live.some((item) => item.id === entry.id && fingerprint(item.entry) === fingerprint(entry.entry)))) return false;
-  const plan = planCompaction(loaded.input, live, account, now);
+  const plan = planCompaction(loaded.input, live, account, compactionNow(shards, account, now));
   await abandonSnapshots(store, shards, account, plan?.id, now);
   if (!plan) {
     await finishCleanup(store, live.filter((item) => item.account === account));

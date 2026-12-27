@@ -49,7 +49,7 @@ import { AccountIdentity } from "@/components/account-identity";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
-import { mostRefusedProduct } from "@/lib/refusals";
+import { DECIDED_STATUSES } from "@/lib/refusals";
 import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
@@ -678,9 +678,13 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
   const rejected = freshRejections(history);
   if (quality.unknown_status_rows > 0) alerts.push({ tone: "danger", title: "Có trạng thái chưa xác định", copy: `${integer.format(quality.unknown_status_rows)} dòng cần kiểm tra vì hệ thống chưa nhận diện được trạng thái đơn này.`, href: unknownHref, action: "Xem đơn" });
   if (rejected > 0) alerts.push({ tone: "danger", title: "Lần nhập có dòng bị từ chối", copy: `${integer.format(rejected)} dòng trong lần nhập gần đây chưa đi vào báo cáo.`, href: "/imports", action: "Xem kết quả" });
-  // A status filter leaves only refused or only accepted orders, so there is no share to compare.
-  const refused = filters.statuses.length ? null : mostRefusedProduct(analytics.products.filter((row) => row.id !== "unknown"), analytics.summary.ineligible_rate);
-  if (refused) alerts.push({ tone: "warning", title: "Một sản phẩm có nhiều đơn không đủ điều kiện", copy: `${refused.label}: ${percent(refused.ineligible_rate)} bị loại, mức chung là ${percent(analytics.summary.ineligible_rate)}. Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref(filters, { product_id: refused.id, status: "ineligible" }), action: "Xem các đơn này" });
+  const refused = analytics.refused_product;
+  if (refused) {
+    const returned = refused.refunded ? `, trong đó ${integer.format(refused.refunded)} dòng hoàn hết` : "";
+    const waiting = refused.pending ? ` Còn ${integer.format(refused.pending)} dòng đang chờ quyết toán.` : "";
+    const atStake = refused.lost_commission ? ` Hoa hồng ước tính của các dòng mất là ${formatMoney(refused.lost_commission)}.` : "";
+    alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${waiting}${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
+  }
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);

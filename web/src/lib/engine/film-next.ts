@@ -3,8 +3,8 @@
 import { FRESH_DAYS, MIN_RECENT_ORDERS, MIN_VIDEOS, RECENT_DAYS, REST_DAYS } from "../film-next-limits.ts";
 import { importCoverage, importReach } from "./analytics.ts";
 import { identity } from "./identity.ts";
-import { keepRate, refunded, worth, WORTH_DAYS } from "./race.ts";
-import { addDays, compareText, daysBetween, median, type Line, type ReportModel } from "./report-model.ts";
+import { keepRate, worth, WORTH_DAYS } from "./race.ts";
+import { addDays, compareText, daysBetween, median, refunded, type Line, type ReportModel } from "./report-model.ts";
 import { isVideo, postedAt } from "./video-life.ts";
 
 export interface FilmNext {

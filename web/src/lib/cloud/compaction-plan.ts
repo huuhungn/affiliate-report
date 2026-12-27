@@ -1,6 +1,6 @@
 import { compact } from "../engine/compact.ts";
 import { expandBatches, type FoldInput, type SnapshotRow } from "../engine/fold.ts";
-import { isSnapshotId, orderOf, type LiveEntry } from "./entries.ts";
+import { accountOfShard, isSnapshotId, orderOf, type LiveEntry, type ShardDoc } from "./entries.ts";
 
 export const COMPACTION_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 export const MAX_COMPACTION_SHARDS = 10;
@@ -14,6 +14,23 @@ export interface CompactionPlan {
 
 // Compacting ends a batch's undo. A file uploaded again keeps its old place, so its age counts from that upload.
 const ageFrom = ({ entry }: LiveEntry) => Math.max(orderOf(entry), (entry.state === "committed" && entry.reimportedAt?.toMillis()) || 0);
+
+/**
+ * "Now" for compaction: the device clock, but never past the account's newest import as the server stamped it, so a fast
+ * clock cannot end the undo of recent files. Snapshots carry a device's time and do not count. Batches migrated from the
+ * local app carry the old device's time too and do count: the bound is only as good as that clock was.
+ */
+export function compactionNow(shards: ReadonlyMap<string, ShardDoc>, account: string, deviceNow: number): number {
+  let newest = 0;
+  for (const [shardId, shard] of shards) {
+    if (accountOfShard(shardId) !== account) continue;
+    for (const [id, entry] of Object.entries(shard.batches ?? {})) {
+      const again = entry.state === "committed" ? entry.reimportedAt?.toMillis() : 0;
+      if (!isSnapshotId(id)) newest = Math.max(newest, entry.importedAt?.toMillis() ?? 0, again || 0);
+    }
+  }
+  return Math.min(deviceNow, newest);
+}
 
 /** Select the old batches of one account; never silently compact missing rows or partial snapshots. */
 export function planCompaction(input: FoldInput, live: readonly LiveEntry[], account: string, now: number): CompactionPlan | null {

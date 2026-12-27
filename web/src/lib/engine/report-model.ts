@@ -396,3 +396,6 @@ export function dailyTargetResolver(
     return own.every((value) => value !== undefined) ? (own as number[]).reduce((sum, value) => sum + value, 0) : null;
   };
 }
+
+/** Settled with every unit refunded and nothing paid, or money taken back: none of it was kept. */
+export const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && (line.final_received ?? 0) <= 0;
