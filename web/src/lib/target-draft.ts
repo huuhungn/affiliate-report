@@ -1,5 +1,6 @@
 // The KPI input shows grouped digits while it is typed; everything else works on the plain number.
 
+
 /**
  * Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". Leading zeros stay while
  * typing: replacing the 1 of "1.000.000" goes through "000.000", which must not collapse to "0".
@@ -44,13 +45,18 @@ export function ownAccountPace(
   remainingDays: number,
   /** `unimportedAccounts`: while every one of these accounts is in it there is no achievement to call slow. */
   unimported: readonly string[] = [],
+  /** What each account earned today: `achievement` is a pace figure and leaves it out, `remaining` does not. */
+  unfinished: Readonly<Record<string, number>> = {},
 ) {
   const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
   if (!own.length) return null;
   // Account by account: a surplus on one must not hide what another still lacks.
   const remaining = own.reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
   const target = own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0);
-  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement: own.every((row) => unimported.includes(row.account)) ? null : (target - remaining) / target };
+  // For the pace: an account that reached its target counts in full, the others by their finished days.
+  const paced = own.reduce((sum, row) => sum + ((row.actual_commission ?? 0) >= (row.monthly_target ?? 0) ? row.monthly_target ?? 0 : (row.actual_commission ?? 0) - (unfinished[row.account] ?? 0)), 0);
+  const achievement = own.every((row) => unimported.includes(row.account)) ? null : paced / target;
+  return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement };
 }
 
 export interface TargetPace {
@@ -104,17 +110,15 @@ export interface VideoGap {
 
 /**
  * Whether the dashboard says the month's miss as a number of videos, and about what: only the view of the whole running
- * month, with days enough left and a miss at the pace of the finished days (today is not over, so it is not counted as
- * one). With targets of their own, account by account: a surplus on one does not cover another, and an account
- * without a file has no known pace.
+ * month, with days enough left and a forecast (of the finished days, never below what is earned: engine/days-left.ts)
+ * that misses. With targets of their own, account by account on the same rule: a surplus on one does not cover another,
+ * and an account without a file has no known pace.
  */
-export function videoGap({ start, end, today, target, actual, rows, own, unimported }: {
+export function videoGap({ start, end, today, target, rows, own, unimported }: {
   start: string;
   end: string;
   today: string;
-  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; elapsed_days: number; scope_days: number } | null | undefined;
-  /** Actual commission of the viewed scope. */
-  actual: number;
+  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; scope_days: number; unfinished_commission: Readonly<Record<string, number>> } | null | undefined;
   rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>;
   own: readonly string[] | null;
   unimported: readonly string[];
@@ -122,16 +126,18 @@ export function videoGap({ start, end, today, target, actual, rows, own, unimpor
   const month = today.slice(0, 7);
   const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
   if (start !== `${month}-01` || end !== `${month}-${lastDay}`) return null;
-  if (!target || target.projected_month_end === null || target.remaining_days < MIN_DAYS || target.elapsed_days < 2) return null;
-  const pace = target.scope_days / (target.elapsed_days - 1);
+  if (!target || target.projected_month_end === null || target.remaining_days < MIN_DAYS) return null;
   const days = target.remaining_days;
   if (!own) {
-    const gap = (target.monthly_target ?? 0) - actual * pace;
+    const gap = (target.monthly_target ?? 0) - target.projected_month_end;
     return gap > 0 ? { gap, accounts: null, days } : null;
   }
+  const finished = target.scope_days - days;
+  if (finished < 1) return null;
+  const forecast = (account: string, actual: number) => Math.max(((actual - (target.unfinished_commission[account] ?? 0)) / finished) * target.scope_days, actual);
   const behind = rows
     .filter((row) => own.includes(row.account) && !unimported.includes(row.account))
-    .map((row) => ({ account: row.account, gap: (row.monthly_target ?? 0) - (row.actual_commission ?? 0) * pace }))
+    .map((row) => ({ account: row.account, gap: (row.monthly_target ?? 0) - forecast(row.account, row.actual_commission ?? 0) }))
     .filter((row) => row.gap > 0);
   return behind.length ? { gap: behind.reduce((sum, row) => sum + row.gap, 0), accounts: behind.map((row) => row.account), days } : null;
 }

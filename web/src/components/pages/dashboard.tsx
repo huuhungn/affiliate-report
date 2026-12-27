@@ -188,8 +188,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics)) : null;
-  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics), analytics.target.unfinished_commission) : null;
+  const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : analytics.target?.pace_achievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
   const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
@@ -215,7 +215,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
     : null;
   const slowPerDay = slowPaceAlert(behind, perDay, cardPace, cardLastDay(longRange.data?.recent, cardPace, filters.accounts, accounts), today, longRange.loading);
-  const videos = videoGap({ start: filters.start, end: filters.end, today, target: analytics.target, actual: summary.actual_commission, rows: kpi, own: ownPace?.accounts ?? null, unimported: unimportedAccounts(analytics) });
+  const videos = videoGap({ start: filters.start, end: filters.end, today, target: analytics.target, rows: kpi, own: ownPace?.accounts ?? null, unimported: unimportedAccounts(analytics) });
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.

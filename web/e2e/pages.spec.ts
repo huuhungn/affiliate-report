@@ -510,7 +510,14 @@ test("dashboard: a month behind its pace is said on the card, and the action lis
     if (day >= 3 && lastDay - day >= 2) {
       await open("/");
       const forecast = page.locator("dl div").filter({ hasText: "Dự báo cuối tháng" }).locator("dd");
-      const shown = Number((await forecast.innerText()).split("₫")[0].replace(/\D/g, ""));
+      const amount = async (of: typeof forecast) => Number((await of.innerText()).split("₫")[0].replace(/\D/g, ""));
+      const shown = await amount(forecast);
+      // The forecast is the finished days' commission over their number: today's is taken out, and never below what is earned.
+      const hero = page.getByTestId("dashboard-metric").filter({ hasText: "Hoa hồng thực tế" }).first().locator("strong").first();
+      const earned = await amount(hero);
+      await open(`/?start=${today}&end=${today}`);
+      const earnedToday = await amount(hero);
+      expect(Math.abs(shown - Math.max(Math.round(((earned - earnedToday) / (day - 1)) * lastDay), earned))).toBeLessThanOrEqual(1);
       await open("/targets/");
       await common.fill(String(Math.ceil((shown * 1.05) / lastDay)));
       await common.press("Enter");

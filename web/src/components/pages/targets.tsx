@@ -208,7 +208,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
               <div className={styles.progressCell} role="cell">
                 {row?.gap == null ? <span>{current === null ? "Chưa có KPI" : "Chưa có đơn"}</span> : (
                   <>
-                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
+                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(row.pace_achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
                     <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
                     <span>
                       {row.gap >= 0 ? `Vượt ${formatMoney(row.gap)}` : `Còn thiếu ${formatMoney(-row.gap)}`}

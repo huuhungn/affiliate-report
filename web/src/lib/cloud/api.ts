@@ -20,7 +20,7 @@ import type {
 import type { SampleTask } from "../samples.ts";
 import { exportRecency, lineProgress, loadExport, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
 import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
-import { withTodayLeft } from "../engine/days-left.ts";
+import { unfinishedCommission, withPaceAchievement, withTodayLeft } from "../engine/days-left.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
@@ -308,7 +308,8 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   const now = Date.now();
   return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
     const report = analytics(m, { ...asked, like_for_like: true }, now);
-    const target = withTodayLeft(report.target, report.filters.start, bangkokToday(now));
+    const today = bangkokToday(now);
+    const target = withTodayLeft(report.target, report.filters.start, today, unfinishedCommission(m.lines, report.filters.accounts, today, report.filters.end ?? today));
     const result = { ...report, ...withPreviousDays(m, asked, report), target, refused_product: refusedProduct(m, asked) } as unknown as AnalyticsResponse;
     const dates = contentDates(m, result.content.map((row) => row.id));
     return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
@@ -383,7 +384,11 @@ export async function loadOrders(filters: Filters) {
 export const loadOrderIds = async (filters: Filters) => orderIds(await model(), request(filters));
 
 export async function loadMonthlyKpi(filters: Filters) {
-  return monthlyKpi(await model(), { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
+  const m = await model();
+  const result = monthlyKpi(m, { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
+  const today = bangkokToday(Date.now());
+  const unfinished = unfinishedCommission(m.lines, resolveAccounts(m.settings, filters.accounts?.length ? filters.accounts : null), today, filters.end ?? today);
+  return { ...result, items: withPaceAchievement(result.items, unfinished, today) };
 }
 
 /** The Excel files of the two report pages, as xlsx bytes (the desktop server's `/orders/export.xlsx` and `/reports/daily.xlsx`). */

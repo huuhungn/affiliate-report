@@ -87,26 +87,24 @@ test("orders per day use the commission per order of the accounts the amount is 
   assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["B"]), null);
 });
 
-// 27 December: 26 finished days, 4 more after today. 2600 in the bank is 3100 at that pace.
+// 27 December: 26 finished days, 5 days left with today, a forecast of 3100 (engine/days-left.ts) against 4000.
 const month = {
-  start: "2026-12-01", end: "2026-12-31", today: "2026-12-27", actual: 2600, rows: [], own: null, unimported: [],
-  target: { monthly_target: 4000, projected_month_end: 2985, remaining_days: 4, elapsed_days: 27, scope_days: 31 },
+  start: "2026-12-01", end: "2026-12-31", today: "2026-12-27", rows: [], own: null, unimported: [],
+  target: { monthly_target: 4000, projected_month_end: 3100, remaining_days: 5, scope_days: 31, unfinished_commission: {} },
 };
 const gapOf = (changes, target = {}) => videoGap({ ...month, ...changes, target: { ...month.target, ...target } });
 
-test("the video gap is the miss at the pace of the finished days, with the days left passed on", () => {
-  assert.deepEqual(gapOf({}), { gap: 900, accounts: null, days: 4 });
-  assert.deepEqual(gapOf({}, { remaining_days: 9 }).days, 9);
-  // Exactly on pace with today still empty: 26 days of 100 against a month of 3100.
-  assert.equal(gapOf({}, { monthly_target: 3100, projected_month_end: 2985 }), null);
+test("the video gap is what the forecast misses, with the days left passed on", () => {
+  assert.deepEqual(gapOf({}), { gap: 900, accounts: null, days: 5 });
+  assert.equal(gapOf({}, { remaining_days: 9 }).days, 9);
+  assert.equal(gapOf({}, { monthly_target: 3100 }), null);
 });
 
-test("only the whole running month, with a finished day behind it and three days left", () => {
+test("only the whole running month, with a forecast and three days left", () => {
   for (const view of [{ start: "2026-12-02" }, { end: "2026-12-30" }, { start: "2026-11-01", end: "2026-11-30" }, { today: "2027-01-03" }]) assert.equal(gapOf(view), null, JSON.stringify(view));
   assert.equal(gapOf({}, { remaining_days: 2 }), null);
   assert.equal(gapOf({}, { remaining_days: 3 }).days, 3);
-  assert.equal(gapOf({ today: "2026-12-01" }, { elapsed_days: 1, remaining_days: 30 }), null);
-  // Nothing imported for the month, or no target at all.
+  // Day 1, or nothing imported for the month: no forecast. No target at all.
   assert.equal(gapOf({}, { projected_month_end: null }), null);
   assert.equal(gapOf({}, { monthly_target: null }), null);
   assert.equal(videoGap({ ...month, target: null }), null);
@@ -120,8 +118,12 @@ test("with targets of their own only the accounts that miss theirs are counted",
     { account: "NEVER", monthly_target: 3100, actual_commission: 0 },
     { account: "C", monthly_target: null, actual_commission: 0 },
   ];
-  assert.deepEqual(gapOf({ rows, own: ["A", "B", "NEVER"], unimported: ["NEVER"] }), { gap: 3100 - (1300 * 31) / 26, accounts: ["A"], days: 4 });
+  assert.deepEqual(gapOf({ rows, own: ["A", "B", "NEVER"], unimported: ["NEVER"] }), { gap: 3100 - (1300 * 31) / 26, accounts: ["A"], days: 5 });
+  // What A earned today is no part of its pace, and still counts as earned.
+  assert.equal(gapOf({ rows, own: ["A"] }, { unfinished_commission: { A: 260 } }).gap, 3100 - 1300);
   assert.equal(gapOf({ rows, own: ["B"] }), null);
+  // The first day: no finished day to take a pace from.
+  assert.equal(gapOf({ rows, own: ["A"] }, { remaining_days: 31 }), null);
 });
 
 test("videos needed round up, and are not said without a gap, a worth, or days to post them in", () => {
