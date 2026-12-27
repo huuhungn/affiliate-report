@@ -195,6 +195,16 @@ function compareCodePoints(a: string, b: string): number {
   return a.length - b.length;
 }
 
+// Every row of a file has the same keys, so their sorted order and encoded text are worked out once.
+let keyOrder: { keys: string[]; sorted: [key: string, prefix: string][] } = { keys: [], sorted: [] };
+
+function sortedKeys(keys: string[]): [string, string][] {
+  if (keys.length !== keyOrder.keys.length || keys.some((key, i) => key !== keyOrder.keys[i])) {
+    keyOrder = { keys, sorted: [...keys].sort(compareCodePoints).map((key) => [key, `${JSON.stringify(key)}: `]) };
+  }
+  return keyOrder.sorted;
+}
+
 /** json.dumps(value, sort_keys=True, ensure_ascii=False) with Python's ", " and ": " separators. */
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";
@@ -207,8 +217,10 @@ export function canonicalJson(value: unknown): string {
   }
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(", ")}]`;
   if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => compareCodePoints(a, b));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}: ${canonicalJson(item)}`).join(", ")}}`;
+    const record = value as Record<string, unknown>;
+    let body = "";
+    for (const [key, prefix] of sortedKeys(Object.keys(record))) body += (body && ", ") + prefix + canonicalJson(record[key]);
+    return `{${body}}`;
   }
   throw new TypeError(`canonicalJson cannot encode ${typeof value}`);
 }
@@ -282,7 +294,8 @@ export function normalizeStatus(value: RawValue): string {
   return STATUS_MAP.get(text) ?? "unknown";
 }
 
-export function normalizeRow(row: RawRow, account: string): NormalizedRow {
+/** Everything of a normalized row but its hash, which is taken over exactly these fields. */
+function normalizeFields(row: RawRow, account: string): NormalizedRow {
   const accountKey = pyStrip(account).toUpperCase();
   if (!accountKey) throw new ValueError("Affiliate account không được để trống");
   const out: NormalizedRow = { account: accountKey };
@@ -313,9 +326,40 @@ export function normalizeRow(row: RawRow, account: string): NormalizedRow {
   out.commission_type = out["Loại hoa hồng"];
   out.currency = out["Đơn vị tiền tệ"];
   out.business_key = `${accountKey}|${out["ID đơn hàng"] || ""}|${out["ID SKU"] || ""}`;
-  out.normalized_hash = sha256Hex(new TextEncoder().encode(canonicalJson(out)));
   return out;
 }
+
+const utf8 = new TextEncoder();
+const hashedBytes = (fields: NormalizedRow) => utf8.encode(canonicalJson(fields));
+
+export function normalizeRow(row: RawRow, account: string): NormalizedRow {
+  const out = normalizeFields(row, account);
+  out.normalized_hash = sha256Hex(hashedBytes(out));
+  return out;
+}
+
+// The browser's SHA-256 is about ten times faster per row than the one in sha256.ts. An import cannot get this far
+// without crypto.subtle: batchIdFor (cloud/ids.ts) needs it before the file is read.
+async function hashRow(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  let hex = "";
+  for (const byte of digest) hex += HEX[byte];
+  return hex;
+}
+const HEX = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+
+// An import of thousands of rows stops this often to let the page paint and answer.
+const SLICE_MS = 50;
+// Not a timer: a hidden tab holds timers back to one a second.
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
 
 // ---- Workbook reading -------------------------------------------------------------------------
 
@@ -621,7 +665,7 @@ export function oldestFirst<T extends { key: string; modified: number; name: str
  * `readXlsx` on a sheet already read by `loadExport`, so a caller that inspected it first parses the file once. Only
  * readXlsx, which the Python oracle pins, reads amounts `asPython`.
  */
-export function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases, asPython = false): { rows: ImportRow[]; warnings: string[] } {
+export async function parseExport(table: ExportTable, account: string, remembered?: ColumnAliases, confirmed?: ColumnAliases, asPython = false): Promise<{ rows: ImportRow[]; warnings: string[] }> {
   const { dataRows, fractions } = table;
   const { columns } = renameColumns(table, remembered, confirmed);
 
@@ -642,17 +686,29 @@ export function parseExport(table: ExportTable, account: string, remembered?: Co
   const unknown = columns.filter((h) => !EXPECTED_HEADERS.includes(h));
   if (unknown.length) warnings.push(`Bỏ qua ${unknown.length} cột lạ ngoài 47 cột TikTok: ${pyList(unknown)}`);
 
-  const rows = dataRows.map((cells, offset): ImportRow => {
-    const rowNumber = offset + 2; // row 1 of the Excel file is the header
-    const raw: Record<string, string> = Object.fromEntries(columns.map((name, i) => [name, cells[i]]));
-    try {
-      const inRow = fractions?.size ? columns.filter((_, i) => fractions.has(`${offset}:${i}`)) : [];
-      const amounts = asPython ? raw : wholeAmounts(raw, new Set(inRow));
-      return { ...normalizeRow(amounts, account), _raw: raw, _row_number: rowNumber };
-    } catch (error) {
-      if (!(error instanceof ValueError)) throw error;
-      return { _row_number: rowNumber, _rejected: { row_number: rowNumber, reason: error.message } };
-    }
-  });
+  const rows: ImportRow[] = [];
+  while (rows.length < dataRows.length) {
+    const started = performance.now();
+    const hashes: Promise<void>[] = [];
+    do {
+      const rowNumber = rows.length + 2; // row 1 of the Excel file is the header
+      const cells = dataRows[rows.length];
+      const raw: Record<string, string> = Object.fromEntries(columns.map((name, i) => [name, cells[i]]));
+      try {
+        const inRow = fractions?.size ? columns.filter((_, i) => fractions.has(`${rows.length}:${i}`)) : [];
+        const fields = normalizeFields(asPython ? raw : wholeAmounts(raw, new Set(inRow)), account);
+        const bytes = hashedBytes(fields);
+        // Not a copy: about sixty keys per row add up. The hash is filled in below.
+        const row: ImportRow = Object.assign(fields, { normalized_hash: "", _raw: raw, _row_number: rowNumber });
+        hashes.push(hashRow(bytes).then((hash) => void (row.normalized_hash = hash)));
+        rows.push(row);
+      } catch (error) {
+        if (!(error instanceof ValueError)) throw error;
+        rows.push({ _row_number: rowNumber, _rejected: { row_number: rowNumber, reason: error.message } });
+      }
+    } while (rows.length < dataRows.length && performance.now() - started < SLICE_MS);
+    await Promise.all(hashes);
+    await nextTask();
+  }
   return { rows, warnings };
 }

@@ -507,6 +507,18 @@ test("analytics: a video can be opened on TikTok from its product and from the v
 });
 
 test("imports: no account is assumed, a failed file can be sent again, and new files start clean", async () => {
+  // A worker that cannot start falls back to the page's own thread without a word, so the built one is checked here.
+  await page.addInitScript(() => {
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", (event) => {
+          if (event.data?.dataRows) document.documentElement.dataset.readInWorker = "1";
+        });
+      }
+    };
+  });
   await open("/imports/");
   const account = page.getByLabel("Tài khoản TikTok");
   await expect(account).toHaveValue("");
@@ -531,6 +543,7 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await account.selectOption("TECH.DAILY");
   await page.getByRole("button", { name: "Nhập lại 1 tệp vào Kênh mới" }).click();
   await expect(results.getByText("Đã nhập", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator("html[data-read-in-worker]")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Kết quả nhập" })).toBeFocused();
   // The receipt says what the new file changed for the creator, not only how many lines it had.
   // The file holds two new orders of 20,000 VND commission each.
@@ -555,6 +568,36 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await files.setInputFiles(fixture("affiliate_orders_e2e-hours.xlsx"));
   await expect(results).toHaveCount(0);
   await expect(page.locator(".import-queue li")).toHaveAttribute("data-state", "pending");
+});
+
+test("imports: coming back while an import runs cannot start a second one", async () => {
+  await open("/imports/");
+  await page.getByLabel("Tài khoản TikTok").selectOption("KENH.MOI");
+  await page.getByLabel("Tệp Excel đã xuất từ TikTok").setInputFiles(fixture("affiliate_orders_e2e-hours.xlsx"));
+  // A file this account has not had: a duplicate is answered from what is already loaded.
+  // Nothing reaches the database until released, so the import is still running when the page is opened again.
+  const database = /127\.0\.0\.1:8088\//;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let waiting = 0;
+  await page.route(database, async (route) => { waiting += 1; await held; await route.continue(); });
+  try {
+    await page.getByRole("button", { name: "Nhập dữ liệu", exact: true }).click();
+    await expect.poll(() => waiting).toBeGreaterThan(0);
+    // Inside the app, so the import goes on: a full load would end it.
+    await page.locator('a[href="/orders/"]:visible').first().click();
+    await expect(page).toHaveURL(/\/orders\//);
+    await page.locator('a[href="/imports/"]:visible').first().click();
+    await expect(page).toHaveURL(/\/imports\//);
+    await expect(page.getByLabel("Tệp Excel đã xuất từ TikTok")).toBeDisabled();
+    await expect(page.getByLabel("Tài khoản TikTok")).toBeDisabled();
+    await expect(page.getByText("Một lần nhập đang chạy")).toBeVisible();
+  } finally {
+    release();
+    await page.unroute(database);
+  }
+  await expect(page.getByLabel("Tệp Excel đã xuất từ TikTok")).toBeEnabled({ timeout: 45_000 });
+  await expect(page.getByText("Một lần nhập đang chạy")).toHaveCount(0);
 });
 
 test("imports: a dropped file joins the queue instead of leaving the app", async () => {
