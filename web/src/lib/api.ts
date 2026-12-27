@@ -376,6 +376,8 @@ export type AnalyticsDimensionRow = {
 export type AnalyticsResponse = {
   /** The product losing far more of its decided lines than the scope; lost_commission is the export's estimate for them, null when one of them has none. */
   refused_product: { id: string; label: string; pending: number; decided: number; lost: number; refunded: number; lost_commission: number | null; overall_rate: number } | null;
+  /** The product whose commission rate dropped lately, as shares of GMV; `orders` counts the orders since the drop. Never from the rate columns of the export. */
+  rate_cut: { id: string; label: string; account: string; order_type: string | null; old_rate: number; new_rate: number; since: string; orders: number } | null;
   filters: {
     accounts: string[];
     start: string | null;

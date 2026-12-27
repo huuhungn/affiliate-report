@@ -2516,8 +2516,8 @@ test("a new workspace: every page names the next step and none counts accounts t
   }
 });
 
-// Last in the file: it imports orders into a month nothing else reads.
-test("dashboard: a product that loses its orders is named, and its link lists the lines judged", async ({ browser }) => {
+// Last in the file: it imports orders into months nothing else reads.
+test("dashboard: a product that loses its orders and one whose commission rate dropped are named, and their links list the lines", async ({ browser }) => {
   test.setTimeout(180_000);
   // Its own shops and sign-in: the tests above reseed the emulator.
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "many", "0.3"], { stdio: "inherit" });
@@ -2531,6 +2531,14 @@ test("dashboard: a product that loses its orders is named, and its link lists th
       "ID đơn hàng": `77${index}`, "ID SKU": line.id, "ID sản phẩm": line.id, "Tên sản phẩm": line.id === "bad" ? name : "Ốp điện thoại", "Ngày đặt hàng": "05/03/2025 09:00:00",
       "Trạng thái quyết toán đơn hàng": line.status, "Hoa hồng tiêu chuẩn ước tính": "10000", "Số món bán ra": "1", "Số món đã hoàn tiền": line.refunded ? "1" : "0",
       "Tổng số tiền nhận được cuối cùng": line.status === "Đã quyết toán" && !line.refunded ? "10000" : "0",
+    };
+    return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
+  }), ...Array.from({ length: 20 }, (_, index) => {
+    // In April: 8 normal orders at 10%, then 6 at 8%, and 6 shop-ads orders that always paid 5%.
+    const ads = index >= 14;
+    const cells: Record<string, string> = {
+      "ID đơn hàng": `78${index}`, "ID SKU": "cut", "ID sản phẩm": "cut", "Tên sản phẩm": "Quạt mini để bàn", "Ngày đặt hàng": `${String((ads ? index - 9 : index) + 1).padStart(2, "0")}/04/2025 09:00:00`,
+      "Trạng thái quyết toán đơn hàng": "Đang chờ", "Loại đơn hàng": ads ? "Quảng cáo cửa hàng" : "Đơn hàng thường", "GMV": "100000", "Hoa hồng tiêu chuẩn ước tính": ads ? "5000" : index < 8 ? "10000" : "8000", "Số món bán ra": "1",
     };
     return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
   })].map((line) => line.map((value) => ({ value, type: String })));
@@ -2549,4 +2557,9 @@ test("dashboard: a product that loses its orders is named, and its link lists th
   await expect(found).toContainText("Còn 2 dòng đang chờ quyết toán");
   await page.getByRole("link", { name: "Xem các dòng đã chốt" }).click();
   await expect(page.getByRole("heading", { name: "30 đơn trong bộ lọc" })).toBeVisible();
+
+  await open("/?start=2025-04-01&end=2025-04-30&account=TECH.DAILY");
+  await expect(page.getByText("Quạt mini để bàn: từ 10,0% xuống 8,0%, tính trên 6 đơn từ ngày", { exact: false })).toContainText("(loại đơn: Đơn hàng thường)");
+  await page.getByRole("link", { name: "Xem đơn của sản phẩm" }).click();
+  await expect(page.getByRole("heading", { name: "20 đơn trong bộ lọc" })).toBeVisible();
 });

@@ -690,6 +690,11 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
     const atStake = refused.lost_commission ? ` Hoa hồng ước tính của các dòng mất là ${formatMoney(refused.lost_commission)}.` : "";
     alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${waiting}${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
   }
+  const cut = analytics.rate_cut;
+  if (cut) {
+    const kind = cut.order_type ? ` (loại đơn: ${cut.order_type})` : "";
+    alerts.push({ tone: "warning", title: "Tỷ lệ hoa hồng của một sản phẩm giảm", copy: `${cut.label}: từ ${percent(cut.old_rate)} xuống ${percent(cut.new_rate)}, tính trên ${integer.format(cut.orders)} đơn từ ngày ${formatDay(cut.since)}${kind}. Mỗi đơn cùng giá trị nay nhận ít hoa hồng hơn. Hỏi shop về mức mới hoặc chọn sản phẩm khác để quay.`, href: rowOrdersHref(filters, { account: cut.account, product_id: cut.id }), action: "Xem đơn của sản phẩm" });
+  }
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   if (!alerts.length && !behind) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
