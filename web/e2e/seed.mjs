@@ -30,9 +30,12 @@ const SHOPS = ["Cotton House", "Beauty Lab VN", "Tech Zone Official", "Nhà Xinh
 const vn = (ms) => new Date(ms + 7 * HOUR).toISOString();
 const vnDate = (ms) => { const s = vn(ms); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 19)}`; };
 
+// Counted from 06:00 Vietnam time of today, not from now: the hours the videos were posted at decide which part of the day
+// the pages call the best, and from 10:00 to 20:00 the drifting hours left none.
+const morning = Date.parse(`${vn(now).slice(0, 10)}T06:00:00+07:00`);
 // Like TikTok's: 19 digits whose upper 32 bits are the posting time in Unix seconds.
 const CONTENT = [["Video", 130.2], ["Video", 60.1], ["Video", 44.4], ["Video", 31.3], ["Video", 19.6], ["Video", 11.2], ["Video", 5.5], ["Video", 1.9], ["LIVE", 120], ["LIVE", 24.2], ["Tiệm", 400], ["Tiệm", 390]]
-  .map(([kind, age]) => ({ kind, posted: now - Math.round(age * 24) * HOUR }));
+  .map(([kind, age]) => ({ kind, posted: morning - Math.round(age * 24) * HOUR }));
 const contentId = (prefix, index) => String((BigInt(Math.floor(CONTENT[index].posted / 1000)) << 32n) | (BigInt(prefix) * 100n + BigInt(index)));
 function contentFor(prefix, placed) {
   const kind = pick(["Video", "Video", "Video", "LIVE", "Tiệm"]);
