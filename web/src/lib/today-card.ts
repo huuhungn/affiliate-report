@@ -51,6 +51,8 @@ export function latestSellingDay(accounts: WidgetCommission["accounts"], codes: 
   return { day, commission: onDay.reduce((sum, account) => sum + account.dayCommission, 0), accounts: onDay.length, of };
 }
 
+const sameMonth = (day: string, today: string) => day.slice(0, 7) === today.slice(0, 7);
+
 export function commissionTone(
   last: LastDay | null,
   pace: TodayPace | null,
@@ -60,8 +62,9 @@ export function commissionTone(
   // Nothing left to earn this month.
   if (pace.perDay <= 0) return "success";
   if (pace.behind) return "warning";
-  // An unfinished day, or one some accounts have no file for yet, cannot be held against what all of them need.
-  if (!last || last.day >= today || last.accounts < last.of) return "neutral";
+  // An unfinished day, one of an earlier month, or one some accounts have no file for yet cannot be held against
+  // what all of them need this month.
+  if (!last || last.day >= today || last.accounts < last.of || !sameMonth(last.day, today)) return "neutral";
   return last.commission >= pace.perDay ? "success" : "warning";
 }
 
@@ -88,6 +91,6 @@ export function commissionRow(
   if (!last) {
     return { tone, value: done ? "Đã đủ mục tiêu tháng" : `Cần ${need}`, note: note(behind || "Mục tiêu tháng này", accounts), day: null };
   }
-  const against = done ? "Đã đủ mục tiêu tháng" : behind ? `${behind} · cần ${need}` : `${last.commission >= pace.perDay ? "Đạt mức" : "Cần"} ${need}`;
+  const against = done ? "Đã đủ mục tiêu tháng" : behind ? `${behind} · cần ${need}` : `${sameMonth(last.day, today) && last.commission >= pace.perDay ? "Đạt mức" : "Cần"} ${need}`;
   return { tone, value, note: note(against, accounts), day: last.day };
 }

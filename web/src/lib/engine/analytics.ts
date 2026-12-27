@@ -535,6 +535,8 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   const query: Query = { accounts, start, end, statuses };
 
   let previousPeriod = null;
+  // A viewed range nothing was imported for yet (a new month before its first file): its zeros are not results.
+  let unimported = false;
   let scopeAccounts: string[] = [];
   let current: Line[];
   // The lines of the range whatever their status: they tell which days have data.
@@ -557,7 +559,9 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     const imported = new Set(model.spans().map((span) => span.account));
     const compared = request.like_for_like ? scopeAccounts.filter((account) => imported.has(account)) : scopeAccounts;
     const coverage = importCoverage(model, compared, previousStart, previousEnd);
-    if ([...coverage.values()].some((spans) => spans.length)) {
+    const hasDays = (spans: Map<string, Span[]>) => [...spans.values()].some((own) => own.length > 0);
+    unimported = !!request.like_for_like && !hasDays(importCoverage(model, compared, start, end));
+    if (!unimported && hasDays(coverage)) {
       const missing = [...coverage].flatMap(([account, spans]) => coverageGaps(spans, previousStart, previousEnd).map(([lo, hi]) => ({ account, start: lo, end: hi })));
       previousPeriod = {
         range: { start: previousStart, end: previousEnd },
@@ -571,6 +575,7 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   }
 
   const total = summary(current);
+  const target = targetSnapshot(model, query, explicit, total.actual_commission, today);
   let trend = trendRows(current, groupBy);
   let trendCoverage = null;
   let rangeCover: RangeCoverage[] | null = null;
@@ -593,7 +598,8 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     filters: { accounts: [...(accounts ?? [])], start: start ?? null, end: end ?? null, statuses: [...(statuses ?? [])], group_by: groupBy, top },
     summary: total,
     previous_period: previousPeriod,
-    target: targetSnapshot(model, query, explicit, total.actual_commission, today),
+    // Nor is there a pace to carry forward: no forecast rather than one of zero.
+    target: target && unimported ? { ...target, projected_month_end: null, projected_achievement: null } : target,
     trend,
     coverage: trendCoverage,
     status_breakdown: breakdown(current, "status"),
