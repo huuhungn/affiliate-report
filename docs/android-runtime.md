@@ -97,7 +97,7 @@ pwsh -File scripts/ci/build_android_candidate.ps1 -Variant arm64Release
 ```
 
 The production artifact is written to
-`artifacts/android/AffiliateReport-v3.8.0-arm64.apk`. The build script never creates or
+`artifacts/android/AffiliateReport-v3.9.0-arm64.apk`. The build script never creates or
 falls back to a signing key.
 
 ## Storage and lifecycle
@@ -127,7 +127,8 @@ falls back to a signing key.
   which reports cut lines, at font scales 1.0, 1.3 and 2.0, taps it (warm and cold start), sets a real widget id to
   one account on the settings screen and uploads light, dark, large-font and account screenshots. The `live` phase
   posts the LIVE countdown through the bridge, waits for its alert in `dumpsys notification` and clears it.
-- Android Back navigates WebView history, then backgrounds the app at the root.
+- Android Back closes the page's topmost open layer first (`web/src/lib/android-back.ts`), then navigates WebView history, then
+  backgrounds the app at the root. A page that gives no answer in 5 seconds sends the app to the background.
 
 ## Official references
 

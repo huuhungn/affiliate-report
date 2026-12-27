@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.9.0 - 2026-12-27
+
+**A look back at the week every Sunday, the race on your home screen, and a clean start to the new year.**
+
+- Weekly recap (new, on the Race page): one thing that went well this week and one thing to do next. On Android it can
+  also come as a notification on Sunday at 20:00; the switch is on the Samples page and is off by default.
+- Android widget: a line says how this month stands against your best month so far. It stays hidden while missing files
+  could turn the answer round, and on widgets that are too low for it.
+- New month: before its first file is imported, the dashboard and analytics no longer show a fall against last month, a
+  forecast of zero, a target at 0% or a slow pace. They say what is not imported yet, and for which account.
+- Comparison: an account with a fresh file but no orders for a few days no longer counts as not imported.
+- Android: Back closes the open dialog, menu, sheet or filter panel before it leaves the page. Escape closes the filter
+  panel as well, and no longer closes a dialog that is still saving.
+- Imports: an old file imported again can be undone for 90 days, like any other import.
+
 ## v3.8.0 - 2026-12-27
 
 **A race against your own best month, and a dashboard that starts with what to do today.**
