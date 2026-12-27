@@ -53,6 +53,9 @@ export function latestSellingDay(accounts: WidgetCommission["accounts"], codes: 
 
 const sameMonth = (day: string, today: string) => day.slice(0, 7) === today.slice(0, 7);
 
+/** The month is only called behind on data that reaches into it: a last day of the month before says nothing about it. */
+const slow = (last: LastDay | null, pace: TodayPace, today: string) => pace.behind && (!last || sameMonth(last.day, today));
+
 export function commissionTone(
   last: LastDay | null,
   pace: TodayPace | null,
@@ -61,7 +64,7 @@ export function commissionTone(
   if (!pace) return "neutral";
   // Nothing left to earn this month.
   if (pace.perDay <= 0) return "success";
-  if (pace.behind) return "warning";
+  if (slow(last, pace, today)) return "warning";
   // An unfinished day, one of an earlier month, or one some accounts have no file for yet cannot be held against
   // what all of them need this month.
   if (!last || last.day >= today || last.accounts < last.of || !sameMonth(last.day, today)) return "neutral";
@@ -84,7 +87,7 @@ export function commissionRow(
   if (!pace) return { tone, value, note: "Hoa hồng ngày gần nhất có đơn", day: last!.day };
   const done = pace.perDay <= 0;
   const need = `${formatMoney(pace.perDay)}/ngày`;
-  const behind = pace.behind && !done ? "Tháng đang chậm" : "";
+  const behind = slow(last, pace, today) && !done ? "Tháng đang chậm" : "";
   const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản`
     : pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");

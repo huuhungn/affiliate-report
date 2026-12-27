@@ -3,6 +3,7 @@ import type { UrlFilters } from "@/components/filters";
 import { RowLink, rowLinkHost } from "@/components/row-link";
 import { LoadError, Skeleton } from "@/components/ui";
 import { formatDay, formatMoney } from "@/lib/format";
+import { comparisonNote } from "@/lib/trend";
 import { useApi } from "@/lib/use-api";
 import styles from "./movers-panel.module.css";
 
@@ -49,8 +50,11 @@ function MoverLists({ filters, range }: { filters: UrlFilters; range: { start: s
 }
 
 /** What changed since the range before. A range that was not fully imported gets no figures: its gaps would read as growth. */
-export function MoversPanel({ filters, period, incomplete }: { filters: UrlFilters; period: AnalyticsResponse["previous_period"]; /** Names of the accounts with days of this range that were not imported yet. */ incomplete: string[] }) {
-  if (!period || period.partial) return <p className={styles.note}>{period ? "Kỳ trước chưa nhập đủ" : "Kỳ trước chưa nhập"} nên chưa biết sản phẩm nào tăng hay giảm.</p>;
+export function MoversPanel({ filters, period, viewed, incomplete }: { filters: UrlFilters; period: AnalyticsResponse["previous_period"]; viewed: AnalyticsResponse["viewed_gap"]; /** Names of the accounts with days of this range that were not imported yet. */ incomplete: string[] }) {
+  if (!period || period.partial) {
+    const missing = viewed?.all ? comparisonNote(period, viewed) : period ? "Kỳ trước chưa nhập đủ" : "Kỳ trước chưa nhập";
+    return <p className={styles.note}>{missing} nên chưa biết sản phẩm nào tăng hay giảm.</p>;
+  }
   return (
     <>
       {incomplete.length ? <p className={styles.warning}>Kỳ này chưa nhập đủ ngày của {incomplete.join(", ")}: mức giảm bên dưới có thể chỉ do thiếu tệp.</p> : null}

@@ -664,7 +664,7 @@ test("analytics: products that changed since the range before are ranked, and an
   await expect(products.getByRole("listitem").first()).toContainText(/[+-][\d.]+\s₫(Tăng|Giảm|Mới có đơn|Không còn đơn)/);
   await expect(page.getByText(/Kỳ này chưa nhập đủ ngày/)).toHaveCount(0);
   await open("/analytics/?tab=commerce&account=SARAH.REIGN&start=2020-01-01&end=2020-01-31");
-  await expect(page.getByText("Kỳ trước chưa nhập nên chưa biết sản phẩm nào tăng hay giảm.")).toBeVisible();
+  await expect(page.getByText("Kỳ đang xem chưa nhập dữ liệu nên chưa biết sản phẩm nào tăng hay giảm.")).toBeVisible();
   await expect(products).toHaveCount(0);
 });
 

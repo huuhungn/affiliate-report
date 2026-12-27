@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, hasPreviousDay, isIsolated, previousText, targetResultText, trendWindowState, visibleTrend } from "./trend.ts";
+import { TREND_EMPTY_MESSAGE, TREND_SERIES, TREND_WINDOW, coverageText, dayColumns, formatCount, hasCoverageGaps, hasDailyTarget, hasPreviousDay, isIsolated, previousText, targetResultText, comparisonNote, trendWindowState, visibleTrend } from "./trend.ts";
 
 const day = (index, value) => ({ period: `d${index}`, actual_commission: value });
 
@@ -98,4 +98,14 @@ test("the small day chart keeps unimported days apart from days without orders, 
   ]);
   assert.deepEqual(dayColumns(rows, { "2026-12-02": 7, "2026-12-03": 5 }, 2), [{ start: "2026-12-01", end: "2026-12-02", value: 7, partial: true }, { start: "2026-12-03", end: "2026-12-03", value: 5, partial: false }]);
   assert.deepEqual(dayColumns([], {}), []);
+});
+
+test("the comparison note names the side that is missing", () => {
+  const full = { partial: false };
+  assert.equal(comparisonNote(full, undefined), null);
+  assert.equal(comparisonNote(null, undefined), "Chưa có kỳ so sánh");
+  assert.equal(comparisonNote({ partial: true }, undefined), "Kỳ trước chưa nhập đủ");
+  assert.equal(comparisonNote(null, { all: true, accounts: ["A"] }), "Kỳ đang xem chưa nhập dữ liệu");
+  assert.equal(comparisonNote(full, { all: false, accounts: ["B"] }), "Kỳ này chưa nhập đủ");
+  assert.equal(comparisonNote({ partial: true }, { all: false, accounts: ["B"] }), "Kỳ trước chưa nhập đủ");
 });

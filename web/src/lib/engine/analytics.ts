@@ -506,6 +506,10 @@ const inDays = (lines: readonly Line[], start: string, end: string) =>
     return when !== null && when >= start && when <= end;
   });
 
+/** The last day of a range that is compared: its end, or for one still running the last day with orders. */
+const reachedDay = (start: string, end: string, today: string, latestDay: string | null) =>
+  start > today || today > end ? end : latestDay !== null && latestDay >= start ? min(latestDay, today) : today;
+
 /**
  * The range a period is fairly compared with. A period still running counts only the days that have orders so far, or
  * day 10 of a month would always look like a collapse next to 30 full days. A calendar month is set against the month
@@ -513,7 +517,7 @@ const inDays = (lines: readonly Line[], start: string, end: string) =>
  */
 export function likeForLikeRange(start: string, end: string, today: string, latestDay: string | null): Span {
   const running = start <= today && today <= end;
-  const reached = !running ? end : latestDay !== null && latestDay >= start ? min(latestDay, today) : today;
+  const reached = reachedDay(start, end, today, latestDay);
   const days = daysBetween(start, reached) + 1;
   const monthEnd = addDays(start, -1);
   if (start.endsWith("-01") && start.slice(0, 7) === end.slice(0, 7) && (running || addDays(end, 1).endsWith("-01"))) {
@@ -535,8 +539,8 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
   const query: Query = { accounts, start, end, statuses };
 
   let previousPeriod = null;
-  // A viewed range nothing was imported for yet (a new month before its first file): its zeros are not results.
-  let unimported = false;
+  // What of the viewed range has no file yet; `all` = nothing at all (a new month before its first file).
+  let viewedGap: { all: boolean; accounts: string[] } | undefined;
   let scopeAccounts: string[] = [];
   let current: Line[];
   // The lines of the range whatever their status: they tell which days have data.
@@ -560,8 +564,17 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     const compared = request.like_for_like ? scopeAccounts.filter((account) => imported.has(account)) : scopeAccounts;
     const coverage = importCoverage(model, compared, previousStart, previousEnd);
     const hasDays = (spans: Map<string, Span[]>) => [...spans.values()].some((own) => own.length > 0);
-    unimported = !!request.like_for_like && !hasDays(importCoverage(model, compared, start, end));
-    if (!unimported && hasDays(coverage)) {
+    if (request.like_for_like) {
+      // shortcut: coverage is read from order days, so an imported day or month that sold nothing counts as not
+      // imported; read the import dates, as race() does, if sellers with quiet accounts see this too often.
+      const all = !hasDays(importCoverage(model, compared, start, end));
+      // Only the days that are compared, and today is not over; on the first day of a range that is the day itself.
+      const last = max(start, min(reachedDay(start, end, today, latestDay), addDays(today, -1)));
+      const viewed = importCoverage(model, compared, start, last);
+      const accounts = compared.filter((account) => all || coverageGaps(viewed.get(account) ?? [], start, last).length);
+      if (all || accounts.length) viewedGap = { all, accounts };
+    }
+    if (!viewedGap?.all && hasDays(coverage)) {
       const missing = [...coverage].flatMap(([account, spans]) => coverageGaps(spans, previousStart, previousEnd).map(([lo, hi]) => ({ account, start: lo, end: hi })));
       previousPeriod = {
         range: { start: previousStart, end: previousEnd },
@@ -598,8 +611,9 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     filters: { accounts: [...(accounts ?? [])], start: start ?? null, end: end ?? null, statuses: [...(statuses ?? [])], group_by: groupBy, top },
     summary: total,
     previous_period: previousPeriod,
+    ...(viewedGap && { viewed_gap: viewedGap }),
     // Nor is there a pace to carry forward: no forecast rather than one of zero.
-    target: target && unimported ? { ...target, projected_month_end: null, projected_achievement: null } : target,
+    target: target && viewedGap?.all ? { ...target, projected_month_end: null, projected_achievement: null } : target,
     trend,
     coverage: trendCoverage,
     status_breakdown: breakdown(current, "status"),
