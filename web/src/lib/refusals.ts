@@ -1,9 +1,12 @@
-/** A product line of the analytics answer, as far as this check reads it. */
+/** The statuses of a line whose fate is known: only these are judged, and only these does the alert link to. */
+export const DECIDED_STATUSES = ["settled", "ineligible"];
+
+/** A product's decided lines and how many of them were lost. */
 export interface RefusalRow {
   id: string;
   label: string;
-  order_lines: number;
-  ineligible_rate: number | null;
+  decided: number;
+  lost: number;
 }
 
 /** Fewer refused lines than this are bad luck, whatever the share. */
@@ -19,12 +22,9 @@ export function mostRefusedProduct<T extends RefusalRow>(products: readonly T[],
   let worst: T | null = null;
   let worstExcess = 0;
   for (const row of products) {
-    const rate = row.ineligible_rate ?? 0;
-    const refused = rate * row.order_lines;
-    const expected = overallRate * row.order_lines;
-    const excess = refused - expected;
-    // Rounded: the rate is a rounded share, so 5 refused lines can come back as 4.9999.
-    if (Math.round(refused) < MIN_REFUSED || rate < MIN_RATIO * overallRate) continue;
+    const expected = overallRate * row.decided;
+    const excess = row.lost - expected;
+    if (row.lost < MIN_REFUSED || row.lost / row.decided < MIN_RATIO * overallRate) continue;
     if (excess < SIGMAS * Math.sqrt(expected * (1 - overallRate)) || excess <= worstExcess) continue;
     worst = row;
     worstExcess = excess;

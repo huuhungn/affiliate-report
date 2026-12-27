@@ -2,7 +2,7 @@
 // other engine modules it reads no clock: `today` is the Vietnam date of the request.
 import { MILESTONES, nextMilestone, reached } from "../milestones.ts";
 import { importCoverage, importReach, type Span } from "./analytics.ts";
-import { addDays, dayNumber, daysBetween, daysInMonth, fromDayNumber, median, type Line, type ReportModel } from "./report-model.ts";
+import { addDays, dayNumber, daysBetween, daysInMonth, fromDayNumber, median, refunded, type Line, type ReportModel } from "./report-model.ts";
 import { videoKey } from "./sample-earnings.ts";
 import { isLive, isVideo, postedAt } from "./video-life.ts";
 
@@ -13,9 +13,6 @@ const MATURE_DAYS = 45;
 const HISTORY_DAYS = 180;
 /** Fewer decided lines than this say too little about how much gets refused. */
 export const MIN_DECIDED_LINES = 20;
-
-/** Settled with every unit refunded and nothing paid: none of it was kept. */
-export const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && !line.final_received;
 
 /** What a line counts for: expected to be kept when there is a keep rate, else its actual commission. */
 function worth(line: Line, keep: number | null) {

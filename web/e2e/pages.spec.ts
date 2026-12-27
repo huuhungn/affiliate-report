@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Browser, type Page, type Route } from "@playwright/test";
+import { EXPECTED_HEADERS } from "../src/lib/engine/parser.ts";
 
 // Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
 test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
@@ -2157,4 +2158,37 @@ test("a new workspace: every page names the next step and none counts accounts t
   } finally {
     await fresh.context().close();
   }
+});
+
+// Last in the file: it imports orders into a month nothing else reads.
+test("dashboard: a product that loses its orders is named, and its link lists the lines judged", async ({ browser }) => {
+  test.setTimeout(180_000);
+  // Its own shops and sign-in: the tests above reseed the emulator.
+  execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "many", "0.3"], { stdio: "inherit" });
+  const { default: writeXlsxFile } = await import("write-excel-file/universal-single-thread");
+  const name = "Máy xay sinh tố cầm tay mini sạc USB kèm cốc 500ml";
+  const rows = (count: number, id: string, status: string, refunded = false) => Array.from({ length: count }, () => ({ id, status, refunded }));
+  // Of the returned product: 20 refused, 4 sent back in full, 6 kept, 2 undecided. Of the other: 40 kept.
+  const lines = [...rows(20, "bad", "Không đủ điều kiện"), ...rows(4, "bad", "Đã quyết toán", true), ...rows(6, "bad", "Đã quyết toán"), ...rows(2, "bad", "Đang chờ"), ...rows(40, "good", "Đã quyết toán")];
+  const sheet = [EXPECTED_HEADERS, ...lines.map((line, index) => {
+    const cells: Record<string, string> = {
+      "ID đơn hàng": `77${index}`, "ID SKU": line.id, "ID sản phẩm": line.id, "Tên sản phẩm": line.id === "bad" ? name : "Ốp điện thoại", "Ngày đặt hàng": "05/03/2025 09:00:00",
+      "Trạng thái quyết toán đơn hàng": line.status, "Hoa hồng tiêu chuẩn ước tính": "10000", "Số món bán ra": "1", "Số món đã hoàn tiền": line.refunded ? "1" : "0",
+      "Tổng số tiền nhận được cuối cùng": line.status === "Đã quyết toán" && !line.refunded ? "10000" : "0",
+    };
+    return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
+  })].map((line) => line.map((value) => ({ value, type: String })));
+  const buffer = Buffer.from(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
+
+  page = await signedIn(browser);
+  await open("/imports/?account=TECH.DAILY");
+  await page.getByLabel("Tệp Excel đã xuất từ TikTok").setInputFiles({ name: "affiliate_orders_e2e-refused.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer });
+  const start = page.getByRole("button", { name: "Nhập dữ liệu", exact: true });
+  await start.click();
+  await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("affiliate_orders_e2e-refused.xlsx", { timeout: 150_000 });
+
+  await open("/?start=2025-03-01&end=2025-03-31&account=TECH.DAILY");
+  await expect(page.getByText(`${name}: mất 24/30 dòng đã chốt`, { exact: false })).toContainText("trong đó 4 dòng hoàn hết");
+  await page.getByRole("link", { name: "Xem các dòng đã chốt" }).click();
+  await expect(page.getByRole("heading", { name: "30 đơn trong bộ lọc" })).toBeVisible();
 });

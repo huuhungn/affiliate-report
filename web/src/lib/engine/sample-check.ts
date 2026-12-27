@@ -2,8 +2,7 @@
 import { mostRefusedProduct } from "../refusals.ts";
 import { productNameKey } from "../samples.ts";
 import { importCoverage } from "./analytics.ts";
-import { refunded } from "./race.ts";
-import { addDays, type ReportModel } from "./report-model.ts";
+import { addDays, refunded, type ReportModel } from "./report-model.ts";
 
 /** A returned sample is empty only when this many days after its return are imported and past. */
 export const EMPTY_DAYS = 30;

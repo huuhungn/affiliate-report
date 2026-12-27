@@ -23,6 +23,7 @@ import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
+import { refusedProduct } from "../engine/refused-product.ts";
 import { withPreviousDays } from "../engine/previous-days.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
@@ -297,7 +298,7 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   const now = Date.now();
   return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
     const report = analytics(m, { ...asked, like_for_like: true }, now);
-    const result = { ...report, ...withPreviousDays(m, asked, report) } as unknown as AnalyticsResponse;
+    const result = { ...report, ...withPreviousDays(m, asked, report), refused_product: refusedProduct(m, asked) } as unknown as AnalyticsResponse;
     const dates = contentDates(m, result.content.map((row) => row.id));
     return { ...result, content: result.content.map((row) => ({ ...row, ...dates[row.id] })) };
   });

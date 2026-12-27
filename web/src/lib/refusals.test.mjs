@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { mostRefusedProduct } from "./refusals.ts";
 
-const row = (id, order_lines, refused) => ({ id, label: id, order_lines, ineligible_rate: order_lines ? refused / order_lines : null });
+const row = (id, decided, lost) => ({ id, label: id, decided, lost });
 
 test("a product far above the overall refused share is named", () => {
   assert.equal(mostRefusedProduct([row("fine", 200, 18), row("bad", 60, 24)], 0.1)?.id, "bad");
