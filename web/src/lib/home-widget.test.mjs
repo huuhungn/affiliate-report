@@ -191,3 +191,33 @@ test("the accounts go as the page prints them, bounded, and hidden amounts stay 
     delete globalThis.window;
   }
 });
+
+test("the race goes as one printed line per scope, dated by its last day, and hidden amounts stay hidden", async () => {
+  const sent = fakeApp();
+  try {
+    const race = (kind, amount, month = "2026-11") => ({ kind, amount, month, cutoff: "2026-12-24" });
+    const totals = async () => ({ overview: [], dataRange: null });
+    const scoped = { A: race("behind", 6000), B: null };
+    const commission = await widgetCommission("2026-12-25", totals, [{ code: "A", name: "A" }, { code: "B", name: "B" }],
+      (only) => (only ? scoped[only[0]] : race("ahead", 1_250_000)));
+    const line = (payload) => payload.race?.replace(/\s/g, " ");
+    updateHomeWidget({ ...commission, samples: [] }, NOW);
+    const payload = JSON.parse(sent[0]);
+    assert.equal(line(payload), "24/12: hơn T11 1.250.000 ₫");
+    assert.equal(line(payload.accounts[0]), "24/12: còn cách T11 6.000 ₫");
+    assert.ok(!("race" in payload.accounts[1]), "no line for an account with no fair comparison");
+
+    const printed = (value) => {
+      updateHomeWidget({ ...figures(), race: value }, NOW);
+      return line(JSON.parse(sent.at(-1)));
+    };
+    assert.equal(printed(race("level", 0, "2025-10")), "24/12: ngang sức T10/25");
+    assert.equal(printed(race("passed", 5000)), "24/12: vượt cả T11 +5.000 ₫");
+    setAmountsHidden(true);
+    assert.equal(printed(race("ahead", 1_250_000)), "24/12: hơn T11 ••• ₫");
+    assert.ok(!sent.at(-1).includes("1.250.000"));
+  } finally {
+    setAmountsHidden(false);
+    delete globalThis.window;
+  }
+});

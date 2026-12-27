@@ -385,3 +385,32 @@ export function fundProgress(model: ReportModel, accounts: readonly string[], fu
   const days = left > 0 && perDay !== null ? Math.ceil(left / perDay) : null;
   return { saved, left, perDay, paceTo, fullOn: days !== null && days <= MAX_FULL_DAYS ? addDays(fund.since > today ? fund.since : today, days) : null };
 }
+
+export interface Verdict {
+  /** "passed" = past the whole ghost month, by `amount`; otherwise `amount` is the lead or the gap at the same day. */
+  kind: "passed" | "level" | "ahead" | "behind";
+  amount: number;
+}
+
+/** What the standing says in a word, for the page's headline and the home screen widget. */
+export function verdict(ghost: RaceMonth, at: RaceStanding): Verdict {
+  if (at.now > ghost.total && ghost.total > 0) return { kind: "passed", amount: at.now - ghost.total };
+  if (Math.abs(at.diff) < 1_000) return { kind: "level", amount: 0 };
+  return at.diff > 0 ? { kind: "ahead", amount: at.diff } : { kind: "behind", amount: -at.diff };
+}
+
+export type BestRace = Verdict & { month: string; cutoff: string };
+
+/**
+ * The race against the best month for a place with no room for the page's notes: null without a month to compare, or
+ * when the missing days could turn the answer round. They only ever lower the side they are missing from.
+ */
+export function bestRace(run: Race): BestRace | null {
+  const ghost = run.best;
+  const at = ghost && standing(run, ghost);
+  if (!at) return null;
+  const said = verdict(ghost, at);
+  if (said.kind !== "behind" && !ghost.complete) return null;
+  if ((said.kind === "behind" || said.kind === "level") && run.gaps.some(({ account }) => !ghost.leftOut.includes(account))) return null;
+  return { ...said, month: ghost.month, cutoff: run.cutoff! };
+}

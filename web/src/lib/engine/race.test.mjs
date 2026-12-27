@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MILESTONES, milestonePassed, nextMilestone } from "../milestones.ts";
 import { row } from "./engine-testkit.mjs";
-import { contentWorth, extraPerMonth, fundProgress, keepRate, milestones, nightOrders, race, standing } from "./race.ts";
+import { bestRace, contentWorth, extraPerMonth, fundProgress, keepRate, milestones, nightOrders, race, standing } from "./race.ts";
 import { buildReportModel, resolveAccounts } from "./report-model.ts";
 
 const settings = { accounts: { A: { displayName: "A", displayOrder: 0, active: true }, B: { displayName: "B", displayOrder: 1, active: true }, OLD: { displayName: "OLD", displayOrder: 2, active: false } }, targets: {} };
@@ -205,4 +205,32 @@ test("the dream fund counts money settled since its start and reads the pace fro
   // A pace that stopped over 30 days ago says nothing about what comes next.
   assert.deepEqual(fundProgress(model, ALL, { price: 20_000, since: "2026-12-01" }, "2027-03-01").perDay, null);
   assert.equal(fundProgress(modelOf(["A", [sale("A", "2026-12-01", 1, { status: "pending" })]]), ALL, { price: 10, since: "2026-12-01" }, "2026-12-26").perDay, null);
+});
+
+test("the widget's race: the best month at the same day, only when the missing days cannot turn it round", () => {
+  const november = daily("A", "2026-11-01", "2026-11-30", 1000);
+  const at = (...december) => bestRace(race(modelOf(["A", [...november, ...december]]), ALL, "2026-12-11"));
+  const upTo = { month: "2026-11", cutoff: "2026-12-10" };
+  assert.deepEqual(at(...daily("A", "2026-12-01", "2026-12-10", 1500)), { kind: "ahead", amount: 5000, ...upTo });
+  assert.deepEqual(at(...daily("A", "2026-12-01", "2026-12-10", 400)), { kind: "behind", amount: 6000, ...upTo });
+  assert.deepEqual(at(...daily("A", "2026-12-01", "2026-12-10", 1000)), { kind: "level", amount: 0, ...upTo });
+  assert.deepEqual(at(...daily("A", "2026-12-01", "2026-12-10", 4000)), { kind: "passed", amount: 10_000, ...upTo });
+  // A first month, and a month with no day of data yet, have nothing fair to say.
+  assert.equal(bestRace(race(modelOf(["A", november]), ALL, "2026-11-20")), null);
+  assert.equal(bestRace(race(modelOf(["A", november]), ALL, "2026-12-01")), null);
+
+  // Days missing from the best month can only raise it: "behind" still holds, "ahead" may not.
+  const half = daily("A", "2026-11-16", "2026-11-30", 1000);
+  const partial = (commission) => bestRace(race(modelOf(["A", [...half, ...daily("A", "2026-12-01", "2026-12-20", commission)]]), ALL, "2026-12-21"));
+  assert.equal(partial(5000), null);
+  assert.equal(partial(10).kind, "behind");
+
+  // Days missing from this month can only raise it: "ahead" still holds, "behind" may not.
+  const gappy = (commission) => bestRace(race(modelOf(
+    ["A", november],
+    ["A", daily("A", "2026-12-01", "2026-12-03", commission)],
+    ["A", daily("A", "2026-12-08", "2026-12-10", commission)],
+  ), ALL, "2026-12-11"));
+  assert.equal(gappy(10), null);
+  assert.equal(gappy(5000).kind, "ahead");
 });

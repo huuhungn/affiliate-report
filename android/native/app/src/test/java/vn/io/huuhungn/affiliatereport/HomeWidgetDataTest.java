@@ -134,4 +134,49 @@ public class HomeWidgetDataTest {
         assertNull(HomeWidgetData.parse(payload().replace("]}", "],\"accounts\":1}")));
         assertNotNull(HomeWidgetData.parse(withAccounts("", String.join(",", Collections.nCopies(HomeWidgetData.MAX_ACCOUNTS, one)))));
     }
+
+    private static String raced(String race, String samples) {
+        return payload(samples).replace("\"redDays\"", "\"race\":" + race + ",\"redDays\"");
+    }
+
+    @Test
+    public void theRaceLineIsReadAndAnythingElseJustLeavesItOut() {
+        String line = "24/12: hơn T11 5.000 ₫";
+        assertEquals(line, HomeWidgetData.parse(raced("\"" + line + "\"", "")).raceLine(HomeWidgetProvider.ROOMY_DP, false, 1f, NOW));
+        // A payload from before the line, and one that sends something odd: everything else still draws.
+        for (String payload : new String[] {payload(), raced("null", ""), raced("\"\"", ""), raced("\"" + "x".repeat(81) + "\"", "")}) {
+            HomeWidgetData data = HomeWidgetData.parse(payload);
+            assertEquals("1.000 ₫", data.dayAmount);
+            assertNull(payload, data.raceLine(200, false, 1f, NOW));
+        }
+    }
+
+    @Test
+    public void theRaceLineShowsOnlyWhereItPushesNothingOut() {
+        String open = sample("open", "2026-12-24T09:00:00+07:00");
+        HomeWidgetData data = HomeWidgetData.parse(raced("\"r\"", open));
+        assertNull(data.raceLine(HomeWidgetProvider.ROOMY_DP - 1, false, 1f, NOW));
+        assertEquals("r", data.raceLine(HomeWidgetProvider.ROOMY_DP, false, 1f, NOW));
+        // A larger font makes every line taller.
+        assertNull(data.raceLine(HomeWidgetProvider.ROOMY_DP + 14, false, 1.3f, NOW));
+        assertEquals("r", data.raceLine(HomeWidgetProvider.ROOMY_DP + 15, false, 1.3f, NOW));
+        // The account's name takes a line of its own.
+        assertNull(data.raceLine(HomeWidgetProvider.ROOMY_DP + 14, true, 1f, NOW));
+        assertEquals("r", data.raceLine(HomeWidgetProvider.ROOMY_DP + 15, true, 1f, NOW));
+        // With no sample left to return there is room even on the lowest widget.
+        assertEquals("r", HomeWidgetData.parse(raced("\"r\"", "")).raceLine(110, false, 1f, NOW));
+        assertNull(HomeWidgetData.parse(raced("\"r\"", "")).raceLine(110, false, 1.3f, NOW));
+        assertNull(HomeWidgetData.parse(raced("\"r\"", "")).raceLine(110, true, 1f, NOW));
+    }
+
+    @Test
+    public void aWidgetOfOneAccountShowsThatAccountsRace() {
+        String own = account("A", "Một", "2026-12-25", "5").replace("}", ",\"race\":\"of a\"}");
+        String none = account("B", "Hai", "2026-12-25", "5");
+        HomeWidgetData all = HomeWidgetData.parse(withAccounts("", own + "," + none)
+                .replace("\"redDays\"", "\"race\":\"of all\",\"redDays\""));
+        assertEquals("of all", all.raceLine(200, false, 1f, NOW));
+        assertEquals("of a", all.forAccount("A").raceLine(200, true, 1f, NOW));
+        assertNull(all.forAccount("B").raceLine(200, true, 1f, NOW));
+    }
 }

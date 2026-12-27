@@ -494,7 +494,7 @@ def _assert_widget_account(payload: dict, shots: Path, sdk: int) -> None:
     """A real widget id set to one account on the settings screen; then that account disappears."""
     _adb("shell", "appwidget", "grantbind", "--package", PACKAGE, "--user", "0")
     name = "Shop Mẹ Bé Hà Nội"
-    account = {"code": "CIA", "name": name, "day": "2026-01-05", "dayAmount": "765.432 ₫", "monthAmount": "8.765.432 ₫"}
+    account = {"code": "CIA", "name": name, "day": "2026-01-05", "dayAmount": "765.432 ₫", "monthAmount": "8.765.432 ₫", "race": "05/01: hơn T12/25 765.000 ₫"}
     own = {**payload["samples"][1], "account": "CIA"}
     with_account = {**payload, "samples": [payload["samples"][0], own], "accounts": [account]}
     _send_widget(json.dumps(with_account))
@@ -517,6 +517,7 @@ def _assert_widget_account(payload: dict, shots: Path, sdk: int) -> None:
             _screenshot(shots / f"widget-api{sdk}-account-font-{scale}.png")
     _adb("shell", "am", "force-stop", PACKAGE)
     _send_widget(json.dumps({**payload, "accounts": [], "samples": []}))
+    # All accounts again, named: the line waits for a widget tall enough.
     _expect_widget(["Tất cả tài khoản", "Hôm nay", payload["dayAmount"], f"Tháng {int(payload['day'][5:7])}", payload["monthAmount"], "Không còn mẫu nào phải trả"], widget=widget)
 
 
@@ -563,6 +564,8 @@ def _assert_widget(page: Page, shots: Path) -> dict:
     late = sample("ci-widget-nearest", timedelta(hours=-1))
     payload = {
         "day": now.strftime("%Y-%m-%d"), "dayAmount": "1.234.567 ₫", "monthAmount": "89.012.345 ₫", "redDays": 3,
+        # The longest the page prints: another year's month and a nine-digit gap.
+        "race": "24/12: còn cách T10/25 123.456.000 ₫",
         "samples": [late, sample("ci-widget-soon", timedelta(days=1)), sample("ci-widget-later", timedelta(days=10))],
     }
     deadline = "Hạn " + datetime.fromtimestamp(late["at"] / 1000, VIETNAM).strftime("%H:%M · %d/%m")
@@ -570,6 +573,8 @@ def _assert_widget(page: Page, shots: Path) -> dict:
         "Hôm nay", payload["dayAmount"], f"Tháng {now.month}", payload["monthAmount"],
         "1 mẫu quá hạn · 1 còn ≤ 3 ngày", late["name"], deadline,
     ]
+    # Beside open samples only the tall size at the normal font size has room for the race.
+    tall = [*shown[:4], payload["race"], *shown[4:]]
     send(json.dumps(payload))
     send("{not a payload")  # keeps the previous one, which has no accounts, as one kept by an older version
 
@@ -580,16 +585,16 @@ def _assert_widget(page: Page, shots: Path) -> dict:
         try:
             for mode, name in (("no", "light"), ("yes", "dark")):
                 _adb("shell", "cmd", "uimode", "night", mode)
-                _expect_widget(shown)
+                _expect_widget(shown, tall=tall)
                 _screenshot(shots / f"widget-api{sdk}-{name}.png")
         finally:
             _adb("shell", "cmd", "uimode", "night", night)
     else:
-        _expect_widget(shown)
+        _expect_widget(shown, tall=tall)
         _screenshot(shots / f"widget-api{sdk}-light.png")
 
     send(json.dumps({**payload, "day": "2026-01-05", "samples": []}))
-    _expect_widget(["Ngày 05/01", payload["dayAmount"], "Tháng 1", payload["monthAmount"], "Không còn mẫu nào phải trả"])
+    _expect_widget(["Ngày 05/01", payload["dayAmount"], "Tháng 1", payload["monthAmount"], payload["race"], "Không còn mẫu nào phải trả"])
     # A very large system font: the amounts, the counts and the deadline stay whole, and a low widget drops the name.
     large = [text for text in shown if text != late["name"]]
     with _font_scale() as put:
