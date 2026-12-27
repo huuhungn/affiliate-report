@@ -13,6 +13,10 @@ import { activeAccountCodes, resolveAccounts } from "@/lib/engine/report-model";
 import { formatDay, formatMoney, formatShortDay, integer, percent, vietnamToday } from "@/lib/format";
 import { amountsHidden } from "@/lib/hide-amounts";
 import { useApi } from "@/lib/use-api";
+import { useSampleList } from "@/lib/sample-store";
+import { useNow } from "@/lib/use-now";
+import { recapWeek, weeklyRecap, type Recap } from "@/lib/weekly-recap";
+import type { ReportModel } from "@/lib/engine/report-model";
 import { RaceChart } from "./race-chart";
 import { FundSection } from "./race-fund";
 import styles from "./race.module.css";
@@ -71,6 +75,7 @@ export function RacePage({ user, accounts, directory }: { user: CurrentUser; acc
       {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       {picker}
       <Hero run={data.run} today={today} directory={directory} writer={writer} />
+      <WeekRecap model={data.model} everyAccount={data.everyAccount.length > 1} />
       <div className={styles.grid}>
         <VideoWorth video={data.video} live={data.live} />
         {data.night ? <NightCard night={data.night} /> : null}
@@ -182,6 +187,33 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
             : `Đo bằng hoa hồng dự kiến giữ được: đơn đang chờ tính ${percent(run.keep)} (phần đơn cũ của bạn không bị hoàn hay từ chối), tháng nào cũng vậy.${run.pending > 0 && !amountsHidden() ? ` Tháng này đang có ${formatMoney(run.pending)} chờ quyết toán.` : ""}`}
         </li>
       </ul>
+    </section>
+  );
+}
+
+// ---- the week --------------------------------------------------------------------------------------
+
+function WeekRecap({ model, everyAccount }: { model: ReportModel; everyAccount: boolean }) {
+  const tasks = useSampleList();
+  const now = useNow(60_000);
+  // The samples decide the next step, so nothing is said before they are in.
+  const recap = tasks ? weeklyRecap(model, tasks, now) : null;
+  return recap ? <RecapSection monday={recapWeek(now)} recap={recap} everyAccount={everyAccount} /> : null;
+}
+
+function RecapSection({ monday, recap, everyAccount }: { monday: string; recap: Recap; everyAccount: boolean }) {
+  const section = useRef<HTMLElement>(null);
+  // Where a tap on the Sunday notification lands; built after the browser has looked for the anchor.
+  useEffect(() => {
+    if (window.location.hash === "#tong-ket") section.current?.scrollIntoView();
+  }, []);
+  const sunday = new Date(Date.parse(`${monday}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+  return (
+    <section ref={section} id="tong-ket" className={styles.surface} aria-labelledby="recap-title">
+      <div className={styles.heading}><div><p className={styles.sectionLabel}>Tổng kết tuần</p><h2 id="recap-title">Tuần {formatShortDay(monday)} – {formatShortDay(sunday)}</h2></div></div>
+      <p>{recap.good}</p>
+      <p><strong>Nên làm:</strong> {recap.next}</p>
+      {everyAccount ? <p className={styles.note}>Tính trên mọi tài khoản đang dùng.</p> : null}
     </section>
   );
 }

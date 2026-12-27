@@ -100,7 +100,8 @@ falls back to a signing key.
   `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`; its `SCHEDULE_EXACT_ALARM` is removed on
   purpose, because the sample reminder is one inexact alarm a morning (`web/src/lib/reminders.ts`, at most 14
   days ahead, rebuilt when the app opens or the samples change). Its cleanup leaves notifications tagged
-  `live-timer` alone.
+  `live-timer` alone. The opt-in weekly recap is one more inexact alarm with the fixed id `800000000`, at Sunday 20:00
+  Vietnam time, rewritten while the app is open; a tap on it opens the recap on the Race page.
 - The LIVE alert uses `USE_EXACT_ALARM` (granted at install from Android 13; Google Play would restrict it, the app is
   sideloaded), so nobody is sent to settings. Android 7-11 need no permission for an exact alarm. Android 12 has
   neither, so its alert is inexact and may ring minutes late.

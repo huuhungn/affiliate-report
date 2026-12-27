@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cancelReminders, liveReminders, onReminderTap, planDigests, planLiveReminders, REMINDER_DAYS, resumeReminders, setLiveReminder, setRemindersOn, syncLiveReminders, syncReminders } from "./reminders.ts";
+import { cancelReminders, liveReminders, nextRecapAt, onReminderTap, RECAP_ID, recapOn, planDigests, planLiveReminders, REMINDER_DAYS, resumeReminders, setLiveReminder, setRecapOn, setRemindersOn, syncLiveReminders, syncRecap, syncReminders } from "./reminders.ts";
 
 const sample = (id, deadline_at, extra = {}) => ({ id, account: "A", product_name: `Mẫu ${id}`, deadline_at, status: "todo", extended: false, video_url: null, note: null, posted_at: null, ...extra });
 // 08:00 on 10 December 2026 in Vietnam.
@@ -387,6 +387,105 @@ test("Android: sign-out and an ended session remove the LIVE reminders for good"
     assert.deepEqual([phone.pending, next.liveReminders()], [[], []]);
   } finally {
     resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+// ---- weekly recap --------------------------------------------------------------------------------
+
+test("the recap rings the next Sunday at 20:00 in Vietnam, across the new year too", () => {
+  const at = (now) => nextRecapAt(new Date(`${now}+07:00`)).toISOString();
+  assert.equal(at("2026-12-27T19:59:00"), "2026-12-27T13:00:00.000Z");
+  assert.equal(at("2026-12-27T20:01:00"), "2027-01-03T13:00:00.000Z");
+  assert.equal(at("2026-12-28T00:00:00"), "2027-01-03T13:00:00.000Z");
+});
+
+const write = (good) => (at) => ({ good, next: `Đọc lúc ${at.toISOString()}.` });
+
+test("Android: one recap is pending, replaced only on a change, and the other reminders are left alone", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    resumeReminders();
+    await setRemindersOn(true);
+    await syncReminders([sample(1, "2026-12-11T02:00:00Z")], NOW);
+    await setLiveReminder("A", 20);
+    await syncLiveReminders(SHOPS, NOW);
+    const others = phone.pending.length;
+    calls.splice(0);
+    await syncRecap(write("Một."), NOW); // off by default
+    assert.equal(phone.pending.length, others);
+    assert.equal(await setRecapOn(true), "on");
+    await syncRecap(write("Một."), NOW);
+    await syncRecap(write("Một."), NOW);
+    await syncRecap(null, NOW); // data not at hand: the plan stays
+    await syncRecap(write("Hai."), NOW);
+    assert.deepEqual(calls.splice(0), ["schedule 1", "cancel 1", "schedule 1"]);
+    const mine = phone.pending.filter(({ id }) => id === RECAP_ID);
+    assert.deepEqual([mine.length, mine[0].body, mine[0].schedule.at, phone.pending.length], [1, "Hai. Đọc lúc 2026-12-13T13:00:00.000Z.", "2026-12-13T13:00:00.000Z", others + 1]);
+    // The sample and LIVE plans do not take it for theirs.
+    await syncReminders([], NOW);
+    await syncLiveReminders([], NOW);
+    assert.deepEqual(phone.pending.map(({ id }) => id), [RECAP_ID]);
+    // A late alarm at 20:05 is not replaced by next week's; after an hour it is.
+    calls.splice(0);
+    await syncRecap(write("Hai."), new Date("2026-12-13T13:05:00Z"));
+    assert.equal(phone.pending[0].schedule.at, "2026-12-13T13:00:00.000Z");
+    // While this week's is on screen it is left there through Monday: scheduling its id again would take it down.
+    phone.shown = [{ ...phone.pending[0], tag: undefined }];
+    calls.splice(0);
+    await syncRecap(write("Hai."), new Date("2026-12-14T16:59:00Z"));
+    assert.deepEqual(calls, []);
+    phone.shown = [];
+    await syncRecap(write("Hai."), new Date("2026-12-13T14:05:00Z"));
+    assert.equal(phone.pending[0].schedule.at, "2026-12-20T13:00:00.000Z");
+  } finally {
+    await cancelReminders();
+    resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+test("Android: sign-out, switching off and a permission taken back leave no recap", async () => {
+  const { calls, phone } = fakePhone();
+  try {
+    resumeReminders();
+    await setRecapOn(true);
+    await syncRecap(write("Một."), NOW);
+    phone.shown = [{ ...phone.pending[0], tag: undefined }];
+    await cancelReminders();
+    await syncRecap(write("Một."), NOW); // a page still open after sign-out
+    assert.deepEqual([phone.pending, phone.shown], [[], []]);
+    resumeReminders();
+    await syncRecap(write("Một."), NOW);
+    assert.equal(await setRecapOn(false), "off");
+    await syncRecap(null, NOW);
+    assert.deepEqual(phone.pending, []);
+    await setRecapOn(true);
+    phone.allowed = "denied";
+    calls.splice(0);
+    await syncRecap(write("Một."), NOW);
+    assert.deepEqual(calls, []);
+    assert.equal(await setRecapOn(true), "denied");
+    let opened = "";
+    const stop = onReminderTap((path) => { opened = path; });
+    phone.tapped({ notification: { id: RECAP_ID } });
+    assert.equal(opened, "/race/#tong-ket");
+    phone.tapped({ notification: { id: 20_000 } });
+    assert.equal(opened, "/samples");
+    stop();
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: a recap switch the phone lost comes back while its notification is still held", async () => {
+  const { phone } = fakePhone();
+  try {
+    phone.pending = [{ id: RECAP_ID, title: "t", body: "b", schedule: {} }];
+    const lost = await import("./reminders.ts?recaplost");
+    await lost.syncRecap(null, NOW);
+    assert.deepEqual([lost.recapOn(), phone.pending.length, recapOn()], [true, 1, true]);
+  } finally {
     delete globalThis.window;
   }
 });

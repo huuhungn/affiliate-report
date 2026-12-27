@@ -7,7 +7,7 @@ import { ReactNode, useEffect, useId, useMemo, useRef, useState, type KeyboardEv
 import { BarChart3, CalendarDays, ChevronDown, CircleDollarSign, Clapperboard, Command, Copy, DatabaseBackup, Download, Eye, EyeOff, FileSpreadsheet, Flag, Home, LogIn, LogOut, MoreHorizontal, PackageSearch, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings, Shield, Target, UploadCloud, WifiOff, X, XCircle, type LucideIcon } from "lucide-react";
 import { setAmountsHidden } from "@/lib/hide-amounts";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { androidHomeWidget, androidLiveTimer } from "@/lib/android-native";
+import { androidHomeWidget, androidLiveTimer, androidNotifications } from "@/lib/android-native";
 import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-widget";
 import { setOpenSampleKeys } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
@@ -15,6 +15,7 @@ import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl,
 import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
+import { refreshRecap } from "@/lib/recap-sync";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
 import { BottomSheet } from "@/components/primitives";
@@ -131,7 +132,7 @@ function useSampleReminders(accounts: MetaResponse["account_items"] | undefined)
     if (accounts) void syncLiveReminders(accounts, now).catch(() => console.warn("LIVE reminders were not scheduled."));
   }, [accounts, now]);
   useEffect(() => {
-    const offReminder = onReminderTap(() => router.push("/samples"));
+    const offReminder = onReminderTap((path) => router.push(path));
     const offRequest = onAppOpenRequest((path) => router.push(path));
     return () => {
       offReminder();
@@ -139,6 +140,7 @@ function useSampleReminders(accounts: MetaResponse["account_items"] | undefined)
     };
   }, [router]);
   useHomeWidget(samples, vietnamToday(now.getTime()));
+  useWeeklyRecap(samples, now);
   // Android: a LIVE kept from an earlier run of the app gets its countdown back, for the samples still to return.
   useEffect(() => {
     if (!samples || !androidLiveTimer()) return;
@@ -150,11 +152,29 @@ function useSampleReminders(accounts: MetaResponse["account_items"] | undefined)
   }, [samples]);
 }
 
+/** Counts the data changes while `active`. */
+function useDataRound(active: () => unknown) {
+  const [round, setRound] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `active` asks for a phone feature, which never changes
+  useEffect(() => (active() ? onApiRefresh(() => setRound((value) => value + 1)) : undefined), []);
+  return round;
+}
+
+/** Android: rewrites Sunday's recap when the data, the samples, the hidden amounts or the hour change. */
+function useWeeklyRecap(samples: ReturnType<typeof useSampleList>, now: Date) {
+  const amountsHidden = useAmountsHidden();
+  const dataRound = useDataRound(androidNotifications);
+  // Sunday 20:00 and the hour after it both begin on a whole hour.
+  const hour = Math.floor(now.getTime() / 3_600_000);
+  useEffect(() => {
+    if (samples) void refreshRecap(samples, new Date()).catch(() => console.warn("The weekly recap was not scheduled."));
+  }, [samples, hour, amountsHidden, dataRound]);
+}
+
 /** Android: keeps the home screen widget in step with the figures, the samples, the hidden amounts and the date. */
 function useHomeWidget(samples: ReturnType<typeof useSampleList>, today: string) {
   const amountsHidden = useAmountsHidden();
-  const [dataRound, setDataRound] = useState(0);
-  useEffect(() => (androidHomeWidget() ? onApiRefresh(() => setDataRound((round) => round + 1)) : undefined), []);
+  const dataRound = useDataRound(androidHomeWidget);
   useEffect(clearWhenHidden, []);
   useEffect(() => {
     if (!samples || !androidHomeWidget()) return;
