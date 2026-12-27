@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { row } from "./engine-testkit.mjs";
 import { analytics } from "./analytics.ts";
-import { paceAchievement, unfinishedCommission, withPaceAchievement, withTodayLeft } from "./days-left.ts";
+import { unfinishedCommission, withPaceAchievement, withTodayLeft } from "./days-left.ts";
 import { monthBehind } from "../today-card.ts";
 import { ownAccountPace, videoGap } from "../target-draft.ts";
 import { race, standing } from "./race.ts";
@@ -21,7 +21,7 @@ const answer = (now, { month = "2026-12", last = 31, through = "2026-12-31" } = 
 /** What the app shows: the answer with today counted as a day left. `now` is Vietnam time. */
 const target = (now, options) => {
   const [month, today] = [options?.month ?? "2026-12", now.slice(0, 10)];
-  return withTodayLeft(answer(now, options).target, `${month}-01`, today, unfinishedCommission(modelThrough(options?.through ?? "2026-12-31").lines, ["A"], today, `${month}-${options?.last ?? 31}`));
+  return withTodayLeft(answer(now, options).target, `${month}-01`, today, unfinishedCommission(modelThrough(options?.through ?? "2026-12-31").lines, ["A"], today, `${month}-01`, `${month}-${options?.last ?? 31}`));
 };
 const pick = (found) => [found.remaining_days, found.required_per_remaining_day, found.projected_month_end];
 
@@ -64,35 +64,75 @@ const second = (first, today, monthly_target = 3_100_000) => withTodayLeft(
   { monthly_target, actual_commission: first + today, remaining: Math.max(monthly_target - first - today, 0), scope_days: 31, remaining_days: 29, required_per_remaining_day: 0, projected_month_end: 1, projected_achievement: 0 },
   "2026-12-01", "2026-12-02", today ? { A: today } : {});
 
-test("the forecast is the finished days' commission over their number: today's does not lean on it", () => {
+test("the forecast takes the finished days, or everything with today as one more day when that is more", () => {
   // Both days the same: days of the month times a day, not twice that.
   assert.equal(second(100_000, 100_000).projected_month_end, 3_100_000);
   // Today without data, a file that ends yesterday included: the same figure.
   assert.equal(second(100_000, 0).projected_month_end, 3_100_000);
-  // A big sale today is not multiplied by the month; the forecast is never under what is earned.
-  assert.equal(second(100_000, 900_000).projected_month_end, 3_100_000);
-  assert.equal(second(100_000, 5_000_000).projected_month_end, 5_100_000);
+  // A sale of today is spread over two days, never counted as the pace of every day.
+  assert.equal(second(100_000, 900_000).projected_month_end, 500_000 * 31);
   assert.deepEqual([second(100_000, 100_000).remaining_days, second(100_000, 100_000).required_per_remaining_day], [30, Math.round(2_900_000 / 30)]);
 });
 
 test("today's commission is split by account and ends with the range", () => {
   const lines = [["A", "2026-12-01", 10], ["A", "2026-12-02", 20], ["B", "2026-12-02", 30]].map(([account, day, actual_commission]) => ({ account, day, actual_commission, status: "pending" }));
-  assert.deepEqual(unfinishedCommission(lines, ["A", "B"], "2026-12-02", "2026-12-31"), { A: 20, B: 30 });
-  assert.deepEqual(unfinishedCommission(lines, ["A", "B"], "2026-12-02", "2026-12-01"), {});
-  assert.equal(paceAchievement(200, 100, 1000), 0.1);
-  assert.equal(paceAchievement(1200, 1100, 1000), 1.2);
-  assert.equal(paceAchievement(200, 100, null), null);
+  assert.deepEqual(unfinishedCommission(lines, ["A", "B"], "2026-12-02", "2026-12-01", "2026-12-31"), { A: 20, B: 30 });
+  assert.deepEqual(unfinishedCommission(lines, ["A", "B"], "2026-12-02", "2026-12-01", "2026-12-01"), {});
+  // A range that starts after today holds nothing of today's.
+  assert.deepEqual(unfinishedCommission(lines, ["A", "B"], "2026-12-02", "2026-12-21", "2026-12-31"), {});
+});
+
+/** A target of 100,000 a day, read on `day`: `rate` on every finished day, then `today` so far. */
+const on = (day, rate, today, month = 31) => {
+  const [gone, date] = [day - 1, `2026-12-${String(day).padStart(2, "0")}`];
+  const actual = rate * gone + today;
+  return withTodayLeft(
+    { monthly_target: 100_000 * month, actual_commission: actual, remaining: Math.max(100_000 * month - actual, 0), scope_days: month, remaining_days: 0, required_per_remaining_day: 0, projected_month_end: 1, projected_achievement: 0 },
+    "2026-12-01", date, today ? { A: today } : {});
+};
+
+test("today counts as a full day when that is better than the finished ones", () => {
+  // Nine days at 95,000 are slow; with 200,000 today, ten days hold 105,500 each and are not.
+  assert.equal(on(10, 95_000, 0).projected_month_end, 95_000 * 31);
+  assert.equal(on(10, 95_000, 200_000).projected_month_end, 105_500 * 31);
+  assert.equal(monthBehind({ ...on(10, 95_000, 0), elapsed_days: 10 }, on(10, 95_000, 0).pace_achievement), true);
+  assert.equal(monthBehind({ ...on(10, 95_000, 200_000), elapsed_days: 10 }, on(10, 95_000, 200_000).pace_achievement), false);
+  // A worse today changes nothing until the day is over.
+  assert.equal(on(10, 95_000, 1_000).projected_month_end, 95_000 * 31);
+  // At midnight the better day is closed and says the same as before it.
+  const [before, after] = [on(10, 95_000, 200_000), withTodayLeft({ ...on(10, 95_000, 200_000), projected_month_end: 1 }, "2026-12-01", "2026-12-11", {})];
+  assert.equal(after.projected_month_end, before.projected_month_end);
+});
+
+test("a part of the month that has not started has no pace", () => {
+  const found = withTodayLeft(
+    { monthly_target: 1_100_000, actual_commission: 0, remaining: 1_100_000, scope_days: 11, remaining_days: 11, required_per_remaining_day: 0, projected_month_end: 0, projected_achievement: 0 },
+    "2026-12-21", "2026-12-10", { A: 150_000 });
+  assert.equal(found.pace_achievement, null);
+  assert.equal(found.projected_month_end, null);
+  assert.equal(monthBehind({ ...found, elapsed_days: 0 }, found.pace_achievement), false);
+  const own = ownAccountPace([{ account: "A", monthly_target: 1_100_000, actual_commission: 0 }], 11, [], {}, found.finished_days);
+  assert.equal(monthBehind({ ...found, elapsed_days: 0 }, own.achievement), false);
 });
 
 test("the forecast, the slow month and the video sentence never contradict each other", () => {
-  for (const first of [0, 50_000, 99_999, 100_000, 150_000]) {
-    for (const today of [0, 100_000, 2_000_000, 4_000_000]) {
-      const found = second(first, today);
-      const short = found.projected_month_end < found.monthly_target;
-      const sentence = videoGap({ start: "2026-12-01", end: "2026-12-31", today: "2026-12-02", target: found, rows: [], own: null, unimported: [] });
-      const behind = monthBehind({ ...found, elapsed_days: 2 }, found.pace_achievement);
-      assert.deepEqual([behind, sentence !== null], [short, short], `${first} then ${today}`);
-      if (sentence) assert.equal(sentence.gap, found.monthly_target - found.projected_month_end);
+  for (const day of [2, 10, 27]) {
+    for (const rate of [0, 50_000, 95_000, 99_999, 100_000, 150_000]) {
+      for (const today of [0, 100_000, 200_000, 2_000_000, 4_000_000]) {
+        const found = on(day, rate, today);
+        const short = found.projected_month_end < found.monthly_target;
+        const sentence = videoGap({ start: "2026-12-01", end: "2026-12-31", today: `2026-12-${String(day).padStart(2, "0")}`, target: found, rows: [], own: null, unimported: [], notFullyImported: [] });
+        const behind = monthBehind({ ...found, elapsed_days: day }, found.pace_achievement);
+        const at = `day ${day}: ${rate} a day then ${today}`;
+        assert.deepEqual([behind, sentence !== null], [short, short], at);
+        if (sentence) assert.equal(sentence.gap, found.monthly_target - found.projected_month_end, at);
+        // The targets page's colour and an own target read the same share.
+        const row = { account: "ALL", month: "2026-12-01", monthly_target: found.monthly_target, actual_commission: found.actual_commission, target_achievement: 0 };
+        const [painted] = withPaceAchievement([row], today ? { A: today } : {}, `2026-12-${String(day).padStart(2, "0")}`);
+        assert.equal(painted.pace_achievement, found.pace_achievement, at);
+        const own = ownAccountPace([{ ...row, account: "A" }], found.remaining_days, [], { A: today }, found.finished_days);
+        assert.equal(monthBehind({ ...found, elapsed_days: day }, own.achievement), short, at);
+      }
     }
   }
 });
@@ -100,22 +140,22 @@ test("the forecast, the slow month and the video sentence never contradict each 
 test("targets of their own: each account's pace leaves out its own today", () => {
   const rows = [{ account: "A", monthly_target: 3_100_000, actual_commission: 200_000 }, { account: "B", monthly_target: 3_100_000, actual_commission: 5_100_000 }];
   const unfinished = { A: 100_000, B: 5_000_000 };
-  const pace = ownAccountPace(rows.slice(0, 1), 30, [], unfinished);
+  const pace = ownAccountPace(rows.slice(0, 1), 30, [], unfinished, 1);
   assert.deepEqual([pace.achievement, pace.remaining, pace.perDay], [100_000 / 3_100_000, 2_900_000, Math.round(2_900_000 / 30)]);
-  const found = { ...second(100_000, 0), remaining_days: 30, unfinished_commission: unfinished };
+  const found = { ...second(100_000, 0), unfinished_commission: unfinished };
   // A is on pace (100,000 a finished day) and B is over its target: nothing to say for either.
-  const gap = (target, of) => videoGap({ start: "2026-12-01", end: "2026-12-31", today: "2026-12-02", target, rows: of, own: ["A", "B"], unimported: [] });
+  const gap = (target, of) => videoGap({ start: "2026-12-01", end: "2026-12-31", today: "2026-12-02", target, rows: of, own: ["A", "B"], unimported: [], notFullyImported: [] });
   assert.equal(gap(found, rows), null);
-  // A sale of today larger than what the finished days head for still counts as earned.
-  const big = [{ account: "A", monthly_target: 3_100_000, actual_commission: 2_000_000 }];
-  assert.equal(gap({ ...found, unfinished_commission: { A: 1_999_000 } }, big).gap, 1_100_000);
+  // A's one finished day was short; with today counted as a day it is on pace again.
+  const rescued = [{ account: "A", monthly_target: 3_100_000, actual_commission: 290_000 }];
+  assert.equal(gap({ ...found, unfinished_commission: { A: 200_000 } }, rescued), null);
 });
 
 test("the targets page colours the running month by finished days, account by account", () => {
   const row = (account, month, monthly_target, actual_commission) => ({ account, month, monthly_target, actual_commission, target_achievement: monthly_target ? actual_commission / monthly_target : null });
   const rows = [row("A", "2026-12-01", 1000, 200), row("B", "2026-12-01", 1000, 1200), row("ALL", "2026-12-01", 2000, 1400), row("A", "2026-11-01", 1000, 200), row("C", "2026-12-01", null, 5)];
-  const found = withPaceAchievement(rows, { A: 100, B: 900, C: 5 }, "2026-12-02");
-  assert.deepEqual(found.map((r) => r.pace_achievement), [0.1, 1.2, (1400 - 1005) / 2000, 0.2, null]);
+  const found = withPaceAchievement(rows, { A: 50, B: 900, C: 5 }, "2026-12-02");
+  assert.deepEqual(found.map((r) => r.pace_achievement), [0.15, 0.6, 0.35, 0.2, null]);
   assert.equal(found[0].target_achievement, 0.2);
 });
 

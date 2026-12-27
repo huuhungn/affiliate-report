@@ -317,7 +317,7 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
     const report = analytics(m, { ...asked, like_for_like: true }, now);
     const today = bangkokToday(now);
-    const target = withTodayLeft(report.target, report.filters.start, today, unfinishedCommission(m.lines, report.filters.accounts, today, report.filters.end ?? today));
+    const target = withTodayLeft(report.target, report.filters.start, today, unfinishedCommission(m.lines, report.filters.accounts, today, report.filters.start, report.filters.end ?? today));
     return { ...report, ...withPreviousDays(m, asked, report), target, refused_product: refusedProduct(m, asked) } as unknown as AnalyticsResponse;
   });
 }
@@ -393,7 +393,7 @@ export async function loadMonthlyKpi(filters: Filters) {
   const m = await model();
   const result = monthlyKpi(m, { ...request(filters), month: filters.month ?? null }) as unknown as ListResponse<import("../api.ts").MonthlyKpiRow>;
   const today = bangkokToday(Date.now());
-  const unfinished = unfinishedCommission(m.lines, resolveAccounts(m.settings, filters.accounts?.length ? filters.accounts : null), today, filters.end ?? today);
+  const unfinished = unfinishedCommission(m.lines, resolveAccounts(m.settings, filters.accounts?.length ? filters.accounts : null), today, filters.start, filters.end ?? today);
   return { ...result, items: withPaceAchievement(result.items, unfinished, today) };
 }
 

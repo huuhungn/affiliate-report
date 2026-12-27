@@ -223,7 +223,6 @@ function RecapSection({ recap, several }: { recap: Recap; several: boolean }) {
 
 // ---- what a video is worth -------------------------------------------------------------------------
 
-
 function VideoWorth({ video, live }: { video: ContentWorth; live: ContentWorth }) {
   const [perWeek, setPerWeek] = useState(3);
   return (

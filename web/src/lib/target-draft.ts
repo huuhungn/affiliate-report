@@ -1,5 +1,6 @@
 // The KPI input shows grouped digits while it is typed; everything else works on the plain number.
 
+import { forecast, paced } from "./engine/days-left.ts";
 
 /**
  * Digits only, grouped the Vietnamese way: "9000000" and "9.000.000 đ" both give "9.000.000". Leading zeros stay while
@@ -45,17 +46,18 @@ export function ownAccountPace(
   remainingDays: number,
   /** `unimportedAccounts`: while every one of these accounts is in it there is no achievement to call slow. */
   unimported: readonly string[] = [],
-  /** What each account earned today: `achievement` is a pace figure and leaves it out, `remaining` does not. */
+  /** What each account earned today and the finished days: `achievement` is a pace figure, `remaining` is not. */
   unfinished: Readonly<Record<string, number>> = {},
+  gone = 0,
 ) {
   const own = rows.filter((row) => row.account !== "ALL" && row.monthly_target);
   if (!own.length) return null;
   // Account by account: a surplus on one must not hide what another still lacks.
   const remaining = own.reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0), 0), 0);
   const target = own.reduce((sum, row) => sum + (row.monthly_target ?? 0), 0);
-  // For the pace: an account that reached its target counts in full, the others by their finished days.
-  const paced = own.reduce((sum, row) => sum + ((row.actual_commission ?? 0) >= (row.monthly_target ?? 0) ? row.monthly_target ?? 0 : (row.actual_commission ?? 0) - (unfinished[row.account] ?? 0)), 0);
-  const achievement = own.every((row) => unimported.includes(row.account)) ? null : paced / target;
+  // For the pace: as far as each account's pace goes, and no account covers another past its own target.
+  const onPace = own.reduce((sum, row) => sum + Math.min(paced(row.actual_commission ?? 0, unfinished[row.account] ?? 0, gone), row.monthly_target ?? 0), 0);
+  const achievement = own.every((row) => unimported.includes(row.account)) ? null : onPace / target;
   return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement };
 }
 
@@ -110,18 +112,20 @@ export interface VideoGap {
 
 /**
  * Whether the dashboard says the month's miss as a number of videos, and about what: only the view of the whole running
- * month, with days enough left and a forecast (of the finished days, never below what is earned: engine/days-left.ts)
- * that misses. With targets of their own, account by account on the same rule: a surplus on one does not cover another,
- * and an account without a file has no known pace.
+ * month, with days enough left and a forecast (engine/days-left.ts) that misses. A day without an import is not a day
+ * without sales: nothing is said of a common target while an account is `notFullyImported`. With targets of their own,
+ * account by account on the same rule: a surplus on one does not cover another, and an account that misses a day or has
+ * no file at all is left out.
  */
-export function videoGap({ start, end, today, target, rows, own, unimported }: {
+export function videoGap({ start, end, today, target, rows, own, unimported, notFullyImported }: {
   start: string;
   end: string;
   today: string;
-  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; scope_days: number; unfinished_commission: Readonly<Record<string, number>> } | null | undefined;
+  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; scope_days: number; finished_days: number; unfinished_commission: Readonly<Record<string, number>> } | null | undefined;
   rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>;
   own: readonly string[] | null;
   unimported: readonly string[];
+  notFullyImported: readonly string[];
 }): VideoGap | null {
   const month = today.slice(0, 7);
   const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
@@ -130,19 +134,19 @@ export function videoGap({ start, end, today, target, rows, own, unimported }: {
   const days = target.remaining_days;
   if (!own) {
     const gap = (target.monthly_target ?? 0) - target.projected_month_end;
-    return gap > 0 ? { gap, accounts: null, days } : null;
+    return gap > 0 && !notFullyImported.length ? { gap, accounts: null, days } : null;
   }
-  const finished = target.scope_days - days;
-  if (finished < 1) return null;
-  const forecast = (account: string, actual: number) => Math.max(((actual - (target.unfinished_commission[account] ?? 0)) / finished) * target.scope_days, actual);
   const behind = rows
-    .filter((row) => own.includes(row.account) && !unimported.includes(row.account))
-    .map((row) => ({ account: row.account, gap: (row.monthly_target ?? 0) - forecast(row.account, row.actual_commission ?? 0) }))
+    .filter((row) => own.includes(row.account) && !unimported.includes(row.account) && !notFullyImported.includes(row.account))
+    .map((row) => ({ account: row.account, gap: (row.monthly_target ?? 0) - forecast(row.actual_commission ?? 0, target.unfinished_commission[row.account] ?? 0, target.finished_days, target.scope_days) }))
     .filter((row) => row.gap > 0);
   return behind.length ? { gap: behind.reduce((sum, row) => sum + row.gap, 0), accounts: behind.map((row) => row.account), days } : null;
 }
 
-/** How many videos of that median worth close the gap; null without a worth to divide by, or beyond what the days left allow. */
+/**
+ * How many videos of that median worth close the gap; null without a worth to divide by, or beyond what the days left
+ * allow. The median counts a pending order below its commission and the gap does not, so the number leans high.
+ */
 export function videosNeeded(gap: number, median: number | null | undefined, days: number) {
   if (!median || median <= 0 || gap <= 0) return null;
   const videos = Math.ceil(gap / median);

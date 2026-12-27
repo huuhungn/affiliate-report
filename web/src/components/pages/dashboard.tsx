@@ -195,7 +195,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics), analytics.target.unfinished_commission) : null;
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics), analytics.target.unfinished_commission, analytics.target.finished_days) : null;
   const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : analytics.target?.pace_achievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
@@ -222,7 +222,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
     ? todayPace(perDay, analytics.target?.remaining_days, hasTarget, ownPace?.accounts ?? null, behind)
     : null;
   const slowPerDay = slowPaceAlert(behind, perDay, cardPace, cardLastDay(longRange.data?.recent, cardPace, filters.accounts, accounts), today, longRange.loading);
-  const videos = videoGap({ start: filters.start, end: filters.end, today, target: analytics.target, rows: kpi, own: ownPace?.accounts ?? null, unimported: unimportedAccounts(analytics) });
+  const videos = videoGap({ start: filters.start, end: filters.end, today, target: analytics.target, rows: kpi, own: ownPace?.accounts ?? null, unimported: unimportedAccounts(analytics), notFullyImported: [...notFullyImported] });
   const widgetStyle = (id: DashboardWidget): CSSProperties => ({ order: layout.order.indexOf(id), display: layout.hidden.includes(id) ? "none" : undefined });
 
   // On a phone the numbers come before the comparison and the buttons, or the first screen does not show them all.
@@ -323,7 +323,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? null : <p className={styles.sectionLabel}>Nhịp cần duy trì</p>}
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
-                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} days={videos.days} /> : undefined} />
+                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} names={videos.accounts?.map((account) => directory.label(account)) ?? null} days={videos.days} /> : undefined} />
                 <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
                 <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />

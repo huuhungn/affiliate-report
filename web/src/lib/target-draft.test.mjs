@@ -89,8 +89,8 @@ test("orders per day use the commission per order of the accounts the amount is 
 
 // 27 December: 26 finished days, 5 days left with today, a forecast of 3100 (engine/days-left.ts) against 4000.
 const month = {
-  start: "2026-12-01", end: "2026-12-31", today: "2026-12-27", rows: [], own: null, unimported: [],
-  target: { monthly_target: 4000, projected_month_end: 3100, remaining_days: 5, scope_days: 31, unfinished_commission: {} },
+  start: "2026-12-01", end: "2026-12-31", today: "2026-12-27", rows: [], own: null, unimported: [], notFullyImported: [],
+  target: { monthly_target: 4000, projected_month_end: 3100, remaining_days: 5, scope_days: 31, finished_days: 26, unfinished_commission: {} },
 };
 const gapOf = (changes, target = {}) => videoGap({ ...month, ...changes, target: { ...month.target, ...target } });
 
@@ -119,11 +119,18 @@ test("with targets of their own only the accounts that miss theirs are counted",
     { account: "C", monthly_target: null, actual_commission: 0 },
   ];
   assert.deepEqual(gapOf({ rows, own: ["A", "B", "NEVER"], unimported: ["NEVER"] }), { gap: 3100 - (1300 * 31) / 26, accounts: ["A"], days: 5 });
-  // What A earned today is no part of its pace, and still counts as earned.
-  assert.equal(gapOf({ rows, own: ["A"] }, { unfinished_commission: { A: 260 } }).gap, 3100 - 1300);
+  // A sale of today does not lift the pace past what a full day more would, and still counts as earned.
+  assert.equal(gapOf({ rows, own: ["A"] }, { unfinished_commission: { A: 260 } }).gap, 3100 - (1300 / 27) * 31);
   assert.equal(gapOf({ rows, own: ["B"] }), null);
-  // The first day: no finished day to take a pace from.
-  assert.equal(gapOf({ rows, own: ["A"] }, { remaining_days: 31 }), null);
+});
+
+test("days without an import are not days without sales", () => {
+  assert.equal(gapOf({ notFullyImported: ["A"] }), null);
+  // An account that never had a file has no days to miss under a common target.
+  assert.equal(gapOf({ unimported: ["NEW"] }).gap, 900);
+  const rows = [{ account: "A", monthly_target: 3100, actual_commission: 100 }, { account: "B", monthly_target: 3100, actual_commission: 1300 }];
+  assert.deepEqual(gapOf({ rows, own: ["A", "B"], notFullyImported: ["A"] }).accounts, ["B"]);
+  assert.equal(gapOf({ rows, own: ["A"], notFullyImported: ["A"] }), null);
 });
 
 test("videos needed round up, and are not said without a gap, a worth, or days to post them in", () => {

@@ -409,6 +409,7 @@ export type AnalyticsResponse = {
     /** The app's additions (engine/days-left.ts): the share a pace rule reads, and today's commission by account. */
     pace_achievement: number | null;
     unfinished_commission: Record<string, number>;
+    finished_days: number;
     projected_achievement: number | null;
   } | null;
   trend: AnalyticsTrendRow[];
