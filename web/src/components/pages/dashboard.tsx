@@ -48,7 +48,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { mostRefusedProduct } from "@/lib/refusals";
-import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
@@ -187,7 +187,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   // A missing (or zero) target is "no target", never a 0 % ring that reads as failure.
   const hasTarget = Boolean(monthlyTarget);
   const ownTargets = ownAccountTargets(kpi);
-  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, analytics.viewed_imported) : null;
+  const ownPace = !hasTarget && analytics.target ? ownAccountPace(kpi, analytics.target.remaining_days, unimportedAccounts(analytics)) : null;
   const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : targetAchievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;

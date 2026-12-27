@@ -555,9 +555,7 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
 
   let previousPeriod = null;
   // What of the viewed range has no file yet; `all` = nothing at all (a new month before its first file).
-  let viewedGap: { all: boolean; accounts: string[] } | undefined;
-  // Accounts with something imported in the viewed range.
-  let viewedImported: string[] | undefined;
+  let viewedGap: { all: boolean; accounts: string[]; empty: string[] } | undefined;
   let scopeAccounts: string[] = [];
   let current: Line[];
   // The lines of the range whatever their status: they tell which days have data.
@@ -585,12 +583,12 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
       // Coverage as the race page reads it, so an imported day or month that sold nothing is a real zero.
       const reached = importReach(model, importCoverage(model, compared, "2016-01-01", today));
       const spansIn = (account: string, last: string) => (reached.get(account)?.spans ?? []).filter(([from, to]) => from <= last && to >= start);
-      viewedImported = compared.filter((account) => spansIn(account, end).length);
-      const all = !viewedImported.length;
+      const empty = compared.filter((account) => !spansIn(account, end).length);
+      const all = empty.length === compared.length;
       // Only the days that are compared, and today is not over; on the first day of a range that is the day itself.
       const last = max(start, min(reachedDay(start, end, today, latestDay), addDays(today, -1)));
       const accounts = compared.filter((account) => all || coverageGaps(spansIn(account, last), start, last).length);
-      if (all || accounts.length) viewedGap = { all, accounts };
+      if (all || accounts.length) viewedGap = { all, accounts, empty };
     }
     if (!viewedGap?.all && hasDays(coverage)) {
       const missing = [...coverage].flatMap(([account, spans]) => coverageGaps(spans, previousStart, previousEnd).map(([lo, hi]) => ({ account, start: lo, end: hi })));
@@ -630,7 +628,6 @@ export function analytics(model: ReportModel, request: AnalyticsRequest, nowMs: 
     summary: total,
     previous_period: previousPeriod,
     ...(viewedGap && { viewed_gap: viewedGap }),
-    ...(viewedImported && { viewed_imported: viewedImported }),
     // Nor is there a pace to carry forward: no forecast rather than one of zero.
     target: target && viewedGap?.all ? { ...target, projected_month_end: null, projected_achievement: null } : target,
     trend,

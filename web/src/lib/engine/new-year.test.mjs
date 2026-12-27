@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { streakModel } from "../streaks.ts";
-import { ownAccountPace } from "../target-draft.ts";
+import { ownAccountPace, unimportedAccounts } from "../target-draft.ts";
 import { monthBehind } from "../today-card.ts";
 import { analytics } from "./analytics.ts";
 import { row } from "./engine-testkit.mjs";
@@ -64,14 +64,14 @@ const DECEMBER_B = importedOn("2026-12-31", daily("2026-12-01", "2026-12-31", 5_
 
 test("an account without a January file is named, so the drop is not read as a fall", () => {
   const report = january(modelOf(DECEMBER, DECEMBER_B, daily("2027-01-01", "2027-01-03", 25_000)));
-  assert.deepEqual(report.viewed_gap, { all: false, accounts: ["B"] });
+  assert.deepEqual(report.viewed_gap, { all: false, accounts: ["B"], empty: ["B"] });
   // On the first of January too, when only the other account has an order of today.
   const first = analytics(modelOf(DECEMBER, DECEMBER_B, importedOn("2027-01-01", daily("2027-01-01", "2027-01-01", 25_000))), { start: "2027-01-01", end: "2027-01-31", like_for_like: true }, Date.parse("2027-01-01T20:00:00+07:00"));
-  assert.deepEqual(first.viewed_gap, { all: false, accounts: ["B"] });
+  assert.deepEqual(first.viewed_gap, { all: false, accounts: ["B"], empty: ["B"] });
 });
 
 test("nothing imported for January is said as such, and days after the last order are not a gap", () => {
-  assert.deepEqual(january(modelOf(DECEMBER, DECEMBER_B)).viewed_gap, { all: true, accounts: ["A", "B"] });
+  assert.deepEqual(january(modelOf(DECEMBER, DECEMBER_B)).viewed_gap, { all: true, accounts: ["A", "B"], empty: ["A", "B"] });
   const both = modelOf(DECEMBER, DECEMBER_B, daily("2027-01-01", "2027-01-02", 25_000), daily("2027-01-01", "2027-01-02", 5_000, "B"));
   assert.equal(january(both).viewed_gap, undefined);
 });
@@ -89,7 +89,7 @@ test("a quiet account with a file of today is not a missing one", () => {
 test("an account imported today that sold nothing all month is a real zero, not a gap", () => {
   const nothing = importedOn("2027-01-08", daily("2026-12-01", "2026-12-31", 5_000, "B"));
   const report = lastWeek(modelOf(DECEMBER, nothing, soldTo7));
-  assert.deepEqual([report.viewed_gap, report.viewed_imported], [undefined, ["A", "B"]]);
+  assert.equal(report.viewed_gap, undefined);
   assert.equal(report.previous_period.partial, false);
 });
 
@@ -97,13 +97,15 @@ const ownTargets = { ...settings, targets: { A: { "2027-01": { value: 100_000 } 
 const behindWith = (model) => {
   const report = january(model);
   const kpi = monthlyKpi(model, { start: "2027-01-01", end: "2027-01-31", month: "2027-01" }).items;
-  const pace = ownAccountPace(kpi, report.target.remaining_days, report.viewed_imported);
+  const pace = ownAccountPace(kpi, report.target.remaining_days, unimportedAccounts(report));
   return [pace.accounts, monthBehind(report.target, pace.achievement)];
 };
 
 test("own targets are not behind while their accounts have nothing imported for the month", () => {
   const sells = daily("2027-01-01", "2027-01-03", 5_000, "B");
   assert.deepEqual(behindWith(modelWith(ownTargets, [importedOn("2026-12-31", DECEMBER), sells])), [["A"], false]);
+  // Never imported a file at all.
+  assert.deepEqual(behindWith(modelWith(ownTargets, [sells])), [["A"], false]);
   // Imported, and really short of the target.
   assert.deepEqual(behindWith(modelWith(ownTargets, [DECEMBER, daily("2027-01-01", "2027-01-03", 100), sells])), [["A"], true]);
 });
