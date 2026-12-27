@@ -13,6 +13,7 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -88,6 +89,9 @@ public final class MainActivity extends BridgeActivity {
     private static final String STATE_INSTALL_SIZE = "affiliate_report_install_size";
     private static final String STATE_INSTALL_SHA256 = "affiliate_report_install_sha256";
     private static final String STATE_OPEN_REQUEST = "affiliate_report_open_request";
+    // web/src/lib/android-back.ts; a page without it, an older one or none loaded yet, answers false.
+    private static final String CLOSE_LAYER_SCRIPT = "!!(window.affiliateReportBack && window.affiliateReportBack())";
+    private static final long BACK_ANSWER_MILLIS = 1500;
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     // Shared images get their own thread: queued behind an APK download, a share would open after the page gave up.
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
@@ -190,11 +194,7 @@ public final class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (getBridge().getWebView().canGoBack()) {
-                    getBridge().getWebView().goBack();
-                } else {
-                    moveTaskToBack(true);
-                }
+                onBack();
             }
         });
         fileExecutor.execute(() -> removeRetiredRuntimeFiles(getFilesDir()));
@@ -225,6 +225,31 @@ public final class MainActivity extends BridgeActivity {
         openRequest.set(page);
         // A page that is already open asks again; one that is still loading asks when it is ready.
         getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('affiliate-report-open-request'))", null);
+    }
+
+    /** Back closes the page's topmost layer first; only when the page had none does it leave the page or the app. */
+    private void onBack() {
+        WebView page = getBridge().getWebView();
+        ValueCallback<String> answer = backAnswer(() -> {
+            if (page.canGoBack()) page.goBack();
+            else moveTaskToBack(true);
+        }, () -> moveTaskToBack(true));
+        page.postDelayed(() -> answer.onReceiveValue(null), BACK_ANSWER_MILLIS);
+        page.evaluateJavascript(CLOSE_LAYER_SCRIPT, answer);
+    }
+
+    /**
+     * The first answer decides. Null is the timeout: a page that hangs cannot go back either, so the app is left rather
+     * than Back being swallowed.
+     */
+    static ValueCallback<String> backAnswer(Runnable goBack, Runnable leave) {
+        boolean[] answered = {false};
+        return value -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            if (value == null) leave.run();
+            else if (!"true".equals(value)) goBack.run();
+        };
     }
 
     /**

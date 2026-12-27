@@ -15,6 +15,33 @@ import org.junit.Test;
 
 public final class MainActivityTest {
     @Test
+    public void backStaysWithAPageThatClosedALayerAndGoesBackOtherwise() {
+        StringBuilder done = new StringBuilder();
+        Runnable goBack = () -> done.append("back ");
+        Runnable leave = () -> done.append("leave ");
+        MainActivity.backAnswer(goBack, leave).onReceiveValue("true");
+        assertEquals("", done.toString());
+        // A page without the function, a script that failed and an empty page all answer something else.
+        MainActivity.backAnswer(goBack, leave).onReceiveValue("false");
+        MainActivity.backAnswer(goBack, leave).onReceiveValue("null");
+        assertEquals("back back ", done.toString());
+    }
+
+    @Test
+    public void aPageThatNeverAnswersDoesNotKeepBackAndOnlyTheFirstAnswerCounts() {
+        StringBuilder done = new StringBuilder();
+        android.webkit.ValueCallback<String> hung = MainActivity.backAnswer(() -> done.append("back "), () -> done.append("leave "));
+        hung.onReceiveValue(null);
+        hung.onReceiveValue("false");
+        assertEquals("leave ", done.toString());
+        done.setLength(0);
+        android.webkit.ValueCallback<String> answered = MainActivity.backAnswer(() -> done.append("back "), () -> done.append("leave "));
+        answered.onReceiveValue("true");
+        answered.onReceiveValue(null);
+        assertEquals("", done.toString());
+    }
+
+    @Test
     public void onlyTheBundledAppOriginIsTrusted() {
         assertTrue(MainActivity.isTrustedAppUrl("https://localhost/settings/update/"));
         assertTrue(MainActivity.isTrustedAppUrl("https://localhost"));

@@ -94,7 +94,8 @@ export function ConfirmDialog({
       onClose={() => setPhrase("")}
       onCancel={(event) => {
         event.preventDefault();
-        onCancel();
+        // Like the disabled cancel button: Escape and Android's Back do not close a dialog that is at work.
+        if (!busy) onCancel();
       }}
     >
       <h2 id={`${id}-title`}>{title}</h2>
