@@ -479,7 +479,7 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   await expect(page).toHaveURL(/\/samples/);
 });
 
-test("dashboard: a month behind its pace is said on the card and in the action list", async () => {
+test("dashboard: a month behind its pace is said on the card, and the action list does not repeat it", async () => {
   test.skip(new Date(Date.now() + 7 * 3_600_000).getUTCDate() === 1, "no finished day yet this month");
   await open("/targets/");
   const common = page.getByLabel("KPI ngày Tất cả tài khoản");
@@ -491,19 +491,30 @@ test("dashboard: a month behind its pace is said on the card and in the action l
     const row = page.getByTestId("today-card").locator('[data-key="commission"]');
     await expect(row).toContainText("Tháng đang chậm");
     await expect(row).toHaveAttribute("data-tone", "warning");
-    // The card says the daily need, so the action list does not say it again.
+    // The card says the daily need, so the action list does not say it again, and calls nothing all clear.
     await expect(page.getByText("Nhịp mục tiêu đang chậm")).toHaveCount(0);
+    await expect(page.getByText("Không có cảnh báo ưu tiên")).toHaveCount(0);
     const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
-    const lastDay = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
-    // The last day of a month has no day left to need anything of.
-    if (Number(today.slice(8)) < lastDay) {
-      // The forecast's miss in videos: the seed has well over ten that sold.
-      await expect(page.getByText(/thêm khoảng [\d.]+ video có đơn so với nhịp này/)).toBeVisible();
-      // A range that is not the whole month has no daily need on the card: the alert stays. It needs two days of it done.
-      if (Number(today.slice(8)) >= 3) {
-        await open(`/?start=${today.slice(0, 7)}-02&end=${today.slice(0, 7)}-${lastDay}`);
-        await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
-      }
+    const [day, lastDay] = [Number(today.slice(8)), new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate()];
+    const videos = page.getByText(/cần thêm khoảng [\d.]+ video có đơn trong \d+ ngày còn lại \(nếu đăng ngay\)/);
+    // A target of 900 million is beyond any number of videos: nothing is said.
+    await expect(videos).toHaveCount(0);
+    // A range that is not the whole month has no daily need on the card: the alert stays. It needs two finished days.
+    if (day >= 3 && day < lastDay) {
+      await open(`/?start=${today.slice(0, 7)}-02&end=${today.slice(0, 7)}-${lastDay}`);
+      await expect(page.getByText("Nhịp mục tiêu đang chậm")).toBeVisible();
+    }
+    // A realistic target, a twentieth above what the finished days are heading for.
+    if (day >= 3 && lastDay - day >= 3) {
+      await open("/");
+      const forecast = page.locator("dl div").filter({ hasText: "Dự báo cuối tháng" }).locator("dd");
+      const shown = Number((await forecast.innerText()).split("₫")[0].replace(/\D/g, ""));
+      await open("/targets/");
+      await common.fill(String(Math.ceil(((shown * day) / (day - 1)) * 1.05 / lastDay)));
+      await common.press("Enter");
+      await expect(page.getByText(/^Đã lưu KPI\/ngày cho/)).toBeVisible();
+      await open("/");
+      await expect(videos).toBeVisible();
     }
   } finally {
     await open("/targets/");

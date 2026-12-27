@@ -87,20 +87,57 @@ export function ordersPerDayNeeded(
   return ordersForCommission(amount, rows.reduce((sum, row) => sum + row.actual_commission, 0), rows.reduce((sum, row) => sum + row.orders, 0));
 }
 
-/**
- * What the month misses of its target if it keeps its pace; 0 without a forecast or a day left. With targets of their
- * own only (`own`), account by account, as ownAccountPace counts what remains.
- */
-export function projectedGap(
-  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; elapsed_days: number; scope_days: number } | null | undefined,
-  rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>,
-  own: readonly string[] | null,
-): number {
-  if (!target || target.projected_month_end === null || !target.remaining_days) return 0;
-  if (!own) return target.monthly_target ? Math.max(target.monthly_target - target.projected_month_end, 0) : 0;
-  const pace = target.scope_days / target.elapsed_days;
-  return rows.filter((row) => own.includes(row.account)).reduce((sum, row) => sum + Math.max((row.monthly_target ?? 0) - (row.actual_commission ?? 0) * pace, 0), 0);
+/** Asking for more videos a week than this is not advice anyone can follow; the race's stepper stops here too. */
+export const MAX_VIDEOS_PER_WEEK = 50;
+/** With fewer days left than this a new video has no time to earn its figure. */
+const MIN_DAYS = 3;
+
+export interface VideoGap {
+  /** Commission the month misses at its pace so far. */
+  gap: number;
+  /** The accounts that miss it, when only targets of their own count; null = the whole scope. */
+  accounts: string[] | null;
+  /** Days left, the window a new video has to earn in. */
+  days: number;
 }
 
-/** How many videos of that median worth close the gap; null when there is no gap or no worth to divide by. */
-export const videosNeeded = (gap: number, median: number | null | undefined) => (gap > 0 && median && median > 0 ? Math.ceil(gap / median) : null);
+/**
+ * Whether the dashboard says the month's miss as a number of videos, and about what: only the view of the whole running
+ * month, with days enough left and a miss at the pace of the finished days (today is not over, so it is not counted as
+ * one). With targets of their own, account by account: a surplus on one does not cover another, and an account
+ * without a file has no known pace.
+ */
+export function videoGap({ start, end, today, target, actual, rows, own, unimported }: {
+  start: string;
+  end: string;
+  today: string;
+  target: { monthly_target: number | null; projected_month_end: number | null; remaining_days: number; elapsed_days: number; scope_days: number } | null | undefined;
+  /** Actual commission of the viewed scope. */
+  actual: number;
+  rows: ReadonlyArray<{ account: string; monthly_target: number | null; actual_commission: number | null }>;
+  own: readonly string[] | null;
+  unimported: readonly string[];
+}): VideoGap | null {
+  const month = today.slice(0, 7);
+  const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
+  if (start !== `${month}-01` || end !== `${month}-${lastDay}`) return null;
+  if (!target || target.projected_month_end === null || target.remaining_days < MIN_DAYS || target.elapsed_days < 2) return null;
+  const pace = target.scope_days / (target.elapsed_days - 1);
+  const days = target.remaining_days;
+  if (!own) {
+    const gap = (target.monthly_target ?? 0) - actual * pace;
+    return gap > 0 ? { gap, accounts: null, days } : null;
+  }
+  const behind = rows
+    .filter((row) => own.includes(row.account) && !unimported.includes(row.account))
+    .map((row) => ({ account: row.account, gap: (row.monthly_target ?? 0) - (row.actual_commission ?? 0) * pace }))
+    .filter((row) => row.gap > 0);
+  return behind.length ? { gap: behind.reduce((sum, row) => sum + row.gap, 0), accounts: behind.map((row) => row.account), days } : null;
+}
+
+/** How many videos of that median worth close the gap; null without a worth to divide by, or beyond what the days left allow. */
+export function videosNeeded(gap: number, median: number | null | undefined, days: number) {
+  if (!median || median <= 0 || gap <= 0) return null;
+  const videos = Math.ceil(gap / median);
+  return videos <= (MAX_VIDEOS_PER_WEEK * days) / 7 ? videos : null;
+}

@@ -92,9 +92,20 @@ test("a last day of the month before does not call this month slow, even with a 
   assert.match(commissionRow(december, slow, "2027-01-04", false).note, /^Cần 1\.000\.000\s₫\/ngày$/);
 });
 
-test("the slow-month alert is raised only where the card does not already say the daily need", () => {
+test("the slow-month alert is dropped only where the card's line says the month is slow", () => {
   const card = { perDay: 500, own: null, behind: true };
-  assert.equal(slowPaceAlert(true, card, 500), null);
-  assert.equal(slowPaceAlert(true, null, 500), 500);
-  assert.equal(slowPaceAlert(false, null, 500), null);
+  const last = { day: "2026-12-26", commission: 100, accounts: 1, of: 1 };
+  const alert = (changes) => {
+    const { behind, pace, day, pending } = { behind: true, pace: card, day: last, pending: false, ...changes };
+    return slowPaceAlert(behind, 500, pace, day, "2026-12-27", pending);
+  };
+  assert.equal(alert({}), null);
+  assert.equal(alert({ day: null }), null);
+  // No card, or a card whose last day with orders is of the month before: it does not call the month slow.
+  assert.equal(alert({ pace: null }), 500);
+  assert.equal(alert({ day: { ...last, day: "2026-11-30" } }), 500);
+  assert.match(commissionRow({ ...last, day: "2026-11-30" }, card, "2026-12-27", false).note, /^Cần 500/);
+  assert.equal(alert({ behind: false }), null);
+  // Still loading: wait for the card instead of showing a line that vanishes.
+  assert.equal(alert({ day: null, pending: true }), null);
 });

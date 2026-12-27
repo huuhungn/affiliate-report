@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace, projectedGap, videosNeeded } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace, videoGap, videosNeeded } from "./target-draft.ts";
 
 test("groups digits, drops everything else", () => {
   assert.equal(groupDigits("9000000"), "9.000.000");
@@ -78,23 +78,48 @@ test("orders per day use the commission per order of the accounts the amount is 
   assert.equal(ordersPerDayNeeded(100_000, summary, breakdown, ["B"]), null);
 });
 
-test("the gap is what the month misses at its pace so far; with own targets, account by account", () => {
-  const target = { monthly_target: 1000, projected_month_end: 600, remaining_days: 10, elapsed_days: 20, scope_days: 30 };
-  assert.equal(projectedGap(target, [], null), 400);
-  assert.equal(projectedGap({ ...target, projected_month_end: 1200 }, [], null), 0);
-  const rows = [
-    { account: "A", monthly_target: 600, actual_commission: 200 },
-    // Far over its own target: that covers none of A's gap.
-    { account: "B", monthly_target: 100, actual_commission: 900 },
-    { account: "C", monthly_target: null, actual_commission: 0 },
-  ];
-  assert.equal(projectedGap({ ...target, monthly_target: null }, rows, ["A", "B"]), 300);
-  // No forecast (nothing imported, another month) or no day left: nothing to say.
-  for (const none of [null, undefined, { ...target, projected_month_end: null }, { ...target, remaining_days: 0 }]) assert.equal(projectedGap(none, rows, null), 0);
+// 27 December: 26 finished days, 4 more after today. 2600 in the bank is 3100 at that pace.
+const month = {
+  start: "2026-12-01", end: "2026-12-31", today: "2026-12-27", actual: 2600, rows: [], own: null, unimported: [],
+  target: { monthly_target: 4000, projected_month_end: 2985, remaining_days: 4, elapsed_days: 27, scope_days: 31 },
+};
+const gapOf = (changes, target = {}) => videoGap({ ...month, ...changes, target: { ...month.target, ...target } });
+
+test("the video gap is the miss at the pace of the finished days, with the days left passed on", () => {
+  assert.deepEqual(gapOf({}), { gap: 900, accounts: null, days: 4 });
+  assert.deepEqual(gapOf({}, { remaining_days: 9 }).days, 9);
+  // Exactly on pace with today still empty: 26 days of 100 against a month of 3100.
+  assert.equal(gapOf({}, { monthly_target: 3100, projected_month_end: 2985 }), null);
 });
 
-test("videos needed round up, and nothing is said without a gap or a video worth above zero", () => {
-  assert.equal(videosNeeded(400, 100), 4);
-  assert.equal(videosNeeded(401, 100), 5);
-  for (const [gap, median] of [[400, 0], [400, null], [0, 100]]) assert.equal(videosNeeded(gap, median), null);
+test("only the whole running month, with a finished day behind it and three days left", () => {
+  for (const view of [{ start: "2026-12-02" }, { end: "2026-12-30" }, { start: "2026-11-01", end: "2026-11-30" }, { today: "2027-01-03" }]) assert.equal(gapOf(view), null, JSON.stringify(view));
+  assert.equal(gapOf({}, { remaining_days: 2 }), null);
+  assert.equal(gapOf({}, { remaining_days: 3 }).days, 3);
+  assert.equal(gapOf({ today: "2026-12-01" }, { elapsed_days: 1, remaining_days: 30 }), null);
+  // Nothing imported for the month, or no target at all.
+  assert.equal(gapOf({}, { projected_month_end: null }), null);
+  assert.equal(gapOf({}, { monthly_target: null }), null);
+  assert.equal(videoGap({ ...month, target: null }), null);
+});
+
+test("with targets of their own only the accounts that miss theirs are counted", () => {
+  const rows = [
+    { account: "A", monthly_target: 3100, actual_commission: 1300 },
+    // Far over its own target: it covers none of A's gap and lends no video to the median.
+    { account: "B", monthly_target: 100, actual_commission: 900 },
+    { account: "NEVER", monthly_target: 3100, actual_commission: 0 },
+    { account: "C", monthly_target: null, actual_commission: 0 },
+  ];
+  assert.deepEqual(gapOf({ rows, own: ["A", "B", "NEVER"], unimported: ["NEVER"] }), { gap: 3100 - (1300 * 31) / 26, accounts: ["A"], days: 4 });
+  assert.equal(gapOf({ rows, own: ["B"] }), null);
+});
+
+test("videos needed round up, and are not said without a gap, a worth, or days to post them in", () => {
+  assert.equal(videosNeeded(400, 100, 4), 4);
+  assert.equal(videosNeeded(401, 100, 4), 5);
+  for (const [gap, median] of [[400, 0], [400, null], [0, 100]]) assert.equal(videosNeeded(gap, median, 4), null);
+  // Fifty a week: 28 in four days, not 29.
+  assert.equal(videosNeeded(2800, 100, 4), 28);
+  assert.equal(videosNeeded(2900, 100, 4), null);
 });

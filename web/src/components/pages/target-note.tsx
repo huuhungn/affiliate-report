@@ -4,10 +4,10 @@ import { videosNeeded } from "@/lib/target-draft";
 import { useApi } from "@/lib/use-api";
 
 /**
- * The note under the daily need of a month forecast to miss its target: the orders a day, and the miss as more videos
- * that get orders (videos that never sold are not in the export, so "videos" alone would promise too much).
+ * Under the month-end forecast: the miss as more videos that get orders (videos that never sold are not in the export,
+ * so "videos" alone would promise too much). Nothing while there is no honest number to give.
  */
-export function TargetNote({ orders, gap, accounts, days }: { orders: string | null; gap: number; accounts: string[]; days: number }) {
+export function TargetNote({ gap, accounts, days }: { gap: number; accounts: string[]; days: number }) {
   const worth = useApi(
     `video-worth:${JSON.stringify([accounts, days, vietnamToday()])}`,
     async () => {
@@ -16,7 +16,7 @@ export function TargetNote({ orders, gap, accounts, days }: { orders: string | n
     },
     "Không tính được số video cần thêm.",
   );
-  const videos = videosNeeded(gap, worth.data?.median);
-  const text = [orders, videos === null ? null : `thêm khoảng ${integer.format(videos)} video có đơn so với nhịp này`].filter(Boolean).join(" · ");
-  return text ? <small>{text}</small> : null;
+  const videos = videosNeeded(gap, worth.data?.median, days);
+  if (videos === null) return null;
+  return <small>So với nhịp hiện tại, để đạt mục tiêu cần thêm khoảng {integer.format(videos)} video có đơn trong {integer.format(days)} ngày còn lại (nếu đăng ngay).</small>;
 }

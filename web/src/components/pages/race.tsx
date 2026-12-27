@@ -17,6 +17,7 @@ import { useSampleList } from "@/lib/sample-store";
 import { useNow } from "@/lib/use-now";
 import { weeklyRecap, type Recap } from "@/lib/weekly-recap";
 import type { ReportModel } from "@/lib/engine/report-model";
+import { MAX_VIDEOS_PER_WEEK } from "@/lib/target-draft";
 import { RaceChart } from "./race-chart";
 import { FundSection } from "./race-fund";
 import styles from "./race.module.css";
@@ -222,7 +223,6 @@ function RecapSection({ recap, several }: { recap: Recap; several: boolean }) {
 
 // ---- what a video is worth -------------------------------------------------------------------------
 
-const MAX_PER_WEEK = 50;
 
 function VideoWorth({ video, live }: { video: ContentWorth; live: ContentWorth }) {
   const [perWeek, setPerWeek] = useState(3);
@@ -239,7 +239,7 @@ function VideoWorth({ video, live }: { video: ContentWorth; live: ContentWorth }
             <span>Đăng thêm</span>
             <IconButton label="Bớt một video" disabled={perWeek <= 1} onClick={() => setPerWeek(perWeek - 1)}><Minus size={16} aria-hidden="true" /></IconButton>
             <strong>{perWeek}</strong>
-            <IconButton label="Thêm một video" disabled={perWeek >= MAX_PER_WEEK} onClick={() => setPerWeek(perWeek + 1)}><Plus size={16} aria-hidden="true" /></IconButton>
+            <IconButton label="Thêm một video" disabled={perWeek >= MAX_VIDEOS_PER_WEEK} onClick={() => setPerWeek(perWeek + 1)}><Plus size={16} aria-hidden="true" /></IconButton>
             <span>video mỗi tuần</span>
           </div>
           <p className={styles.payoff} role="status">khoảng <strong>+{formatMoney(extraPerMonth(video.median, perWeek))}</strong> mỗi tháng, nếu mỗi video có đơn như các video ở trên</p>
