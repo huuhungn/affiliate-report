@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
+import { row } from "./engine/engine-testkit.mjs";
+import { buildReportModel } from "./engine/report-model.ts";
 import { setAmountsHidden } from "./hide-amounts.ts";
 import { refreshRecap } from "./recap-sync.ts";
 import { cancelReminders, liveReminders, nextRecapAt, onReminderTap, RECAP_ID, recapOn, planDigests, planLiveReminders, REMINDER_DAYS, resumeReminders, setLiveReminder, setRecapOn, setRemindersOn, syncLiveReminders, syncRecap, syncReminders } from "./reminders.ts";
@@ -554,6 +556,46 @@ test("Android: a shown recap with no amount stays when the amounts are hidden", 
     assert.equal(phone.shown.length, 1);
   } finally {
     setAmountsHidden(false);
+    await cancelReminders();
+    resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+test("Android: hiding the amounts takes the planned recap off while the samples never loaded", async () => {
+  const { phone } = fakePhone();
+  try {
+    resumeReminders();
+    await setRecapOn(true);
+    await syncRecap(AMOUNTS, NOW);
+    setAmountsHidden(true);
+    await refreshRecap(null, NOW);
+    assert.deepEqual(carried(phone), []);
+  } finally {
+    setAmountsHidden(false);
+    await cancelReminders();
+    resumeReminders();
+    delete globalThis.window;
+  }
+});
+
+test("Android: a report that loads past Sunday 20:00 plans next week, so this one cannot ring twice", async () => {
+  const { phone } = fakePhone();
+  const before = new Date("2026-12-13T12:59:59Z");
+  const settings = { accounts: { A: { displayName: "A", displayOrder: 0, active: true } } };
+  const sold = row("A|O-1|S-1", 0, { order_date: "2026-12-08 12:00:00", status: "settled", estimated_commission: 1000 });
+  const model = buildReportModel({ batches: [{ id: "b", order: 1, rows: [sold] }] }, [{ id: "b", account: "A", filename: "x.xlsx", order: before.getTime(), date_order: "dmy" }], settings);
+  try {
+    resumeReminders();
+    await setRecapOn(true);
+    mock.timers.enable({ apis: ["Date"], now: before });
+    await refreshRecap([], new Date(), async () => {
+      mock.timers.setTime(Date.parse("2026-12-13T13:00:30Z"));
+      return model;
+    });
+    assert.deepEqual(phone.pending.map((item) => item.schedule.at), ["2026-12-20T13:00:00.000Z"]);
+  } finally {
+    mock.timers.reset();
     await cancelReminders();
     resumeReminders();
     delete globalThis.window;

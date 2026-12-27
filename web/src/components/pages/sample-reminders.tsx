@@ -68,7 +68,7 @@ function RecapSwitch({ plugin, items, blocked }: { plugin: LocalNotificationsPlu
         <CalendarCheck size={16} aria-hidden="true" />
         <span>Tổng kết tuần tối Chủ Nhật</span>
       </label>
-      <p className={styles.subtle}>Một thông báo lúc 20:00 Chủ Nhật (giờ Việt Nam): một điểm tốt và một việc nên làm. Mở ứng dụng sau khi nhập tệp để nội dung mới nhất.</p>
+      <p className={styles.subtle}>Một thông báo lúc 20:00 Chủ Nhật (giờ Việt Nam): một điểm tốt và một việc nên làm. Mở ứng dụng sau khi nhập tệp để có nội dung mới nhất.</p>
       {problem && !(blocked && problem === DENIED) ? <p className={styles.message} data-tone="danger" role="alert">{problem}</p> : null}
     </>
   );

@@ -214,7 +214,7 @@ function RecapSection({ recap, several }: { recap: Recap; several: boolean }) {
       <div className={styles.heading}><div><p className={styles.sectionLabel}>Tổng kết tuần</p><h2 id="recap-title">Tuần {formatShortDay(recap.monday)} – {formatShortDay(addDays(recap.monday, 6))}</h2></div></div>
       <p>{recap.good}</p>
       <p><strong>Nên làm:</strong> {recap.next}</p>
-      {several ? <p className={styles.note}>Không theo ô chọn tài khoản ở trên.</p> : null}
+      {several ? <p className={styles.note}>Tính gộp các tài khoản đang bán, dù bạn đang chọn tài khoản nào ở trên.</p> : null}
     </section>
   );
 }

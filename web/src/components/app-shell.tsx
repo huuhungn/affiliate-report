@@ -167,7 +167,8 @@ function useWeeklyRecap(samples: ReturnType<typeof useSampleList>, now: Date) {
   // Sunday 20:00 and the hour after it both begin on a whole hour.
   const hour = Math.floor(now.getTime() / 3_600_000);
   useEffect(() => {
-    if (samples) void refreshRecap(samples, new Date()).catch(() => console.warn("The weekly recap was not scheduled."));
+    // Without the sample list too: hiding the amounts has to reach a notification already planned.
+    void refreshRecap(samples, new Date()).catch(() => console.warn("The weekly recap was not scheduled."));
   }, [samples, hour, amountsHidden, dataRound]);
 }
 

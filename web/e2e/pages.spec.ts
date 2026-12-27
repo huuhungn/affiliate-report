@@ -1914,6 +1914,7 @@ test("weekly recap: on the Race page in both themes, and in the Android app a Su
   await expect(section).toContainText("Nên làm:");
   // Accounts without a file for the week are not counted, so the page never says all of them are.
   await expect(section).not.toContainText("mọi tài khoản");
+  await expect(section).toContainText("Tính gộp các tài khoản đang bán");
   for (const width of [390, 320]) {
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });

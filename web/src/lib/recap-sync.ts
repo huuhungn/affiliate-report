@@ -4,11 +4,14 @@ import { loadReportModel } from "./api.ts";
 import { isSignedOut, recapOn, syncRecap } from "./reminders.ts";
 import type { SampleTask } from "./samples.ts";
 
-export async function refreshRecap(tasks: readonly SampleTask[], now: Date) {
+export async function refreshRecap(tasks: readonly SampleTask[] | null, now: Date, load = loadReportModel) {
   if (!androidNotifications()) return;
   // First, so that a switched-off recap or a hidden amount goes even when the report cannot be loaded.
   await syncRecap(null, now);
-  if (!recapOn() || isSignedOut()) return;
-  const [{ weeklyRecap }, model] = await Promise.all([import("./weekly-recap.ts"), loadReportModel()]);
-  return syncRecap((at) => weeklyRecap(model, tasks, now, at), now);
+  // With no sample list there is nothing to write from; the clearing above has run.
+  if (!tasks || !recapOn() || isSignedOut()) return;
+  const [{ weeklyRecap }, model] = await Promise.all([import("./weekly-recap.ts"), load()]);
+  // Loading can run past Sunday 20:00: planned with the earlier time, the alarm that just rang would ring again.
+  const loaded = new Date();
+  return syncRecap((at) => weeklyRecap(model, tasks, loaded, at), loaded);
 }
