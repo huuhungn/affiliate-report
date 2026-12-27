@@ -285,11 +285,35 @@ def _assert_share(page: Page) -> dict:
     raise RuntimeError("Android's share sheet never came to the front")
 
 
+def _foreign_crash(windows: str) -> bool:
+    """Whether another app's crash or "isn't responding" dialog is up; raises for our own.
+
+    Android names those windows after the process, whatever the app's label and the language.
+    """
+    crashed = re.findall(r"Application (?:Error|Not Responding): ([\w.:]+)", windows)
+    for process in crashed:
+        if process.split(":")[0] == PACKAGE:
+            raise RuntimeError(f"The app crashed or stopped responding: Android shows its error dialog for {process}")
+    return bool(crashed)
+
+
 def _dump() -> list[ElementTree.Element]:
-    """The nodes of what is on screen; raises while Android cannot say."""
+    """The nodes of what is on screen; raises while Android cannot say.
+
+    Every wait on the screen reads it here, so here another app's crash dialog is closed for the next look: the API 24
+    emulator's own apps crash at times, and their dialog covers ours until it is closed.
+    """
     _adb("shell", "rm", "-f", WIDGET_DUMP)
     _adb("shell", "uiautomator", "dump", WIDGET_DUMP)  # exits 0 even when it fails, then the file is missing
-    return list(ElementTree.fromstring(_adb("exec-out", "cat", WIDGET_DUMP)).iter("node"))
+    nodes = list(ElementTree.fromstring(_adb("exec-out", "cat", WIDGET_DUMP)).iter("node"))
+    dialog = any(node.get("resource-id", "").startswith("android:id/aerr_") for node in nodes)
+    if dialog and _foreign_crash(_adb("shell", "dumpsys", "window", "windows")):
+        close = next((node for node in nodes if node.get("resource-id") == "android:id/aerr_close"), None)
+        if close is None:  # a first crash offers to open the app again instead; Back cancels the dialog
+            _adb("shell", "input", "keyevent", "4")
+        else:
+            _tap(close)
+    return nodes
 
 
 def _tap(node: ElementTree.Element) -> None:
