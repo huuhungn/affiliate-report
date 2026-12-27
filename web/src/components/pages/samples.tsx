@@ -57,6 +57,7 @@ import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeS
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DateTimePicker } from "./sample-date-picker";
 import { LiveDialog, LiveRule, LiveSessionCard, MET_LEGEND, MetHint, MethodSwitch, useLiveSession, type LiveReturn } from "./sample-live";
+import { SampleCheckList } from "./sample-check";
 import { SampleReminders } from "./sample-reminders";
 import styles from "./samples.module.css";
 
@@ -381,6 +382,7 @@ export function SamplesPage({ user, accounts, directory }: { user: CurrentUser; 
           defaultAccount={account || (accounts.length === 1 ? accounts[0] : "")}
           now={now}
           busyDays={busyDays}
+          items={items}
           onClose={closeAdding}
           onCreated={(created) => {
             upsertSamples(created);
@@ -794,7 +796,7 @@ function AccountSelect({ value, onChange, accounts, directory }: { value: string
   );
 }
 
-function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, now, busyDays, onClose, onCreated }: {
+function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, now, busyDays, items, onClose, onCreated }: {
   text: string;
   onText: (text: string) => void;
   accounts: string[];
@@ -802,6 +804,8 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   defaultAccount: string;
   now: Date;
   busyDays: Map<string, number>;
+  /** Every sample, for how the returned ones of a pasted product did. */
+  items: readonly SampleTask[];
   onClose: () => void;
   onCreated: (items: SampleTask[]) => void;
 }) {
@@ -861,9 +865,12 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
     >
       <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
         <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
-        <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}`}>
-          {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => onText(event.target.value)} />}
-        </Field>
+        <div className={styles.checkedNames}>
+          <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}. Dán danh sách trước khi nhận mẫu để xem sản phẩm nào từng bán. Chỉ so đúng nguyên tên.`}>
+            {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => onText(event.target.value)} />}
+          </Field>
+          <SampleCheckList text={text} onText={onText} items={items} now={now} disabled={saving} />
+        </div>
         <DateTimePicker key={pickerKey} legend="Hạn chót trả mẫu" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={receivedToday}>Nhận hàng hôm nay: +{SAMPLE_DAYS} ngày</Button>

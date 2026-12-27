@@ -327,3 +327,11 @@
   /* Above the bottom navigation. */
   .saved { bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
+
+/* How each pasted product did before. Its own scroll keeps the rest of the dialog near, also above a phone keyboard. */
+.checkedNames { position: relative; }
+.checks { display: grid; max-height: min(32svh, 240px); margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--line); border-radius: 12px; font-size: 0.86rem; line-height: 1.5; }
+.checks li { display: grid; justify-items: start; gap: 4px; padding: 8px 12px; }
+.checks li + li { border-top: 1px solid var(--line); }
+.checks strong { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.checks [data-verdict="refused"] > span, .checks [data-verdict="nothing"] > span { color: var(--danger-strong); }

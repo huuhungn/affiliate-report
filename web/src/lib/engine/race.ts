@@ -15,7 +15,7 @@ const HISTORY_DAYS = 180;
 export const MIN_DECIDED_LINES = 20;
 
 /** Settled with every unit refunded and nothing paid: none of it was kept. */
-const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && !line.final_received;
+export const refunded = (line: Line) => line.status === "settled" && line.units_sold > 0 && line.units_refunded >= line.units_sold && !line.final_received;
 
 /** What a line counts for: expected to be kept when there is a keep rate, else its actual commission. */
 function worth(line: Line, keep: number | null) {
