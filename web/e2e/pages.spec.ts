@@ -1302,10 +1302,16 @@ test("samples: a pasted product is checked against its own history, and removing
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
-  await names.fill(`  ${sells.toUpperCase()}  \n${empty}\n Tên   lạ e2e`);
   const list = dialog.getByRole("list", { name: "Lịch sử bán của các sản phẩm vừa dán" });
   const lines = list.getByRole("listitem");
+  // Ten names at most; the rest are only counted.
+  await names.fill(Array.from({ length: 12 }, (_, n) => `Tên lạ ${n + 1}`).join("\n"));
+  await expect(lines).toHaveCount(11);
+  await expect(lines.last()).toHaveText("và 2 sản phẩm khác");
+  await names.fill(`  ${sells.toUpperCase()}  \n${empty}\n Tên   lạ e2e`);
   await expect(lines).toHaveCount(3);
+  // Only a doubtful product offers to be removed.
+  await expect(list.getByRole("button")).toHaveCount(1);
   // The doubtful one is first, whatever the order pasted.
   await expect(lines.first()).toContainText("Đã trả 2 mẫu, chưa thấy đơn nào trong 30 ngày sau mỗi lần trả.");
   await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d\./);
