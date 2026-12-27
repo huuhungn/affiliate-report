@@ -1,8 +1,10 @@
-// Phone notifications about sample deadlines and LIVE hours, planned and scheduled on the device with no server. Runs under `node --test`.
+// Phone notifications about sample deadlines, LIVE hours and the week, planned and scheduled on the device with no server. Runs under `node --test`.
 import { androidNotifications } from "./android-native.ts";
 import type { AccountItem } from "./api.ts";
+import { amountsHidden } from "./hide-amounts.ts";
 import { hourRange } from "./order-hours.ts";
 import { byPriority, countdownText, latePostText, RED_DAYS, stillPostable, type SampleTask } from "./samples.ts";
+import type { Recap } from "./weekly-recap.ts";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -48,9 +50,9 @@ const LIVE_TIMER_TAG = "live-timer";
 const isSample = (id: number) => id < 100_000;
 
 /** "1" on, "0" off, null never set or lost. */
-function storedSwitch() {
+function storedSwitch(key = SWITCH_KEY) {
   try {
-    return window.localStorage.getItem(SWITCH_KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return "0"; // blocked storage: nothing was lost
   }
@@ -256,10 +258,104 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
   return run;
 }
 
+// ---- weekly recap --------------------------------------------------------------------------------
+
+const RECAP_KEY = "affiliate-report.weekly-recap";
+const RECAP_CHANNEL = "weekly-recap";
+/**
+ * This and the next number, far above the sample plan's day numbers and below the LIVE ids. The weeks take them in turn,
+ * so scheduling next Sunday's leaves this week's on screen, or waiting for a late alarm.
+ */
+export const RECAP_ID = 800_000_000;
+const isRecap = (id: number) => id === RECAP_ID || id === RECAP_ID + 1;
+const recapId = (at: Date) => RECAP_ID + (Math.floor(vietnamDay(at.getTime()) / 7) % 2);
+export const RECAP_HOUR = 20;
+
+/** The next Sunday 20:00 in Vietnam after `now`. */
+export function nextRecapAt(now: Date): Date {
+  // Day 0 of the epoch was a Thursday: (day + 4) % 7 is 0 on a Sunday.
+  const today = vietnamDay(now.getTime());
+  const at = (today + (7 - ((today + 4) % 7)) % 7) * DAY_MS + RECAP_HOUR * HOUR_MS - VIETNAM_OFFSET_MS;
+  return new Date(at > now.getTime() ? at : at + 7 * DAY_MS);
+}
+
+export const recapOn = () => storedSwitch(RECAP_KEY) === "1";
+
+/** Turning on asks Android for the permission first; "denied" leaves the switch off. */
+export async function setRecapOn(on: boolean): Promise<"on" | "off" | "denied"> {
+  const plugin = androidNotifications();
+  if (!on || !plugin) {
+    window.localStorage.setItem(RECAP_KEY, "0");
+    return "off";
+  }
+  if ((await plugin.requestPermissions()).display !== "granted") return "denied";
+  await plugin.createChannel({ id: RECAP_CHANNEL, name: "Tổng kết tuần", importance: 3 });
+  window.localStorage.setItem(RECAP_KEY, "1");
+  recapApplied = null;
+  return "on";
+}
+
+/** The recap plan Android holds as this page last left it; null when unknown. */
+let recapApplied: string | null = null;
+
+/**
+ * Keeps next Sunday's recap in step: `write` gives the words for when they will be read, null when the data is not at
+ * hand, which leaves a switched-on plan as it is. Shares the queue of the other plans.
+ */
+export function syncRecap(write: ((at: Date) => Recap | null) | null, now: Date): Promise<void> {
+  const plugin = androidNotifications();
+  if (!plugin) return Promise.resolve();
+  const run = queue.catch(() => undefined).then(async () => {
+    const pending = (await plugin.getPending()).notifications.filter(({ id }) => isRecap(id));
+    // As the sample switch: one the WebView lost comes back while Android still holds its notification.
+    if (recapApplied === null && !signedOut && storedSwitch(RECAP_KEY) === null && pending.length) {
+      window.localStorage.setItem(RECAP_KEY, "1");
+    }
+    const on = !signedOut && recapOn();
+    const shown = (await plugin.getDeliveredNotifications()).notifications.filter(({ id }) => isRecap(id));
+    // Before anything can return: a switched-off recap goes, and so does one that names an amount that is hidden now.
+    const unwanted = ({ body }: { body?: string }) => !on || (amountsHidden() && /\d\s*₫/.test(body ?? ""));
+    const stale = shown.filter(unwanted);
+    const gone = pending.filter(unwanted);
+    if (stale.length) await plugin.removeDeliveredNotifications({ notifications: stale.map(({ id, tag }) => ({ id, tag })) });
+    if (gone.length) await plugin.cancel({ notifications: gone.map(({ id }) => ({ id })) });
+    if (stale.length || gone.length) recapApplied = null;
+    if (on && !write) return;
+    const at = nextRecapAt(now);
+    const recap = on ? write!(at) : null;
+    const plan = JSON.stringify([on, amountsHidden(), recap && [at, recap]]);
+    if (plan === recapApplied) return;
+    recapApplied = null;
+    // A permission taken back must not be asked for again from a plan that runs by itself.
+    if (recap && (await plugin.checkPermissions()).display !== "granted") return;
+    const id = recapId(at);
+    if (pending.some((item) => item.id === id && !gone.includes(item))) await plugin.cancel({ notifications: [{ id }] });
+    if (recap) {
+      const body = `${recap.good} ${recap.next}`;
+      await plugin.schedule({
+        notifications: [{
+          id,
+          title: "Tổng kết tuần của bạn",
+          body,
+          largeBody: body,
+          channelId: RECAP_CHANNEL,
+          smallIcon: "ic_stat_sample",
+          isExactNotification: false,
+          schedule: { at: at.toISOString(), allowWhileIdle: true },
+        }],
+      });
+    }
+    recapApplied = plan;
+  });
+  queue = run;
+  return run;
+}
+
 /** Sign-out: nothing stays scheduled or on screen, and the LIVE reminders are forgotten. Never blocks the sign-out. */
 export function cancelReminders() {
   signedOut = true;
   liveApplied = null;
+  recapApplied = null;
   try {
     // An empty list, not a removed one, so nothing Android still records brings them back.
     if (androidNotifications()) storeLive([]);
@@ -267,7 +363,7 @@ export function cancelReminders() {
     // blocked storage: there is nothing stored to forget
   }
   const now = new Date();
-  return Promise.allSettled([syncLiveReminders([], now), syncReminders([], now)]).then(() => undefined);
+  return Promise.allSettled([syncLiveReminders([], now), syncReminders([], now), syncRecap(null, now)]).then(() => undefined);
 }
 
 export function resumeReminders() {
@@ -275,7 +371,9 @@ export function resumeReminders() {
 }
 
 /** A tap on a notification, the one that started the app included (Capacitor keeps it for the first listener). */
-export function onReminderTap(open: () => void) {
-  const handle = androidNotifications()?.addListener("localNotificationActionPerformed", open);
+export function onReminderTap(open: (path: string) => void) {
+  const handle = androidNotifications()?.addListener("localNotificationActionPerformed", (event) => {
+    open(isRecap(event?.notification?.id ?? 0) ? "/race/#tong-ket" : "/samples");
+  });
   return () => void handle?.remove();
 }

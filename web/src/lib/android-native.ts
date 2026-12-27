@@ -211,7 +211,7 @@ export type LocalNotificationsPlugin = {
   schedule: (options: { notifications: Array<Record<string, unknown>> }) => Promise<unknown>;
   getDeliveredNotifications: () => Promise<{ notifications: Array<{ id: number; tag?: string; title?: string; body?: string }> }>;
   removeDeliveredNotifications: (options: { notifications: Array<{ id: number; tag?: string }> }) => Promise<void>;
-  addListener: (event: "localNotificationActionPerformed", listener: () => void) => { remove: () => unknown };
+  addListener: (event: "localNotificationActionPerformed", listener: (event?: { notification?: { id?: number } }) => void) => { remove: () => unknown };
 };
 
 /** Phone notifications, or null outside the Android app. */

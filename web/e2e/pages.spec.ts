@@ -1823,6 +1823,7 @@ const fakeAndroidReminders = () => {
   const without = (gone: Array<{ id: number }>) => held.filter(({ id }) => !gone.some((item) => item.id === id));
   Object.assign(window, {
     liveHeld: () => held.filter(({ id }) => id >= 900_000_000),
+    recapHeld: () => held.filter(({ id }) => id === 800_000_000 || id === 800_000_001),
     AffiliateReportAndroid: { runtimeInfo: () => JSON.stringify({ version: "3.7.0", legacyUnmigrated: false }) },
     Capacitor: { Plugins: { LocalNotifications: {
       checkPermissions: async () => ({ display: "granted" }),
@@ -1835,7 +1836,10 @@ const fakeAndroidReminders = () => {
       getDeliveredNotifications: async () => ({ notifications: [] }),
       removeDeliveredNotifications: async () => undefined,
       removeAllDeliveredNotifications: async () => undefined,
-      addListener: () => ({ remove: () => undefined }),
+      addListener: (_event: string, listener: (event: unknown) => void) => {
+        Object.assign(window, { tapNotification: (id: number) => listener({ notification: { id } }) });
+        return { remove: () => undefined };
+      },
     } } },
   });
 };
@@ -1894,6 +1898,67 @@ test("Android app: a LIVE reminder is set for the best hour, moved and removed o
     await settleColours(fresh);
     const { violations } = await new AxeBuilder({ page: fresh }).include('[aria-label="Nhắc giờ LIVE"]').analyze();
     expect(violations).toEqual([]);
+
+    await toggle.uncheck();
+    await expect.poll(held).toEqual([]);
+  } finally {
+    await fresh.context().close();
+  }
+});
+
+test("weekly recap: on the Race page in both themes, and in the Android app a Sunday notification that opens it", async ({ browser }) => {
+  // A browser has the recap and no switch.
+  await open("/race/");
+  const section = page.locator("#tong-ket");
+  await expect(section.getByRole("heading", { level: 2 })).toHaveText(/^Tuần \d\d\/\d\d – \d\d\/\d\d$/);
+  await expect(section).toContainText("Nên làm:");
+  // Accounts without a file for the week are not counted, so the page never says all of them are.
+  await expect(section).not.toContainText("mọi tài khoản");
+  await expect(section).toContainText("Tính gộp các tài khoản đang bán");
+  for (const width of [390, 320]) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await expect.poll(() => page.evaluate(() => {
+        const running = document.getAnimations().filter((item) => item instanceof CSSTransition);
+        running.forEach((item) => item.finish());
+        return running.length;
+      })).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      expect((await new AxeBuilder({ page }).include("#tong-ket").analyze()).violations, `${width} ${colorScheme}`).toEqual([]);
+      if (process.env.RECAP_SHOTS && width === 390) await section.screenshot({ path: join(process.env.RECAP_SHOTS, `weekly-recap-${colorScheme}.png`) });
+    }
+  }
+  await page.goto(new URL("/samples/", page.url()).href);
+  await expect(page.getByRole("button", { name: "Tải lịch nhắc (.ics)" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Tổng kết tuần tối Chủ Nhật" })).toHaveCount(0);
+
+  const fresh = await signedIn(browser, async (opened) => { await opened.addInitScript(fakeAndroidReminders); });
+  const held = () => fresh.evaluate(() => (window as unknown as { recapHeld: () => Array<{ id: number; body: string; schedule: { at?: string } }> }).recapHeld());
+  try {
+    await fresh.setViewportSize({ width: 390, height: 844 });
+    await fresh.goto(new URL("/samples/", fresh.url()).href);
+    const toggle = fresh.getByRole("switch", { name: "Tổng kết tuần tối Chủ Nhật" });
+    await expect(toggle).not.toBeChecked();
+    expect(await held()).toEqual([]);
+    await toggle.check();
+    await expect.poll(async () => (await held()).length).toBe(1);
+    const [recap] = await held();
+    // A Sunday, 20:00 in Vietnam.
+    expect(recap.schedule.at).toMatch(/T13:00:00\.000Z$/);
+    expect(new Date(recap.schedule.at!).getUTCDay()).toBe(0);
+    if (process.env.RECAP_SHOTS) await fresh.getByRole("group", { name: "Nhắc hạn ngoài ứng dụng" }).screenshot({ path: join(process.env.RECAP_SHOTS, "weekly-recap-switch.png") });
+
+    await fresh.evaluate((id) => (window as unknown as { tapNotification: (id: number) => void }).tapNotification(id), recap.id);
+    await expect(fresh).toHaveURL(/\/race\/#tong-ket$/);
+    await expect(fresh.locator("#tong-ket")).toBeInViewport();
+    await expect(fresh.locator("#tong-ket")).toBeFocused();
+
+    // Hidden amounts: the words are written again, with no figure of money in them.
+    await fresh.evaluate(() => localStorage.setItem("tiktok-affiliate-hide-amounts", "1"));
+    await fresh.goto(new URL("/samples/", fresh.url()).href);
+    await expect.poll(async () => (await held()).length).toBe(1);
+    expect((await held())[0].body).not.toMatch(/\d\s*₫/);
 
     await toggle.uncheck();
     await expect.poll(held).toEqual([]);

@@ -9,10 +9,14 @@ import { EmptyState, Field, IconButton, LoadingState, NativeSelect, Progress, Se
 import type { AccountDirectory } from "@/lib/account-directory";
 import { loadReportModel, type CurrentUser } from "@/lib/api";
 import { contentWorth, extraPerMonth, milestones, MIN_WORTH_ITEMS, nightOrders, race, standing, type ContentWorth, type Milestones, type Night, type Race } from "@/lib/engine/race";
-import { activeAccountCodes, resolveAccounts } from "@/lib/engine/report-model";
-import { formatDay, formatMoney, formatShortDay, integer, percent, vietnamToday } from "@/lib/format";
+import { activeAccountCodes, addDays, resolveAccounts } from "@/lib/engine/report-model";
+import { formatDay, formatMoney, formatShortDay, integer, percent, raceMonthName, vietnamToday } from "@/lib/format";
 import { amountsHidden } from "@/lib/hide-amounts";
 import { useApi } from "@/lib/use-api";
+import { useSampleList } from "@/lib/sample-store";
+import { useNow } from "@/lib/use-now";
+import { weeklyRecap, type Recap } from "@/lib/weekly-recap";
+import type { ReportModel } from "@/lib/engine/report-model";
 import { RaceChart } from "./race-chart";
 import { FundSection } from "./race-fund";
 import styles from "./race.module.css";
@@ -71,6 +75,7 @@ export function RacePage({ user, accounts, directory }: { user: CurrentUser; acc
       {error ? <LoadError inline message={error} onRetry={retry} /> : null}
       {picker}
       <Hero run={data.run} today={today} directory={directory} writer={writer} />
+      <WeekRecap model={data.model} several={data.everyAccount.length > 1} />
       <div className={styles.grid}>
         <VideoWorth video={data.video} live={data.live} />
         {data.night ? <NightCard night={data.night} /> : null}
@@ -115,7 +120,7 @@ function freshStart(run: Race, today: string, first: boolean) {
 function Hero({ run, today, directory, writer }: { run: Race; today: string; directory: AccountDirectory; writer: boolean }) {
   const [against, setAgainst] = useState<"best" | "last">("best");
   const firstVisit = useFirstVisit(today);
-  const name = (month: string) => (month.slice(0, 4) === run.month.slice(0, 4) ? `tháng\u00a0${Number(month.slice(5))}` : `tháng\u00a0${Number(month.slice(5))}/${month.slice(0, 4)}`);
+  const name = (month: string) => raceMonthName(month, run.month);
   const ghost = run[against];
   const ghostName = ghost ? name(ghost.month) : "";
   const at = ghost ? standing(run, ghost) : null;
@@ -182,6 +187,34 @@ function Hero({ run, today, directory, writer }: { run: Race; today: string; dir
             : `Đo bằng hoa hồng dự kiến giữ được: đơn đang chờ tính ${percent(run.keep)} (phần đơn cũ của bạn không bị hoàn hay từ chối), tháng nào cũng vậy.${run.pending > 0 && !amountsHidden() ? ` Tháng này đang có ${formatMoney(run.pending)} chờ quyết toán.` : ""}`}
         </li>
       </ul>
+    </section>
+  );
+}
+
+// ---- the week --------------------------------------------------------------------------------------
+
+function WeekRecap({ model, several }: { model: ReportModel; several: boolean }) {
+  const tasks = useSampleList();
+  const now = useNow(60_000);
+  // The samples decide the next step, so nothing is said before they are in.
+  const recap = tasks ? weeklyRecap(model, tasks, now, now, true) : null;
+  return recap ? <RecapSection recap={recap} several={several} /> : null;
+}
+
+function RecapSection({ recap, several }: { recap: Recap; several: boolean }) {
+  const section = useRef<HTMLElement>(null);
+  // Where a tap on the Sunday notification lands; built after the browser has looked for the anchor.
+  useEffect(() => {
+    if (window.location.hash !== "#tong-ket") return;
+    section.current?.scrollIntoView();
+    section.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <section ref={section} id="tong-ket" tabIndex={-1} className={styles.surface} aria-labelledby="recap-title">
+      <div className={styles.heading}><div><p className={styles.sectionLabel}>Tổng kết tuần</p><h2 id="recap-title">Tuần {formatShortDay(recap.monday)} – {formatShortDay(addDays(recap.monday, 6))}</h2></div></div>
+      <p>{recap.good}</p>
+      <p><strong>Nên làm:</strong> {recap.next}</p>
+      {several ? <p className={styles.note}>Tính gộp các tài khoản đang bán, dù bạn đang chọn tài khoản nào ở trên.</p> : null}
     </section>
   );
 }

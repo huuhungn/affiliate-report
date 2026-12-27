@@ -51,7 +51,7 @@ export async function widgetCommission(
   };
 }
 
-const short = (name: string) => Array.from(name).slice(0, NAME_CHARS).join("");
+export const shortName = (name: string) => Array.from(name).slice(0, NAME_CHARS).join("");
 
 /** Money goes as the page prints it, so hidden amounts stay hidden on the home screen. Nothing outside the app. */
 export function updateHomeWidget({ day, dayCommission, monthCommission, accounts, samples }: HomeWidgetFigures, now = new Date()) {
@@ -66,11 +66,11 @@ export function updateHomeWidget({ day, dayCommission, monthCommission, accounts
     // The app counts at the time it draws: `at` is the deadline, `until` when the sample can no longer be posted.
     samples: open.map((task) => {
       const at = Date.parse(task.deadline_at);
-      return { name: short(task.product_name), at, until: at + LATE_POST_DAYS * DAY_MS, account: task.account };
+      return { name: shortName(task.product_name), at, until: at + LATE_POST_DAYS * DAY_MS, account: task.account };
     }),
     accounts: accounts.slice(0, WIDGET_ACCOUNTS).map((account) => ({
       code: account.code,
-      name: short(account.name),
+      name: shortName(account.name),
       day: account.day,
       dayAmount: formatMoney(account.dayCommission),
       monthAmount: formatMoney(account.monthCommission),
