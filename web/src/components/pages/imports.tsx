@@ -604,6 +604,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
         title={`Hoàn tác lần nhập ${undo?.filename ?? ""}?`}
         confirmLabel="Hoàn tác lần nhập"
         confirmation={undo?.confirmation}
+        anyCase
         busy={busy}
         onCancel={() => setUndo(null)}
         onConfirm={() => void confirmUndo()}

@@ -16,7 +16,8 @@ function useReturnFocus(restoreFocusRef?: RefObject<HTMLElement | null>) {
       // A row that left the page with its button has nothing to return to.
       if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body) return;
       event.preventDefault();
-      target.focus();
+      // The opener is where the reader left it: coming back to it must not move the page.
+      target.focus({ preventScroll: target === opener.current });
     },
   };
 }

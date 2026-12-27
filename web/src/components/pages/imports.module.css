@@ -26,7 +26,8 @@
 
 .stepper {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* A column is never narrower than its longest word: large text evens the columns out instead of breaking one. */
+  grid-template-columns: repeat(5, minmax(min-content, 1fr));
   margin: 0;
   padding: 0 22px 18px;
   list-style: none;
@@ -61,7 +62,7 @@
 .stepper li[data-state="done"]::before { background: var(--success-line); }
 .stepper li[data-state="active"] { color: var(--accent-strong); }
 .stepper li[data-state="active"] > span { border-color: var(--accent-line); background: var(--teal-soft); }
-.stepper strong { overflow-wrap: anywhere; text-align: center; }
+.stepper strong { text-align: center; }
 
 .importStages { border-top: 1px solid var(--line); }
 .stage { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; padding: 20px 22px; }
@@ -224,8 +225,9 @@
 
 @media (max-width: 720px) {
   .sectionHeading { padding: 16px; }
-  /* Someone who has imported before needs the file button, not the introduction: the page title stays. */
-  .sectionHeading[data-returning] { display: none; }
+  /* Someone who has imported before needs the file button, not the introduction. Out of sight only: a screen reader
+     keeps the heading between the page title and the steps. */
+  .sectionHeading[data-returning] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .workflow .stepper { padding-top: 12px; }
   .stepper { padding: 0 10px 15px; }
   .stepper strong { font-size: 0.66rem; }
@@ -243,7 +245,6 @@
 @media (max-width: 520px) {
   .stepper li::before { left: calc(-50% + 12px); width: calc(100% - 24px); top: 12px; }
   .stepper li > span { width: 24px; height: 24px; font-size: 0.68rem; }
-  .stepper strong { max-width: 58px; }
   .stage { grid-template-columns: 1fr; }
   .stageIndex { display: none; }
   .importQueue li { grid-template-columns: auto minmax(0, 1fr); }

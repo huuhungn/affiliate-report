@@ -57,6 +57,7 @@ export function ConfirmDialog({
   title,
   confirmLabel = "Xác nhận",
   confirmation,
+  anyCase = false,
   busy = false,
   children,
   onConfirm,
@@ -66,6 +67,8 @@ export function ConfirmDialog({
   title: string;
   confirmLabel?: string;
   confirmation?: string;
+  /** Takes the phrase in any letter case. Only for what can be imported again; never for erasing. */
+  anyCase?: boolean;
   busy?: boolean;
   children?: ReactNode;
   onConfirm: () => void;
@@ -84,7 +87,8 @@ export function ConfirmDialog({
   }, [open]);
 
   // Phone keyboards choose the letter case themselves; the caller sends its own copy of the phrase on, not this text.
-  const ready = !confirmation || phrase.trim().toUpperCase() === confirmation.toUpperCase();
+  const cased = (text: string) => (anyCase ? text.toUpperCase() : text);
+  const ready = !confirmation || cased(phrase.trim()) === cased(confirmation);
   return (
     <dialog
       data-slot="dialog"

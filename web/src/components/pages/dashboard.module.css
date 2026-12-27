@@ -1283,6 +1283,12 @@
     border-block-start: 1px solid var(--border-subtle);
   }
 
+  /* One column has the room. */
+  .metric > strong,
+  .metric[data-primary="true"] > strong {
+    font-size: 1.12rem;
+  }
+
   .achievement {
     display: grid;
   }

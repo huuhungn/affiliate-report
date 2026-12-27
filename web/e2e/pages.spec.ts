@@ -349,12 +349,18 @@ test("phone: an order's details are one line each and no amount drops its curren
   await expect(amounts.first()).toBeVisible();
   const lines = await amounts.evaluateAll((all) => all.map((amount) => { const range = document.createRange(); range.selectNodeContents(amount); return range.getBoundingClientRect().height / parseFloat(getComputedStyle(amount).fontSize); }));
   expect(Math.max(...lines)).toBeLessThan(2);
+  // One column at 320px: the amounts keep their size there.
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect(amounts.first()).toHaveCSS("font-size", "17.92px");
 });
 
 test("phone: the file button and then the import button are on the screen", async () => {
   await page.setViewportSize(phone);
   await open("/imports/?account=TECH.DAILY");
-  await expect(page.getByRole("heading", { name: "Đưa tệp TikTok vào đúng tài khoản" })).toBeHidden();
+  // Out of sight, still a heading: the steps below are level three.
+  const introduction = page.getByRole("heading", { level: 2, name: "Đưa tệp TikTok vào đúng tài khoản" });
+  await expect(introduction).toHaveCount(1);
+  expect((await introduction.locator("xpath=../..").boundingBox())!.width).toBeLessThanOrEqual(1);
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
   const pick = (await page.locator('label[for="import-files"]').boundingBox())!;
   // Linux lays this screen out taller than Windows.
@@ -387,6 +393,57 @@ test("back finds the analytics tab and the samples filter again, and a product c
   await expect(chip).toHaveText(/^Sản phẩm (?!173000000000005)\S/);
 });
 
+test("analytics: the tab in the address costs no filter on its way, and Back finds each tab", async () => {
+  const tab = (name: string) => page.getByRole("tab", { name });
+  const asked = (key: string) => () => new URL(page.url()).searchParams.get(key);
+  await open(`/analytics/?${sixtyDays()}&tab=nonsense`);
+  await expect(tab("Tài chính")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(asked("tab")).toBe("finance");
+  const start = asked("start")();
+
+  // A preset and a tab in one task: the filter is still on its way when the tab is written.
+  await page.evaluate(() => {
+    const find = (selector: string, text: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((node) => node.textContent?.trim() === text)!;
+    find("button", "7 ngày").click();
+    find('[role="tab"]', "Giờ đặt").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  });
+  await expect.poll(asked("start")).not.toBe(start);
+  await expect.poll(asked("tab")).toBe("hours");
+  await expect(tab("Giờ đặt")).toHaveAttribute("aria-selected", "true");
+
+  // Back and Forward inside the page: each entry keeps the tab it last showed.
+  await tab("Đối soát").click();
+  await expect.poll(asked("tab")).toBe("settlement");
+  await page.goBack();
+  await expect.poll(asked("start")).toBe(start);
+  await expect(tab("Giờ đặt")).toHaveAttribute("aria-selected", "true");
+  await page.goForward();
+  await expect(tab("Đối soát")).toHaveAttribute("aria-selected", "true");
+});
+
+test("analytics: writing the address for a tab does not cancel a link that is still loading", async ({ browser }) => {
+  // No service worker: it would answer for the held page payload.
+  const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    const slow = await context.newPage();
+    await slow.route(/https:\/\/.*(?:googleapis\.com|firebaseapp\.com|githubusercontent\.com)/, (route) => route.abort());
+    await slow.route(/\/orders\/[^?]*\.txt/, async (route) => { await held; await route.continue(); });
+    await slow.goto(`/analytics/?${sixtyDays()}`);
+    const tab = slow.getByRole("tab", { name: "Sản phẩm & nội dung" });
+    await expect(tab).toBeVisible();
+    await slow.getByRole("link", { name: "Đơn hàng" }).first().click();
+    await tab.click();
+    await expect(slow).toHaveURL(/tab=commerce/);
+    release();
+    await expect(slow).toHaveURL(/\/orders\//);
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
 test("phone: large text cuts no button of the next sample to return, and the small actions take a finger", async () => {
   await page.setViewportSize(phone);
   await open("/samples/");
@@ -402,6 +459,19 @@ test("phone: large text cuts no button of the next sample to return, and the sma
   const edges = await page.locator('[class*="nextUp"] button, [class*="focusTitle"], [class*="insights"] > div').evaluateAll((all) => all.map((item) => item.getBoundingClientRect().right));
   expect(edges.length).toBeGreaterThan(1);
   expect(Math.max(...edges)).toBeLessThanOrEqual(phone.width);
+  // The import steps wrap between words, never inside one, and stay on the screen.
+  await open("/imports/?account=TECH.DAILY");
+  await page.evaluate(() => {
+    const sizes = [...document.querySelectorAll<HTMLElement>("body *")].map((node) => [node, parseFloat(getComputedStyle(node).fontSize)] as const);
+    sizes.forEach(([node, size]) => { node.style.fontSize = `${size * 2}px`; });
+  });
+  const words = await page.getByRole("list", { name: "Các bước nhập dữ liệu" }).locator("strong").evaluateAll((all) => all.flatMap((label) => [...label.textContent!.matchAll(/\S+/g)].map((word) => {
+    const range = document.createRange();
+    range.setStart(label.firstChild!, word.index);
+    range.setEnd(label.firstChild!, word.index + word[0].length);
+    return { word: word[0], lines: range.getClientRects().length, right: range.getBoundingClientRect().right };
+  })));
+  expect(words.filter((word) => word.lines > 1 || word.right > phone.width)).toEqual([]);
 });
 
 test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
@@ -413,6 +483,18 @@ test("samples: a dialog closed with Escape gives the focus back to its button", 
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(opener).toBeFocused();
   }
+});
+
+test("samples: saving the next return leaves no focus on the button of the one after it", async () => {
+  await open("/samples/?account=SARAH.REIGN");
+  const next = page.locator('[class*="nextUp"] button');
+  const first = await next.getAttribute("aria-label");
+  await next.press("Enter");
+  await page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" }).getByRole("button", { name: /^Lưu/ }).click();
+  await expect(next).not.toHaveAttribute("aria-label", first!);
+  await expect(next).not.toBeFocused();
+  await page.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(next).toHaveAttribute("aria-label", first!);
 });
 
 test("analytics: a video can be opened on TikTok from its product and from the video panel", async () => {
@@ -1786,6 +1868,12 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   await erase.click();
   const confirm = page.getByRole("dialog", { name: "Xoá vĩnh viễn dữ liệu đám mây và tài khoản?" });
   await expect(confirm).toBeVisible();
+  // Erasing keeps the exact phrase; only undoing an import takes another letter case.
+  const phrase = confirm.getByRole("textbox");
+  await phrase.fill("xoa du lieu dam may");
+  await expect(confirm.getByRole("button", { name: "Xoá vĩnh viễn" })).toBeDisabled();
+  await phrase.fill("XOA DU LIEU DAM MAY");
+  await expect(confirm.getByRole("button", { name: "Xoá vĩnh viễn" })).toBeEnabled();
   expect(await back()).toBe(true);
   await expect(confirm).toBeHidden();
   expect(await back()).toBe(false);

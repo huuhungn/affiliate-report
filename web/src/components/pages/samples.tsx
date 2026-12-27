@@ -506,7 +506,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
                 <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
               </span>
             </div>
-            {onPost ? <Button tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã trả ${next.product_name}`}>Đã trả</Button> : null}
+            {onPost ? <Button key={next.id} tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã trả ${next.product_name}`}>Đã trả</Button> : null}
           </div>
         ) : null}
         <dl className={styles.insights}>
