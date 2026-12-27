@@ -1,5 +1,31 @@
 # Changelog
 
+## v3.10.0 - 2026-12-27
+
+**What to film again, what a sample is worth before you ask for it, and imports that no longer freeze the page.**
+
+- Film again (new, on the today card and the Products tab): a product that sold well for you, still gets orders and has
+  had no new selling video for two weeks, with a link to its best video. It looks back; it is not a forecast.
+- Adding samples: while you paste names, each one shows its own history: mostly cancelled or refunded, returned without
+  an order, or already selling. It never blocks saving.
+- Targets: the gap is also said in videos, from what your videos usually bring. The sentence stays away when a day is
+  not imported yet.
+- Targets and forecast: today counts as a day you still have, and a day that has only begun no longer lowers the pace.
+- Dashboard alert for refused orders: every product is judged, not only the 20 that earn most, on decided orders only.
+- Imports: a large file no longer freezes the page. With 5,000 rows the longest pause went from about 1.5 seconds to
+  under 0.1. Coming back to the page while an import runs no longer lets a second one start.
+- Imports: an amount with a fraction was read ten or a hundred times too large; it is now rounded, and an amount that
+  cannot be read rejects its row with a reason. A cancelled status in its other spelling no longer counts as earning.
+- Imports: the receipt warns when an older file was imported after a newer one, and files picked together are ordered
+  by what they contain.
+- Rankings: a product or shop renamed during the range is ranked once, under its latest name.
+- Pages: the chosen tab and sample view stay in the address, so Back returns to them. Videos open on TikTok from the
+  samples and analytics pages. Undoing an import takes the phrase in any letter case.
+- Phone and laptop: order details, amounts and large text no longer overflow, and the import button is on the first
+  screen. Closing a dialog returns to the button that opened it without moving the page.
+- Known limits: rows stored earlier with a status the app did not know are corrected only by importing a newer export,
+  and commission of fully refunded orders is still part of actual commission until TikTok removes it.
+
 ## v3.9.0 - 2026-12-27
 
 **A look back at the week every Sunday, the race on your home screen, and a clean start to the new year.**
