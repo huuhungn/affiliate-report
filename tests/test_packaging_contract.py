@@ -126,6 +126,8 @@ def test_v124_installer_and_release_workflow_support_verified_auto_update():
     assert "--hidden-import affiliate_report.updater" in batch
     assert "--hidden-import affiliate_report.version" in batch
     assert "--hidden-import pystray._win32" in batch
+    # GHSA-rr9w-vmjp-9cg9 has no patched Pillow yet; the tray icon does not need ImageMath.
+    assert "--exclude-module PIL._imagingmath" in batch
     assert '--add-data "%CD%\\packaging\\app.ico;packaging"' in batch
     assert 'pystray==0.19.5; sys_platform == "win32"' in Path("requirements-api.txt").read_text(encoding="utf-8")
     assert "TikTokAffiliateReport.SingleInstance" in Path("desktop_launcher.py").read_text(encoding="utf-8")
