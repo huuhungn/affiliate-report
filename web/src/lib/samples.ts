@@ -322,6 +322,9 @@ export function productNamesFromText(text: string) {
 
 export const productNameKey = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 
+/** The pasted text without the lines naming the product of `key`; every other line stays as typed. */
+export const textWithoutName = (text: string, key: string) => text.split("\n").filter((line) => productNameKey(line) !== key).join("\n");
+
 /** The samples page's search box, over the product name and the note. */
 export function matchesSearch(task: Pick<SampleTask, "product_name" | "note">, query: string) {
   return productNameKey(`${task.product_name} ${task.note ?? ""}`).includes(productNameKey(query));

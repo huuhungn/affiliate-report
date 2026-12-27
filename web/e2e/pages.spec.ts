@@ -1275,6 +1275,62 @@ test("samples: a posted video with a full link shows what it earned", async () =
   await expect(page.getByText(/^\d+ đơn · hoa hồng đã quyết toán [\d.]+\s₫, đang chờ [\d.]+\s₫$/).first()).toBeVisible();
 });
 
+test("samples: a pasted product is checked against its own history, and removing it keeps the other lines", async () => {
+  const empty = "Máy hút bụi e2e";
+  const sells = "Kem chống nắng SPF50+";
+  await open("/samples/?new=1");
+  const dialog = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  const names = dialog.getByLabel("Tên sản phẩm");
+  const account = dialog.getByLabel("Tài khoản TikTok");
+  const save = async (count: number) => {
+    await account.selectOption("TECH.DAILY");
+    await dialog.getByRole("button", { name: /^Nhận hàng hôm nay/ }).click();
+    await dialog.getByRole("button", { name: count > 1 ? `Thêm ${count} sản phẩm` : "Thêm sản phẩm" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  // Two samples of a product nothing sells, returned with videos of 45 days ago: the id of a video holds its time.
+  await names.fill(`${empty}\n${empty}`);
+  await save(2);
+  const posted = BigInt(Math.floor(Date.now() / 1000) - 45 * 86_400) << BigInt(32);
+  for (const n of [1, 2]) {
+    await page.getByRole("button", { name: `Đánh dấu đã trả ${empty}` }).first().click();
+    const returning = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+    await returning.getByLabel("Link video").fill(`https://www.tiktok.com/@_/video/${posted + BigInt(n)}`);
+    await returning.getByRole("button", { name: "Lưu giờ đăng" }).click();
+    await expect(returning).toHaveCount(0);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+  await names.fill(`  ${sells.toUpperCase()}  \n${empty}\n Tên   lạ e2e`);
+  const list = dialog.getByRole("list", { name: "Lịch sử bán của các sản phẩm vừa dán" });
+  const lines = list.getByRole("listitem");
+  await expect(lines).toHaveCount(3);
+  // The doubtful one is first, whatever the order pasted.
+  await expect(lines.first()).toContainText("Đã trả 2 mẫu, chưa thấy đơn nào trong 30 ngày sau mỗi lần trả.");
+  await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d\./);
+  await expect(lines.nth(2)).toContainText("Chưa có đơn nào trùng tên trong tệp đã nhập.");
+  await expect(dialog.getByRole("status")).toHaveText("1 sản phẩm nên cân nhắc, xem dưới ô tên.");
+  await expect(dialog.getByRole("button", { name: "Thêm 3 sản phẩm" })).toBeInViewport({ ratio: 1 });
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  await list.getByRole("button", { name: `Bỏ khỏi danh sách: ${empty}` }).click();
+  await expect(names).toHaveValue(`  ${sells.toUpperCase()}  \n Tên   lạ e2e`);
+  await expect(lines).toHaveCount(2);
+  await save(2);
+  await expect(page.getByText("Đã thêm 2 hàng mẫu.")).toBeVisible();
+
+  // Leaves the shared samples as they were.
+  for (const name of [empty, empty, sells.toUpperCase(), "Tên lạ e2e"]) {
+    await open("/samples/");
+    await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: name === empty ? /^Đã trả/ : /^Chưa trả/ }).click();
+    await page.getByRole("button", { name: `Sửa ${name}`, exact: true }).first().click();
+    const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+    await edit.getByRole("button", { name: "Xoá", exact: true }).click();
+    await edit.getByRole("button", { name: "Xoá hẳn" }).click();
+    await expect(edit).toHaveCount(0);
+  }
+});
+
 test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
   await open("/samples/");
   await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();

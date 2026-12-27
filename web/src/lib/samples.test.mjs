@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   matchesSearch,
+  productNameKey,
+  textWithoutName,
   accountPriorities,
   calendarDaysLeft,
   countdownText,
@@ -255,4 +257,9 @@ test("the search finds a name typed with combining tone marks, other case or spa
   const task = { product_name: "Đèn  ngủ cảm ứng", note: "Gửi lại" };
   for (const query of ["", "  đèn ngủ ", "CẢM ỨNG".normalize("NFD"), "gửi".normalize("NFD")]) assert.equal(matchesSearch(task, query), true, query);
   assert.equal(matchesSearch(task, "quạt"), false);
+});
+
+test("removing a name from the pasted text keeps every other line as typed", () => {
+  const text = "  Quạt   mini x2 \nĐèn ngủ\n\n đèn   NGỦ \nĐèn ngủ (quà)\n";
+  assert.equal(textWithoutName(text, productNameKey("Đèn ngủ")), "  Quạt   mini x2 \n\nĐèn ngủ (quà)\n");
 });
