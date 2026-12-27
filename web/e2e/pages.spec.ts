@@ -2188,7 +2188,9 @@ test("dashboard: a product that loses its orders is named, and its link lists th
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("affiliate_orders_e2e-refused.xlsx", { timeout: 150_000 });
 
   await open("/?start=2025-03-01&end=2025-03-31&account=TECH.DAILY");
-  await expect(page.getByText(`${name}: mất 24/30 dòng đã chốt`, { exact: false })).toContainText("trong đó 4 dòng hoàn hết");
+  const found = page.getByText(`${name}: mất 24/30 dòng đã chốt`, { exact: false });
+  await expect(found).toContainText("trong đó 4 dòng hoàn hết");
+  await expect(found).toContainText("Còn 2 dòng đang chờ quyết toán");
   await page.getByRole("link", { name: "Xem các dòng đã chốt" }).click();
   await expect(page.getByRole("heading", { name: "30 đơn trong bộ lọc" })).toBeVisible();
 });

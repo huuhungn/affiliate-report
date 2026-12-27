@@ -20,6 +20,10 @@ test("chance, few refusals and a certain but tiny difference stay quiet", () => 
   assert.equal(mostRefusedProduct([row("none", 0, 0)], 0.1), null);
 });
 
+test("half of ten lines at a usual tenth is chance when every product of a shop is tested", () => {
+  assert.equal(mostRefusedProduct([row("chance", 10, 5)], 0.1), null);
+});
+
 test("without an overall share there is nothing to compare with", () => {
   for (const rate of [null, undefined, 0, 1]) assert.equal(mostRefusedProduct([row("bad", 60, 24)], rate), null);
 });

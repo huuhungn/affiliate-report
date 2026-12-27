@@ -674,8 +674,9 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
   const refused = analytics.refused_product;
   if (refused) {
     const returned = refused.refunded ? `, trong đó ${integer.format(refused.refunded)} dòng hoàn hết` : "";
+    const waiting = refused.pending ? ` Còn ${integer.format(refused.pending)} dòng đang chờ quyết toán.` : "";
     const atStake = refused.lost_commission ? ` Hoa hồng ước tính của các dòng mất là ${formatMoney(refused.lost_commission)}.` : "";
-    alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
+    alerts.push({ tone: "warning", title: "Một sản phẩm mất nhiều đơn", copy: `${refused.label}: mất ${integer.format(refused.lost)}/${integer.format(refused.decided)} dòng đã chốt (${percent(refused.lost / refused.decided)}, mức chung ${percent(refused.overall_rate)}) vì không đủ điều kiện hoặc hoàn hết${returned}.${waiting}${atStake} Xem lại sản phẩm trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, statuses: DECIDED_STATUSES }, { product_id: refused.id }), action: "Xem các dòng đã chốt" });
   }
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   if (!alerts.length) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });

@@ -17,7 +17,7 @@ const report = (rows, extra = {}) => refusedProduct(buildReportModel({ batches: 
 
 test("a fully refused product is named even when 40 others earn more", () => {
   assert.deepEqual(report([...earning(), ...refused(30, "bad")]),
-    { id: "bad", label: "bad", decided: 30, lost: 30, refunded: 0, lost_commission: 3000, overall_rate: 30 / 150 });
+    { id: "bad", label: "bad", pending: 0, decided: 30, lost: 30, refunded: 0, lost_commission: 3000, overall_rate: 30 / 150 });
 });
 
 test("a settled line with every unit refunded and nothing paid is lost; a partial refund or a payment is not", () => {
@@ -28,8 +28,24 @@ test("a settled line with every unit refunded and nothing paid is lost; a partia
 });
 
 test("undecided lines count neither for the product nor for the overall share", () => {
-  const found = report([...earning(), ...refused(6, "bad"), ...lines(100, "bad", "pending"), ...lines(5, "bad", "unknown"), ...lines(500, "good-0", "pending")]);
-  assert.deepEqual([found.id, found.decided, found.lost, found.overall_rate], ["bad", 6, 6, 6 / 126]);
+  const found = report([...earning(), ...refused(6, "bad"), ...lines(2, "bad", "pending"), ...lines(1, "bad", "unknown"), ...lines(500, "good-0", "pending")]);
+  assert.deepEqual([found.id, found.pending, found.decided, found.lost, found.overall_rate], ["bad", 2, 6, 6, 6 / 126]);
+});
+
+test("refusals arrive before the rest settle: a product mostly still waiting is not named", () => {
+  // The shop loses a few lines elsewhere too, under five on any one product.
+  const shop = () => [...earning(), ...Array.from({ length: 5 }, (_, index) => refused(2, `good-${index}`)).flat()];
+  // Ten refused, 190 still waiting: every decided line is lost, but 10 of 200 is under the usual 20 of 330.
+  assert.equal(report([...shop(), ...refused(10, "new"), ...lines(190, "new", "pending")]), null);
+  assert.equal(report([...shop(), ...refused(10, "new"), ...lines(10, "new", "pending")]).id, "new");
+});
+
+test("a line sent back in full with money taken back is lost too", () => {
+  assert.equal(report([...earning(), ...lines(6, "bad", "settled", { units_refunded: 1, final_received: -50 })]).lost, 6);
+});
+
+test("one lost line without an estimate hides the amount", () => {
+  assert.equal(report([...earning(), ...refused(5, "bad"), ...lines(1, "bad", "ineligible", { estimated_commission: 0 })]).lost_commission, null);
 });
 
 test("no estimate in the export is no amount, not an amount of zero", () => {

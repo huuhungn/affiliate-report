@@ -11,10 +11,13 @@ export interface RefusalRow {
 
 /** Fewer refused lines than this are bad luck, whatever the share. */
 const MIN_REFUSED = 5;
-/** Standard deviations above the overall share. Three, because every listed product is tested at once. */
-const SIGMAS = 3;
+/**
+ * Standard deviations above the overall share. Five, because every product of the scope is tested at once: at three,
+ * a shop of 300 ordinary products with 10 decided lines each and a 10 % loss had one named by chance in 40 % of runs.
+ */
+const SIGMAS = 5;
 /** With very many orders a tiny difference is certain and still not worth a warning. */
-const MIN_RATIO = 1.5;
+export const MIN_RATIO = 1.5;
 
 /** The product that lost the most lines beyond what the overall refused share explains, or null. */
 export function mostRefusedProduct<T extends RefusalRow>(products: readonly T[], overallRate: number | null | undefined): T | null {
