@@ -2,8 +2,7 @@
 import { mostRefusedProduct } from "../refusals.ts";
 import { productNameKey } from "../samples.ts";
 import { importCoverage } from "./analytics.ts";
-import { refunded } from "./race.ts";
-import { addDays, type ReportModel } from "./report-model.ts";
+import { addDays, refunded, type ReportModel } from "./report-model.ts";
 
 /** A returned sample is empty only when this many days after its return are imported and past. */
 export const EMPTY_DAYS = 30;
@@ -85,7 +84,7 @@ export function sampleCheck(model: ReportModel, accounts: readonly string[], nam
   return [...found].map(([key, product]) => {
     const { name, commission, decided, lost, unknown, last_order, empty_samples } = product;
     const orders = product.orders.size;
-    const row = { id: key, label: name, order_lines: decided, ineligible_rate: decided ? lost / decided : null };
+    const row = { id: key, label: name, decided, lost };
     const verdict = mostRefusedProduct([row], usual_lost) ? "refused"
       : empty_samples >= MIN_EMPTY_SAMPLES ? "nothing"
       : orders >= MIN_SELLING_ORDERS ? "sells" : "unclear";
