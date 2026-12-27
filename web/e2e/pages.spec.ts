@@ -322,11 +322,12 @@ test("race: a link to the milestones lands on them, and the video stepper stays 
   try {
     const stepper = page.getByRole("group", { name: "Số video đăng thêm mỗi tuần" });
     await expect(stepper.locator("xpath=..")).toContainText("nếu mỗi video có đơn như các video ở trên");
-    const middle = async (text: string) => {
-      const box = (await stepper.getByText(text, { exact: true }).boundingBox())!;
+    // Both in one read: the page still scrolls after the resize, so two reads can see two positions.
+    const middles = await stepper.evaluate((group) => ["Đăng thêm", "video mỗi tuần"].map((text) => {
+      const box = [...group.querySelectorAll("*")].find((item) => !item.children.length && item.textContent?.trim() === text)!.getBoundingClientRect();
       return Math.round(box.y + box.height / 2);
-    };
-    expect(await middle("video mỗi tuần")).toBe(await middle("Đăng thêm"));
+    }));
+    expect(middles[1]).toBe(middles[0]);
   } finally {
     await page.setViewportSize(size);
   }
