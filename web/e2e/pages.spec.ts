@@ -643,6 +643,18 @@ test("dashboard: without a common target, what is left counts only the accounts 
   await expect(page.getByTestId("target-own-pace")).toHaveText(/^Dự báo cuối tháng, /);
 });
 
+test("orders: a search with its match outside the dates says where it is, and one without any says that", async () => {
+  const past = "/orders/?start=2000-01-01&end=2000-01-31";
+  await open(`${past}&search=${encodeURIComponent("Nồi chiên")}`);
+  await expect(page.getByText("Không có đơn khớp trong khoảng ngày này")).toBeVisible();
+  await expect(page.getByText(/^Đơn khớp (có từ|nằm ở ngày) \d{2}\/\d{2}\/\d{4}/)).toBeVisible();
+  await page.getByRole("link", { name: "Xem đơn khớp" }).click();
+  await expect(page).toHaveURL(/search=/);
+  await expect(page.getByRole("region", { name: /^Danh sách đơn hàng/ }).getByText("Nồi chiên không dầu 6L").first()).toBeVisible();
+  await open(`${past}&search=khong-co-don-nao`);
+  await expect(page.getByText("Không tìm thấy đơn khớp")).toBeVisible();
+});
+
 test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await open("/");
