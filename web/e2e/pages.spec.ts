@@ -206,6 +206,9 @@ test("orders: the search field on the page asks on Enter or its button, and clea
     await field.press("Enter");
     await expect(count).toHaveText("0 đơn trong bộ lọc");
     await expect(field).toBeFocused();
+    // Emptied by hand, the list is still filtered: the page says so and the clear button stays.
+    await field.fill("");
+    await expect(page.getByText("Danh sách vẫn đang lọc theo “khong co don nay”.")).toBeVisible();
     await page.getByRole("button", { name: "Xoá tìm kiếm" }).click();
     await expect(count).toHaveText(all);
     await expect(field).toBeFocused();
