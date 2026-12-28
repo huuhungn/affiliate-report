@@ -520,6 +520,24 @@ test("links styled as quiet buttons stay readable under the pointer in both them
   }
 });
 
+test("race and imports: at twice the text size a phone cuts nothing off the right side", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.enable");
+  await session.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+  try {
+    for (const path of ["/race/", "/imports/"]) {
+      await open(path);
+      if (path === "/race/") await expect(page.getByRole("main").getByRole("figure")).toBeVisible();
+      // The page clips sideways, so what sticks out is lost rather than scrolled to.
+      await expect.poll(() => page.evaluate(() => document.querySelector(".workspace-frame")!.scrollWidth - document.querySelector(".workspace-frame")!.clientWidth), { message: path }).toBe(0);
+    }
+  } finally {
+    await session.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
+    await session.detach();
+  }
+});
+
 test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
   await open("/samples/");
   for (const opener of [page.getByRole("button", { name: "Thêm hàng mẫu" }).first(), page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first()]) {
