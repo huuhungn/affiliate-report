@@ -148,10 +148,11 @@ export class CloudStore {
       this.index = (data as IndexDoc | undefined) ?? null;
       this.revised("index", JSON.stringify(this.index?.shards ?? {}));
     });
-    this.watchDoc(this.refs.settings, "settings", (data) => {
+    this.watchDoc(this.refs.settings, "settings", (data, fromServer) => {
       assertKnownSchema(data as SettingsDoc | undefined);
       this.settingsDoc = (data as SettingsDoc | undefined) ?? null;
       this.revised("settings", JSON.stringify(data ?? null));
+      if (fromServer) return this.refreshHistory(this.settingsDoc);
     });
     this.watchSamples();
     this.watchConnection();
@@ -220,7 +221,7 @@ export class CloudStore {
     }
   }
 
-  private watchDoc(ref: DocumentReference, kind: ReadKind, apply: (data: unknown) => void) {
+  private watchDoc(ref: DocumentReference, kind: ReadKind, apply: (data: unknown, fromServer: boolean) => Promise<void> | void) {
     let fromCache = true;
     let last = "";
     this.readyPieces.push(
@@ -239,8 +240,9 @@ export class CloudStore {
             ref,
             { includeMetadataChanges: true },
             (snap) => {
+              let applied: Promise<void> | void;
               try {
-                apply(snap.data());
+                applied = apply(snap.data(), !snap.metadata.fromCache);
               } catch (error) {
                 this.fail(error);
                 return finish(error);
@@ -253,7 +255,7 @@ export class CloudStore {
                 this.awaitingFirstAnswer = false;
                 this.announceRevision();
               }
-              if (!snap.metadata.fromCache || snap.metadata.hasPendingWrites) finish();
+              if (!snap.metadata.fromCache || snap.metadata.hasPendingWrites) void Promise.resolve(applied).then(() => finish());
             },
             (error) => {
               this.fail(error);
@@ -269,13 +271,13 @@ export class CloudStore {
    * Open samples, the recently posted ones and whatever changed lately are listened to on the server (three queries;
    * the status+postedAt index serves the second, the last is on one field and needs none). Older posted samples (the history) are listened to in the local cache only, which also shows
    * this device's own edits at once, and refreshed from the server at most once a day: their read cost does not grow
-   * with every reopen.
+   * with every reopen. `refreshHistory` runs on the settings' server answer, so an erase made elsewhere is seen at once.
    */
   private watchSamples() {
     const cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000);
     // The history first: when a document sits in two parts for a moment, the server-listened one wins the merge.
     const parts = new Map<string, Map<string, SampleRecord>>([["history", new Map()], ["changed", new Map()], ["todo", new Map()], ["posted", new Map()]]);
-    const history = query(this.refs.samples, where("status", "==", "posted"), where("postedAt", "<", cutoff));
+    const history = this.historyQuery(cutoff);
     const queries = {
       todo: query(this.refs.samples, where("status", "==", "todo")),
       posted: query(this.refs.samples, where("status", "==", "posted"), where("postedAt", ">=", cutoff)),
@@ -322,22 +324,37 @@ export class CloudStore {
         }),
       );
     }
-    this.readyPieces.push(this.refreshHistory(history));
+  }
+
+  private historyQuery(cutoff = Timestamp.fromMillis(Date.now() - POSTED_WINDOW_DAYS * 86_400_000)) {
+    return query(this.refs.samples, where("status", "==", "posted"), where("postedAt", "<", cutoff));
   }
 
   private historyKey = () => `ar.cloud.sampleHistory.${this.uid}`;
 
-  /** Reads the posted history from the server into the cache once a day (the cache listener above shows it). */
-  private async refreshHistory(history: ReturnType<typeof query>, now = Date.now()): Promise<void> {
-    const last = Number(this.storage.getItem(this.historyKey()));
-    if (Number.isFinite(last) && last <= now && now - last < 86_400_000) return;
-    const read = getDocsFromServer(history)
+  private historyCheck: { epoch: string; done: Promise<void> } | undefined;
+
+  /**
+   * Reads the posted history from the server into the cache once a day (the cache listener above shows it), and at once
+   * when the data was erased since: the cache still lists what no listener can report as gone. An erase removes the
+   * accounts and new ones are dated later, so the oldest account's date tells, without a read of its own.
+   */
+  private refreshHistory(settings: SettingsDoc | null): Promise<void> {
+    const epoch = String(Math.min(...Object.values(settings?.accounts ?? {}).map((account) => account.createdAt ?? 0)));
+    if (this.historyCheck?.epoch !== epoch) this.historyCheck = { epoch, done: this.readHistory(epoch) };
+    return this.historyCheck.done;
+  }
+
+  private async readHistory(epoch: string, now = Date.now()): Promise<void> {
+    const [at, seen = epoch] = (this.storage.getItem(this.historyKey()) ?? "").split(":");
+    const last = Number(at);
+    if (seen === epoch && Number.isFinite(last) && last <= now && now - last < 86_400_000) return;
+    await getDocsFromServer(this.historyQuery())
       .then((snap) => {
         countRead("samples", Math.max(1, snap.size));
-        this.storage.setItem(this.historyKey(), String(now));
+        this.storage.setItem(this.historyKey(), `${now}:${epoch}`);
       })
       .catch((error) => this.fail(error)); // offline: the cache answers, and the next start tries again
-    await Promise.race([read, new Promise((resolve) => setTimeout(resolve, FRESH_WAIT_MS))]);
   }
 
   /** Every open sample, after the first answer; later changes come through `onSamples`. */
