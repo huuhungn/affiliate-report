@@ -480,6 +480,21 @@ test("phone: large text cuts no button of the next sample to return, and the sma
   expect(words.filter((word) => word.lines > 1 || word.right > phone.width)).toEqual([]);
 });
 
+test("links styled as quiet buttons stay readable under the pointer in both themes", async () => {
+  for (const [path, name] of [["/accounts/", /^Nhập tệp cho/], ["/", /^Xuất/]] as const) {
+    await open(path);
+    const link = page.locator("main a.secondary-link").filter({ visible: true }).first();
+    await expect(link).toHaveAccessibleName(name);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await link.hover();
+      await settleColours(page);
+      const { violations } = await new AxeBuilder({ page }).include("main a.secondary-link").withRules(["color-contrast"]).analyze();
+      expect(violations.flatMap((item) => item.nodes.map((node) => node.any[0]?.message)), `${path} ${colorScheme}`).toEqual([]);
+    }
+  }
+});
+
 test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
   await open("/samples/");
   for (const opener of [page.getByRole("button", { name: "Thêm hàng mẫu" }).first(), page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first()]) {

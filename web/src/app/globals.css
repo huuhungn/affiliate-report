@@ -796,6 +796,9 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   color: var(--teal);
 }
 
+/* Without its own hover, `.button-link:hover` paints the dark fill behind the teal text. */
+.secondary-link:hover { border-color: var(--teal); background: var(--teal-soft); color: var(--accent-strong); }
+
 table {
   width: 100%;
   border-collapse: collapse;
