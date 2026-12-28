@@ -105,4 +105,9 @@ test("the gap to commission says which way it goes", () => {
   assert.match(receivedGapText(1000), /^Cao hơn hoa hồng 1\.000\s₫$/u);
   assert.equal(receivedGapText(0), "Khớp với hoa hồng thực tế");
   assert.equal(receivedGapText(null), "Chưa có số để so với hoa hồng");
+  // Most of a gap is often money still to come, which is not TikTok paying less.
+  const pending = [{ status: "pending", actual_commission: 800 }, { status: "settled", actual_commission: 5000 }];
+  assert.match(receivedGapText(-800, pending), /^Còn 800\s₫ chờ quyết toán$/u);
+  assert.match(receivedGapText(-1000, pending), /^Còn chờ 800\s₫ · đơn đã chốt nhận thấp hơn 200\s₫$/u);
+  assert.match(receivedGapText(1000, pending), /^Cao hơn hoa hồng /u);
 });

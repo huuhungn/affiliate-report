@@ -222,7 +222,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
         </div>
       </div>
 
-      {total ? null : <DataRangeHint range={data.data_range} className={styles.dataRange} />}
+      {total ? null : <DataRangeHint range={data.data_range} searched={Boolean(filters.search || idFilters.length)} className={styles.dataRange} />}
 
       <div className={`${styles.toolbar} orders-sticky-toolbar`} aria-label="Thanh thao tác đơn hàng">
         {/* Accounts, statuses and dates are in the scope bar right above; only what it does not say is repeated here. */}
