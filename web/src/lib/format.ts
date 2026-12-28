@@ -47,9 +47,18 @@ export function compactMoney(value: number): string {
 }
 
 /** "Received minus actual commission" in words. A shortfall is not all money still to come: settled orders pay less too. */
-export function receivedGapText(variance: number | null | undefined) {
+export function receivedGapText(
+  variance: number | null | undefined,
+  statuses: ReadonlyArray<{ status?: string; actual_commission: number; final_received?: number }> = [],
+) {
   if (variance == null) return "Chưa có số để so với hoa hồng";
   if (!variance) return "Khớp với hoa hồng thực tế";
+  const waiting = statuses.find((row) => row.status === "pending");
+  const pending = waiting ? waiting.actual_commission - (waiting.final_received ?? 0) : 0;
+  if (variance < 0 && pending > 0) {
+    const short = -variance - pending;
+    return short > 0 ? `Còn chờ ${formatMoney(pending)} · thiếu thêm ${formatMoney(short)}` : `Còn ${formatMoney(pending)} chờ quyết toán`;
+  }
   return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}`;
 }
 

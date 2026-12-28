@@ -96,7 +96,7 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
         <div className={styles.metricRail}>
           <InsightMetric primary signal label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(data.summary.actual_commission)} note={commissionDelta == null ? noComparison! : `${commissionDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(commissionDelta))} so kỳ trước`} tone={commissionDelta == null ? "neutral" : commissionDelta < 0 ? "danger" : "success"} />
           <InsightMetric signal label="Tỷ lệ hoa hồng" help={kpiDefinitions.effective_commission_rate} value={percent(data.summary.effective_commission_rate)} note={`${integer.format(data.summary.orders)} đơn trong phạm vi`} />
-          <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={receivedGapText(data.summary.final_received_variance)} />
+          <InsightMetric signal label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(data.summary.final_received)} note={receivedGapText(data.summary.final_received_variance, data.status_breakdown)} />
           <InsightMetric signal label="Chất lượng dữ liệu" value={soVanDe ? `${integer.format(soVanDe)} vấn đề` : "Sạch"} note={soVanDe ? "Có dòng cần kiểm tra" : "Không có ngoại lệ trong phạm vi"} tone={soVanDe ? "warning" : "success"} />
         </div>
       </section>

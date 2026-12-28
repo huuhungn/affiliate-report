@@ -284,7 +284,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? noComparison! : deltaMoney(commissionDelta)} tone={commissionDelta == null ? "neutral" : commissionDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="GMV thực tế" help={kpiDefinitions.actual_gmv} value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={orderDelta == null ? "neutral" : orderDelta < 0 ? "danger" : "success"} />
-          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
+          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance, analytics.status_breakdown)} />
         </div>
         {compactDashboard ? comparison : null}
         {compactDashboard ? aside : null}
