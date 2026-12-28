@@ -378,6 +378,8 @@ export type AnalyticsResponse = {
   refused_product: { id: string; label: string; pending: number; decided: number; lost: number; refunded: number; lost_commission: number | null; overall_rate: number } | null;
   /** The product whose commission rate dropped lately, as shares of GMV; `orders` counts the orders since the drop. Never from the rate columns of the export. */
   rate_cut: { id: string; label: string; account: string; order_type: string | null; old_rate: number; new_rate: number; since: string; orders: number } | null;
+  /** The same for a rate that rose. */
+  rate_rise: AnalyticsResponse["rate_cut"];
   filters: {
     accounts: string[];
     start: string | null;

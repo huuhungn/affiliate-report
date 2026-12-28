@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { row } from "./engine-testkit.mjs";
-import { rateCut } from "./rate-cut.ts";
+import { rateCut, rateRise } from "./rate-cut.ts";
 import { buildReportModel } from "./report-model.ts";
 
 let order = 0;
@@ -11,7 +11,7 @@ const sold = (day, rates, extra = {}) => rates.map((rate, index) => row(`A|O-${+
 }));
 const same = (count, rate) => Array(count).fill(rate);
 const settings = { accounts: { A: { displayName: "A", displayOrder: 0, active: true }, B: { displayName: "B", displayOrder: 1, active: true } }, targets: {} };
-const report = (rows, extra = {}) => rateCut(buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [{ id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: null }], settings), extra);
+const report = (rows, extra = {}, find = rateCut) => find(buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [{ id: "b", account: "A", filename: "x.xlsx", order: 1, stats: { inserted: 0, updated: 0, unchanged: 0, rejected: 0 }, uploadedByLabel: null }], settings), extra);
 
 test("a drop is named with both rates, its first day and its orders", () => {
   assert.deepEqual(report([...sold(1, same(8, 10)), ...sold(9, same(6, 8))]),
@@ -63,4 +63,27 @@ test("a period that ends before the newest order gets no answer, since the rate 
 test("of two drops the one that costs more is named", () => {
   const drop = (id, gmv) => [...sold(1, same(8, 10)), ...sold(9, same(6, 8))].map((line) => ({ ...line, product_id: id, gmv, estimated_commission: (line.estimated_commission / 100_000) * gmv }));
   assert.equal(report([...drop("small", 50_000), ...drop("large", 500_000), ...drop("middle", 100_000)]).id, "large");
+});
+
+const raised = (rows, extra) => report(rows, extra, rateRise);
+
+test("a raise is named with both rates, its first day and its orders", () => {
+  assert.deepEqual(raised([...sold(1, same(8, 8)), ...sold(9, same(6, 10))]),
+    { id: "p", label: "Mug", account: "A", order_type: "normal", old_rate: 0.08, new_rate: 0.1, since: "2026-12-09", orders: 6 });
+});
+
+test("a steady rate, a drop, a small raise, a raise that was undone, too few orders and other order types are no raise", () => {
+  assert.equal(raised(sold(1, same(20, 10))), null);
+  assert.equal(raised([...sold(1, same(8, 10)), ...sold(9, same(8, 8))]), null);
+  assert.equal(raised([...sold(1, same(8, 9)), ...sold(9, same(8, 10))]), null);
+  assert.equal(raised([...sold(1, same(8, 8)), ...sold(9, same(8, 10)), ...sold(17, same(5, 8))]), null);
+  assert.equal(raised([...sold(1, same(8, 8)), ...sold(9, same(4, 10))]), null);
+  assert.equal(raised([...sold(1, same(4, 8)), ...sold(5, same(8, 10))]), null);
+  assert.equal(raised([...sold(1, same(8, 8)), ...sold(9, same(8, 10), { order_type: "ads" })]), null);
+});
+
+test("the end of a voucher is no raise, and vouchers on the newer orders do not hide one", () => {
+  assert.equal(raised([...sold(1, [10, 7, 7, 8, 10, 7, 6, 8, 7, 7]), ...sold(11, same(8, 10))]), null);
+  const found = raised([...sold(1, [8, 8, 7, 8, 8, 8, 8, 8]), ...sold(9, [10, 7, 10, 10, 6, 10, 10, 9])]);
+  assert.deepEqual([found.old_rate, found.new_rate, found.since], [0.08, 0.1, "2026-12-09"]);
 });
