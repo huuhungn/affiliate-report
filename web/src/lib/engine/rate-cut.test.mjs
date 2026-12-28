@@ -25,6 +25,12 @@ test("a steady rate, a raise, a small drop and a drop that was undone are not na
   assert.equal(report([...sold(1, same(8, 10)), ...sold(9, same(8, 8)), ...sold(17, [10])]), null);
 });
 
+test("a rate that went up and part of the way back is a drop, not also a rise", () => {
+  const rows = [...sold(1, same(10, 8)), ...sold(11, same(6, 12)), ...sold(17, same(8, 10))];
+  assert.equal(report(rows).new_rate, 0.1);
+  assert.equal(report(rows, {}, rateRise), null);
+});
+
 test("five orders are needed on both sides, and lines of one order count once", () => {
   assert.equal(report([...sold(1, same(8, 10)), ...sold(9, same(4, 8))]), null);
   assert.equal(report([...sold(1, same(4, 10)), ...sold(5, same(8, 8))]), null);
