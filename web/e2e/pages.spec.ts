@@ -510,6 +510,8 @@ test("samples: a refused save brings its message into view and focuses the field
   await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
   const post = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
   const link = post.getByLabel(/^Link video/);
+  // A pasted link fills the time in, so its field comes before the calendar.
+  expect((await link.boundingBox())!.y).toBeLessThan((await post.getByRole("group", { name: "Video lên sóng lúc" }).boundingBox())!.y);
   await link.fill("tiktok video");
   await post.locator('[class*="dialogBody"]').evaluate((body) => body.scrollTo(0, body.scrollHeight));
   await post.getByRole("button", { name: "Lưu giờ đăng" }).click();

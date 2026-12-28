@@ -964,6 +964,12 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
       <form id={formId} className={styles.form} onSubmit={submit} noValidate>
         <MethodSwitch label="Trả bằng" live={live} onLive={setLive} />
         {live ? <LiveRule /> : null}
+        {/* Above the calendar: a pasted link fills the time in by itself. */}
+        {live ? null : (
+          <Field label="Link video" optional error={linkError}>
+            {({ id, describedBy, invalid }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => { const onLive = viaLive({ video_url: event.target.value }); setVideoUrl(onLive ? "" : event.target.value); setLinkError(""); if (onLive) setLive(true); }} />}
+          </Field>
+        )}
         {/* The key opens the calendar on the month the link or the LIVE names. */}
         <DateTimePicker key={linked} legend={live ? MET_LEGEND : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} error={timeError} />
         {live ? <MetHint /> : null}
@@ -974,11 +980,6 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
             {linked !== null && !picked ? <span>{live ? "Giờ lấy từ đơn đầu của sản phẩm trong buổi LIVE, chưa chắc là lúc đủ điều kiện." : "Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên."} Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
-        {live ? null : (
-          <Field label="Link video" optional error={linkError}>
-            {({ id, describedBy, invalid }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => { const onLive = viaLive({ video_url: event.target.value }); setVideoUrl(onLive ? "" : event.target.value); setLinkError(""); if (onLive) setLive(true); }} />}
-          </Field>
-        )}
         {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}
       </form>
     </AppDialog>
