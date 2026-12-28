@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Columns3, Copy, Download, FileDown, PackageSearch, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns3, Copy, Download, FileDown, PackageSearch, Search, X } from "lucide-react";
 import { OrderRow, OrderTotals, OrderVersionRow, loadOrderIds, loadOrderVersions, loadOrders, ordersExportUrl } from "@/lib/api";
 import { UrlFilters } from "@/components/filters";
 import { ORDER_PAGE_SIZES } from "@/lib/filter-query";
@@ -100,6 +100,59 @@ function orderCell(column: OrderColumnKey, row: OrderRow, index: number, directo
 }
 
 export function OrdersPage({ filters, directory }: { filters: UrlFilters; directory: AccountDirectory }) {
+  return (
+    <>
+      {/* Outside the list: it keeps the focus while the rows of a new search load. */}
+      <OrderSearch applied={filters.search} />
+      <OrderList filters={filters} directory={directory} />
+    </>
+  );
+}
+
+function OrderSearch({ applied }: { applied: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(applied);
+  // Another search arrived (Back, the command palette, a saved view): the field follows it.
+  const [shown, setShown] = useState(applied);
+  if (shown !== applied) {
+    setShown(applied);
+    setText(applied);
+  }
+
+  function search(value: string) {
+    const query = new URLSearchParams(searchParams.toString());
+    if (value) query.set("search", value);
+    else query.delete("search");
+    query.set("page", "1");
+    router.push(`${pathname}?${query.toString()}`);
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    search(text.trim());
+  }
+
+  function clear() {
+    setText("");
+    if (applied) search("");
+    input.current?.focus();
+  }
+
+  return (
+    <form role="search" className={styles.search} onSubmit={submit}>
+      <span className={styles.searchField}>
+        <input ref={input} type="search" enterKeyHint="search" maxLength={200} aria-label="Tìm đơn/SKU" placeholder="Mã đơn, SKU, sản phẩm" value={text} onChange={(event) => setText(event.target.value)} />
+        {text ? <button type="button" aria-label="Xoá tìm kiếm" onClick={clear}><X size={16} aria-hidden="true" /></button> : null}
+      </span>
+      <button type="submit"><Search size={16} aria-hidden="true" />Tìm</button>
+    </form>
+  );
+}
+
+function OrderList({ filters, directory }: { filters: UrlFilters; directory: AccountDirectory }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -190,6 +243,53 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
   ];
   const scope = { accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end, search: filters.search, productIds: filters.productIds, shopIds: filters.shopIds };
 
+  // On a phone the toolbar is one button unless it holds filter chips; under the list it leaves the first screen to the orders.
+  const toolbarBelow = cards && !idFilters.length;
+  const toolbar = (
+  <div className={`${styles.toolbar} orders-sticky-toolbar`} aria-label="Thanh thao tác đơn hàng">
+    {/* Accounts, statuses and dates are in the scope bar right above; only what it does not say is repeated here. */}
+    {idFilters.length ? <div className={styles.filterSummary} role="group" aria-label="Bộ lọc đang áp dụng">
+      <span className={styles.toolbarLabel}>Đang lọc</span>
+      <div className={styles.chipList}>
+        {idFilters.map(({ key, id, label, name }) => (
+          <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${name}`} onClick={() => removeIdFilter(key, id)}>
+            {label} {name}
+            <X size={14} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div> : null}
+    {/* The cards of a small screen always show the same fields. */}
+    {cards ? null : (
+      <details className={`${styles.columnControls} column-controls`}>
+        <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>
+        <div className={styles.columnGrid}>
+          {ORDER_COLUMNS.map((column) => (
+            <label className={styles.columnToggle} key={column.key}>
+              <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={() => toggleColumn(column.key)} />
+              {column.label}
+            </label>
+          ))}
+        </div>
+      </details>
+    )}
+    <div className={styles.toolbarActions}>
+      {/* Same as the empty export: aria-disabled keeps it focusable so the reason can be heard. */}
+      <button
+        className={styles.secondaryAction}
+        type="button"
+        aria-disabled={orders.length && !stale ? undefined : "true"}
+        aria-describedby={orders.length && !stale ? undefined : "orders-csv-reason"}
+        onClick={() => { if (orders.length && !stale) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
+      >
+        <FileDown size={16} aria-hidden="true" />
+        CSV trang này
+      </button>
+      {orders.length && !stale ? null : <small className={styles.exportReason} id="orders-csv-reason">{stale ? "Đang tải trang này, chờ một chút rồi tải CSV." : "Trang này không có đơn để tải CSV."}</small>}
+    </div>
+  </div>
+  );
+
   return (
     <section className={`${styles.page} orders-workflow-page`}>
       {error ? <LoadError inline message={error} onRetry={retry} /> : null}
@@ -198,7 +298,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           <p className="section-label">Danh sách đơn hàng</p>
           <h2>{integer.format(total)} đơn trong bộ lọc</h2>
           {total ? <FilterTotals totals={data.totals} /> : null}
-          <p className="subtle">Dòng {integer.format(startRow)}–{integer.format(endRow)} · Trang {integer.format(page)}/{integer.format(totalPages)}</p>
+          <p className={`subtle ${styles.rowRange}`}>Dòng {integer.format(startRow)}–{integer.format(endRow)} · Trang {integer.format(page)}/{integer.format(totalPages)}</p>
         </div>
         <div className={styles.headingActions}>
           {total ? (
@@ -224,49 +324,7 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
 
       {total ? null : <DataRangeHint range={data.data_range} className={styles.dataRange} />}
 
-      <div className={`${styles.toolbar} orders-sticky-toolbar`} aria-label="Thanh thao tác đơn hàng">
-        {/* Accounts, statuses and dates are in the scope bar right above; only what it does not say is repeated here. */}
-        {filters.search || idFilters.length ? <div className={styles.filterSummary} role="group" aria-label="Bộ lọc đang áp dụng">
-          <span className={styles.toolbarLabel}>Đang lọc</span>
-          <div className={styles.chipList}>
-            {filters.search ? <span className={styles.chip}>Tìm: {filters.search}</span> : null}
-            {idFilters.map(({ key, id, label, name }) => (
-              <button className={styles.removableChip} type="button" key={`${key}:${id}`} aria-label={`Bỏ lọc ${label.toLowerCase()} ${name}`} onClick={() => removeIdFilter(key, id)}>
-                {label} {name}
-                <X size={14} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </div> : null}
-        {/* The cards of a small screen always show the same fields. */}
-        {cards ? null : (
-          <details className={`${styles.columnControls} column-controls`}>
-            <summary><Columns3 size={16} aria-hidden="true" /> Cột hiển thị ({integer.format(activeColumns.length)}/{integer.format(ORDER_COLUMNS.length)})</summary>
-            <div className={styles.columnGrid}>
-              {ORDER_COLUMNS.map((column) => (
-                <label className={styles.columnToggle} key={column.key}>
-                  <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={() => toggleColumn(column.key)} />
-                  {column.label}
-                </label>
-              ))}
-            </div>
-          </details>
-        )}
-        <div className={styles.toolbarActions}>
-          {/* Same as the empty export: aria-disabled keeps it focusable so the reason can be heard. */}
-          <button
-            className={styles.secondaryAction}
-            type="button"
-            aria-disabled={orders.length && !stale ? undefined : "true"}
-            aria-describedby={orders.length && !stale ? undefined : "orders-csv-reason"}
-            onClick={() => { if (orders.length && !stale) downloadCsv(`orders-${filters.start}-${filters.end}.csv`, orders); }}
-          >
-            <FileDown size={16} aria-hidden="true" />
-            CSV trang này
-          </button>
-          {orders.length && !stale ? null : <small className={styles.exportReason} id="orders-csv-reason">{stale ? "Đang tải trang này, chờ một chút rồi tải CSV." : "Trang này không có đơn để tải CSV."}</small>}
-        </div>
-      </div>
+      {toolbarBelow ? null : toolbar}
 
       {cards ? (
         <div
@@ -320,6 +378,8 @@ export function OrdersPage({ filters, directory }: { filters: UrlFilters; direct
           {!orders.length ? <div className={styles.empty}><PackageSearch size={24} aria-hidden="true" /><div><strong>Không có đơn phù hợp</strong><span>Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div></div> : null}
         </div>
       )}
+
+      {toolbarBelow ? toolbar : null}
 
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">
         {/* Pin the effective size: the default depends on the viewport, and rotating a phone on page 2 must not change the offset. */}

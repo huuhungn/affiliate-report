@@ -52,7 +52,7 @@ export function useUrlFilters() {
   }), [month, narrowViewport, params]);
 }
 
-export function FilterBar({ accounts, directory, statuses, showSearch = false, actions }: { accounts: string[]; directory: AccountDirectory; statuses: string[]; showSearch?: boolean; actions?: ReactNode }) {
+export function FilterBar({ accounts, directory, statuses, actions }: { accounts: string[]; directory: AccountDirectory; statuses: string[]; actions?: ReactNode }) {
   const filters = useUrlFilters();
   const initialFilters = {
     ...filters,
@@ -61,10 +61,10 @@ export function FilterBar({ accounts, directory, statuses, showSearch = false, a
   };
   // The default page size follows the viewport; crossing the breakpoint must not drop an open draft.
   const filterKey = JSON.stringify({ filters: { ...filters, size: null }, accounts, statuses });
-  return <FilterForm filterKey={filterKey} accounts={accounts} directory={directory} statuses={statuses} showSearch={showSearch} actions={actions} initialFilters={initialFilters} />;
+  return <FilterForm filterKey={filterKey} accounts={accounts} directory={directory} statuses={statuses} actions={actions} initialFilters={initialFilters} />;
 }
 
-function FilterForm({ accounts, directory, statuses, showSearch = false, actions, initialFilters: applied, filterKey }: { filterKey: string; accounts: string[]; directory: AccountDirectory; statuses: string[]; showSearch?: boolean; actions?: ReactNode; initialFilters: UrlFilters }) {
+function FilterForm({ accounts, directory, statuses, actions, initialFilters: applied, filterKey }: { filterKey: string; accounts: string[]; directory: AccountDirectory; statuses: string[]; actions?: ReactNode; initialFilters: UrlFilters }) {
   const router = useRouter();
   const pathname = usePathname();
   const filterBodyId = useId();
@@ -213,12 +213,6 @@ function FilterForm({ accounts, directory, statuses, showSearch = false, actions
           <label htmlFor="end-date">Đến ngày</label>
           <input id="end-date" type="date" value={draft.end} min={draft.start || monthStart || undefined} onChange={(event) => setDate("end", event.target.value)} />
         </div>
-        {showSearch ? (
-          <div className="field compact">
-            <label htmlFor="order-search">Tìm đơn/SKU</label>
-            <input id="order-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Mã đơn, SKU, sản phẩm" />
-          </div>
-        ) : null}
         <fieldset className="filter-stack">
           <legend className="field-label">Tài khoản</legend>
           <div className="account-options">

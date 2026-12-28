@@ -194,6 +194,31 @@ test("orders: a phone card is compact and names its code once", async () => {
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+test("orders: the search field on the page asks on Enter or its button, and clears", async () => {
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open(`/orders/?${sixtyDays()}`);
+    const field = page.getByRole("searchbox", { name: "Tìm đơn/SKU" });
+    const count = page.getByRole("heading", { name: /đơn trong bộ lọc$/ });
+    const all = await count.innerText();
+    await field.pressSequentially("khong co don nay");
+    expect(new URL(page.url()).searchParams.get("search")).toBeNull();
+    await field.press("Enter");
+    await expect(count).toHaveText("0 đơn trong bộ lọc");
+    await expect(field).toBeFocused();
+    await page.getByRole("button", { name: "Xoá tìm kiếm" }).click();
+    await expect(count).toHaveText(all);
+    await expect(field).toBeFocused();
+    await field.fill("khong co don nay");
+    await page.getByRole("search").getByRole("button", { name: "Tìm", exact: true }).click();
+    await expect(count).toHaveText("0 đơn trong bộ lọc");
+    // The one search field: the scope panel has none, and Back brings the field along with the list.
+    await expect(page.getByLabel("Tìm đơn/SKU")).toHaveCount(1);
+    await page.goBack();
+    await expect(field).toHaveValue("");
+  }
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {
