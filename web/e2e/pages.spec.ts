@@ -2633,7 +2633,7 @@ test("a new workspace: every page names the next step and none counts accounts t
 });
 
 // Last in the file: it imports orders into a month nothing else reads, and into the last two weeks.
-test("dashboard: a product that loses its orders and one whose commission rate dropped are named, and their links list the lines", async ({ browser }) => {
+test("dashboard: a product that loses its orders and one whose commission rate dropped or rose are named, and their links list the lines", async ({ browser }) => {
   test.setTimeout(180_000);
   // Its own shops and sign-in: the tests above reseed the emulator.
   execFileSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(__dirname, "seed.mjs"), "many", "0.3"], { stdio: "inherit" });
@@ -2658,6 +2658,14 @@ test("dashboard: a product that loses its orders and one whose commission rate d
       "Trạng thái quyết toán đơn hàng": "Đang chờ", "Loại đơn hàng": ads ? "Quảng cáo cửa hàng" : "Đơn hàng thường", "GMV": "100000", "Hoa hồng tiêu chuẩn ước tính": ads ? "5000" : index < 8 ? "10000" : "8000", "Số món bán ra": "1",
     };
     return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
+  }), ...Array.from({ length: 14 }, (_, index) => {
+    // The other way round, also until yesterday: 8 orders at 8%, then 6 at 10%.
+    const day = new Date(Date.now() + 7 * 3_600_000 - (14 - index) * 86_400_000).toISOString().slice(0, 10).split("-").reverse().join("/");
+    const cells: Record<string, string> = {
+      "ID đơn hàng": `79${index}`, "ID SKU": "rise", "ID sản phẩm": "rise", "Tên sản phẩm": "Đèn ngủ cảm ứng", "Ngày đặt hàng": `${day} 09:00:00`,
+      "Trạng thái quyết toán đơn hàng": "Đang chờ", "Loại đơn hàng": "Đơn hàng thường", "GMV": "100000", "Hoa hồng tiêu chuẩn ước tính": index < 8 ? "8000" : "10000", "Số món bán ra": "1",
+    };
+    return EXPECTED_HEADERS.map((header) => cells[header] ?? "");
   })].map((line) => line.map((value) => ({ value, type: String })));
   const buffer = Buffer.from(await (await writeXlsxFile(sheet).toBlob()).arrayBuffer());
 
@@ -2677,6 +2685,7 @@ test("dashboard: a product that loses its orders and one whose commission rate d
 
   await open(`/?${sixtyDays()}&account=TECH.DAILY`);
   await expect(page.getByText("Quạt mini để bàn: từ 10,0% xuống 8,0%, tính trên 6 đơn từ ngày", { exact: false })).toContainText("(loại đơn: Đơn hàng thường)");
-  await page.getByRole("link", { name: "Xem đơn của sản phẩm" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Đèn ngủ cảm ứng: từ 8,0% lên 10,0%, tính trên 6 đơn từ ngày" })).toContainText("Tỷ lệ hoa hồng của một sản phẩm tăng");
+  await page.getByRole("listitem").filter({ hasText: "Quạt mini để bàn" }).getByRole("link", { name: "Xem đơn của sản phẩm" }).click();
   await expect(page.getByRole("heading", { name: "20 đơn trong bộ lọc" })).toBeVisible();
 });

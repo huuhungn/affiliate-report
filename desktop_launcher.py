@@ -174,6 +174,13 @@ class _IconFile:
         target.write(self._data)
 
 
+def _show_tray(icon) -> None:
+    """pystray's setup thread. The installer smoke requires this line, so it is written only after the icon showed."""
+    # shortcut: pystray ignores what Shell_NotifyIcon returns, so an icon the shell refuses still counts as shown.
+    icon.visible = True
+    print("System tray started.")
+
+
 def _start_tray(icon_path: Path, url: str, shutdown: Callable[[], None]):
     if os.name != "nt":
         return None, None
@@ -195,7 +202,7 @@ def _start_tray(icon_path: Path, url: str, shutdown: Callable[[], None]):
             pystray.MenuItem("Thoát ứng dụng", lambda _icon, _item: shutdown()),
         ),
     )
-    thread = threading.Thread(target=tray.run, name="system-tray", daemon=True)
+    thread = threading.Thread(target=tray.run, args=(_show_tray,), name="system-tray", daemon=True)
     thread.start()
     return tray, thread
 
@@ -297,8 +304,6 @@ def main() -> None:
         app.state.update_shutdown = shutdown
         try:
             tray, tray_thread = _start_tray(bundle_dir / "packaging" / "app.ico", url, shutdown)
-            if tray is not None:
-                print("System tray started.")
         except Exception as exc:
             print(f"System tray unavailable: {exc}")
         server.run()

@@ -125,8 +125,16 @@ function Assert-InstalledVersion([string]$Version) {
     }
 }
 
-function Start-App([int]$Port) {
+function Get-TrayStartCount {
+    $log = Join-Path $installDir 'data\launcher.log'
+    if (!(Test-Path -LiteralPath $log)) { return 0 }
+    return @(Get-Content -LiteralPath $log | Select-String -SimpleMatch 'System tray started.').Count
+}
+
+function Start-App([int]$Port, [switch]$RequireTray) {
     Write-Host "Starting installed app on port $Port..."
+    # The log is appended to by every launch, so only a new line proves this one.
+    $trayStarts = Get-TrayStartCount
     $env:API_PORT = "$Port"
     try {
         Start-Process -FilePath $appExe -WorkingDirectory $installDir | Out-Null
@@ -135,17 +143,24 @@ function Start-App([int]$Port) {
     }
 
     $baseUrl = "http://127.0.0.1:$Port"
-    for ($attempt = 1; $attempt -le 120; $attempt++) {
+    $healthy = $false
+    for ($attempt = 1; $attempt -le 120 -and !$healthy; $attempt++) {
         try {
             $health = Invoke-RestMethod "$baseUrl/health" -TimeoutSec 2
-            if ($health.status -eq 'ok') {
-                return $baseUrl
-            }
+            $healthy = $health.status -eq 'ok'
         } catch {
             Start-Sleep -Milliseconds 500
         }
     }
-    throw "App did not become healthy on $baseUrl"
+    if (!$healthy) { throw "App did not become healthy on $baseUrl" }
+    if ($RequireTray) {
+        # The icon is shown from its own thread, so the line can follow the first healthy answer.
+        for ($attempt = 1; (Get-TrayStartCount) -le $trayStarts; $attempt++) {
+            if ($attempt -gt 60) { throw 'The tray icon did not start: no new "System tray started." line in launcher.log.' }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    return $baseUrl
 }
 
 function Stop-App {
@@ -247,14 +262,14 @@ try {
         Write-SmokePhase "Beginning fresh-install smoke for v$CurrentVersion"
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
-        $baseUrl = Start-App 43120
+        $baseUrl = Start-App 43120 -RequireTray
         Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
         Stop-App
         $created = Get-DatabaseHashes
         if ($created.Count -ne 0) { throw "Fresh v$CurrentVersion created a database: $($created.Keys -join ', ')" }
 
         Write-SmokePhase 'Restarting the fresh install'
-        $baseUrl = Start-App 43121
+        $baseUrl = Start-App 43121 -RequireTray
         Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
     } elseif ($Mode -eq 'Upgrade') {
         Write-SmokePhase "Beginning upgrade smoke v$PreviousVersion -> v$CurrentVersion"
@@ -278,7 +293,7 @@ try {
         Write-SmokePhase "Installing candidate v$CurrentVersion over v$PreviousVersion"
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
-        $baseUrl = Start-App 43123
+        $baseUrl = Start-App 43123 -RequireTray
         Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $true
         Stop-App
         Assert-DatabasesUnchanged $before
@@ -286,7 +301,7 @@ try {
         Write-SmokePhase "Beginning bootstrap runtime smoke for v$CurrentVersion"
         Install-App $CurrentInstaller
         Assert-InstalledVersion $CurrentVersion
-        $baseUrl = Start-App 43124
+        $baseUrl = Start-App 43124 -RequireTray
         Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $false
         Stop-App
 
