@@ -491,6 +491,40 @@ test("samples: a dialog closed with Escape gives the focus back to its button", 
   }
 });
 
+test("samples: a refused save brings its message into view and focuses the field at fault", async () => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await open("/samples/?account=SARAH.REIGN");
+  const shown = async (field: Locator, message: string) => {
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    await expect(page.getByRole("dialog").getByText(message)).toBeInViewport({ ratio: 1 });
+  };
+
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+  const add = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  await add.getByLabel("Tên sản phẩm").fill("Không lưu e2e");
+  await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
+  await shown(add.locator('[data-day][tabindex="0"]'), "Chọn ngày trên lịch và giờ hạn chót.");
+  await add.getByRole("button", { name: "Huỷ" }).click();
+
+  await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
+  const post = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  const link = post.getByLabel(/^Link video/);
+  await link.fill("tiktok video");
+  await post.locator('[class*="dialogBody"]').evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  await post.getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await shown(link, "Link video phải bắt đầu bằng https://.");
+  await post.getByRole("button", { name: "Huỷ" }).click();
+
+  await page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first().click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByLabel("Tên sản phẩm").fill("");
+  await edit.locator('[class*="dialogBody"]').evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+  await shown(edit.getByLabel("Tên sản phẩm"), "Tên sản phẩm là bắt buộc.");
+  await edit.getByRole("button", { name: "Huỷ" }).click();
+});
+
 test("samples: saving the next return leaves no focus on the button of the one after it", async () => {
   await open("/samples/?account=SARAH.REIGN");
   const next = page.locator('[class*="nextUp"] button');
@@ -1223,7 +1257,8 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   // The actions stay on screen under the long form.
   await expect(submit).toBeInViewport({ ratio: 1 });
   await submit.click();
-  await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
+  await expect(dialog.getByLabel("Tài khoản TikTok")).toBeFocused();
+  await expect(dialog.getByText("Hãy chọn tài khoản nhận hàng mẫu.")).toBeInViewport();
   await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
   await submit.click();
   await expect(dialog).toHaveCount(0);
@@ -1313,6 +1348,7 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
   await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
+  await expect(dialog.locator("[aria-invalid=true]")).toBeFocused();
   // What each product has already earned helps choose what goes into the basket.
   await expect(dialog.locator("label small").filter({ hasText: /· hoa hồng [\d,]+ (N|Tr|Tỷ) \(gồm đang chờ\)$/ }).first()).toBeVisible();
   await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();

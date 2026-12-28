@@ -85,7 +85,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
   const summaryUrgency = preview && mode === "deadline" ? deadlineUrgency(preview, now) : undefined;
 
   return (
-    <fieldset className={styles.picker} aria-describedby={error ? `${ids}-error` : undefined}>
+    <fieldset className={styles.picker} aria-describedby={error ? `${ids}-error` : undefined} data-invalid={error ? (mode === "posted" ? "time" : "date") : undefined}>
       <legend className={styles.pickerLegend}>{legend}</legend>
       <p className={styles.pickerSummary} data-urgency={summaryUrgency}>
         {preview ? (
@@ -150,7 +150,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           <fieldset className={styles.timeField}>
             <legend>Giờ</legend>
             <span className={styles.timeSelects}>
-              <select aria-label="Giờ" value={hour} onChange={(event) => onTime(`${event.target.value}:${minute}`)}>
+              <select aria-label="Giờ" aria-invalid={mode === "posted" && error ? true : undefined} aria-describedby={mode === "posted" && error ? `${ids}-error` : undefined} value={hour} onChange={(event) => onTime(`${event.target.value}:${minute}`)}>
                 {HOURS.map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
               <span aria-hidden="true">:</span>
