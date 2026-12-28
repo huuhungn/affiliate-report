@@ -702,7 +702,7 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   const rows = card.getByRole("link");
   await expect(rows).toHaveText([
     /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
-    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày cho \d+ tài khoản có mục tiêu( · \d+\/\d+ tài khoản)?$/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}((Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày cho \d+ tài khoản có mục tiêu|\d+ tài khoản có mục tiêu được [\d.]+\s₫, (cần|đạt mức) [\d.]+\s₫\/ngày)( · có số của \d+\/\d+ tài khoản)?$/,
     /^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày tính đến \d{2}\/\d{2} · .+/,
   ]);
   // All of it on the first screen, above the bottom bar.

@@ -201,7 +201,8 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
   // Beside the targets of some accounts, the forecast is of those accounts too.
   const projected = ownPace && analytics.target?.projected_month_end != null
-    ? ownForecast(kpi, ownPace.accounts, analytics.target)
+    // Not imported this month: no forecast, rather than one of 0.
+    ? ownPace.achievement == null ? null : ownForecast(kpi, ownPace.accounts, analytics.target)
     : analytics.target?.projected_month_end;
   const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),

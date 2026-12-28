@@ -88,7 +88,8 @@ test("a slower week: best day in N weeks, else a streak, else a new product, els
 test("next week: samples due first, then the pace, then the best selling hour", () => {
   const tasks = [sample(1, "2026-12-31T05:00:00Z"), sample(2, "2026-12-29T05:00:00Z"), sample(3, "2027-01-09T05:00:00Z"), sample(4, "2026-12-28T05:00:00Z", { status: "posted" })];
   assert.equal(recap(UP(), "2026-12-27T19:00", tasks).next, "Trả 2 hàng mẫu trong 7 ngày tới, làm trước mẫu hạn 29/12: Mẫu 2.");
-  assert.equal(recap(UP(), "2026-12-27T19:00", [sample(1, "2026-12-25T05:00:00Z")]).next, "Trả 1 hàng mẫu trong 7 ngày tới, quá hạn từ 25/12 (còn trả bù được): Mẫu 1.");
+  assert.equal(recap(UP(), "2026-12-27T19:00", [sample(1, "2026-12-25T05:00:00Z")]).next, "Trả 1 hàng mẫu quá hạn từ 25/12 (còn trả bù được): Mẫu 1.");
+  assert.equal(recap(UP(), "2026-12-27T19:00", [sample(1, "2026-12-25T05:00:00Z"), sample(2, "2026-12-29T05:00:00Z")]).next, "Trả 2 hàng mẫu quá hạn hoặc đến hạn trong 7 ngày tới, làm trước mẫu quá hạn từ 25/12 (còn trả bù được): Mẫu 1.");
   // A long name is cut, after the date.
   assert.equal(recap(UP(), "2026-12-27T19:00", [sample(1, "2026-12-29T05:00:00Z", { product_name: "x".repeat(200) })]).next, `Trả 1 hàng mẫu trong 7 ngày tới, hạn 29/12: ${"x".repeat(80)}.`);
 

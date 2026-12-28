@@ -115,13 +115,16 @@ export function commissionRow(
   const need = `${formatMoney(pace.perDay)}/ngày`;
   const forOwners = owners && ` cho ${owners}`;
   const behind = saysSlow(last, pace, today) ? "Tháng đang chậm" : "";
-  const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản` : "";
+  const accounts = last && last.accounts < last.of ? `${owners && "có số của "}${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");
   if (!last) {
     return { tone, value: done ? "Đã đủ mục tiêu tháng" : `Cần ${need}`, note: note(behind || "Mục tiêu tháng này", owners), day: null };
   }
   const reached = sameMonth(last.day, today) && (last.own ?? last).commission >= pace.perDay;
   const against = done ? note("Đã đủ mục tiêu tháng", owners)
-    : behind ? `${behind} · cần ${need}${forOwners}` : `${reached ? "Đạt mức" : "Cần"} ${need}${forOwners}`;
+    : behind ? `${behind} · cần ${need}${forOwners}`
+      // The amount above is of more accounts than the need: say what these ones earned of it.
+      : last.own?.accounts && last.own.commission !== last.commission ? `${owners} được ${formatMoney(last.own.commission)}, ${reached ? "đạt mức" : "cần"} ${need}`
+        : `${reached ? "Đạt mức" : "Cần"} ${need}${forOwners}`;
   return { tone, value, note: note(against, accounts), day: last.day };
 }
