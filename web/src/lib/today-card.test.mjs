@@ -119,7 +119,9 @@ test("the card's money is of every account in scope; the daily need is judged on
   assert.match(row.value, /^1\.400\.000\s₫ ngày 26\/12$/);
   // All three together pass the need, the two it is about do not.
   assert.equal(row.tone, "warning");
-  assert.match(row.note, /^Cần 1\.000\.000\s₫\/ngày cho 2 tài khoản có mục tiêu$/);
+  assert.match(row.note, /^2 tài khoản có mục tiêu được 900\.000\s₫, cần 1\.000\.000\s₫\/ngày$/);
+  // The same money in both: no need to say it twice.
+  assert.match(commissionRow(cardLastDay(recent, own, ["A", "B"], []), own, "2026-12-27", false).note, /^Cần 1\.000\.000\s₫\/ngày cho 2 tài khoản có mục tiêu$/);
   // No file of theirs for the day the card shows: nothing to judge.
   const stale = { accounts: [{ ...account("A", 1), day: "2026-12-25" }, account("C", 500_000)] };
   const one = { ...own, own: ["A"] };

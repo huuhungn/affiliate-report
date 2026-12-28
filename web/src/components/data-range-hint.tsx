@@ -18,7 +18,7 @@ export function DataRangeHint({ range, searched, className }: { range: DataRange
   if (!first || !last) {
     return searched && range ? (
       <Alert className={className} title="Không tìm thấy đơn khớp">
-        Không đơn nào khớp ở bất kỳ ngày nào, trong tài khoản và trạng thái đang chọn.
+        Không đơn nào khớp ở bất kỳ ngày nào, với các bộ lọc đang chọn.
       </Alert>
     ) : null;
   }
