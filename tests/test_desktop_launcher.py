@@ -147,3 +147,20 @@ def test_di_tru_khong_dung_toi_thu_muc_da_co_du_lieu(tmp_path):
     desktop_launcher._di_tru_du_lieu(data_dir)
 
     assert (data_dir / desktop_launcher.DATABASE_NAME).read_bytes() == b"dang dung"
+
+
+def test_tray_line_is_written_only_after_the_icon_showed(capsys):
+    class Icon:
+        visible = False
+
+    class Broken:
+        def __setattr__(self, name, value):
+            raise OSError("no tray")
+
+    with pytest.raises(OSError):
+        desktop_launcher._show_tray(Broken())
+    assert capsys.readouterr().out == ""
+    icon = Icon()
+    desktop_launcher._show_tray(icon)
+    assert icon.visible is True
+    assert capsys.readouterr().out == "System tray started.\n"
