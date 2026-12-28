@@ -166,7 +166,7 @@ export function weeklyRecap(model: ReportModel, tasks: readonly SampleTask[], no
       const day = formatShortDay(vietnamToday(deadline));
       // The date comes before the name, so a notification cut short still shows it.
       const when = deadline < at.getTime() ? `quá hạn từ ${day} (còn trả bù được)` : `hạn ${day}`;
-      return `Trả ${integer.format(due.length)} hàng mẫu, ${due.length > 1 ? "làm trước mẫu " : ""}${when}: ${shortName(due[0].product_name)}.`;
+      return `Trả ${integer.format(due.length)} hàng mẫu trong 7 ngày tới, ${due.length > 1 ? "làm trước mẫu " : ""}${when}: ${shortName(due[0].product_name)}.`;
     }
 
     // Last week is shown only while the new one has no file.
