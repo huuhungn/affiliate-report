@@ -6,9 +6,9 @@ import type { WidgetCommission } from "./home-widget.ts";
 const STOPPED_DAYS = 14;
 
 /** The newest day with orders, what it earned, how many accounts have it, and `of` how many that still sell. */
-export type LastDay = { day: string; commission: number; accounts: number; of: number };
+export type LastDay = { day: string; commission: number; accounts: number; of: number; own?: LastDay };
 
-/** What this month needs per remaining day; `own` names the accounts when only those with a target of their own count. */
+/** What this month needs per remaining day; `own` names the accounts the need is about, when only some have a target. */
 export type TodayPace = { perDay: number; own: string[] | null; behind: boolean };
 
 /** "Sáng nay" before noon, "Hôm nay" from noon, by the clock in Vietnam. */
@@ -59,9 +59,17 @@ const slow = (last: LastDay | null, pace: TodayPace, today: string) => pace.behi
 /** The commission line calls the month slow, and says with it what each day needs. */
 const saysSlow = (last: LastDay | null, pace: TodayPace, today: string) => slow(last, pace, today) && pace.perDay > 0;
 
-/** The last day with orders the card shows: of the accounts with a target of their own when only those count. */
-export const cardLastDay = (recent: Pick<WidgetCommission, "accounts"> | undefined, pace: TodayPace | null, selected: readonly string[], accounts: readonly string[]) =>
-  (recent ? latestSellingDay(recent.accounts, pace?.own ?? (selected.length ? selected : accounts)) : null);
+/**
+ * The last day with orders the card shows, over every account in the filter. `own` is what the accounts the daily need
+ * is about earned on that same day: only that is held against the need.
+ */
+export function cardLastDay(recent: Pick<WidgetCommission, "accounts"> | undefined, pace: TodayPace | null, selected: readonly string[], accounts: readonly string[]): LastDay | null {
+  const shown = recent ? latestSellingDay(recent.accounts, selected.length ? selected : accounts) : null;
+  if (!shown || !pace?.own) return shown;
+  const own = latestSellingDay(recent!.accounts, pace.own);
+  // No orders of theirs on the shown day: nothing to judge.
+  return { ...shown, own: own?.day === shown.day ? own : { day: shown.day, commission: 0, accounts: 0, of: pace.own.length } };
+}
 
 /**
  * The daily need the slow-month alert says, or null: not while the month is on pace, and not where the card's commission
@@ -83,8 +91,9 @@ export function commissionTone(
   if (slow(last, pace, today)) return "warning";
   // An unfinished day, one of an earlier month, or one some accounts have no file for yet cannot be held against
   // what all of them need this month.
-  if (!last || last.day >= today || last.accounts < last.of || !sameMonth(last.day, today)) return "neutral";
-  return last.commission >= pace.perDay ? "success" : "warning";
+  const judged = last?.own ?? last;
+  if (!judged || judged.day >= today || judged.accounts < judged.of || !sameMonth(judged.day, today)) return "neutral";
+  return judged.commission >= pace.perDay ? "success" : "warning";
 }
 
 /**
@@ -102,14 +111,17 @@ export function commissionRow(
   const value = last ? `${formatMoney(last.commission)} ngày ${formatDay(last.day).slice(0, 5)}` : "";
   if (!pace) return { tone, value, note: "Hoa hồng ngày gần nhất có đơn", day: last!.day };
   const done = pace.perDay <= 0;
+  const owners = pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
   const need = `${formatMoney(pace.perDay)}/ngày`;
+  const forOwners = owners && ` cho ${owners}`;
   const behind = saysSlow(last, pace, today) ? "Tháng đang chậm" : "";
-  const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản`
-    : pace.own ? `${integer.format(pace.own.length)} tài khoản có mục tiêu` : "";
+  const accounts = last && last.accounts < last.of ? `${integer.format(last.accounts)}/${integer.format(last.of)} tài khoản` : "";
   const note = (...parts: string[]) => parts.filter(Boolean).join(" · ");
   if (!last) {
-    return { tone, value: done ? "Đã đủ mục tiêu tháng" : `Cần ${need}`, note: note(behind || "Mục tiêu tháng này", accounts), day: null };
+    return { tone, value: done ? "Đã đủ mục tiêu tháng" : `Cần ${need}`, note: note(behind || "Mục tiêu tháng này", owners), day: null };
   }
-  const against = done ? "Đã đủ mục tiêu tháng" : behind ? `${behind} · cần ${need}` : `${sameMonth(last.day, today) && last.commission >= pace.perDay ? "Đạt mức" : "Cần"} ${need}`;
+  const reached = sameMonth(last.day, today) && (last.own ?? last).commission >= pace.perDay;
+  const against = done ? note("Đã đủ mục tiêu tháng", owners)
+    : behind ? `${behind} · cần ${need}${forOwners}` : `${reached ? "Đạt mức" : "Cần"} ${need}${forOwners}`;
   return { tone, value, note: note(against, accounts), day: last.day };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commissionRow, commissionTone, latestSellingDay, slowPaceAlert, todayPace, todayTitle } from "./today-card.ts";
+import { cardLastDay, commissionRow, commissionTone, latestSellingDay, slowPaceAlert, todayPace, todayTitle } from "./today-card.ts";
 
 test("the card is of the morning until noon in Vietnam", () => {
   assert.equal(todayTitle(Date.parse("2026-12-26T11:59:00+07:00")), "Sáng nay");
@@ -108,4 +108,20 @@ test("the slow-month alert is dropped only where the card's line says the month 
   assert.equal(alert({ behind: false }), null);
   // Still loading: wait for the card instead of showing a line that vanishes.
   assert.equal(alert({ day: null, pending: true }), null);
+});
+
+test("the card's money is of every account in scope; the daily need is judged on those with a target and says so", () => {
+  const account = (code, dayCommission) => ({ code, day: "2026-12-26", dayCommission, monthCommission: 9_000_000 });
+  const recent = { accounts: [account("A", 600_000), account("B", 300_000), account("C", 500_000)] };
+  const own = { perDay: 1_000_000, own: ["A", "B"], behind: false };
+  const shown = cardLastDay(recent, own, [], ["A", "B", "C"]);
+  const row = commissionRow(shown, own, "2026-12-27", false);
+  assert.match(row.value, /^1\.400\.000\s₫ ngày 26\/12$/);
+  // All three together pass the need, the two it is about do not.
+  assert.equal(row.tone, "warning");
+  assert.match(row.note, /^Cần 1\.000\.000\s₫\/ngày cho 2 tài khoản có mục tiêu$/);
+  // No file of theirs for the day the card shows: nothing to judge.
+  const stale = { accounts: [{ ...account("A", 1), day: "2026-12-25" }, account("C", 500_000)] };
+  const one = { ...own, own: ["A"] };
+  assert.equal(commissionRow(cardLastDay(stale, one, [], ["A", "C"]), one, "2026-12-27", false).tone, "neutral");
 });

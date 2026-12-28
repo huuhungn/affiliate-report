@@ -42,7 +42,7 @@ export function TodayCard({ selected, accounts, directory, pace, recent, posting
     rows.push({
       key: "commission",
       ...row,
-      href: day ? `/orders${queryString({ start: day, end: day, account: pace?.own ?? selected })}` : "/targets",
+      href: day ? `/orders${queryString({ start: day, end: day, account: selected })}` : "/targets",
     });
   }
   if (film) {

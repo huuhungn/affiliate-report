@@ -688,14 +688,15 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   const rows = card.getByRole("link");
   await expect(rows).toHaveText([
     /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
-    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày · (\d+ tài khoản có mục tiêu|\d+\/\d+ tài khoản)$/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày cho \d+ tài khoản có mục tiêu( · \d+\/\d+ tài khoản)?$/,
     /^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày tính đến \d{2}\/\d{2} · .+/,
   ]);
   // All of it on the first screen, above the bottom bar.
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
   const box = (await card.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
-  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}&account=/);
+  // The money is of every account in scope, so the link filters none: only the daily need is about those with a target.
+  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}$/);
   await expect(rows.nth(2)).toHaveAttribute("href", /\/analytics\/?\?tab=commerce#quay-lai$/);
   await expect(page.getByText(/hàng mẫu cần trả gấp/).filter({ visible: true })).toHaveCount(1);
   expect((await new AxeBuilder({ page }).include('[data-testid="today-card"]').analyze()).violations).toEqual([]);
