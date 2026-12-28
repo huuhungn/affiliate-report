@@ -170,10 +170,12 @@ test("an oversized integer or commission sum rejects the row instead of losing d
 });
 
 test("an unreadable workbook is always a ValueError", async () => {
-  await assert.rejects(readXlsx(new Uint8Array([1, 2, 3]), "a"), { name: "ValueError", message: "Excel file format cannot be determined, you must specify an engine manually." });
+  // What the import page shows says what to do about it, whether the file is no zip at all or a broken one.
+  const unreadable = { name: "ValueError", message: "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx. Hãy tải lại tệp từ TikTok rồi nhập tệp mới." };
+  await assert.rejects(readXlsx(new Uint8Array([1, 2, 3]), "a"), unreadable);
   await assert.rejects(readXlsx(new Uint8Array(), "a"), ValueError);
   // A zip signature with nothing valid behind it reaches the library, whose own error must not escape.
-  await assert.rejects(readXlsx(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0, 0, 0, 0]), "a"), { name: "ValueError", message: /^Không đọc được tệp Excel/ });
+  await assert.rejects(readXlsx(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0, 0, 0, 0]), "a"), unreadable);
 });
 
 // ---- Oracle -------------------------------------------------------------------------------------
