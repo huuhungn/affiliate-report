@@ -1,5 +1,29 @@
 # Changelog
 
+## v3.11.0 - 2026-12-28
+
+**A word when a commission rate moves, figures that agree with each other, and forms that say what is wrong.**
+
+- Dashboard: an alert names a product still selling whose commission rate dropped by at least 15%, with both rates, the
+  day it started and the orders it was counted on. A rate that rose is pointed out too, after the warnings.
+- Today card: today's money counts every account you are looking at, not only those with a target. The daily need says
+  how many accounts it is about, and what they earned.
+- Targets: when only some accounts have a target, the month forecast covers those accounts, like the amount still missing.
+- Final received: says how much is still waiting for settlement, instead of reading as if TikTok had paid too little.
+- Orders: the search field is on the page, above the list. When the orders found lie outside the viewed dates, the page
+  names the days and opens them with one tap.
+- Samples: a form that cannot be saved shows the reason and moves to the field at fault. The video link, which fills in
+  the posting time, comes before the calendar.
+- Imports: a damaged Excel file gets a plain message that says to download it again. The import history refreshes by
+  itself after an import or an undo.
+- Several devices: after all data is erased on one device, the others no longer bring back erased orders or keep listing
+  erased samples. Update every device before erasing: an older version can still bring erased orders back.
+- Appearance: button text stays readable on hover and after a tap, and the race and import pages fit the screen at twice
+  the text size.
+- Windows: Pillow is no longer part of the app; the tray icon looks the same.
+- Known limits: a rate change under 15% is not reported, and after erasing and restoring the same backup, another device
+  may list erased samples for up to a day.
+
 ## v3.10.0 - 2026-12-27
 
 **What to film again, what a sample is worth before you ask for it, and imports that no longer freeze the page.**
