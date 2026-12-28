@@ -2244,7 +2244,10 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
     let from = sent.length;
     await hide.click();
     await expect.poll(() => latest().dayAmount ?? "").toMatch(/^•+/);
-    expect(sent[from]).toBe("");
+    // An update of the page just opened may still go out before the click; from the clear on, no figure does.
+    const after = sent.slice(from);
+    expect(after).toContain("");
+    expect(after.slice(after.indexOf("")).filter((payload) => payload && !/^•+/.test((JSON.parse(payload) as { dayAmount: string }).dayAmount))).toEqual([]);
     expect(latest().monthAmount).toMatch(/^•+/);
     await hide.click();
     await expect.poll(() => latest().dayAmount ?? "").toMatch(money);
