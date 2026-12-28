@@ -263,6 +263,9 @@ def test_all_workflows_have_no_node20_action_versions():
 def test_windows_installer_smoke_is_version_parameterized():
     workflow = Path(".github/workflows/windows-installer-smoke.yml").read_text(encoding="utf-8")
     smoke = Path("scripts/ci/windows_installer_smoke.ps1").read_text(encoding="utf-8")
+    # Every launch of the candidate must show its tray icon; only the previous release (port 43122) is not asked.
+    assert "'System tray started.'" in smoke
+    assert re.findall(r"Start-App (\d+)(?! -RequireTray)\b", smoke) == ["43122"]
     combined = workflow + smoke
 
     for old_token in ("V120", "V111", "fresh-install-v120", "upgrade-v111-to-v120"):
