@@ -194,6 +194,34 @@ test("orders: a phone card is compact and names its code once", async () => {
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+test("orders: the search field on the page asks on Enter or its button, and clears", async () => {
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open(`/orders/?${sixtyDays()}`);
+    const field = page.getByRole("searchbox", { name: "Tìm đơn/SKU" });
+    const count = page.getByRole("heading", { name: /đơn trong bộ lọc$/ });
+    const all = await count.innerText();
+    await field.pressSequentially("khong co don nay");
+    expect(new URL(page.url()).searchParams.get("search")).toBeNull();
+    await field.press("Enter");
+    await expect(count).toHaveText("0 đơn trong bộ lọc");
+    await expect(field).toBeFocused();
+    // Emptied by hand, the list is still filtered: the page says so and the clear button stays.
+    await field.fill("");
+    await expect(page.getByText("Danh sách vẫn đang lọc theo “khong co don nay”.")).toBeVisible();
+    await page.getByRole("button", { name: "Xoá tìm kiếm" }).click();
+    await expect(count).toHaveText(all);
+    await expect(field).toBeFocused();
+    await field.fill("khong co don nay");
+    await page.getByRole("search").getByRole("button", { name: "Tìm", exact: true }).click();
+    await expect(count).toHaveText("0 đơn trong bộ lọc");
+    // The one search field: the scope panel has none, and Back brings the field along with the list.
+    await expect(page.getByLabel("Tìm đơn/SKU")).toHaveCount(1);
+    await page.goBack();
+    await expect(field).toHaveValue("");
+  }
+});
+
 test("orders: hidden columns stay hidden after a reload", async () => {
   await open("/orders/");
   const toggle = async () => {
@@ -480,6 +508,39 @@ test("phone: large text cuts no button of the next sample to return, and the sma
   expect(words.filter((word) => word.lines > 1 || word.right > phone.width)).toEqual([]);
 });
 
+test("links styled as quiet buttons stay readable under the pointer in both themes", async () => {
+  for (const [path, name] of [["/accounts/", /^Nhập tệp cho/], ["/", /^Xuất/]] as const) {
+    await open(path);
+    const link = page.locator("main a.secondary-link").filter({ visible: true }).first();
+    await expect(link).toHaveAccessibleName(name);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await link.hover();
+      await settleColours(page);
+      const { violations } = await new AxeBuilder({ page }).include("main a.secondary-link").withRules(["color-contrast"]).analyze();
+      expect(violations.flatMap((item) => item.nodes.map((node) => node.any[0]?.message)), `${path} ${colorScheme}`).toEqual([]);
+    }
+  }
+});
+
+test("race and imports: at twice the text size a phone cuts nothing off the right side", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.enable");
+  await session.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+  try {
+    for (const path of ["/race/", "/imports/"]) {
+      await open(path);
+      if (path === "/race/") await expect(page.getByRole("main").getByRole("figure")).toBeVisible();
+      // The page clips sideways, so what sticks out is lost rather than scrolled to.
+      await expect.poll(() => page.evaluate(() => document.querySelector(".workspace-frame")!.scrollWidth - document.querySelector(".workspace-frame")!.clientWidth), { message: path }).toBe(0);
+    }
+  } finally {
+    await session.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
+    await session.detach();
+  }
+});
+
 test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
   await open("/samples/");
   for (const opener of [page.getByRole("button", { name: "Thêm hàng mẫu" }).first(), page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first()]) {
@@ -489,6 +550,42 @@ test("samples: a dialog closed with Escape gives the focus back to its button", 
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(opener).toBeFocused();
   }
+});
+
+test("samples: a refused save brings its message into view and focuses the field at fault", async () => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await open("/samples/?account=SARAH.REIGN");
+  const shown = async (field: Locator, message: string) => {
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    await expect(page.getByRole("dialog").getByText(message)).toBeInViewport({ ratio: 1 });
+  };
+
+  await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+  const add = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
+  await add.getByLabel("Tên sản phẩm").fill("Không lưu e2e");
+  await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
+  await shown(add.locator('[data-day][tabindex="0"]'), "Chọn ngày trên lịch và giờ hạn chót.");
+  await add.getByRole("button", { name: "Huỷ" }).click();
+
+  await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
+  const post = page.getByRole("dialog", { name: "Đánh dấu đã trả mẫu" });
+  const link = post.getByLabel(/^Link video/);
+  // A pasted link fills the time in, so its field comes before the calendar.
+  expect((await link.boundingBox())!.y).toBeLessThan((await post.getByRole("group", { name: "Video lên sóng lúc" }).boundingBox())!.y);
+  await link.fill("tiktok video");
+  await post.locator('[class*="dialogBody"]').evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  await post.getByRole("button", { name: "Lưu giờ đăng" }).click();
+  await shown(link, "Link video phải bắt đầu bằng https://.");
+  await post.getByRole("button", { name: "Huỷ" }).click();
+
+  await page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first().click();
+  const edit = page.getByRole("dialog", { name: "Sửa hàng mẫu" });
+  await edit.getByLabel("Tên sản phẩm").fill("");
+  await edit.locator('[class*="dialogBody"]').evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+  await shown(edit.getByLabel("Tên sản phẩm"), "Tên sản phẩm là bắt buộc.");
+  await edit.getByRole("button", { name: "Huỷ" }).click();
 });
 
 test("samples: saving the next return leaves no focus on the button of the one after it", async () => {
@@ -1238,7 +1335,8 @@ test("samples: a pasted list survives Esc, asks for its account, and deleting ta
   // The actions stay on screen under the long form.
   await expect(submit).toBeInViewport({ ratio: 1 });
   await submit.click();
-  await expect(dialog.getByRole("alert")).toHaveText("Hãy chọn tài khoản nhận hàng mẫu.");
+  await expect(dialog.getByLabel("Tài khoản TikTok")).toBeFocused();
+  await expect(dialog.getByText("Hãy chọn tài khoản nhận hàng mẫu.")).toBeInViewport();
   await dialog.getByLabel("Tài khoản TikTok").selectOption("TECH.DAILY");
   await submit.click();
   await expect(dialog).toHaveCount(0);
@@ -1328,6 +1426,7 @@ test("samples: a LIVE meets the criteria at once, for several samples together, 
   await expect(dialog.getByLabel("Tài khoản LIVE")).toHaveValue("TECH.DAILY");
   await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Chọn ít nhất một mẫu.");
+  await expect(dialog.locator("[aria-invalid=true]")).toBeFocused();
   // What each product has already earned helps choose what goes into the basket.
   await expect(dialog.locator("label small").filter({ hasText: /· hoa hồng [\d,]+ (N|Tr|Tỷ) \(gồm đang chờ\)$/ }).first()).toBeVisible();
   await dialog.getByRole("checkbox", { name: /^Đèn ngủ cảm ứng/ }).check();
@@ -2163,7 +2262,10 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
     let from = sent.length;
     await hide.click();
     await expect.poll(() => latest().dayAmount ?? "").toMatch(/^•+/);
-    expect(sent[from]).toBe("");
+    // An update of the page just opened may still go out before the click; from the clear on, no figure does.
+    const after = sent.slice(from);
+    expect(after).toContain("");
+    expect(after.slice(after.indexOf("")).filter((payload) => payload && !/^•+/.test((JSON.parse(payload) as { dayAmount: string }).dayAmount))).toEqual([]);
     expect(latest().monthAmount).toMatch(/^•+/);
     await hide.click();
     await expect.poll(() => latest().dayAmount ?? "").toMatch(money);

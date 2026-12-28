@@ -11,7 +11,7 @@ import { byPriority, countdownText, deadlineFromInputs, KEEP_LIVE_DAYS, LIVE_MIN
 import { useApi } from "@/lib/use-api";
 import { useNow } from "@/lib/use-now";
 import { AccountIdentity } from "@/components/account-identity";
-import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput } from "@/components/ui-system";
+import { AppDialog, Button, Field, NativeSelect, SegmentedControl, TextInput, showFault } from "@/components/ui-system";
 import { DateTimePicker } from "./sample-date-picker";
 import styles from "./samples.module.css";
 
@@ -93,6 +93,8 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
   const [running, setRunning] = useState(false);
   const [end, setEnd] = useState(() => localInputs(now));
   const [error, setError] = useState("");
+  const [pickError, setPickError] = useState("");
+  const [timeError, setTimeError] = useState("");
   const [saving, setSaving] = useState(false);
   const mine = open.filter((task) => task.account === account);
   const chosen = mine.filter((task) => picked.has(task.id));
@@ -107,6 +109,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
   );
 
   function toggle(id: number) {
+    setPickError("");
     setPicked((current) => {
       const next = new Set(current);
       if (!next.delete(id)) next.add(id);
@@ -116,10 +119,15 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
-    if (!chosen.length) return setError("Chọn ít nhất một mẫu.");
+    const nonePicked = chosen.length ? "" : "Chọn ít nhất một mẫu.";
     const endedAt = deadlineFromInputs(end.date, end.time);
-    if (!running && !endedAt) return setError("Chọn ngày và giờ mẫu đủ điều kiện.");
-    if (!running && Date.parse(endedAt!) > now.getTime() + 5 * 60_000) return setError("Giờ đủ điều kiện không được ở tương lai.");
+    const wrongTime = running ? "" : !endedAt ? "Chọn ngày và giờ mẫu đủ điều kiện." : Date.parse(endedAt) > now.getTime() + 5 * 60_000 ? "Giờ đủ điều kiện không được ở tương lai." : "";
+    setPickError(nonePicked);
+    setTimeError(wrongTime);
+    if (nonePicked || wrongTime) {
+      setError("");
+      return showFault(formId);
+    }
     setSaving(true);
     setError("");
     try {
@@ -130,6 +138,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
     } catch (reason) {
       setError(errorMessage(reason, "Không thể bắt đầu tính giờ."));
       setSaving(false);
+      showFault(formId);
     }
   }
 
@@ -157,19 +166,20 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
         <LiveRule />
         <Field label="Tài khoản LIVE">
           {({ id }) => (
-            <NativeSelect id={id} value={account} onChange={(event) => { setAccount(event.target.value); setPicked(planned(event.target.value)); }}>
+            <NativeSelect id={id} value={account} onChange={(event) => { setAccount(event.target.value); setPicked(planned(event.target.value)); setPickError(""); }}>
               {accounts.map((code) => <option key={code} value={code}>{markedLabel(directory, code)}</option>)}
             </NativeSelect>
           )}
         </Field>
-        <fieldset className={styles.pickSamples}>
+        <fieldset className={styles.pickSamples} data-invalid={pickError ? true : undefined}>
           <legend>{running ? "Mẫu có trong giỏ LIVE" : "Mẫu đã đủ điều kiện trong phiên"}</legend>
-          {mine.length > 1 ? <label className={styles.pickAll}><input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(mine.map((task) => task.id)))} />Chọn tất cả {integer.format(mine.length)} mẫu</label> : null}
+          {pickError ? <p id={`${formId}-pick`} className={styles.fieldError} role="alert">{pickError}</p> : null}
+          {mine.length > 1 ? <label className={styles.pickAll}><input type="checkbox" checked={all} onChange={() => { setPickError(""); setPicked(all ? new Set() : new Set(mine.map((task) => task.id))); }} />Chọn tất cả {integer.format(mine.length)} mẫu</label> : null}
           <ul>
-            {mine.map((task) => (
+            {mine.map((task, index) => (
               <li key={task.id}>
                 <label>
-                  <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} />
+                  <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} aria-invalid={pickError && !index ? true : undefined} aria-describedby={pickError && !index ? `${formId}-pick` : undefined} />
                   <span>{task.product_name}<small>{countdownText(new Date(task.deadline_at), now)}{viaLive(task) ? " · chờ LIVE" : ""}{earned?.[task.id] ? ` · hoa hồng ${compactMoney(earned[task.id])} (gồm đang chờ)` : ""}</small></span>
                 </label>
               </li>
@@ -179,7 +189,7 @@ export function LiveDialog({ items, directory, defaultAccount, canStart, now, on
         {running
           ? <p className={styles.subtle}>Đồng hồ chạy trên trang này cho từng mẫu. Ghim sản phẩm trên LIVE rồi bấm “Ghim xong”; mẫu đủ {LIVE_MIN_MINUTES} phút và đã ghim tự chuyển sang Đã đáp ứng tiêu chí, rồi được lưu khi bạn kết thúc phiên.</p>
           : <>
-            <DateTimePicker legend={MET_LEGEND} mode="posted" date={end.date} time={end.time} onDate={(date) => setEnd((current) => ({ ...current, date }))} onTime={(time) => setEnd((current) => ({ ...current, time }))} now={now} max={now} />
+            <DateTimePicker legend={MET_LEGEND} mode="posted" date={end.date} time={end.time} onDate={(date) => { setTimeError(""); setEnd((current) => ({ ...current, date })); }} onTime={(time) => { setTimeError(""); setEnd((current) => ({ ...current, time })); }} now={now} max={now} error={timeError} />
             <MetHint />
           </>}
         {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}

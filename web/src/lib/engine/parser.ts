@@ -415,14 +415,13 @@ function mangleDupeNames(header: string[]): string[] {
   return names;
 }
 
-// pandas sniffs the zip signature before anything else; api.py shows its ValueError text to the user.
-const NOT_XLSX_MESSAGE = "Excel file format cannot be determined, you must specify an engine manually.";
-// Python lets BadZipFile, KeyError and the like escape (a 500); here every unreadable workbook is a ValueError.
-const UNREADABLE_MESSAGE = "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx hợp lệ.";
+// The import page shows this as it is, so it says what to do. Python lets BadZipFile, KeyError and the like escape
+// (a 500); here every unreadable workbook is a ValueError.
+const UNREADABLE_MESSAGE = "Không đọc được tệp Excel: tệp hỏng hoặc không phải .xlsx. Hãy tải lại tệp từ TikTok rồi nhập tệp mới.";
 
 async function readTable(data: Uint8Array | ArrayBuffer, fractions: Set<string>): Promise<string[][]> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new ValueError(NOT_XLSX_MESSAGE);
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new ValueError(UNREADABLE_MESSAGE);
   try {
     const sheet = await readSheet(bytes, { trim: false, parseNumber, worker: false });
     return sheet.map((row, r) => row.map((cell, c) => {

@@ -76,6 +76,17 @@
 
 .dataRange { margin: 12px 12px 0; }
 
+.search { display: flex; flex-wrap: wrap; gap: 8px; max-width: 560px; margin-bottom: 10px; }
+.searchField { display: flex; flex: 1; min-width: 0; align-items: center; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.searchField:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.searchField input { flex: 1; width: 100%; min-width: 0; min-height: var(--touch-target); border: 0; background: transparent; }
+.searchField input:focus-visible { outline: 0; }
+/* The button beside the field clears it for keyboards and screen readers too. */
+.searchField input::-webkit-search-cancel-button { appearance: none; }
+.searchField button { display: grid; flex: none; width: var(--touch-target); min-height: var(--touch-target); padding: 0; place-items: center; border: 0; background: transparent; }
+.searchApplied { flex-basis: 100%; margin: 0; color: var(--text-secondary); font-size: 0.8rem; overflow-wrap: anywhere; }
+.search > button { display: inline-flex; flex: none; min-height: var(--touch-target); align-items: center; gap: 6px; }
+
 .toolbar {
   position: sticky;
   z-index: 5;
@@ -95,7 +106,6 @@
 .filterSummary { display: flex; grid-column: 1 / -1; min-width: 0; align-items: center; gap: 10px; }
 .toolbarLabel { flex: 0 0 auto; color: var(--ink-soft); font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
 .chipList { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
-.chip { padding: 5px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 700; }
 .removableChip { display: inline-flex; max-width: 100%; min-height: var(--touch-target); align-items: center; gap: 6px; padding: 0 10px 0 12px; border-radius: 999px; background: var(--surface-soft); color: var(--ink); font-size: 0.76rem; text-align: left; overflow-wrap: anywhere; }
 .removableChip svg { flex: 0 0 auto; }
 
@@ -242,6 +252,8 @@
 
 @media (max-width: 620px) {
   .heading { align-items: stretch; flex-direction: column; padding: 16px; }
+  /* The page title above says what this is, and the page buttons below say which page: the orders need the room. */
+  .heading :global(.section-label), .heading .rowRange { display: none; }
   /* The two buttons share a row where both labels fit; the notes take a row of their own. */
   .headingActions { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr)); grid-auto-flow: dense; justify-items: stretch; }
   .headingActions > :not(a, button) { grid-column: 1 / -1; }
