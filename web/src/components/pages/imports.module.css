@@ -78,14 +78,14 @@
 .lastImport time { color: var(--ink); font-weight: 700; }
 .lastImport[data-state="never"] { font-style: italic; }
 
-.dropzone { display: grid; gap: 10px; padding: 16px; transition: border-color 180ms ease-out, background-color 180ms ease-out; }
+.dropzone { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px; transition: border-color 180ms ease-out, background-color 180ms ease-out; }
 .dropzone[data-dragging] { border-style: solid; border-color: var(--teal); background: var(--teal-soft); }
 .filePicker { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-radius: 10px; }
 .filePicker:has(input:focus-visible) .filePickerButton { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .filePicker:has(input:disabled) { opacity: 0.62; }
 .filePickerButton { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--surface); color: var(--accent-strong); cursor: pointer; font-weight: 800; }
 .filePickerButton:hover { border-color: var(--teal); }
-.filenameHint { margin: 0; color: var(--ink-soft); font-size: 0.8rem; line-height: 1.5; }
+.filenameHint { margin: 0; overflow-wrap: anywhere; color: var(--ink-soft); font-size: 0.8rem; line-height: 1.5; }
 .offline { margin: 0 22px 18px; }
 .retryFailed { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; }
 /* Touch devices have no file drag. */

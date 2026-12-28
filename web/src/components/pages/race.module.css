@@ -1,9 +1,9 @@
-.page { display: grid; gap: 16px; min-width: 0; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .page p { margin: 0; line-height: 1.55; }
 .page strong { font-variant-numeric: tabular-nums; }
 .picker { width: min(100%, 320px); }
 
-.hero, .surface { min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-primary); }
+.hero, .surface { grid-template-columns: minmax(0, 1fr); min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-primary); }
 .hero { display: grid; gap: var(--space-3); padding: var(--space-5); border-color: var(--status-info-border); }
 .surface { display: grid; align-content: start; gap: var(--space-3); padding: 18px; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -73,7 +73,7 @@
 .problem { margin: 0; color: var(--status-danger-text); }
 
 .ladder { display: grid; margin: 0; padding: 0; list-style: none; }
-.ladder li { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; border-bottom: 1px solid var(--border-subtle); }
+.ladder li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 34px; border-bottom: 1px solid var(--border-subtle); }
 .ladder li > svg { flex: 0 0 auto; color: var(--status-success-text); }
 .ladder li > span { margin-left: auto; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 

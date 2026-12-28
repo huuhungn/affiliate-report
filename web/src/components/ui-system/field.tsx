@@ -38,6 +38,15 @@ export function Field({
   );
 }
 
+/** After a refused save, once the message is drawn: focus the field at fault and bring the message into view. */
+export function showFault(formId: string) {
+  requestAnimationFrame(() => {
+    const form = document.getElementById(formId);
+    form?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="date"] [data-day][tabindex="0"]')?.focus();
+    form?.querySelector('[data-invalid] small[id], [role="alert"]')?.scrollIntoView({ block: "nearest" });
+  });
+}
+
 export function TextInput({ className, ...props }: ComponentProps<"input">) {
   return <input data-slot="input" className={cn(styles.control, className)} {...props} />;
 }

@@ -33,11 +33,11 @@ const UpdateSettingsPage = dynamic(() => import("@/components/pages/update-setti
 
 type RouteKind = "dashboard" | "analytics" | "race" | "orders" | "imports" | "targets" | "samples" | "accounts" | "preferences" | "update";
 
-const routeMeta: Record<RouteKind, { label: string; title: string; copy: string; needsWrite?: boolean; needsOwner?: boolean; filters?: boolean; search?: boolean }> = {
+const routeMeta: Record<RouteKind, { label: string; title: string; copy: string; needsWrite?: boolean; needsOwner?: boolean; filters?: boolean }> = {
   dashboard: { label: "Tổng quan", title: "Tổng quan hiệu suất", copy: "Theo dõi hoa hồng, tiến độ mục tiêu và phạm vi dữ liệu hiện tại.", filters: true },
   analytics: { label: "Phân tích", title: "Phân tích xu hướng", copy: "Phân tích tài chính, sản phẩm, cửa hàng, nội dung, quyết toán và chất lượng dữ liệu.", filters: true },
   race: { label: "Đường đua", title: "Đường đua", copy: "Bạn chỉ đua với chính mình: so tháng này với các tháng trước của bạn." },
-  orders: { label: "Đơn hàng", title: "Tra cứu đơn hàng", copy: "Tìm kiếm, lọc và xuất Excel toàn bộ đơn hàng theo phạm vi hiện tại.", filters: true, search: true },
+  orders: { label: "Đơn hàng", title: "Tra cứu đơn hàng", copy: "Tìm kiếm, lọc và xuất Excel toàn bộ đơn hàng theo phạm vi hiện tại.", filters: true },
   imports: { label: "Nhập dữ liệu", title: "Nhập tệp TikTok", copy: "Chọn tài khoản TikTok và nhập nhiều tệp Excel tuần tự; hệ thống báo kết quả từng tệp.", needsWrite: true },
   targets: { label: "Mục tiêu", title: "Mục tiêu theo tài khoản", copy: "Điều chỉnh KPI mỗi ngày theo tháng; mục tiêu tháng được hệ thống tự tính.", filters: true },
   samples: { label: "Hàng mẫu", title: "Hạn trả hàng mẫu", copy: "Sắp hàng mẫu theo hạn chót trả bằng video hoặc LIVE và đếm ngược theo giờ thực trên máy." },
@@ -77,7 +77,7 @@ export function OperationsPage({ route }: { route: RouteKind }) {
   return (
     <AppShell {...shellProps}>
       {metaData.runtime_platform !== "android" ? <UpdateBanner capability={metaData.capabilities.update_check} onUpdatePage={route === "update"} /> : null}
-      {pageMeta.filters ? <FilterBar accounts={metaData.accounts} directory={accountDirectory} statuses={route === "targets" ? [] : metaData.statuses} showSearch={pageMeta.search} actions={(["dashboard", "analytics", "orders"] as RouteKind[]).includes(route) ? <><SavedViews key={route} route={route as "dashboard" | "analytics" | "orders"} />{route === "dashboard" ? <a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a> : null}</> : null} /> : null}
+      {pageMeta.filters ? <FilterBar accounts={metaData.accounts} directory={accountDirectory} statuses={route === "targets" ? [] : metaData.statuses} actions={(["dashboard", "analytics", "orders"] as RouteKind[]).includes(route) ? <><SavedViews key={route} route={route as "dashboard" | "analytics" | "orders"} />{route === "dashboard" ? <a className="button-link secondary-link" download="affiliate-daily-report.xlsx" href={dailyReportExportUrl({ accounts: filters.accounts, statuses: filters.statuses, start: filters.start, end: filters.end })}>Xuất báo cáo ngày</a> : null}</> : null} /> : null}
       {route === "dashboard" ? metaData.accounts.length
         ? <DashboardHome user={user} filters={filters} accounts={metaData.accounts} directory={accountDirectory} preferences={preferences} onPreferencesChange={updatePreferences} kpiDefinitions={metaData.kpi_definitions} />
         : <DashboardFirstRun user={user} setup={{ hasAccounts: false, hasImports: false, hasTarget: false }} />

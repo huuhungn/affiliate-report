@@ -61,7 +61,7 @@
 .select { appearance: none; padding-right: 2.5rem; }
 .fieldHint, .fieldError { line-height: 1.45; }
 .fieldHint { color: var(--text-secondary); }
-.fieldError { color: var(--status-danger-text); }
+.fieldError { scroll-margin-block: 8px; color: var(--status-danger-text); }
 
 .badge {
   display: inline-flex;
@@ -131,7 +131,7 @@
 .pageTitle p { max-width: 72ch; margin: 0; text-wrap: pretty; }
 .pageMeta, .pageActions { display: flex; align-items: center; gap: var(--space-2); }
 
-.segmented { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-secondary); }
+.segmented { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-secondary); }
 .segmented > button { min-height: var(--touch-target); padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--text-secondary); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .segmented > button:hover { color: var(--text-primary); }
 .segmented > button[aria-pressed="true"] { background: var(--interactive-primary); color: var(--text-on-accent); }

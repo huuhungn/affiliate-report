@@ -55,7 +55,7 @@ import {
 import { errorMessage, formatMoney, integer } from "@/lib/format";
 import { canWrite, isOwner } from "@/components/ui";
 import { AccountIdentity } from "@/components/account-identity";
-import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput } from "@/components/ui-system";
+import { AppDialog, Button, EmptyState, ErrorState, Field, LoadingState, NativeSelect, TextArea, TextInput, showFault } from "@/components/ui-system";
 import type { AccountDirectory } from "@/lib/account-directory";
 import { DateTimePicker } from "./sample-date-picker";
 import { LiveDialog, LiveRule, LiveSessionCard, MET_LEGEND, MetHint, MethodSwitch, useLiveSession, type LiveReturn } from "./sample-live";
@@ -785,11 +785,11 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
   );
 }
 
-function AccountSelect({ value, onChange, accounts, directory }: { value: string; onChange: (value: string) => void; accounts: string[]; directory: AccountDirectory }) {
+function AccountSelect({ value, onChange, accounts, directory, error }: { value: string; onChange: (value: string) => void; accounts: string[]; directory: AccountDirectory; error?: string }) {
   return (
-    <Field label="Tài khoản TikTok">
-      {({ id }) => (
-        <NativeSelect id={id} required value={value} onChange={(event) => onChange(event.target.value)}>
+    <Field label="Tài khoản TikTok" error={error}>
+      {({ id, describedBy, invalid }) => (
+        <NativeSelect id={id} required aria-invalid={invalid || undefined} aria-describedby={describedBy} value={value} onChange={(event) => onChange(event.target.value)}>
           {value ? null : <option value="" disabled>Chọn tài khoản…</option>}
           {accounts.map((code) => <option key={code} value={code}>{directory.label(code)}</option>)}
         </NativeSelect>
@@ -820,6 +820,8 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   /** Remounts the calendar on the month of a deadline set by the button below it. */
   const [pickerKey, setPickerKey] = useState(0);
   const [error, setError] = useState("");
+  const [accountError, setAccountError] = useState("");
+  const [namesError, setNamesError] = useState("");
   const [dateError, setDateError] = useState("");
   const [saving, setSaving] = useState(false);
   const names = productNamesFromText(text);
@@ -835,11 +837,14 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
     const deadline = deadlineFromInputs(date, time);
+    const noNames = !names.length ? "Nhập ít nhất một tên sản phẩm." : names.length > MAX_NAMES ? `Mỗi lần thêm tối đa ${MAX_NAMES} sản phẩm.` : "";
+    setAccountError(account ? "" : "Hãy chọn tài khoản nhận hàng mẫu.");
+    setNamesError(noNames);
     setDateError(deadline ? "" : "Chọn ngày trên lịch và giờ hạn chót.");
-    if (!account) return setError("Hãy chọn tài khoản nhận hàng mẫu.");
-    if (!names.length) return setError("Nhập ít nhất một tên sản phẩm.");
-    if (names.length > MAX_NAMES) return setError(`Mỗi lần thêm tối đa ${MAX_NAMES} sản phẩm.`);
-    if (!deadline) return setError("");
+    if (!account || noNames || !deadline) {
+      setError("");
+      return showFault(formId);
+    }
     setSaving(true);
     setError("");
     try {
@@ -849,6 +854,7 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
     } catch (reason) {
       setError(errorMessage(reason, "Không thể thêm hàng mẫu."));
       setSaving(false);
+      showFault(formId);
     }
   }
 
@@ -866,10 +872,10 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
       </>}
     >
       <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
-        <AccountSelect value={account} onChange={setAccount} accounts={accounts} directory={directory} />
+        <AccountSelect value={account} onChange={(value) => { setAccount(value); setAccountError(""); }} accounts={accounts} directory={directory} error={accountError} />
         <div className={styles.checkedNames}>
-          <Field label="Tên sản phẩm" hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}. Dán danh sách trước khi nhận mẫu để xem sản phẩm nào từng bán. Chỉ so đúng nguyên tên.`}>
-            {({ id, describedBy }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => onText(event.target.value)} />}
+          <Field label="Tên sản phẩm" error={namesError} hint={`${integer.format(names.length)} sản phẩm · mỗi dòng một sản phẩm, tối đa ${MAX_NAMES}. Dán danh sách trước khi nhận mẫu để xem sản phẩm nào từng bán. Chỉ so đúng nguyên tên.`}>
+            {({ id, describedBy, invalid }) => <TextArea id={id} rows={4} value={text} aria-describedby={describedBy} aria-invalid={invalid || undefined} placeholder={"Tên sản phẩm 1\nTên sản phẩm 2"} onChange={(event) => { onText(event.target.value); setNamesError(""); }} />}
           </Field>
           <SampleCheckList text={text} onText={onText} items={items} now={now} disabled={saving} />
         </div>
@@ -902,8 +908,13 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
     : live ? (found?.live ? Date.parse(found.posted_at) : null)
     : videoPostedAt(videoContentId(videoUrl.trim()), now.getTime());
   const { date, time } = picked ?? (linked === null ? initial : localInputs(new Date(linked)));
-  const pick = (part: { date?: string; time?: string }) => setPicked((current) => ({ ...(current ?? { date, time }), ...part }));
   const [error, setError] = useState("");
+  const [timeError, setTimeError] = useState("");
+  const [linkError, setLinkError] = useState("");
+  const pick = (part: { date?: string; time?: string }) => {
+    setPicked((current) => ({ ...(current ?? { date, time }), ...part }));
+    setTimeError("");
+  };
   const [saving, setSaving] = useState(false);
   const postedAt = deadlineFromInputs(date, time);
   const preview = postedAt ? { ...task, posted_at: postedAt } : null;
@@ -918,16 +929,21 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
     } catch (reason) {
       setError(errorMessage(reason, "Không thể lưu giờ trả mẫu."));
       setSaving(false);
+      showFault(formId);
     }
   }
 
   function submit(event: SyntheticEvent) {
     event.preventDefault();
-    if (!postedAt) return setError("Chọn ngày và giờ.");
-    if (Date.parse(postedAt) > now.getTime() + 5 * 60_000) return setError("Giờ trả mẫu không được ở tương lai.");
-    if (live) return void save({ status: "posted", posted_at: postedAt, video_url: LIVE_URL });
-    if (videoUrl.trim() && !isWebUrl(videoUrl.trim())) return setError("Link video phải bắt đầu bằng https://.");
-    void save({ status: "posted", posted_at: postedAt, video_url: videoUrl.trim() });
+    const wrongTime = !postedAt ? "Chọn ngày và giờ." : Date.parse(postedAt) > now.getTime() + 5 * 60_000 ? "Giờ trả mẫu không được ở tương lai." : "";
+    const wrongLink = !live && videoUrl.trim() && !isWebUrl(videoUrl.trim()) ? "Link video phải bắt đầu bằng https://." : "";
+    setTimeError(wrongTime);
+    setLinkError(wrongLink);
+    if (!postedAt || wrongTime || wrongLink) {
+      setError("");
+      return showFault(formId);
+    }
+    void save({ status: "posted", posted_at: postedAt, video_url: live ? LIVE_URL : videoUrl.trim() });
   }
 
   return (
@@ -948,8 +964,14 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
       <form id={formId} className={styles.form} onSubmit={submit} noValidate>
         <MethodSwitch label="Trả bằng" live={live} onLive={setLive} />
         {live ? <LiveRule /> : null}
+        {/* Above the calendar: a pasted link fills the time in by itself. */}
+        {live ? null : (
+          <Field label="Link video" optional error={linkError}>
+            {({ id, describedBy, invalid }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => { const onLive = viaLive({ video_url: event.target.value }); setVideoUrl(onLive ? "" : event.target.value); setLinkError(""); if (onLive) setLive(true); }} />}
+          </Field>
+        )}
         {/* The key opens the calendar on the month the link or the LIVE names. */}
-        <DateTimePicker key={linked} legend={live ? MET_LEGEND : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} />
+        <DateTimePicker key={linked} legend={live ? MET_LEGEND : "Video lên sóng lúc"} mode="posted" date={date} time={time} onDate={(value) => pick({ date: value })} onTime={(value) => pick({ time: value })} now={now} max={now} error={timeError} />
         {live ? <MetHint /> : null}
         {preview && keepUntil ? (
           <div className={styles.postPreview} data-urgency={late > 0 ? "overdue" : "done"} aria-live="polite">
@@ -958,11 +980,6 @@ function PostedDialog({ task, found, now, onClose, onSaved }: { task: SampleTask
             {linked !== null && !picked ? <span>{live ? "Giờ lấy từ đơn đầu của sản phẩm trong buổi LIVE, chưa chắc là lúc đủ điều kiện." : "Giờ đăng lấy từ link video; video hẹn giờ có thể mang giờ tải lên."} Chưa đúng thì sửa ở trên.</span> : null}
           </div>
         ) : null}
-        {live ? null : (
-          <Field label="Link video" optional>
-            {({ id }) => <TextInput id={id} type="url" inputMode="url" maxLength={500} value={videoUrl} placeholder="https://www.tiktok.com/@kenh/video/..." onChange={(event) => { const onLive = viaLive({ video_url: event.target.value }); setVideoUrl(onLive ? "" : event.target.value); if (onLive) setLive(true); }} />}
-          </Field>
-        )}
         {error ? <p className={styles.message} data-tone="danger" role="alert">{error}</p> : null}
       </form>
     </AppDialog>
@@ -989,6 +1006,8 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   const [live, setLive] = useState(() => viaLive(task));
   const [note, setNote] = useState(task.note ?? "");
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [dateError, setDateError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Remounts the calendar on the new month after an extension.
@@ -1006,8 +1025,12 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
     const deadline = deadlineFromInputs(date, time);
-    if (!name.trim()) return setError("Tên sản phẩm là bắt buộc.");
-    if (!deadline) return setError("Chọn ngày và giờ hạn chót.");
+    setNameError(name.trim() ? "" : "Tên sản phẩm là bắt buộc.");
+    setDateError(deadline ? "" : "Chọn ngày và giờ hạn chót.");
+    if (!name.trim() || !deadline) {
+      setError("");
+      return showFault(formId);
+    }
     setSaving(true);
     setError("");
     try {
@@ -1015,6 +1038,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
     } catch (reason) {
       setError(errorMessage(reason, "Không thể lưu hàng mẫu."));
       setSaving(false);
+      showFault(formId);
     }
   }
 
@@ -1026,6 +1050,7 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
     } catch (reason) {
       setError(errorMessage(reason, "Không thể xoá hàng mẫu."));
       setSaving(false);
+      showFault(formId);
     }
   }
 
@@ -1048,12 +1073,12 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
       </>}
     >
       <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
-        <Field label="Tên sản phẩm">
-          {({ id }) => <TextInput id={id} required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />}
+        <Field label="Tên sản phẩm" error={nameError}>
+          {({ id, describedBy, invalid }) => <TextInput id={id} required maxLength={200} value={name} aria-invalid={invalid || undefined} aria-describedby={describedBy} onChange={(event) => { setName(event.target.value); setNameError(""); }} />}
         </Field>
         {/* An archived account is not in the list; without its own option the sample would move to another account. */}
         <AccountSelect value={account} onChange={setAccount} accounts={accounts.includes(task.account) ? accounts : [task.account, ...accounts]} directory={directory} />
-        <DateTimePicker key={pickerKey} legend="Hạn chót trả mẫu" mode="deadline" date={date} time={time} onDate={setDate} onTime={setTime} now={now} busyDays={busyDays} />
+        <DateTimePicker key={pickerKey} legend="Hạn chót trả mẫu" mode="deadline" date={date} time={time} onDate={(value) => { setDate(value); setDateError(""); }} onTime={setTime} now={now} busyDays={busyDays} error={dateError} />
         <div className={styles.extendRow}>
           <Button type="button" size="sm" leading={<CalendarPlus size={16} aria-hidden="true" />} onClick={extend}>Gia hạn +{EXTENSION_DAYS} ngày</Button>
           <span className={styles.subtle}>{extended ? "Đã gia hạn. TikTok thường chỉ cho gia hạn một lần." : "TikTok thường cho gia hạn một lần."}</span>
