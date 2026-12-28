@@ -1044,6 +1044,9 @@ function EditSampleDialog({ task, accounts, directory, now, busyDays, onClose, o
 
   async function remove() {
     setSaving(true);
+    // Faults of an earlier save attempt would take the focus from the answer to this one.
+    setNameError("");
+    setDateError("");
     try {
       await deleteSample(task.id);
       onDeleted(task);

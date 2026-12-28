@@ -145,9 +145,10 @@ function OrderSearch({ applied }: { applied: string }) {
     <form role="search" className={styles.search} onSubmit={submit}>
       <span className={styles.searchField}>
         <input ref={input} type="search" enterKeyHint="search" maxLength={200} aria-label="Tìm đơn/SKU" placeholder="Mã đơn, SKU, sản phẩm" value={text} onChange={(event) => setText(event.target.value)} />
-        {text ? <button type="button" aria-label="Xoá tìm kiếm" onClick={clear}><X size={16} aria-hidden="true" /></button> : null}
+        {text || applied ? <button type="button" aria-label="Xoá tìm kiếm" onClick={clear}><X size={16} aria-hidden="true" /></button> : null}
       </span>
       <button type="submit"><Search size={16} aria-hidden="true" />Tìm</button>
+      {applied && text.trim() !== applied ? <p className={styles.searchApplied}>Danh sách vẫn đang lọc theo “{applied}”.</p> : null}
     </form>
   );
 }
