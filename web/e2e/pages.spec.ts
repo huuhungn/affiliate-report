@@ -639,6 +639,8 @@ test("dashboard: without a common target, what is left counts only the accounts 
   await expect(page.getByTestId("target-own-pace")).toHaveText(/chỉ gồm \d+ tài khoản có mục tiêu/);
   const pace = page.locator('[data-widget-id="target_progress"] dl > div');
   for (const label of ["Còn thiếu", "Cần đạt mỗi ngày"]) await expect(pace.filter({ hasText: label }).locator("dd")).toContainText("₫");
+  // The forecast beside them is of the same accounts.
+  await expect(page.getByTestId("target-own-pace")).toHaveText(/^Dự báo cuối tháng, /);
 });
 
 test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, parseDraft, targetPace, videoGap, videosNeeded } from "./target-draft.ts";
+import { caretAfterGrouping, groupDigits, ordersForCommission, ordersPerDayNeeded, ownAccountPace, ownAccountTargets, ownForecast, parseDraft, targetPace, videoGap, videosNeeded } from "./target-draft.ts";
 import { vietnamToday } from "./format.ts";
 
 test("groups digits, drops everything else", () => {
@@ -140,4 +140,9 @@ test("videos needed round up, and are not said without a gap, a worth, or days t
   // Fifty a week: 28 in four days, not 29.
   assert.equal(videosNeeded(2800, 100, 4), 28);
   assert.equal(videosNeeded(2900, 100, 4), null);
+});
+
+test("the month's forecast beside the targets of some accounts is of those accounts only", () => {
+  const rows = [{ account: "A", actual_commission: 2600 }, { account: "B", actual_commission: null }, { account: "C", actual_commission: 90_000 }];
+  assert.equal(ownForecast(rows, ["A", "B"], { finished_days: 26, scope_days: 31, unfinished_commission: {} }), 3100);
 });
