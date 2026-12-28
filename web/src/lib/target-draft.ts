@@ -69,6 +69,16 @@ export function ownAccountPace(
   return { accounts: own.map((row) => row.account), remaining, perDay: remainingDays > 0 ? Math.round(remaining / remainingDays) : null, achievement };
 }
 
+/** The month-end forecast of the accounts of `ownAccountPace`, account by account, as `videoGap` judges them. */
+export function ownForecast(
+  rows: ReadonlyArray<{ account: string; actual_commission: number | null }>,
+  own: readonly string[],
+  { finished_days, scope_days, unfinished_commission }: { finished_days: number; scope_days: number; unfinished_commission: Readonly<Record<string, number>> },
+) {
+  return Math.round(rows.filter((row) => own.includes(row.account))
+    .reduce((sum, row) => sum + forecast(row.actual_commission ?? 0, unfinished_commission[row.account] ?? 0, finished_days, scope_days), 0));
+}
+
 export interface TargetPace {
   /** Share of the range in finished days; 1 once it is over, 0 before it starts and on its first day. */
   elapsed: number;

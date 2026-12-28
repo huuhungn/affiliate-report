@@ -50,7 +50,7 @@ import { RowLink, rowLinkHost } from "@/components/row-link";
 import { useApi } from "@/lib/use-api";
 import { useNarrowViewport } from "@/lib/use-media-query";
 import { DECIDED_STATUSES } from "@/lib/refusals";
-import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, unimportedAccounts, videoGap } from "@/lib/target-draft";
+import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, ownForecast, unimportedAccounts, videoGap } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
 import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
@@ -199,6 +199,10 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
   const behind = monthBehind(analytics.target, ownPace ? ownPace.achievement : analytics.target?.pace_achievement);
   const remaining = ownPace ? ownPace.remaining : analytics.target?.remaining;
   const perDay = ownPace ? ownPace.perDay : analytics.target?.required_per_remaining_day;
+  // Beside the targets of some accounts, the forecast is of those accounts too.
+  const projected = ownPace && analytics.target?.projected_month_end != null
+    ? ownForecast(kpi, ownPace.accounts, analytics.target)
+    : analytics.target?.projected_month_end;
   const ordersPerDay = ordersPerDayNeeded(perDay, summary, analytics.account_breakdown, ownPace?.accounts ?? null);
   // Across months the KPI row carries the whole range's target (collapse_kpi_to_scope sums each month's),
   // while month-end pace only exists inside one month.
@@ -280,7 +284,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
           <PulseMetric primary label="Hoa hồng thực tế" help={kpiDefinitions.actual_commission} value={formatMoney(summary.actual_commission)} delta={commissionDelta == null ? noComparison! : deltaMoney(commissionDelta)} tone={commissionDelta == null ? "neutral" : commissionDelta < 0 ? "danger" : "success"} />
           <PulseMetric label="GMV thực tế" help={kpiDefinitions.actual_gmv} value={formatMoney(summary.actual_gmv ?? total?.actual_gmv)} delta={`Tỷ lệ hoa hồng ${percent(summary.effective_commission_rate)}`} />
           <PulseMetric label="Đơn hàng" help={kpiDefinitions.orders} value={integer.format(summary.orders)} delta={orderDelta == null ? `${integer.format(summary.order_lines)} sản phẩm trong đơn` : deltaCount(orderDelta)} tone={orderDelta == null ? "neutral" : orderDelta < 0 ? "danger" : "success"} />
-          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance)} />
+          <PulseMetric label="Đã nhận cuối cùng" help={kpiDefinitions.final_received} value={formatMoney(summary.final_received)} delta={receivedGapText(summary.final_received_variance, analytics.status_breakdown)} />
         </div>
         {compactDashboard ? comparison : null}
         {compactDashboard ? aside : null}
@@ -323,13 +327,13 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? null : <p className={styles.sectionLabel}>Nhịp cần duy trì</p>}
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
-                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(analytics.target?.projected_month_end)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} names={videos.accounts?.map((account) => directory.label(account)) ?? null} days={videos.days} /> : undefined} />
+                <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(projected)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} names={videos.accounts?.map((account) => directory.label(account)) ?? null} days={videos.days} /> : undefined} />
                 <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
                 <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
               )}
-              {ownPace ? <p className={styles.paceNote} data-testid="target-own-pace">Còn thiếu và Cần đạt mỗi ngày chỉ gồm {integer.format(ownPace.accounts.length)} tài khoản có mục tiêu.</p> : null}
+              {ownPace ? <p className={styles.paceNote} data-testid="target-own-pace">Dự báo cuối tháng, Còn thiếu và Cần đạt mỗi ngày chỉ gồm {integer.format(ownPace.accounts.length)} tài khoản có mục tiêu.</p> : null}
             </div>
           </div>
       </section>

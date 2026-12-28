@@ -639,6 +639,20 @@ test("dashboard: without a common target, what is left counts only the accounts 
   await expect(page.getByTestId("target-own-pace")).toHaveText(/chỉ gồm \d+ tài khoản có mục tiêu/);
   const pace = page.locator('[data-widget-id="target_progress"] dl > div');
   for (const label of ["Còn thiếu", "Cần đạt mỗi ngày"]) await expect(pace.filter({ hasText: label }).locator("dd")).toContainText("₫");
+  // The forecast beside them is of the same accounts.
+  await expect(page.getByTestId("target-own-pace")).toHaveText(/^Dự báo cuối tháng, /);
+});
+
+test("orders: a search with its match outside the dates says where it is, and one without any says that", async () => {
+  const past = "/orders/?start=2000-01-01&end=2000-01-31";
+  await open(`${past}&search=${encodeURIComponent("Nồi chiên")}`);
+  await expect(page.getByText("Không có đơn khớp trong khoảng ngày này")).toBeVisible();
+  await expect(page.getByText(/^Đơn khớp (có từ|nằm ở ngày) \d{2}\/\d{2}\/\d{4}/)).toBeVisible();
+  await page.getByRole("link", { name: "Xem đơn khớp" }).click();
+  await expect(page).toHaveURL(/search=/);
+  await expect(page.getByRole("region", { name: /^Danh sách đơn hàng/ }).getByText("Nồi chiên không dầu 6L").first()).toBeVisible();
+  await open(`${past}&search=khong-co-don-nao`);
+  await expect(page.getByText("Không tìm thấy đơn khớp")).toBeVisible();
 });
 
 test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
@@ -688,14 +702,15 @@ test("dashboard: the first phone screen says what needs doing today, each line a
   const rows = card.getByRole("link");
   await expect(rows).toHaveText([
     /^\d+ hàng mẫu cần trả gấp(Còn|Quá hạn) .+/,
-    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày · (\d+ tài khoản có mục tiêu|\d+\/\d+ tài khoản)$/,
+    /^[\d.]+\s₫ ngày \d{2}\/\d{2}(Tháng đang chậm · cần|Cần|Đạt mức) [\d.]+\s₫\/ngày cho \d+ tài khoản có mục tiêu( · \d+\/\d+ tài khoản)?$/,
     /^Quay lại: .+Mức giữa [\d.]+\s₫\/video · nghỉ \d+ ngày tính đến \d{2}\/\d{2} · .+/,
   ]);
   // All of it on the first screen, above the bottom bar.
   const bar = (await page.getByRole("navigation", { name: "Điều hướng nhanh mobile" }).boundingBox())!;
   const box = (await card.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
-  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}&account=/);
+  // The money is of every account in scope, so the link filters none: only the daily need is about those with a target.
+  await expect(rows.nth(1)).toHaveAttribute("href", /\/orders\/?\?start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}$/);
   await expect(rows.nth(2)).toHaveAttribute("href", /\/analytics\/?\?tab=commerce#quay-lai$/);
   await expect(page.getByText(/hàng mẫu cần trả gấp/).filter({ visible: true })).toHaveCount(1);
   expect((await new AxeBuilder({ page }).include('[data-testid="today-card"]').analyze()).violations).toEqual([]);
