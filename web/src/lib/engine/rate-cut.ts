@@ -44,7 +44,8 @@ function dropAtEnd(lines: readonly Line[]) {
  * lowers a line, so the best line is the rate on both sides; a median before would turn the end of a voucher into a rise.
  */
 function riseAtEnd(lines: readonly Line[]) {
-  if (lines.length < 2 * MIN_ORDERS) return null;
+  // The newest change wins: 8 %, then 12 %, then 10 % is a drop and not also a rise.
+  if (lines.length < 2 * MIN_ORDERS || dropAtEnd(lines)) return null;
   const now = Math.max(...lines.slice(-MIN_ORDERS).map(rate));
   let from = lines.length - MIN_ORDERS;
   while (from > 0 && lines.slice(Math.max(0, from - MIN_ORDERS), from).some((line) => rate(line) >= now * (1 - SAME))) from--;

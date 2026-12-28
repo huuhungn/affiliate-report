@@ -701,11 +701,12 @@ function buildAlerts(analytics: AnalyticsResponse, history: ImportHistoryRow[], 
   if (analytics.settlement.pending_lines > 0) alerts.push({ tone: "info", title: "Dòng tiền đang chờ quyết toán", copy: `${integer.format(analytics.settlement.pending_lines)} dòng đang chờ TikTok xác nhận.`, href: scopedHref("/analytics", filters, "settlement"), action: "Mở đối soát" });
   // Good news goes last: the cut to four then never drops a warning for it.
   const rise = analytics.rate_rise;
-  if (rise) {
+  // Two commission types of one order type can move apart; the text cannot tell them apart, so the warning stands alone.
+  if (rise && !(cut && cut.id === rise.id && cut.account === rise.account && cut.order_type === rise.order_type)) {
     const kind = rise.order_type ? ` (loại đơn: ${rise.order_type})` : "";
     const where = filters.accounts.length === 1 ? "" : ` ở ${directory.label(rise.account)}`;
     const start = filters.start && filters.start > rise.since ? rise.since : filters.start;
-    alerts.push({ tone: "success", title: "Tỷ lệ hoa hồng của một sản phẩm tăng", copy: `${rise.label}${where}: từ ${percent(rise.old_rate)} lên ${percent(rise.new_rate)}, tính trên ${integer.format(rise.orders)} đơn từ ngày ${formatDay(rise.since)}${kind}. Mức cao có thể chỉ kéo dài trong đợt thưởng: hỏi shop còn áp dụng đến khi nào trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, start }, { account: rise.account, product_id: rise.id }), action: "Xem đơn của sản phẩm" });
+    alerts.push({ tone: "success", title: "Tỷ lệ hoa hồng của một sản phẩm tăng", copy: `${rise.label}${where}: từ ${percent(rise.old_rate)} lên ${percent(rise.new_rate)}, tính trên ${integer.format(rise.orders)} đơn từ ngày ${formatDay(rise.since)}${kind}. Có thể shop đang chạy đợt thưởng hoặc voucher vừa hết: hỏi shop mức này áp dụng đến khi nào trước khi quay thêm video.`, href: rowOrdersHref({ ...filters, start }, { account: rise.account, product_id: rise.id }), action: "Xem đơn của sản phẩm" });
   }
   if (!alerts.length && !behind) alerts.push({ tone: "success", title: "Không có cảnh báo ưu tiên", copy: "Dữ liệu hiện tại không có gì cần xử lý.", href: scopedHref("/analytics", filters), action: "Xem phân tích" });
   return alerts.slice(0, 4);
