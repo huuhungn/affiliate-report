@@ -1,7 +1,7 @@
 // Write side of imports and undo (docs/FIRESTORE-ARCHITECTURE.md, "Import, retry, undo and cleanup"): pending, chunks
 // and commit are separate steps so no transaction spans thousands of documents, and every step can be retried.
 import { Timestamp, serverTimestamp } from "firebase/firestore";
-import { CHUNK_SCHEMA, encodeChunks } from "../engine/chunk.ts";
+import { CHUNK_SCHEMA, encodeInSlices } from "../engine/chunk.ts";
 import { ValueError, FILENAME_REJECT_MESSAGE, type ColumnAlias, type ColumnAliases, type ColumnPlan, fileSha256, isValidExportFilename, parseExport } from "../engine/parser.ts";
 import { assertNoCollisions, fold, toOrderRow, type OrderRow } from "../engine/fold.ts";
 import { matchColumns, matchesFingerprint } from "./column-aliases.ts";
@@ -174,7 +174,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   if (!settings.accounts?.[account]) throw new CloudError("Không tìm thấy account.", 404);
   if (!settings.accounts[account].active) throw new CloudError("Account này đang ẩn, hãy bật lại trước khi nhập.");
 
-  const fileSha = fileSha256(bytes);
+  const fileSha = await fileSha256(bytes);
   const batchId = await batchIdFor(account, fileSha);
   const duplicate = (stats: EntryStats): ImportOutcome => ({ duplicate: true, batchId, stats, rejectedRows: [], warnings: [], columnMatches: [], rememberable: [] });
   const zero: EntryStats = { inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
@@ -220,7 +220,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   } catch (error) {
     throw error instanceof ValueError ? new CloudError(error.message) : error;
   }
-  const chunks = encodeChunks(accepted);
+  const chunks = await encodeInSlices(accepted);
   if (chunks.length > MAX_CHUNKS) throw new CloudError("Tệp quá lớn để lưu thành các phần dữ liệu.", 413);
 
   // What the import changes, measured against the batches the fold already holds; a new batch is the newest.

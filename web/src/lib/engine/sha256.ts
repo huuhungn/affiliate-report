@@ -1,6 +1,6 @@
 // Synchronous SHA-256 (FIPS 180-4) over bytes, returning lowercase hex like Python's
-// hashlib.sha256(...).hexdigest(). Pure JS so the row hash stays synchronous in browsers and Node
-// (crypto.subtle is async-only); verified against node:crypto in parser.test.mjs.
+// hashlib.sha256(...).hexdigest(). Pure JS for the callers that cannot wait: column alias keys and
+// normalizeRow. An import hashes its file and rows with crypto.subtle; parser.test.mjs checks both against node:crypto.
 
 // FIPS 180-4 initial hash values and round constants.
 const H0 = Uint32Array.of(

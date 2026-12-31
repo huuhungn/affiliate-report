@@ -9,6 +9,7 @@
 // The encoder refuses rows that do not fit the column types (a NaN or Infinity would silently become null in JSON;
 // -0 is written as 0) and the decoder checks every value, so a damaged or hand-edited payload never reaches the fold.
 import { ORDER_COLUMNS, type OrderRow, type SnapshotRow } from "./fold.ts";
+import { nextTask } from "./parser.ts";
 
 export const CHUNK_SCHEMA = 1;
 export const CHUNK_PAYLOAD_CAP = 400_000;
@@ -85,13 +86,11 @@ function encodeChunk(rows: readonly ChunkRow[], snapshot: boolean): ChunkData {
   return { schema: CHUNK_SCHEMA, rowCount: rows.length, payload: `{${parts.join(",")}}` };
 }
 
-/** Splits rows into chunks whose payload stays within `cap` UTF-8 bytes. Rows keep their order. */
-export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CHUNK_PAYLOAD_CAP): ChunkData[] {
+function* encode(rows: readonly (OrderRow | SnapshotRow)[], cap: number): Generator<ChunkData> {
   const snapshot = rows.some((row) => "seen" in row);
   if (snapshot && !rows.every((row) => "seen" in row)) throw new TypeError("a chunk holds either snapshot rows or plain rows");
   const arrays = ORDER_COLUMNS.length + (snapshot ? 2 : 0);
   const fixed = utf8Length(wrapper([...ORDER_COLUMNS, ...(snapshot ? ["seen", "pos"] : [])], snapshot));
-  const chunks: ChunkData[] = [];
   let start = 0;
   // Running size is exact: each value costs its bytes plus a comma per array, each batches entry its bytes plus a
   // comma; the first row and the first entry pay no separator, which the subtraction below takes back.
@@ -100,10 +99,10 @@ export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CH
   const flush = (end: number) => {
     const chunk = encodeChunk(rows.slice(start, end), snapshot);
     if (utf8Length(chunk.payload) > cap) throw new Error("internal error: chunk payload size accounting drifted");
-    chunks.push(chunk);
     start = end;
     raw = fixed;
     slots = new Map();
+    return chunk;
   };
   for (let at = 0; at < rows.length; at++) {
     const row = rows[at] as ChunkRow;
@@ -137,10 +136,25 @@ export function encodeChunks(rows: readonly (OrderRow | SnapshotRow)[], cap = CH
         break;
       }
       if (at === start) throw new RangeError(`a single row needs ${size} bytes, over the ${cap} byte chunk cap`);
-      flush(at);
+      yield flush(at);
     }
   }
-  if (rows.length) flush(rows.length);
+  if (rows.length) yield flush(rows.length);
+}
+
+/** Splits rows into chunks whose payload stays within `cap` UTF-8 bytes. Rows keep their order. */
+export const encodeChunks = (rows: readonly (OrderRow | SnapshotRow)[], cap = CHUNK_PAYLOAD_CAP): ChunkData[] => [...encode(rows, cap)];
+
+/**
+ * The chunks of `encodeChunks`, stopping after each to let the page paint and answer. Not in a worker: on a slow phone the
+ * copy of 20,000 rows alone holds the page longer than any one chunk does.
+ */
+export async function encodeInSlices(rows: readonly (OrderRow | SnapshotRow)[]): Promise<ChunkData[]> {
+  const chunks: ChunkData[] = [];
+  for (const chunk of encode(rows, CHUNK_PAYLOAD_CAP)) {
+    chunks.push(chunk);
+    await nextTask();
+  }
   return chunks;
 }
 

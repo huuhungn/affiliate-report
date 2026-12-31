@@ -1,10 +1,11 @@
 // Chunk codec tests: lossless round trip, the byte cap with long and non-ASCII names, snapshot chunks with their
 // per-chunk batches table, and the refusal rules of a reader.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { CHUNK_PAYLOAD_CAP, CHUNK_SCHEMA, decodeChunk, encodeChunks } from "./chunk.ts";
+import { CHUNK_PAYLOAD_CAP, CHUNK_SCHEMA, decodeChunk, encodeChunks, encodeInSlices } from "./chunk.ts";
 import { GOLDEN, prng, row, shuffle } from "./engine-testkit.mjs";
 import { ORDER_COLUMNS, toOrderRow } from "./fold.ts";
 import { readXlsx } from "./parser.ts";
@@ -89,6 +90,28 @@ function snapshotRows(count, random, pool, perRow) {
     return { ...row(`ACC1|O-${n}|S-1`, n % 5), seen, pos: seen.map((_, at) => (n + at) * 7) };
   });
 }
+
+test("chunks are byte for byte those of v3.11.0, encoded in one go or in slices that let the page run", async () => {
+  const hash = (chunks) => createHash("sha256").update(JSON.stringify(chunks)).digest("hex");
+  const pool = Array.from({ length: 40 }, (_, n) => `batch-${n}-é`);
+  const cases = [
+    [named(3000, 'Áo "漢字" 😀 ', 500), "da8c65cf4a5fbaa631e0f7a05e75ec14cf3bbb7210c450e667dd877aeb66caa2"],
+    [snapshotRows(3000, prng(7), pool, 6), "95d587072ca0cb49d546de62ece18be6e52939544110f239800b0b1b378ee613"],
+  ];
+  for (const [rows, expected] of cases) {
+    assert.equal(hash(encodeChunks(rows)), expected);
+    let turns = 0;
+    let done = false;
+    const other = () => done || (turns++, setImmediate(other));
+    other();
+    const chunks = await encodeInSlices(rows);
+    done = true;
+    assert.equal(hash(chunks), expected);
+    assert.ok(turns > 1, "nothing else ran while the rows were encoded");
+  }
+  assert.deepStrictEqual(await encodeInSlices([]), []);
+  await assert.rejects(encodeInSlices([row("ACC1|O-1|S-1", 0, { gmv: Number.NaN })]), TypeError);
+});
 
 test("snapshot chunks carry a seen column and their own batches table, both inside the cap", () => {
   const random = prng(5);
