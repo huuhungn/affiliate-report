@@ -220,7 +220,7 @@
 .details > summary, .history > summary { cursor: pointer; color: var(--accent-strong); font-weight: 750; }
 .details > span, .details > .history { margin-top: 6px; }
 /* A grid on <details> does not reach its children in Chromium, so each line is a block of its own. */
-.details > span, .history > span { display: block; color: var(--ink-soft); line-height: 1.45; }
+.details > span, .history > span { display: block; color: var(--ink-soft); line-height: 1.45; overflow-wrap: break-word; } /* Not anywhere: that would narrow the desktop column. */
 .history { padding-top: 7px; border-top: 1px solid var(--line); }
 
 @media (max-width: 900px) {
@@ -256,9 +256,9 @@
   /* The page title above says what this is, and the page buttons below say which page: the orders need the room. */
   .heading :global(.section-label), .heading .rowRange { display: none; }
   /* The two buttons share a row where both labels fit; the notes take a row of their own. */
-  .headingActions { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr)); grid-auto-flow: dense; justify-items: stretch; }
-  .headingActions > :not(a, button) { grid-column: 1 / -1; }
-  .headingActions :is(.primaryAction, .secondaryAction) { width: 100%; justify-content: center; padding-inline: 8px; font-size: 0.86rem; }
+  .headingActions { display: flex; flex-wrap: wrap; width: 100%; }
+  .headingActions > :not(a, button) { flex: 1 0 100%; order: 1; }
+  .headingActions :is(.primaryAction, .secondaryAction) { flex: 1 1 156px; min-width: auto; max-width: 100%; justify-content: center; padding-inline: 8px; font-size: 0.86rem; }
   .exportReason { text-align: center; }
   .totals { gap: 8px 12px; margin: 6px 0 10px; }
   .totals div { display: grid; flex: 1 1 calc(50% - 6px); min-width: auto; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }

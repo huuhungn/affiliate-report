@@ -15,8 +15,8 @@
 }
 
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -24,18 +24,14 @@
   background: var(--border-subtle);
 }
 
-@container (max-width: 560px) {
-  .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .tile {
   position: relative;
   display: grid;
+  flex: 1 1 calc(25% - 1px);
   align-content: center;
   gap: 2px;
-  min-width: 0;
+  min-width: auto;
+  max-width: 100%;
   min-height: var(--touch-target);
   padding: 10px 12px 8px;
   border: 0;
@@ -44,6 +40,12 @@
   color: var(--text-secondary);
   font-weight: 600;
   text-align: left;
+}
+
+@container (max-width: 560px) {
+  .tile {
+    flex-basis: calc(50% - 1px);
+  }
 }
 
 .tile span {
@@ -56,7 +58,7 @@
   font-size: 1rem;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .tile:hover,

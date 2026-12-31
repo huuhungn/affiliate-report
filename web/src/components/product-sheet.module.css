@@ -1,5 +1,6 @@
 .body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -10,7 +11,8 @@
 
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  /* ch follows Android's text zoom, px does not: large amounts get a row each. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(140px, 13ch)), 1fr));
   gap: 14px 20px;
   margin: 0;
 }
@@ -99,17 +101,21 @@
 
 .list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 10px 0;
   border-top: 1px solid var(--border-subtle);
 }
 
+/* The amount goes below before the date would break. */
 .list li > div {
   display: grid;
+  flex: 1 1 0;
   gap: 2px;
-  min-width: 0;
+  min-width: min-content;
+  max-width: 100%;
 }
 
 .list b {

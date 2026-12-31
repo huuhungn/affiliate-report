@@ -199,7 +199,8 @@
 .historyIcon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; background: var(--surface-soft); color: var(--accent-strong); }
 .historyBody { display: grid; min-width: 0; gap: 7px; }
 .historyTitle { display: grid; min-width: 0; gap: 2px; }
-.historyTitle strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; }
+/* Whole: these names differ only near their end. */
+.historyTitle strong { overflow-wrap: anywhere; font-size: 0.82rem; }
 .historyTitle time { color: var(--ink-soft); font-size: 0.7rem; }
 .importAccountSummary { color: var(--ink-soft); font-size: 0.76rem; }
 .historyMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }

@@ -43,9 +43,18 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 2px 12px;
+  overflow-wrap: break-word;
+}
+
+/* The amount goes below a date or a word that it would otherwise break. */
+.head > :first-child {
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: 100%;
 }
 
 .head > b {
@@ -117,10 +126,6 @@
   color: var(--text-secondary);
   font-size: 0.8125rem;
   list-style: none;
-}
-
-.values li {
-  white-space: nowrap;
 }
 
 .values b {

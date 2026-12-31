@@ -23,10 +23,10 @@
 }
 
 .list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   min-height: 60px;
   padding: 8px 0;
   border-top: 1px solid var(--border-subtle);
@@ -35,11 +35,17 @@
 .list li > div {
   display: grid;
   gap: 2px;
-  min-width: 0;
+  max-width: 100%;
+}
+
+/* The change goes below a name or an amount it would otherwise break or cover. */
+.list li > div:first-child {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
 .list strong {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .list small {
@@ -49,6 +55,7 @@
 
 .list .change {
   justify-items: end;
+  margin-inline-start: auto;
 }
 
 .change b {
