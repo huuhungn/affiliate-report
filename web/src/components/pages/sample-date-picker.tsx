@@ -62,7 +62,6 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
   const weeks = monthGrid(focus.getFullYear(), focus.getMonth());
   const at = deadlineFromInputs(date, time);
   const preview = at ? new Date(at) : null;
-  const fault = error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null;
 
   function move(next: Date, fromKeyboard: boolean) {
     moved.current = fromKeyboard;
@@ -95,10 +94,11 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
             <strong aria-live="polite">{timeOfDay(preview)} · {longDate(preview)}</strong>
             {mode === "deadline" ? <span className={styles.flag} data-urgency={summaryUrgency}>{countdownText(preview, now)}</span> : null}
           </>
+        ) : mode === "deadline" && error ? (
+          // In place of the prompt: below the time, a phone could not show it together with the first weeks.
+          <span id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</span>
         ) : <span>{selected ? "Nhập giờ hợp lệ" : "Chọn một ngày trên lịch"}</span>}
       </p>
-      {/* Beside the field it is about: below the time, a phone could not show it together with the first weeks. */}
-      {mode === "deadline" ? fault : null}
 
       <div className={styles.pickerBody}>
         <div className={styles.calendar}>
@@ -179,7 +179,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           }}>{mode === "posted" ? "Đặt về bây giờ" : "Về tháng này"}</button>
         </div>
       </div>
-      {mode === "posted" ? fault : null}
+      {mode === "posted" && error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null}
     </fieldset>
   );
 }

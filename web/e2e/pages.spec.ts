@@ -237,7 +237,7 @@ test("orders: hidden columns stay hidden after a reload", async () => {
 });
 
 test("orders: the page size sits with the page buttons, and the toolbar only repeats filters the scope bar cannot show", async () => {
-  await open("/orders/");
+  await open(`/orders/?${sixtyDays()}`);
   await expect(page.getByRole("group", { name: "Bộ lọc đang áp dụng" })).toHaveCount(0);
   const paging = page.getByRole("navigation", { name: "Phân trang đơn hàng" });
   await paging.getByLabel("Dòng mỗi trang").selectOption("50");
@@ -880,7 +880,7 @@ test("orders: a search with its match outside the dates says where it is, and on
 test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await open("/");
-  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const share = page.getByRole("button", { name: /^Chia sẻ($| ?,)/ });
   const menu = page.getByRole("dialog", { name: "Chia sẻ" });
   await expect(page.getByRole("button", { name: "Sao chép tóm tắt" })).toHaveCount(0);
   await share.press("Enter");
@@ -1995,7 +1995,7 @@ test("samples: the number of samples due on a day never covers the day", async (
       // Android scales every font size and no box.
       if (zoom !== 1) all.forEach((node, index) => { node.style.fontSize = `${sizes[index] * zoom}px`; });
       // Reduced motion gives every property a short transition, the count's ::before included, which still shows the old size.
-      document.getAnimations().forEach((item) => item.finish());
+      document.getAnimations().filter((item) => item instanceof CSSTransition).forEach((item) => item.finish());
       const faults: string[] = [], range = document.createRange();
       for (const count of ["3", "12"]) for (const badge of root.querySelectorAll<HTMLElement>("[data-day] [data-count]")) {
         badge.dataset.count = count;
@@ -2255,7 +2255,7 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   await expect(layers).toHaveCount(0);
 
   const menu = page.getByRole("dialog", { name: "Chia sẻ" });
-  await page.getByRole("button", { name: /^Chia sẻ($|,)/ }).click();
+  await page.getByRole("button", { name: /^Chia sẻ($| ?,)/ }).click();
   await expect(menu).toBeVisible();
   expect(await back()).toBe(true);
   await expect(menu).toHaveCount(0);
@@ -2323,7 +2323,7 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
 
 test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {
   await open("/");
-  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const share = page.getByRole("button", { name: /^Chia sẻ($| ?,)/ });
   // The first week of a month words the same button as an invitation.
   const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
   const openRecap = async () => {

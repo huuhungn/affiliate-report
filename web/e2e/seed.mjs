@@ -93,7 +93,8 @@ async function workbook(prefix, days, perDay, extra = []) {
     const growth = 1 + (days - day) / days;
     const count = Math.round(perDay * growth * (0.4 + random()));
     for (let i = 0; i < count; i++) {
-      const placed = now - day * DAY - Math.floor(random() * 14) * HOUR;
+      // Today's orders stay in today: just after midnight on the 1st, the new month would have none.
+      const placed = Math.max(now - day * DAY - Math.floor(random() * 14) * HOUR, day ? 0 : Date.parse(`${vn(now).slice(0, 10)}T00:00:00+07:00`));
       if (placed > now) continue;
       const [name, price] = pick(PRODUCTS);
       const quantity = random() > 0.85 ? 2 : 1;
