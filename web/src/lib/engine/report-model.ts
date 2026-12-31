@@ -3,6 +3,7 @@
 // order dates are naive "YYYY-MM-DD HH:MM:SS" strings (as the export wrote them) and "today" is a parameter.
 import { fold, type FoldInput, type FoldResult, type OrderRow } from "./fold.ts";
 import { pyStrip } from "./parser.ts";
+import { searchMatcher } from "../text-search.ts";
 
 /** A request the legacy API answered with an HTTP error; the same status and `detail` (the text, or FastAPI's list of errors). */
 export class ReportError extends Error {
@@ -322,16 +323,15 @@ export function idFilter(values: readonly string[] | null | undefined): string[]
   return ids;
 }
 
-// db.py registers Python's str.lower() as SQLite's lower(), so a search folds every script like toLowerCase() does.
-const lower = (text: string) => text.toLowerCase();
-
 /** reports._current_filters over the current lines. */
 export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
   const { accounts, start, end, statuses, search, productIds, shopIds } = q;
   const accountSet = accounts ? new Set(accounts) : null;
   const statusSet = statuses?.length ? new Set(statuses) : null;
-  // Vietnamese tone marks can be typed or stored as separate characters.
-  const needle = search ? lower(pyStrip(String(search))).normalize("NFC") : null;
+  const found = search ? searchMatcher(pyStrip(String(search))) : null;
+  // A few names repeat over thousands of lines: each is folded once.
+  const names = new Map<string, boolean>();
+  const nameFound = (name: string | null) => name !== null && (names.get(name) ?? names.set(name, found!(name)).get(name)!);
   const productSet = productIds?.length ? new Set(productIds) : null;
   const shopSet = shopIds?.length ? new Set(shopIds) : null;
   const dated = Boolean(start || end);
@@ -342,10 +342,7 @@ export function filterLines(lines: readonly Line[], q: Query = {}): Line[] {
       const when = line.day;
       if (when === null || (start && when < start) || (end && when > end)) return false;
     }
-    if (needle !== null) {
-      const fields = [line.order_id, line.sku_id, line.product_name, line.shop_name];
-      if (!fields.some((field) => field !== null && lower(field.normalize("NFC")).includes(needle))) return false;
-    }
+    if (found && !nameFound(line.product_name) && !nameFound(line.shop_name) && ![line.order_id, line.sku_id].some((id) => id !== null && found(id))) return false;
     if (productSet && !(line.product_id !== null && productSet.has(line.product_id))) return false;
     if (shopSet && !(line.shop_id !== null && shopSet.has(line.shop_id))) return false;
     return true;

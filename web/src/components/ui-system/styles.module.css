@@ -125,7 +125,7 @@
 .skeleton { height: 72px; border-radius: var(--radius-panel); background: linear-gradient(90deg, var(--surface-secondary), var(--surface-tertiary), var(--surface-secondary)); background-size: 300% 100%; animation: sweep 1.5s var(--ease-standard) infinite; }
 @keyframes sweep { to { background-position: -150% 0; } }
 
-.pageHeader { display: flex; align-items: flex-start; flex: 1 1 520px; gap: var(--space-4); min-width: 0; margin-right: auto; }
+.pageHeader { display: flex; align-items: flex-start; flex: 1 1 400px; gap: var(--space-4); min-width: 0; margin-right: auto; }
 .pageTitle { display: grid; flex: 1 1 auto; gap: var(--space-1); min-width: 0; }
 .pageTitle h1 { margin: 0; color: var(--text-primary); font-size: 1.55rem; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
 .pageTitle p { max-width: 72ch; margin: 0; text-wrap: pretty; }

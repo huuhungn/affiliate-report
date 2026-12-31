@@ -84,13 +84,22 @@
   background: var(--chart-lime);
 }
 
+/* The amounts decide the columns: with larger text a figure takes a row of its own instead of running into the next one
+   or breaking inside the number. The 1px gaps over the line colour are the dividers, whatever the wrapping. */
 .metricRail {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
   margin-top: 18px;
   overflow: hidden;
   border-block: 1px solid var(--border-subtle);
+  background: var(--border-subtle);
 }
+
+.metricRail > .metric { flex: 1 1 0; min-width: auto; background-color: var(--surface-primary); }
+.metricRail > .metric[data-primary="true"] { flex-grow: 1.3; background-color: color-mix(in srgb, var(--interactive-primary-soft) 46%, var(--surface-primary)); }
+.metricRail > .metric + .metric { border-inline-start: 0; }
+.metricRail > .metric > strong { overflow-wrap: normal; white-space: nowrap; }
 
 .metric {
   display: grid;
@@ -123,7 +132,7 @@
 }
 
 .metric[data-primary="true"] > strong {
-  font-size: 1.72rem;
+  font-size: min(1.72rem, 9vw);
 }
 
 .metric small {
@@ -694,12 +703,8 @@
     gap: 18px;
   }
 
-  .metricRail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .metric:nth-child(odd) { border-inline-start: 0; }
-  .metric:nth-child(n + 3) { border-block-start: 1px solid var(--border-subtle); }
+  .metricRail > .metric,
+  .metricRail > .metric[data-primary="true"] { flex: 1 1 calc(50% - 1px); }
 
   .split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -752,13 +757,25 @@
     gap: 12px;
   }
 
+  .chartDisclosure > summary {
+    padding-block: 10px 0;
+  }
+
+  /* The chevron of every other panel that opens. */
   .chartDisclosure > summary::after {
-    color: var(--text-secondary);
-    content: "+";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin: 0 5px 5px 0;
+    border: solid var(--text-secondary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    transition: transform var(--motion-normal) var(--ease-standard);
+    content: "";
   }
 
   .chartDisclosure[open] > summary::after {
-    content: "−";
+    transform: translateY(4px) rotate(-135deg);
   }
 
   .chartBody {
@@ -806,10 +823,6 @@
 }
 
 @media (max-width: 420px) {
-  .metricRail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .metric {
     min-height: 104px;
     padding: 12px;
@@ -839,12 +852,6 @@
 }
 
 @media (max-width: 340px) {
-  .metricRail {
-    grid-template-columns: 1fr;
-  }
-
-  .metric + .metric {
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--border-subtle);
-  }
+  .metricRail > .metric,
+  .metricRail > .metric[data-primary="true"] { flex-basis: 100%; }
 }

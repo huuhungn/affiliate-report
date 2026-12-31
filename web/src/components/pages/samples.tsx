@@ -623,7 +623,7 @@ function SampleResults({ returned, earnings, directory }: { returned: SampleTask
     <section className={styles.results} aria-labelledby="results-heading">
       <h3 id="results-heading" className={styles.groupHeading} data-urgency="later">Kết quả mẫu đã trả</h3>
       {result.withData ? (
-        <dl className={styles.insights}>
+        <dl className={styles.resultFigures}>
           <div><dt>Có số liệu đơn</dt><dd>{integer.format(result.withData)}/{integer.format(returned.length)} mẫu</dd></div>
           <div><dt>Ra đơn</dt><dd>{integer.format(result.sold)} mẫu</dd></div>
           <div><dt>Không có đơn đủ điều kiện</dt><dd>{integer.format(result.soldNothing)} mẫu</dd></div>

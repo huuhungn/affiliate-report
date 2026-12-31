@@ -65,6 +65,24 @@ export function percent(value: number | null | undefined) {
   return value == null || Number.isNaN(Number(value)) ? "—" : ratioPercent.format(Number(value));
 }
 
+/** What undoing an import does to the lines, only the parts that apply. */
+export function undoText(removed: number, restored: number) {
+  return [
+    removed ? `gỡ ${integer.format(removed)} dòng vừa nhập` : "",
+    restored ? `đưa ${integer.format(restored)} dòng bị ghi đè về đúng số liệu trước lần nhập này` : "",
+  ].filter(Boolean).join(", và ") || "gỡ tệp này khỏi lịch sử, số liệu giữ nguyên vì các lần nhập khác đã có đủ";
+}
+
+/** Progress towards a target: just short of it never rounds up to "100,0%". */
+export function targetPercent(value: number | null | undefined) {
+  return percent(value != null && value < 1 ? Math.min(value, 0.999) : value);
+}
+
+/** The same in whole percent, for the ring of the dashboard (0 to 100). */
+export function ringPercent(value: number) {
+  return `${value < 100 ? Math.min(99, Math.round(value)) : 100}%`;
+}
+
 export type AchievementTone = "good" | "warning" | "critical" | "neutral";
 
 /** Traffic-light tone for a target-achievement ratio (0–1+), reusing the app's existing status colors. */

@@ -53,7 +53,7 @@ import { DECIDED_STATUSES } from "@/lib/refusals";
 import { ordersPerDayNeeded, ownAccountPace, ownAccountTargets, ownForecast, unimportedAccounts, videoGap } from "@/lib/target-draft";
 import { copyText } from "@/lib/clipboard";
 import { qualityIssueCount } from "@/lib/data-quality";
-import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, statusLabel, vietnamToday } from "@/lib/format";
+import { previousMonth, achievementTone, agingBucketLabel, currentMonth, wholeMonth, errorMessage, formatDateTime, formatDay, formatMoney, receivedGapText, formatRelativeTime, freshnessState, fullyImportedAccounts, integer, monthsBack, monthsInRange, percent, ringPercent, statusLabel, targetPercent, vietnamToday } from "@/lib/format";
 import { dashboardSummaryText, importGapsText, summaryCardModel } from "@/lib/summary";
 import { renderSummaryCard } from "@/lib/summary-image";
 import { COVERAGE_ESTIMATE, TREND_EMPTY_MESSAGE, TREND_SERIES, WINDOW_EMPTY_LEAD, comparisonNote, coverageText, hasCoverageGaps, hasDailyTarget, hasPreviousDay, previousText, targetResultText, trendWindowState, type TrendSeriesKey } from "@/lib/trend";
@@ -303,7 +303,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
                 <div className={styles.targetFigures}>
                   <strong>{viewedGap?.all ? "Chưa có dữ liệu" : formatMoney(analytics.target?.actual_commission ?? summary.actual_commission)}</strong>
                   <span>trên {formatMoney(monthlyTarget)} mục tiêu{crossMonth ? ` của ${rangeMonths.length} tháng` : ""}</span>
-                  <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={viewedGap?.all ? undefined : Number(progress.toFixed(1))} aria-valuetext={viewedGap?.all ? "Chưa có dữ liệu" : undefined}><span style={{ width: `${progress}%` }} /></div>
+                  <div className={styles.progressTrack} role="progressbar" aria-label="Tiến độ mục tiêu" aria-valuemin={0} aria-valuemax={100} aria-valuenow={viewedGap?.all ? undefined : Number(progress.toFixed(1))} aria-valuetext={viewedGap?.all ? "Chưa có dữ liệu" : targetPercent(targetAchievement)}><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
             ) : (
@@ -329,7 +329,7 @@ function DashboardDataView({ user, filters, accounts, directory, preferences, on
               {crossMonth ? <p className={styles.paceNote} data-testid="target-month-pace">Dự báo cuối tháng và nhịp cần đạt chỉ tính khi xem trong một tháng.</p> : (
               <dl className={styles.paceList}>
                 <PaceRow label="Dự báo cuối tháng" help={kpiDefinitions.projected_month_end} value={formatMoney(projected)} note={videos ? <TargetNote gap={videos.gap} accounts={videos.accounts ?? filters.accounts} names={videos.accounts?.map((account) => directory.label(account)) ?? null} days={videos.days} /> : undefined} />
-                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={hasTarget || ownPace ? "warning" : "neutral"} />
+                <PaceRow label="Còn thiếu" help={kpiDefinitions.remaining} value={formatMoney(remaining)} tone={!hasTarget && !ownPace ? "neutral" : remaining === 0 ? "success" : "warning"} />
                 <PaceRow label="Cần đạt mỗi ngày" help={kpiDefinitions.required_per_remaining_day} value={formatMoney(perDay)} note={ordersPerDay === null ? undefined : `khoảng ${integer.format(ordersPerDay)} đơn mỗi ngày`} />
                 <PaceRow label="Ngày còn lại" value={analytics.target ? integer.format(analytics.target.remaining_days) : "—"} />
               </dl>
@@ -548,7 +548,7 @@ function DashboardDisclosure({
   );
 }
 
-const SUMMARY_FORMAT = { formatDateTime, formatMoney, freshnessState, integer, percent, statusLabel };
+const SUMMARY_FORMAT = { formatDateTime, formatMoney, freshnessState, integer, percent, targetPercent, statusLabel };
 
 /** Everything that sends the figures somewhere, behind one button: the text summary, its image and the month recap. */
 function ShareMenu({ scope, text, recap, freshness, children }: { scope: string; text: () => string; recap: MonthRecapScope; freshness: AccountFreshness[]; children: ReactNode }) {
@@ -623,11 +623,11 @@ function PulseMetric({ label, value, delta, tone = "neutral", primary = false, h
   return <article className={styles.metric} data-testid="dashboard-metric" data-tone={tone} data-primary={primary ? "true" : undefined}><span>{label}<KpiHelp label={label} definition={help} /></span><strong>{value}</strong><small><span className={styles.metricSignal} aria-hidden="true" />{delta}</small></article>;
 }
 
-function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "warning"; help?: KpiDefinition; note?: ReactNode }) {
+function PaceRow({ label, value, tone = "neutral", help, note }: { label: string; value: string; tone?: "neutral" | "success" | "warning"; help?: KpiDefinition; note?: ReactNode }) {
   return <div data-tone={tone}><dt>{label}<KpiHelp label={label} definition={help} /></dt><dd>{value}{typeof note === "string" ? <small>{note}</small> : note}</dd></div>;
 }
 
-/** `value` null = nothing of the period is imported yet, which is not 0 %. */
+/** `value` null = nothing of the period is imported yet, which is not 0 %. Only a reached target reads 100 %. */
 function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
   const radius = 43;
   const circumference = 2 * Math.PI * radius;
@@ -638,7 +638,7 @@ function ProgressRing({ value, tone }: { value: number | null; tone: string }) {
         <circle className={styles.ringTrack} cx="50" cy="50" r={radius} />
         <circle className={styles.ringValue} cx="50" cy="50" r={radius} strokeDasharray={circumference} strokeDashoffset={offset} />
       </svg>
-      <strong>{value == null ? "—" : `${Math.round(value)}%`}</strong>
+      <strong>{value == null ? "—" : ringPercent(value)}</strong>
     </div>
   );
 }
@@ -796,8 +796,8 @@ function AccountComparison({ rows, kpi, filters, directory }: { rows: OverviewRo
     <section className={styles.accountComparison} id="accounts">
       <div className={styles.panelHeading}><div><p className={styles.sectionLabel}>Hiệu suất tài khoản</p><h2>Hiệu suất chi tiết</h2></div><Link className={styles.link} href="/accounts">Quản lý tài khoản</Link></div>
       {rows.length ? <>
-        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td className={rowLinkHost}>{account(row.account)}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{percent(achievement)}</span></td></tr>; })}</tbody></table></div>
-        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={clsx(styles.mobileAccountCard, rowLinkHost)} key={row.account}><div>{account(row.account)}<span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{percent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
+        <div className={clsx(styles.tableWrap, styles.desktopTable)} role="region" aria-label="Bảng hiệu suất tài khoản" tabIndex={0}><table><thead><tr><th>Tài khoản</th><th>Đơn</th><th>GMV thực tế</th><th>Hoa hồng</th><th>Mục tiêu</th><th>Đã đạt</th></tr></thead><tbody>{rows.map((row) => { const achievement = kpiMap.get(row.account)?.target_achievement; return <tr key={row.account}><td className={rowLinkHost}>{account(row.account)}</td><td>{integer.format(row.orders)}</td><td>{formatMoney(row.actual_gmv)}</td><td>{formatMoney(row.actual_commission)}</td><td>{formatMoney(kpiMap.get(row.account)?.monthly_target)}</td><td><span className={styles.toneText} data-tone={achievementTone(achievement)}>{targetPercent(achievement)}</span></td></tr>; })}</tbody></table></div>
+        <div className={styles.mobileAccountList}>{rows.map((row) => <article className={clsx(styles.mobileAccountCard, rowLinkHost)} key={row.account}><div>{account(row.account)}<span>{integer.format(row.orders)} đơn</span></div><dl><div><dt>GMV thực tế</dt><dd>{formatMoney(row.actual_gmv)}</dd></div><div><dt>Hoa hồng</dt><dd>{formatMoney(row.actual_commission)}</dd></div><div><dt>Đạt mục tiêu</dt><dd>{targetPercent(kpiMap.get(row.account)?.target_achievement)}</dd></div></dl></article>)}</div>
       </> : <p className={styles.empty}>Chưa có dữ liệu tài khoản trong bộ lọc.</p>}
     </section>
   );

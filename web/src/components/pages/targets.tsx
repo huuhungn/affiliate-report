@@ -8,7 +8,7 @@ import { UrlFilters } from "@/components/filters";
 import { LoadError, Skeleton, canWrite, isOwner } from "@/components/ui";
 import { EmptyState } from "@/components/ui-system";
 import { refreshApi, useApi } from "@/lib/use-api";
-import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, percent, vietnamToday } from "@/lib/format";
+import { errorMessage, formatMoney, integer, lastDayOfMonth, paceTone, targetPercent, vietnamToday } from "@/lib/format";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import { caretAfterGrouping, groupDigits, parseDraft, targetPace } from "@/lib/target-draft";
 import { AccountIdentity } from "@/components/account-identity";
@@ -208,7 +208,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
               <div className={styles.progressCell} role="cell">
                 {row?.gap == null ? <span>{current === null ? "Chưa có KPI" : "Chưa có đơn"}</span> : (
                   <>
-                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(row.pace_achievement, pace.elapsed)}>{percent(achievement)}</strong></div>
+                    <div><span>Tiến độ</span><strong className="tone-text" data-tone={paceTone(row.pace_achievement, pace.elapsed)}>{targetPercent(achievement)}</strong></div>
                     <progress max={1} value={Math.min(1, Math.max(0, achievement ?? 0))} aria-label={`Tiến độ mục tiêu ${directory.get(account).accessibleName}`} />
                     <span>
                       {row.gap >= 0 ? `Vượt ${formatMoney(row.gap)}` : `Còn thiếu ${formatMoney(-row.gap)}`}

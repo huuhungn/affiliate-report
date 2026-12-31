@@ -455,7 +455,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px 24px;
   min-height: 88px;
   margin-bottom: var(--space-4);
   padding-block: var(--space-4);
@@ -466,7 +466,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 
  .page-heading {
   display: grid;
-  flex: 1 1 520px;
+  flex: 1 1 400px;
   gap: 3px;
   min-width: 0;
   margin-right: auto;
@@ -527,6 +527,11 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   white-space: nowrap;
 }
 
+/* A laptop keeps the title and these controls on one line; a long address is cut, not wrapped. */
+@media (max-width: 1500px) {
+  .user-email { max-width: 180px; }
+}
+
 .exit-error { color: var(--danger); }
 
 .workspace-content { min-width: 0; }
@@ -551,6 +556,9 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   display: grid;
   gap: 7px;
 }
+
+/* A legend is no grid item, so the gap above does not reach it. */
+.filter-stack > legend { margin-bottom: 7px; padding: 0; }
 
 .filter-stack {
   flex: 1 1 100%;
@@ -593,9 +601,9 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   align-items: center;
   gap: 7px;
   min-height: 44px;
-  padding: 0 11px;
+  padding: 4px 13px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--surface);
   font-weight: 600;
   max-width: 100%;
@@ -1057,12 +1065,19 @@ td, th {
   .mobile-bottom-nav { position: fixed; z-index: var(--z-nav); bottom: 10px; left: 50%; width: min(520px, calc(100vw - 20px)); transform: translateX(-50%); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 6px max(6px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-right)); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-raised); box-shadow: 0 4px 8px rgba(31, 26, 20, 0.16); }
   .mobile-nav-link { display: grid; place-items: center; gap: 3px; min-width: 0; min-height: 54px; padding: 5px 2px; border: 0; border-radius: 18px; background: transparent; color: var(--ink-soft); text-decoration: none; font-size: .68rem; font-weight: 800; }
   .mobile-nav-link[aria-current="page"] { background: var(--teal-soft); color: var(--teal); }
+  .mobile-nav-link:active { background: var(--surface-soft); }
+  .mobile-nav-link svg { transition: transform var(--motion-fast) var(--ease-standard); }
+  .mobile-nav-link:active svg { transform: scale(.88); }
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
   .mobile-nav-link strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: center; }
   .mobile-nav-link { position: relative; }
   .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 18px; height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 18px; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
-  .filter-head .filter-toggle { width: 100%; }
+  /* In large text the edit link goes below the scope, before a date would break inside. */
+  .filter-head .filter-toggle { flex-wrap: wrap; width: 100%; }
+  .filter-summary { flex: 1 1 0; min-width: auto; max-width: calc(100% - 28px); }
+  .filter-toggle small { overflow-wrap: break-word; }
+  .filter-toggle-action { margin-left: auto; }
   .filter-body.is-open { position: fixed; z-index: var(--z-modal); right: 0; bottom: 0; left: 0; max-height: min(84svh, 680px); overflow: auto; display: flex; padding: 18px 14px 0; border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--surface-raised); }
   .filter-body.is-open::before { content: ""; position: absolute; top: 8px; left: calc(50% - 21px); width: 42px; height: 5px; border-radius: 999px; background: var(--line-strong); }
   .filter-body.is-open > :first-child { margin-top: 14px; }
@@ -1092,6 +1107,8 @@ td, th {
 
 @media (prefers-reduced-motion: reduce) {
   .bottom-sheet, .sheet-overlay { animation: none; }
+  .mobile-nav-link svg { transition: none; }
+  .mobile-nav-link:active svg { transform: none; }
 }
 .section-heading.compact { margin-bottom: 0; }
 .mobile-filter-overlay, .mobile-filter-sheet-head { display: none; }
