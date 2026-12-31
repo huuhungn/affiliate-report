@@ -1071,11 +1071,11 @@ td, th {
   .mobile-nav-link span { min-width: 0; max-width: 100%; }
   .mobile-nav-link strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: center; }
   .mobile-nav-link { position: relative; }
-  .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); display: grid; place-items: center; min-width: 18px; min-height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 1.2; }
+  .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); display: grid; place-items: center; min-width: 18px; height: auto; min-height: 18px; margin: 0; padding: 0 5px; font-size: 0.66rem; line-height: 1.2; }
   .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
   /* In large text the edit link goes below the scope, before a date would break inside. */
   .filter-head .filter-toggle { flex-wrap: wrap; width: 100%; }
-  .filter-summary { flex: 1 1 14ch; min-width: auto; max-width: calc(100% - 28px); }
+  .filter-summary { flex: 1 1 11ch; min-width: auto; max-width: calc(100% - 28px); }
   .filter-toggle small { overflow-wrap: break-word; }
   .filter-toggle-action { margin-left: auto; }
   .filter-body.is-open { position: fixed; z-index: var(--z-modal); right: 0; bottom: 0; left: 0; max-height: min(84svh, 680px); overflow: auto; display: flex; padding: 18px 14px 0; border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--surface-raised); }
@@ -1083,6 +1083,7 @@ td, th {
   .filter-body.is-open > :first-child { margin-top: 14px; }
   .segmented { width: 100%; overflow-x: auto; }
   .filter-head .segmented { flex-wrap: wrap; }
+  .filter-head .segmented button { padding-inline: 10px; }
   .segmented button { flex: 1 0 auto; }
   /* One scroller, the sheet itself: a capped list inside it would cut the chips and trap the swipe. */
   .filter-body.is-open .account-options { max-height: none; overflow: visible; }

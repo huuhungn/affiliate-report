@@ -547,36 +547,45 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
     const session = await page.context().newCDPSession(page);
     await session.send("Page.enable");
     if (zoom === "browser font size") await session.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    const analytics = `/analytics/?${sixtyDays()}`;
     try {
-      for (const [path, amounts] of [["/", 9], ["/?account=MEVABE.REVIEW", 6], ["/analytics/", 5], ["/analytics/ Tài khoản", 4], ["/analytics/ Sản phẩm & nội dung", 15], ["/analytics/ Đối soát", 5], ["/targets/", 1], [`/orders/?${sixtyDays()}`, 4], ["/samples/?account=SARAH.REIGN", 2], ["product", 6]] as const) {
-        const tab = path === "product" ? "Sản phẩm & nội dung" : path.split("/ ")[1];
-        await open(path === "product" ? "/analytics/" : path.split(" ")[0]);
+      for (const [path, amounts, tab, sheet] of [["/", 9], ["/?account=MEVABE.REVIEW", 6], [analytics, 5], [analytics, 4, "Tài khoản"], [analytics, 15, "Sản phẩm & nội dung"], [analytics, 5, "Đối soát"], [analytics, 6, "Sản phẩm & nội dung", "product"], ["/targets/", 1], [`/orders/?${sixtyDays()}`, 4], ["/samples/?account=SARAH.REIGN", 2], ["/samples/", 0, "", "time"]] as [string, number, string?, string?][]) {
+        await open(path);
         if (tab) {
           const picked = page.getByRole("tab", { name: tab });
           await picked.click();
           // Half off the edge before the tap, it is whole after it.
-          await expect.poll(() => picked.evaluate((node) => { const box = node.getBoundingClientRect(), list = node.parentElement!.getBoundingClientRect(); return box.width > list.width || (box.left >= list.left - 1 && box.right <= list.right + 1); }), { message: path }).toBe(true);
+          await expect.poll(() => picked.evaluate((node) => { const box = node.getBoundingClientRect(), list = node.parentElement!.getBoundingClientRect(); return box.width > list.width || (box.left >= list.left - 1 && box.right <= list.right + 1); }), { message: tab }).toBe(true);
         }
-        if (path === "product") await page.locator('ol[class*="dimensionRanks"] a').first().click();
+        if (sheet === "product") await page.locator('ol[class*="dimensionRanks"] a').first().click();
+        else if (sheet === "time") await page.getByRole("main").getByRole("button", { name: /^Đánh dấu đã trả/ }).first().click();
         else await page.evaluate(() => { for (const part of document.querySelectorAll<HTMLDetailsElement>("main details:not([open])")) part.open = true; });
         await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-        if (path.startsWith("/samples/")) await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
+        if (path.includes("SARAH")) await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
         const measure = () => page.evaluate((android) => {
-          if (android && !document.body.dataset.zoomed) {
-            // It scales every font size and no box.
-            const sizes = [...document.querySelectorAll<HTMLElement>("body *")].map((node) => [node, parseFloat(getComputedStyle(node).fontSize)] as const);
-            sizes.forEach(([node, size]) => { node.style.fontSize = `${size * 2}px`; });
-            document.body.dataset.zoomed = "true";
+          if (android) {
+            // It scales every font size and no box. What mounts later gets its size at the next pass.
+            const sizeOf = (node: Element) => parseFloat(getComputedStyle(node).fontSize), inherits = new Set<Element>();
+            const sizes = [...document.querySelectorAll<HTMLElement>("body *:not([data-zoomed])")].map((node) => {
+              const parent = node.parentElement!, size = sizeOf(node);
+              if ((parent.dataset.zoomed || inherits.has(parent)) && size === sizeOf(parent)) inherits.add(node);
+              return [node, size] as const;
+            });
+            for (const [node, size] of sizes) {
+              if (!inherits.has(node)) node.style.fontSize = `${size * 2}px`;
+              node.dataset.zoomed = "true";
+            }
           }
           const root = document.querySelector("[role=dialog]") ?? document.querySelector("main")!;
-          const cells = [...root.querySelectorAll<HTMLElement>("dd, strong, b, h2")].filter((cell) => /^[+−-]?[\d.]+\s₫$/u.test(cell.innerText.trim()) && cell.checkVisibility());
+          const cells = [...root.querySelectorAll<HTMLElement>("dd, strong, b, h2")].filter((cell) => /^[~+−-]?[\d.]+\s₫$/u.test(cell.innerText.trim()) && !cell.childElementCount && cell.checkVisibility());
           // The made-up orders are small; a good month is not.
-          for (const cell of cells) if (cell.childNodes.length === 1) cell.firstChild!.nodeValue = cell.innerText.trim().replace(/[\d.]+/, "123.456.789");
+          const amounts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let text = amounts.nextNode(); text; text = amounts.nextNode()) if (/\d\s₫/u.test(text.nodeValue!)) text.nodeValue = text.nodeValue!.replace(/\d[\d.]*(?=\s₫)/gu, "123.456.789");
           const faults: string[] = [], boxes: DOMRect[] = [];
           for (const cell of cells) {
             const range = document.createRange();
             range.selectNodeContents(cell);
-            const box = range.getBoundingClientRect(), label = cell.parentElement!.innerText.replace(/\s+/g, " ").slice(0, 60);
+            const box = range.getBoundingClientRect(), label = (cell.closest("li, article, div") ?? cell).textContent!.replace(/\s+/g, " ").slice(0, 60);
             // The cell grows with its amount, so what clips the cell counts as well.
             let edge = cell.parentElement!.getBoundingClientRect().right;
             for (let node = cell.parentElement; node && node.tagName !== "MAIN"; node = node.parentElement) if (getComputedStyle(node).overflowX !== "visible") edge = Math.min(edge, node.getBoundingClientRect().right);
@@ -597,10 +606,16 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
               if (new Set([...part.getClientRects()].map((line) => Math.round(line.top))).size > 1) faults.push(`over two lines: ${found[0]}`);
             }
           }
+          // The button beside the hour and the minute stays off them.
+          const button = root.querySelector('[class*="todayButton"]')?.getBoundingClientRect();
+          for (const field of button ? root.querySelectorAll('[class*="timeSelects"] select') : []) {
+            const box = field.getBoundingClientRect();
+            if (box.left < button!.right - 1 && button!.left < box.right - 1 && box.top < button!.bottom - 1 && button!.top < box.bottom - 1) faults.push("a button over the time");
+          }
           return { faults, count: boxes.length };
         }, zoom === "Android text zoom");
         await expect.poll(async () => (await measure()).count, { message: path }).toBeGreaterThanOrEqual(amounts);
-        expect((await measure()).faults, path).toEqual([]);
+        expect((await measure()).faults, [path, tab, sheet].filter(Boolean).join(" ")).toEqual([]);
         // This account has a target: the amount beside the ring is one of those measured.
         if (path.includes("MEVABE")) await expect(page.locator('[class*="targetFigures"] > strong')).toHaveText("123.456.789\u00a0₫");
       }
@@ -610,6 +625,14 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
     }
   });
 }
+
+test("phone: the four date presets share one row at normal text size", async () => {
+  for (const width of [320, 360, 375, 390, 412]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open("/");
+    expect(await page.locator(".filter-head .segmented button").evaluateAll((all) => new Set(all.map((item) => item.getBoundingClientRect().top)).size), `${width} px`).toBe(1);
+  }
+});
 
 test("laptop: the page title and the controls beside it share one row", async () => {
   await page.setViewportSize({ width: 1366, height: 768 });

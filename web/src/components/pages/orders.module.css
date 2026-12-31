@@ -220,7 +220,7 @@
 .details > summary, .history > summary { cursor: pointer; color: var(--accent-strong); font-weight: 750; }
 .details > span, .details > .history { margin-top: 6px; }
 /* A grid on <details> does not reach its children in Chromium, so each line is a block of its own. */
-.details > span, .history > span { display: block; color: var(--ink-soft); line-height: 1.45; overflow-wrap: anywhere; }
+.details > span, .history > span { display: block; color: var(--ink-soft); line-height: 1.45; overflow-wrap: break-word; } /* Not anywhere: that would narrow the desktop column. */
 .history { padding-top: 7px; border-top: 1px solid var(--line); }
 
 @media (max-width: 900px) {
