@@ -1083,7 +1083,8 @@ td, th {
   .filter-body.is-open > :first-child { margin-top: 14px; }
   .segmented { width: 100%; overflow-x: auto; }
   .filter-head .segmented { flex-wrap: wrap; }
-  .filter-head .segmented button { padding-inline: 10px; }
+  /* The buttons grow to fill the row; this is only the least padding, small so that wider text still fits on one line. */
+  .filter-head .segmented button { padding-inline: 4px; }
   .segmented button { flex: 1 0 auto; }
   /* One scroller, the sheet itself: a capped list inside it would cut the chips and trap the swipe. */
   .filter-body.is-open .account-options { max-height: none; overflow: visible; }
@@ -1095,7 +1096,7 @@ td, th {
 
 @media (max-width: 374px) {
   /* Four presets on one line: tighter, not scrolled. */
-  .filter-head .segmented button { padding-inline: 4px; font-size: 0.76rem; }
+  .filter-head .segmented button { font-size: 0.76rem; }
   .mobile-bottom-nav { width: calc(100vw - 12px); gap: 2px; padding-inline: 4px; }
   .mobile-nav-link { padding-inline: 0; font-size: .64rem; letter-spacing: -.03em; }
 }
