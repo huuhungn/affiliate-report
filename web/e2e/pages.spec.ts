@@ -680,7 +680,15 @@ test("samples: a refused save brings its message into view and focuses the field
   const add = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
   await add.getByLabel("Tên sản phẩm").fill("Không lưu e2e");
   await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
-  await shown(add.locator('[data-day][tabindex="0"]'), "Chọn ngày trên lịch và giờ hạn chót.");
+  const day = add.locator('[data-day][tabindex="0"]'), missing = "Chọn ngày trên lịch và giờ hạn chót.";
+  await shown(day, missing);
+  // Whatever today is: a day of the first week of the month, then one three weeks later.
+  for (let up = Math.floor((Number((await day.getAttribute("data-day"))!.slice(-2)) - 1) / 7); up > 0; up -= 1) await page.keyboard.press("ArrowUp");
+  for (const down of [0, 3]) {
+    for (let step = 0; step < down; step += 1) await page.keyboard.press("ArrowDown");
+    await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
+    await shown(day, missing);
+  }
   await add.getByRole("button", { name: "Huỷ" }).click();
 
   await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
@@ -1911,7 +1919,7 @@ test("samples: a pasted product is checked against its own history, and removing
   await expect(list.getByRole("button")).toHaveCount(1);
   // The doubtful one is first, whatever the order pasted.
   await expect(lines.first()).toContainText("2 mẫu đã trả từ 30 ngày trước trở lên, chưa thấy đơn nào.");
-  await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d\./);
+  await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d(\/\d{4})?\./);
   await expect(lines.nth(2)).toContainText("Chưa có đơn nào trùng tên trong tệp đã nhập.");
   await expect(dialog.getByRole("status")).toHaveText("1 sản phẩm nên cân nhắc, xem dưới ô tên.");
   await expect(dialog.getByRole("button", { name: "Thêm 3 sản phẩm" })).toBeInViewport({ ratio: 1 });
@@ -1976,17 +1984,18 @@ test("samples: saving does not wait for the sales history", async ({ browser }) 
 });
 
 test("samples: the number of samples due on a day never covers the day", async () => {
+  await open("/samples/");
   for (const [width, height] of [[320, 700], [360, 800], [412, 900], [1366, 768]]) for (const zoom of [1, 1.3, 2]) {
     await page.setViewportSize({ width, height });
-    await open("/samples/");
     await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.locator("[data-day] [data-count]").first()).toBeAttached();
     const covered = await dialog.evaluate((root, zoom) => {
       const all = [...root.querySelectorAll<HTMLElement>("*")], sizes = all.map((node) => parseFloat(getComputedStyle(node).fontSize));
-      // Android scales every font size and no box. Reduced motion gives every property a short transition, which would
-      // still show the old size here.
-      if (zoom !== 1) all.forEach((node, index) => { node.style.transition = "none"; node.style.fontSize = `${sizes[index] * zoom}px`; });
+      // Android scales every font size and no box.
+      if (zoom !== 1) all.forEach((node, index) => { node.style.fontSize = `${sizes[index] * zoom}px`; });
+      // Reduced motion gives every property a short transition, the count's ::before included, which still shows the old size.
+      document.getAnimations().forEach((item) => item.finish());
       const faults: string[] = [], range = document.createRange();
       for (const count of ["3", "12"]) for (const badge of root.querySelectorAll<HTMLElement>("[data-day] [data-count]")) {
         badge.dataset.count = count;

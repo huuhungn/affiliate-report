@@ -11,6 +11,8 @@
   cut, the chosen date range and analytics tab are in full view, and the hour and minute of a sample stay readable.
 - Samples: in the calendar for a deadline, the number of samples due on a day no longer covers the day. It sits beside the
   day, or under it on a narrow phone and with large text.
+- Samples: saving without a deadline shows the message right above the calendar. On a phone, the message and the day in
+  focus are now on screen together in the first days of a month too.
 - Phone: product rankings show two lines of a name, and the import history shows the whole file name.
 - Laptop screens: search and account controls stay on the line of the page title, which leaves more room for the figures.
 - Undoing an import names only what will change, without a "0 rows" part.

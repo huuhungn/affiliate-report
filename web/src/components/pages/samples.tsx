@@ -864,7 +864,7 @@ function AddSamplesDialog({ accounts, directory, defaultAccount, text, onText, n
       // Closed during the save, the kept list could be sent a second time.
       onOpenChange={(open) => { if (!open && !saving) onClose(); }}
       title="Thêm hàng mẫu"
-      description="Dán cả danh sách, mỗi dòng một sản phẩm; tất cả dùng chung tài khoản và hạn chót."
+      description="Mọi sản phẩm dùng chung tài khoản và hạn chót."
       className={styles.wideDialog}
       footer={<>
         <Button disabled={saving} onClick={() => { onText(""); onClose(); }}>Huỷ</Button>

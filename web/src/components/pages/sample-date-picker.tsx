@@ -62,6 +62,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
   const weeks = monthGrid(focus.getFullYear(), focus.getMonth());
   const at = deadlineFromInputs(date, time);
   const preview = at ? new Date(at) : null;
+  const fault = error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null;
 
   function move(next: Date, fromKeyboard: boolean) {
     moved.current = fromKeyboard;
@@ -96,6 +97,8 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           </>
         ) : <span>{selected ? "Nhập giờ hợp lệ" : "Chọn một ngày trên lịch"}</span>}
       </p>
+      {/* Beside the field it is about: below the time, a phone could not show it together with the first weeks. */}
+      {mode === "deadline" ? fault : null}
 
       <div className={styles.pickerBody}>
         <div className={styles.calendar}>
@@ -176,7 +179,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           }}>{mode === "posted" ? "Đặt về bây giờ" : "Về tháng này"}</button>
         </div>
       </div>
-      {error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null}
+      {mode === "posted" ? fault : null}
     </fieldset>
   );
 }
