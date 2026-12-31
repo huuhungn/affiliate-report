@@ -711,7 +711,7 @@
   }
 
   .settlementHero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -786,6 +786,11 @@
     display: none;
   }
 
+  /* Nine digits fit the card at twice the text size too. */
+  .settlementHero h2 {
+    font-size: 1.3rem;
+  }
+
   .settlementMetrics,
   .qualityFlow {
     grid-template-columns: 1fr;
@@ -813,6 +818,14 @@
   .dimensionRanks li {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
+  }
+
+  /* No tooltip on a phone: two lines tell products with alike names apart. */
+  .dimensionLabel {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 
   .rankList li > b,

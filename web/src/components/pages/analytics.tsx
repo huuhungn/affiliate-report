@@ -101,8 +101,9 @@ export function AnalyticsPage({ user, filters, directory, kpiDefinitions = {} }:
         </div>
       </section>
 
+      {/* A tapped tab half off the edge of the phone comes into full view, with its neighbours beside it. */}
       <Tabs.Root className={styles.tabs} value={tab} onValueChange={setTab}>
-        <Tabs.List className={styles.tabList} aria-label="Nhóm phân tích" onPointerDown={(event) => { event.currentTarget.dataset.pointer = ""; }} onKeyDown={(event) => { delete event.currentTarget.dataset.pointer; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer; }}>
+        <Tabs.List className={styles.tabList} aria-label="Nhóm phân tích" onClick={(event) => { const list = event.currentTarget, picked = (event.target as Element).closest<HTMLElement>("[role=tab]"); if (picked) list.scrollLeft = picked.offsetLeft - (list.clientWidth - picked.offsetWidth) / 2; }} onPointerDown={(event) => { event.currentTarget.dataset.pointer = ""; }} onKeyDown={(event) => { delete event.currentTarget.dataset.pointer; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer; }}>
           <Tabs.Trigger value="finance">Tài chính</Tabs.Trigger>
           <Tabs.Trigger value="accounts">Tài khoản</Tabs.Trigger>
           <Tabs.Trigger value="commerce">Sản phẩm & nội dung</Tabs.Trigger>

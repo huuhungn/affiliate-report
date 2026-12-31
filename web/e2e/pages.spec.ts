@@ -548,9 +548,18 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
     await session.send("Page.enable");
     if (zoom === "browser font size") await session.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
     try {
-      for (const [path, amounts] of [["/", 9], ["/?account=MEVABE.REVIEW", 6], ["/analytics/", 2], ["/targets/", 1], [`/orders/?${sixtyDays()}`, 4], ["/samples/?account=SARAH.REIGN", 2]] as const) {
-        await open(path);
-        if (path === "/") await page.locator("summary, button[aria-expanded]").filter({ hasText: "Hiệu suất chi tiết" }).click();
+      for (const [path, amounts] of [["/", 9], ["/?account=MEVABE.REVIEW", 6], ["/analytics/", 5], ["/analytics/ Tài khoản", 4], ["/analytics/ Sản phẩm & nội dung", 15], ["/analytics/ Đối soát", 5], ["/targets/", 1], [`/orders/?${sixtyDays()}`, 4], ["/samples/?account=SARAH.REIGN", 2], ["product", 6]] as const) {
+        const tab = path === "product" ? "Sản phẩm & nội dung" : path.split("/ ")[1];
+        await open(path === "product" ? "/analytics/" : path.split(" ")[0]);
+        if (tab) {
+          const picked = page.getByRole("tab", { name: tab });
+          await picked.click();
+          // Half off the edge before the tap, it is whole after it.
+          await expect.poll(() => picked.evaluate((node) => { const box = node.getBoundingClientRect(), list = node.parentElement!.getBoundingClientRect(); return box.width > list.width || (box.left >= list.left - 1 && box.right <= list.right + 1); }), { message: path }).toBe(true);
+        }
+        if (path === "product") await page.locator('ol[class*="dimensionRanks"] a').first().click();
+        else await page.evaluate(() => { for (const part of document.querySelectorAll<HTMLDetailsElement>("main details:not([open])")) part.open = true; });
+        await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
         if (path.startsWith("/samples/")) await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
         const measure = () => page.evaluate((android) => {
           if (android && !document.body.dataset.zoomed) {
@@ -559,9 +568,10 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
             sizes.forEach(([node, size]) => { node.style.fontSize = `${size * 2}px`; });
             document.body.dataset.zoomed = "true";
           }
-          const cells = [...document.querySelectorAll<HTMLElement>("main dd, main strong")].filter((cell) => /^[\d.]+\s₫$/u.test(cell.innerText.trim()) && cell.checkVisibility());
+          const root = document.querySelector("[role=dialog]") ?? document.querySelector("main")!;
+          const cells = [...root.querySelectorAll<HTMLElement>("dd, strong, b, h2")].filter((cell) => /^[+−-]?[\d.]+\s₫$/u.test(cell.innerText.trim()) && cell.checkVisibility());
           // The made-up orders are small; a good month is not.
-          for (const cell of cells) if (cell.childNodes.length === 1) cell.firstChild!.nodeValue = "123.456.789\u00a0₫";
+          for (const cell of cells) if (cell.childNodes.length === 1) cell.firstChild!.nodeValue = cell.innerText.trim().replace(/[\d.]+/, "123.456.789");
           const faults: string[] = [], boxes: DOMRect[] = [];
           for (const cell of cells) {
             const range = document.createRange();
@@ -575,12 +585,17 @@ for (const zoom of ["browser font size", "Android text zoom"] as const) {
             if (boxes.some((other) => box.left < other.right - 1 && other.left < box.right - 1 && box.top < other.bottom - 6 && other.top < box.bottom - 6)) faults.push(`over another amount: ${label}`);
             boxes.push(box);
           }
-          const scope = document.querySelector(".filter-summary small")?.firstChild;
-          if (scope) {
-            const date = document.createRange();
-            date.setStart(scope, 0);
-            date.setEnd(scope, 10);
-            if (date.getClientRects().length !== 1) faults.push(`a date over two lines: ${date.toString()}`);
+          // Dates and amounts inside a sentence, and names beside an amount.
+          const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+            if (!text.parentElement!.checkVisibility()) continue;
+            const pattern = text.parentElement!.closest(".account-identity-name") ? /\p{L}+/gu : /\d[\d.]*\s₫|\d\d\/\d\d\/\d{4}/gu;
+            for (const found of text.nodeValue!.matchAll(pattern)) {
+              const part = document.createRange();
+              part.setStart(text, found.index);
+              part.setEnd(text, found.index + found[0].length);
+              if (new Set([...part.getClientRects()].map((line) => Math.round(line.top))).size > 1) faults.push(`over two lines: ${found[0]}`);
+            }
           }
           return { faults, count: boxes.length };
         }, zoom === "Android text zoom");

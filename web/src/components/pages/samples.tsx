@@ -512,7 +512,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
         <dl className={styles.insights}>
           <div>
             <dt>Nhịp cần giữ</dt>
-            <dd>{pace ? `${integer.format(pace)} video/ngày` : "Không còn video chờ"}</dd>
+            <dd>{pace ? <span className={styles.pace}>{integer.format(pace)} video/ngày</span> : "Không còn video chờ"}</dd>
           </div>
           <div>
             <dt>Đang giữ {KEEP_LIVE_DAYS} ngày</dt>
