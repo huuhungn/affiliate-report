@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Imports: a large TikTok export no longer freezes the page. With 20,000 rows on a machine slowed down four times, the
+  longest freeze went from about one second to under a tenth, and reading the rows takes about 30% less time.
+- Search: quick search, orders and samples find Vietnamese names typed without their marks. A query typed with marks
+  still asks for exactly those.
+- Targets: the progress shows 100% only once the target is reached, and a covered amount is no longer in warning colours.
+- Large text: at twice the text size, amounts on the dashboard, analytics, targets and orders pages no longer overlap,
+  break or get cut. The results of returned samples keep their words and amounts whole on a phone.
+- Laptop screens: search and account controls stay on the line of the page title, which leaves more room for the figures.
+- Undoing an import names only what will change, without a "0 rows" part.
+- For developers: `pnpm report` answers nine reports from a downloaded backup file, on the command line or over MCP. It
+  only reads the file. See the README.
+- Dependencies: no known advisory is open in what the app ships. In the development tools, only glob still has some.
+- Known limits: the large text layout was checked in simulated text zoom, not yet on a real Android phone.
+
 ## v3.11.0 - 2026-12-28
 
 **A word when a commission rate moves, figures that agree with each other, and forms that say what is wrong.**
