@@ -237,7 +237,7 @@ test("orders: hidden columns stay hidden after a reload", async () => {
 });
 
 test("orders: the page size sits with the page buttons, and the toolbar only repeats filters the scope bar cannot show", async () => {
-  await open("/orders/");
+  await open(`/orders/?${sixtyDays()}`);
   await expect(page.getByRole("group", { name: "Bộ lọc đang áp dụng" })).toHaveCount(0);
   const paging = page.getByRole("navigation", { name: "Phân trang đơn hàng" });
   await paging.getByLabel("Dòng mỗi trang").selectOption("50");
@@ -680,7 +680,15 @@ test("samples: a refused save brings its message into view and focuses the field
   const add = page.getByRole("dialog", { name: "Thêm hàng mẫu" });
   await add.getByLabel("Tên sản phẩm").fill("Không lưu e2e");
   await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
-  await shown(add.locator('[data-day][tabindex="0"]'), "Chọn ngày trên lịch và giờ hạn chót.");
+  const day = add.locator('[data-day][tabindex="0"]'), missing = "Chọn ngày trên lịch và giờ hạn chót.";
+  await shown(day, missing);
+  // Whatever today is: a day of the first week of the month, then one three weeks later.
+  for (let up = Math.floor((Number((await day.getAttribute("data-day"))!.slice(-2)) - 1) / 7); up > 0; up -= 1) await page.keyboard.press("ArrowUp");
+  for (const down of [0, 3]) {
+    for (let step = 0; step < down; step += 1) await page.keyboard.press("ArrowDown");
+    await add.getByRole("button", { name: "Thêm sản phẩm" }).click();
+    await shown(day, missing);
+  }
   await add.getByRole("button", { name: "Huỷ" }).click();
 
   await page.getByRole("button", { name: "Đánh dấu đã trả Nồi chiên không dầu 6L" }).first().click();
@@ -872,7 +880,7 @@ test("orders: a search with its match outside the dates says where it is, and on
 test("dashboard: everything that sends the figures sits behind one button, by keyboard and from the command palette", async () => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await open("/");
-  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const share = page.getByRole("button", { name: /^Chia sẻ($| ?,)/ });
   const menu = page.getByRole("dialog", { name: "Chia sẻ" });
   await expect(page.getByRole("button", { name: "Sao chép tóm tắt" })).toHaveCount(0);
   await share.press("Enter");
@@ -1911,7 +1919,7 @@ test("samples: a pasted product is checked against its own history, and removing
   await expect(list.getByRole("button")).toHaveCount(1);
   // The doubtful one is first, whatever the order pasted.
   await expect(lines.first()).toContainText("2 mẫu đã trả từ 30 ngày trước trở lên, chưa thấy đơn nào.");
-  await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d\./);
+  await expect(lines.nth(1)).toContainText(/Từng bán [\d.]+ đơn, hoa hồng [\d.]+\s₫, đơn gần nhất \d\d\/\d\d(\/\d{4})?\./);
   await expect(lines.nth(2)).toContainText("Chưa có đơn nào trùng tên trong tệp đã nhập.");
   await expect(dialog.getByRole("status")).toHaveText("1 sản phẩm nên cân nhắc, xem dưới ô tên.");
   await expect(dialog.getByRole("button", { name: "Thêm 3 sản phẩm" })).toBeInViewport({ ratio: 1 });
@@ -1973,6 +1981,38 @@ test("samples: saving does not wait for the sales history", async ({ browser }) 
   await edit.getByRole("button", { name: "Xoá", exact: true }).click();
   await edit.getByRole("button", { name: "Xoá hẳn" }).click();
   await expect(edit).toHaveCount(0);
+});
+
+test("samples: the number of samples due on a day never covers the day", async () => {
+  await open("/samples/");
+  for (const [width, height] of [[320, 700], [360, 800], [412, 900], [1366, 768]]) for (const zoom of [1, 1.3, 2]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("[data-day] [data-count]").first()).toBeAttached();
+    const covered = await dialog.evaluate((root, zoom) => {
+      const all = [...root.querySelectorAll<HTMLElement>("*")], sizes = all.map((node) => parseFloat(getComputedStyle(node).fontSize));
+      // Android scales every font size and no box.
+      if (zoom !== 1) all.forEach((node, index) => { node.style.fontSize = `${sizes[index] * zoom}px`; });
+      // Reduced motion gives every property a short transition, the count's ::before included, which still shows the old size.
+      document.getAnimations().filter((item) => item instanceof CSSTransition).forEach((item) => item.finish());
+      const faults: string[] = [], range = document.createRange();
+      for (const count of ["3", "12"]) for (const badge of root.querySelectorAll<HTMLElement>("[data-day] [data-count]")) {
+        badge.dataset.count = count;
+        const day = badge.closest("[data-day]")!;
+        range.selectNodeContents(day.firstElementChild!);
+        const number = range.getBoundingClientRect(), box = badge.getBoundingClientRect(), cell = day.getBoundingClientRect();
+        // The digits fill about three quarters of the font size, not the whole line.
+        const middle = (number.top + number.bottom) / 2, half = parseFloat(getComputedStyle(day.firstElementChild!).fontSize) * 0.37;
+        if (box.left < number.right && number.left < box.right && box.top < middle + half && middle - half < box.bottom) faults.push(`${count} over day ${day.textContent}`);
+        if (box.left < cell.left - 1 || box.right > cell.right + 1 || box.top < cell.top - 1 || box.bottom > cell.bottom + 1) faults.push(`${count} outside day ${day.textContent}`);
+      }
+      return faults;
+    }, zoom);
+    expect(covered, `${width} px, text x${zoom}`).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
 });
 
 test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
@@ -2054,7 +2094,8 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
   try {
     const tablet = await context.newPage();
-    await tablet.goto(new URL("/", page.url()).href);
+    // Two days to tap: on the 1st, this month has one.
+    await tablet.goto(new URL(`/?${sixtyDays()}`, page.url()).href);
     const chart = tablet.locator(".recharts-wrapper").first();
     await chart.scrollIntoViewIfNeeded();
     const box = (await chart.boundingBox())!;
@@ -2215,7 +2256,7 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   await expect(layers).toHaveCount(0);
 
   const menu = page.getByRole("dialog", { name: "Chia sẻ" });
-  await page.getByRole("button", { name: /^Chia sẻ($|,)/ }).click();
+  await page.getByRole("button", { name: /^Chia sẻ($| ?,)/ }).click();
   await expect(menu).toBeVisible();
   expect(await back()).toBe(true);
   await expect(menu).toHaveCount(0);
@@ -2283,7 +2324,7 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
 
 test("the month recap: one whole month in short panels, by keyboard, without amounts when they are hidden, and as an image", async () => {
   await open("/");
-  const share = page.getByRole("button", { name: /^Chia sẻ($|,)/ });
+  const share = page.getByRole("button", { name: /^Chia sẻ($| ?,)/ });
   // The first week of a month words the same button as an invitation.
   const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
   const openRecap = async () => {

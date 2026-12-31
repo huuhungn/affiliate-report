@@ -94,6 +94,9 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
             <strong aria-live="polite">{timeOfDay(preview)} · {longDate(preview)}</strong>
             {mode === "deadline" ? <span className={styles.flag} data-urgency={summaryUrgency}>{countdownText(preview, now)}</span> : null}
           </>
+        ) : mode === "deadline" && error ? (
+          // In place of the prompt: below the time, a phone could not show it together with the first weeks.
+          <span id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</span>
         ) : <span>{selected ? "Nhập giờ hợp lệ" : "Chọn một ngày trên lịch"}</span>}
       </p>
 
@@ -176,7 +179,7 @@ export function DateTimePicker({ legend, mode, date, time, onDate, onTime, now, 
           }}>{mode === "posted" ? "Đặt về bây giờ" : "Về tháng này"}</button>
         </div>
       </div>
-      {error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null}
+      {mode === "posted" && error ? <p id={`${ids}-error`} className={styles.fieldError} role="alert">{error}</p> : null}
     </fieldset>
   );
 }
