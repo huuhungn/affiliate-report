@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## v3.12.0 - 2027-01-01
 
-- Imports: a large TikTok export no longer freezes the page. With 20,000 rows on a machine slowed down four times, the
-  longest freeze went from about one second to under a tenth, and reading the rows takes about 30% less time.
+**Large files import with far shorter pauses, names are found without typing the marks, and large text fits the phone.**
+
+- Imports: a large TikTok export holds the page up far less. With 20,000 rows on a machine slowed down four times, the
+  longest pause while the file is checked and its rows are prepared for saving went from about one second to under a
+  tenth, and reading the rows takes about 30% less time. Adding up the totals afterwards can still pause the page briefly.
 - Search: quick search, orders and samples find Vietnamese names typed without their marks. A query typed with marks
-  still asks for exactly those.
+  still asks for exactly those. In quick search, Enter opens the page whose name matches before it runs an action.
 - Targets: the progress shows 100% only once the target is reached, and a covered amount is no longer in warning colours.
 - Large text: at twice the text size, amounts on every page and in the product details no longer overlap, break or get
   cut, the chosen date range and analytics tab are in full view, and the hour and minute of a sample stay readable.
