@@ -113,6 +113,41 @@ pnpm --dir web dev
 
 Mở `http://127.0.0.1:3000`; API local ở `http://127.0.0.1:8000`. The local server binds loopback only and holds no business data.
 
+## Reports from the command line and from an AI app (MCP)
+
+`web/cli/affiliate.mjs` answers questions from a backup file, with the same engine as the app. It only reads: it never
+signs in, writes or uses the network. It runs from a source checkout and needs Node.js 22.18 or newer.
+
+1. In the app, open the cloud settings page and download a backup (`affiliate-report-backup-*.ndjson`). The newest one in
+   the Downloads folder is used; `--file` or `AFFILIATE_REPORT_BACKUP` picks another.
+2. Run a report from `web/` after `pnpm install`:
+
+```powershell
+pnpm report --help
+pnpm report summary --account MY.SHOP
+pnpm report top --by content --start 2026-12-01 --json
+```
+
+| Report | Answers |
+| --- | --- |
+| `info` | What the backup holds and how fresh it is |
+| `summary`, `daily` | Orders, GMV, commission, target and alerts of a period, or day by day |
+| `top` | Best products, shops or videos |
+| `orders` | Order lines by text or status |
+| `samples` | Samples still to return, by deadline |
+| `film-next` | Products worth filming again |
+| `payouts` | Commission still waiting and when it should arrive |
+| `race` | This month against the best month |
+
+The same reports are MCP tools. For Claude Code:
+
+```powershell
+claude mcp add affiliate-report -- node C:\path\to\affiliate-report\web\cli\affiliate.mjs mcp
+```
+
+An AI app sends what a tool returns to its own provider: connect one only if you accept that for your order data. Sample
+notes are never returned. A downloaded backup is not encrypted; delete the ones you no longer need.
+
 ## Build full installer
 
 ```powershell
