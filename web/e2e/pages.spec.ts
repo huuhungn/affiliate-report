@@ -1975,6 +1975,37 @@ test("samples: saving does not wait for the sales history", async ({ browser }) 
   await expect(edit).toHaveCount(0);
 });
 
+test("samples: the number of samples due on a day never covers the day", async () => {
+  for (const [width, height] of [[320, 700], [360, 800], [412, 900], [1366, 768]]) for (const zoom of [1, 1.3, 2]) {
+    await page.setViewportSize({ width, height });
+    await open("/samples/");
+    await page.getByRole("button", { name: "Thêm hàng mẫu" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("[data-day] [data-count]").first()).toBeAttached();
+    const covered = await dialog.evaluate((root, zoom) => {
+      const all = [...root.querySelectorAll<HTMLElement>("*")], sizes = all.map((node) => parseFloat(getComputedStyle(node).fontSize));
+      // Android scales every font size and no box. Reduced motion gives every property a short transition, which would
+      // still show the old size here.
+      if (zoom !== 1) all.forEach((node, index) => { node.style.transition = "none"; node.style.fontSize = `${sizes[index] * zoom}px`; });
+      const faults: string[] = [], range = document.createRange();
+      for (const count of ["3", "12"]) for (const badge of root.querySelectorAll<HTMLElement>("[data-day] [data-count]")) {
+        badge.dataset.count = count;
+        const day = badge.closest("[data-day]")!;
+        range.selectNodeContents(day.firstElementChild!);
+        const number = range.getBoundingClientRect(), box = badge.getBoundingClientRect(), cell = day.getBoundingClientRect();
+        // The digits fill about three quarters of the font size, not the whole line.
+        const middle = (number.top + number.bottom) / 2, half = parseFloat(getComputedStyle(day.firstElementChild!).fontSize) * 0.37;
+        if (box.left < number.right && number.left < box.right && box.top < middle + half && middle - half < box.bottom) faults.push(`${count} over day ${day.textContent}`);
+        if (box.left < cell.left - 1 || box.right > cell.right + 1 || box.top < cell.top - 1 || box.bottom > cell.bottom + 1) faults.push(`${count} outside day ${day.textContent}`);
+      }
+      return faults;
+    }, zoom);
+    expect(covered, `${width} px, text x${zoom}`).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test("samples: a new sample's deadline calendar is whole above the buttons on a laptop screen", async () => {
   await open("/samples/");
   await page.getByRole("button", { name: "Thêm hàng mẫu" }).click();
