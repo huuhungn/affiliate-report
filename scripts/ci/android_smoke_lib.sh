@@ -82,6 +82,7 @@ allow_package_installs() {
   adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true
 }
 
+# Hashed on the device: exec-out reports no error when it breaks off, so a cut stream of megabytes reads as another file.
 downloaded_update_sha() {
-  adb exec-out run-as "$PACKAGE" cat cache/updates/AffiliateReport-update.apk | sha256sum | cut -d' ' -f1
+  adb shell run-as "$PACKAGE" sha256sum cache/updates/AffiliateReport-update.apk | cut -d' ' -f1
 }

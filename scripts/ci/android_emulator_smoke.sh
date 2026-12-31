@@ -59,7 +59,10 @@ allow_package_installs
 serve_feed "$feed"
 restart_app
 smoke --phase install-update
-test "$(downloaded_update_sha)" = "$(sha256sum "$feed"/AffiliateReport-v*-arm64.apk | cut -d' ' -f1)"
+feed_sha="$(sha256sum "$feed"/AffiliateReport-v*-arm64.apk | cut -d' ' -f1)"
+update_sha="$(downloaded_update_sha)"
+echo "Update APK: feed $feed_sha, device $update_sha"
+test "$update_sha" = "$feed_sha"
 # The same signed feed, but the server hands out other bytes: the app must refuse them.
 tampered="$RUNNER_TEMP/tampered-feed"
 rm -rf "$tampered"
