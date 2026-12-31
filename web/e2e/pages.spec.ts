@@ -2094,7 +2094,8 @@ test("chart: the first tap on a day shows its numbers, the second one opens its 
   const context = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }), serviceWorkers: "block", hasTouch: true, viewport: { width: 1024, height: 1100 }, reducedMotion: "reduce", timezoneId: "Asia/Ho_Chi_Minh" });
   try {
     const tablet = await context.newPage();
-    await tablet.goto(new URL("/", page.url()).href);
+    // Two days to tap: on the 1st, this month has one.
+    await tablet.goto(new URL(`/?${sixtyDays()}`, page.url()).href);
     const chart = tablet.locator(".recharts-wrapper").first();
     await chart.scrollIntoViewIfNeeded();
     const box = (await chart.boundingBox())!;
