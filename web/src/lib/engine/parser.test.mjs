@@ -53,7 +53,7 @@ const baseRow = () => ({
   "Agency": "A",
 });
 
-test("sha256 matches node:crypto for every padding length and a large input", () => {
+test("sha256 matches node:crypto for every padding length and a large input", async () => {
   assert.equal(sha256Hex(new Uint8Array()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   assert.equal(sha256Hex(new TextEncoder().encode("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   for (let length = 0; length < 200; length++) {
@@ -61,14 +61,17 @@ test("sha256 matches node:crypto for every padding length and a large input", ()
     assert.equal(sha256Hex(bytes), createHash("sha256").update(bytes).digest("hex"), `length ${length}`);
   }
   const big = randomBytes(1_000_003);
-  assert.equal(fileSha256(big), createHash("sha256").update(big).digest("hex"));
-  assert.equal(fileSha256(big.buffer.slice(big.byteOffset, big.byteOffset + big.length)), fileSha256(big));
+  const expected = createHash("sha256").update(big).digest("hex");
+  assert.equal(sha256Hex(big), expected);
+  assert.equal(await fileSha256(big), expected);
+  assert.equal(await fileSha256(big.buffer.slice(big.byteOffset, big.byteOffset + big.length)), expected);
 });
 
 test("Python string semantics: strip, float repr, str repr", () => {
   // Python strips \x1c-\x1f and \x85 but keeps \ufeff; JavaScript trim() does the opposite.
   assert.equal(pyStrip("\x85\x1c a b \u3000\xa0"), "a b");
   assert.equal(pyStrip("\ufeffa"), "\ufeffa");
+  for (const text of [" a b", "a b ", "a b"]) assert.equal(pyStrip(text), "a b");
   const floats = [
     [0.1, "0.1"], [1.5, "1.5"], [100.5, "100.5"], [1e-7, "1e-07"], [0.0001, "0.0001"], [0.00001, "1e-05"],
     [1e16, "1e+16"], [1.2345678901234568e17, "1.2345678901234568e+17"], [123456789.12345678, "123456789.12345678"],
@@ -91,6 +94,8 @@ test("canonicalJson matches json.dumps(sort_keys=True, ensure_ascii=False, defau
   // Keys sort by code point: U+FF5E (BMP) sorts before U+1F600 (astral), the reverse of UTF-16 unit order.
   assert.equal(canonicalJson({ "\u{1F600}": 1, "\uFF5E": 2 }), '{"\uFF5E": 2, "\u{1F600}": 1}');
   assert.equal(canonicalJson([1.5, -0.25, 1e-7, 10 ** 21, Number.NaN, 12345678901234]), "[1.5, -0.25, 1e-07, 1000000000000000000000, NaN, 12345678901234]");
+  // Past 2^53 every digit is written out, where String() rounds.
+  assert.equal(canonicalJson([2 ** 53, 123456789012345680000, -0]), "[9007199254740992, 123456789012345683968, 0]");
   assert.throws(() => canonicalJson(undefined), TypeError);
 });
 
@@ -100,6 +105,7 @@ test("nullish, parseInteger, normalizeStatus", () => {
   const ints = [
     ["199.000", 199000], ["1,234 VND", 1234], ["₫ -5,000", 5000], ["--5", -5], ["-0", 0], ["1.5", 15], ["\u0663\u0664", 34],
     ["abc", null], ["", null], ["/", null], ["+7", 7], [1.9, 1], [-0.4, 0], ["9007199254740991", 9007199254740991],
+    ["-000000000000000", 0], ["-123456789012345", -123456789012345], ["1234567890123456", 1234567890123456], [" 42 ", 42],
   ];
   for (const [text, expected] of ints) assert.equal(parseInteger(text), expected, String(text));
   assert.throws(() => parseInteger("9007199254740993"), ValueError);
@@ -113,6 +119,7 @@ test("parseDate returns the naive timestamp text and Python's error message", ()
   assert.equal(parseDate("01/12/2026 10:15:30"), "2026-12-01 10:15:30");
   assert.equal(parseDate("1/2/0999 3:4:5"), "0999-02-01 03:04:05");
   assert.equal(parseDate("29/02/2028 23:59:59"), "2028-02-29 23:59:59");
+  assert.equal(parseDate("01/12/\u0662\u0660\u0662\u0666 10:1\u0665:3\u0660"), parseDate("01/12/2026 10:15:30"));
   assert.equal(parseDate("/"), null);
   const message = (text) => {
     try {
@@ -210,7 +217,7 @@ test("oracle: filename verdicts equal Python's", () => {
       await t.test(golden.fixture, async () => {
         const bytes = new Uint8Array(readFileSync(`${GOLDEN}${golden.fixture}`));
         assert.equal(bytes.length, golden.bytes);
-        assert.equal(fileSha256(bytes), golden.file_sha256);
+        assert.equal(await fileSha256(bytes), golden.file_sha256);
         assert.equal(isValidExportFilename(golden.fixture), golden.filename_valid);
         if (golden.error) {
           await assert.rejects(readXlsx(bytes, golden.account), (error) => {

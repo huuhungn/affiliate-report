@@ -121,7 +121,11 @@ export class ValueError extends Error {
 const PY_SPACE = "\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "g");
 
+// Printable ASCII at both ends, as in most cells: nothing to strip.
+const solid = (code: number) => code > 0x20 && code < 0x7f;
+
 export function pyStrip(text: string): string {
+  if (solid(text.charCodeAt(0)) && solid(text.charCodeAt(text.length - 1))) return text;
   return text.replace(STRIP, "");
 }
 
@@ -213,6 +217,7 @@ export function canonicalJson(value: unknown): string {
   if (typeof value === "number") {
     if (Number.isNaN(value)) return "NaN";
     if (!Number.isFinite(value)) return value < 0 ? "-Infinity" : "Infinity";
+    if (Number.isSafeInteger(value)) return String(value);
     return Number.isInteger(value) ? BigInt(value).toString() : pyFloatRepr(value);
   }
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(", ")}]`;
@@ -231,9 +236,7 @@ export function isValidExportFilename(filename: string | null | undefined): bool
   return FILENAME_PATTERN.test(pyStrip(filename ?? ""));
 }
 
-export function fileSha256(data: Uint8Array | ArrayBuffer): string {
-  return sha256Hex(data instanceof Uint8Array ? data : new Uint8Array(data));
-}
+export const fileSha256 = (data: Uint8Array | ArrayBuffer): Promise<string> => sha256(data as BufferSource);
 
 export function nullish(value: RawValue): boolean {
   if (value === null || value === undefined) return true;
@@ -242,9 +245,13 @@ export function nullish(value: RawValue): boolean {
   return text === "" || text === "/";
 }
 
+// At most 15 digits, so always a safe integer. "-0" is 0, as below.
+const PLAIN_INTEGER = /^-?[0-9]{1,15}$/;
+
 export function parseInteger(value: RawValue): number | null {
   if (nullish(value)) return null;
   if (typeof value === "number") return Math.trunc(value) || 0;
+  if (PLAIN_INTEGER.test(value as string)) return Number(value) || 0;
   const text = pyStrip(value as string).replaceAll("₫", "").replaceAll("VND", "").replaceAll(",", "");
   const digits = Array.from(text).filter(isDecimalDigit).map(decimalDigitValue).join("");
   if (!digits) return null;
@@ -266,7 +273,11 @@ const DATE_PATTERN = new RegExp(
   "u",
 );
 
-const number2 = (text: string) => Number(Array.from(text, decimalDigitValue).join(""));
+// Number() knows ASCII digits only and gives NaN (never 0 here) for those of another script.
+const number2 = (text: string) => {
+  const value = Number(text);
+  return Number.isNaN(value) ? Number(Array.from(text, decimalDigitValue).join("")) : value;
+};
 const pad = (value: number, width: number) => String(value).padStart(width, "0");
 
 /** Returns the naive local timestamp as "YYYY-MM-DD HH:MM:SS" (Python's str(datetime)), or null when empty. */
@@ -338,9 +349,9 @@ export function normalizeRow(row: RawRow, account: string): NormalizedRow {
   return out;
 }
 
-// The browser's SHA-256 is about ten times faster per row than the one in sha256.ts. An import cannot get this far
-// without crypto.subtle: batchIdFor (cloud/ids.ts) needs it before the file is read.
-async function hashRow(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+// The browser's SHA-256 is about ten times faster than the one in sha256.ts, and an import cannot do without crypto.subtle
+// anyway: batchIdFor (cloud/ids.ts) needs it.
+async function sha256(bytes: BufferSource): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   let hex = "";
   for (const byte of digest) hex += HEX[byte];
@@ -351,7 +362,7 @@ const HEX = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(
 // An import of thousands of rows stops this often to let the page paint and answer.
 const SLICE_MS = 50;
 // Not a timer: a hidden tab holds timers back to one a second.
-const nextTask = () =>
+export const nextTask = () =>
   new Promise<void>((resolve) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {
@@ -699,7 +710,7 @@ export async function parseExport(table: ExportTable, account: string, remembere
         const bytes = hashedBytes(fields);
         // Not a copy: about sixty keys per row add up. The hash is filled in below.
         const row: ImportRow = Object.assign(fields, { normalized_hash: "", _raw: raw, _row_number: rowNumber });
-        hashes.push(hashRow(bytes).then((hash) => void (row.normalized_hash = hash)));
+        hashes.push(sha256(bytes).then((hash) => void (row.normalized_hash = hash)));
         rows.push(row);
       } catch (error) {
         if (!(error instanceof ValueError)) throw error;

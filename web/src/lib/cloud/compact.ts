@@ -1,5 +1,5 @@
 import { getDocFromServer, Timestamp } from "firebase/firestore";
-import { encodeChunks } from "../engine/chunk.ts";
+import { encodeInSlices } from "../engine/chunk.ts";
 import { compactionNow, planCompaction, type CompactionPlan } from "./compaction-plan.ts";
 import { batchPath, shardRevPath } from "./field-paths.ts";
 import { chunkIds, liveEntries, orderOf, type Entry, type ShardDoc } from "./entries.ts";
@@ -126,7 +126,7 @@ export async function compactAccount(store: CloudStore, account: string, device:
     await finishCleanup(store, live.filter((item) => item.account === account));
     return false;
   }
-  const chunks = encodeChunks(plan.rows);
+  const chunks = await encodeInSlices(plan.rows);
   if (chunks.length > 999) return false;
   const attemptId = newAttemptId();
   const last = plan.sources.filter((source) => !source.id.startsWith("snapshot-")).at(-1)!;

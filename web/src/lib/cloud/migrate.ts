@@ -4,7 +4,7 @@
 // edit (the cloud's own value wins a tie), so a run killed at any point resumes by running again and a second run changes
 // nothing.
 import { Timestamp, getDocFromServer, getDocsFromServer, serverTimestamp } from "firebase/firestore";
-import { decodeChunk, encodeChunks, type ChunkRow } from "../engine/chunk.ts";
+import { decodeChunk, encodeInSlices, type ChunkRow } from "../engine/chunk.ts";
 import { assertNoCollisions, expandBatches, fold, type OrderRow } from "../engine/fold.ts";
 import { ValueError } from "../engine/parser.ts";
 import { buildReportModel } from "../engine/report-model.ts";
@@ -168,7 +168,7 @@ async function publishOne(store: CloudStore, batch: BatchLine, repair: boolean):
     if (error instanceof ValueError) return error.message;
     throw error;
   }
-  const chunks = encodeChunks(batch.rows);
+  const chunks = await encodeInSlices(batch.rows);
   if (chunks.length > MAX_CHUNKS) return "quá lớn để lưu thành các phần dữ liệu";
   const days = batch.rows.map(dayOf).filter((day): day is string => day !== null).sort();
   const attemptId = newAttemptId();
