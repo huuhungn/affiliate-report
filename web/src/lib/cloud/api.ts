@@ -19,14 +19,12 @@ import type {
 } from "../api.ts";
 import type { SampleTask } from "../samples.ts";
 import { exportRecency, lineProgress, oldestFirst, type ColumnAlias, type ColumnPlan } from "../engine/parser.ts";
-import { analytics, bangkokToday, orderHours } from "../engine/analytics.ts";
-import { unfinishedCommission, withPaceAchievement, withTodayLeft } from "../engine/days-left.ts";
+import { bangkokToday, orderHours } from "../engine/analytics.ts";
+import { unfinishedCommission, withPaceAchievement } from "../engine/days-left.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
 import { cashflow } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
-import { rateCut, rateRise } from "../engine/rate-cut.ts";
-import { refusedProduct } from "../engine/refused-product.ts";
-import { withPreviousDays } from "../engine/previous-days.ts";
+import { appAnalytics } from "../engine/app-analytics.ts";
 import { productDetail } from "../engine/product-detail.ts";
 import { likelyReturns, type OpenSample } from "../engine/likely-returns.ts";
 import { liveSessions } from "../engine/live-sessions.ts";
@@ -316,12 +314,7 @@ export async function loadAnalytics(filters: Filters): Promise<AnalyticsResponse
   const m = await model();
   const asked = request(filters);
   const now = Date.now();
-  return perModel(m, ["analytics", asked, bangkokToday(now)], () => {
-    const report = analytics(m, { ...asked, like_for_like: true }, now);
-    const today = bangkokToday(now);
-    const target = withTodayLeft(report.target, report.filters.start, today, unfinishedCommission(m.lines, report.filters.accounts, today, report.filters.start, report.filters.end ?? today));
-    return { ...report, ...withPreviousDays(m, asked, report), target, refused_product: refusedProduct(m, asked), rate_cut: rateCut(m, asked), rate_rise: rateRise(m, asked) } as unknown as AnalyticsResponse;
-  });
+  return perModel(m, ["analytics", asked, bangkokToday(now)], () => appAnalytics(m, asked, now) as unknown as AnalyticsResponse);
 }
 
 export async function loadPayoutForecast(accounts: string[]) {
