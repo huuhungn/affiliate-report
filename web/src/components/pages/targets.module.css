@@ -63,20 +63,17 @@
   .planner { margin: 0 10px 14px; overflow: visible; border: 0; }
   .plannerHeader { display: none; }
   .plannerRow, .plannerHeader { min-width: 0; }
-  .plannerRow { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  .plannerRow[data-mobile-active="true"] { display: grid; }
+  /* The two figures share a line while they fit; in large text each takes its own. */
+  .plannerRow { display: none; flex-wrap: wrap; gap: 0; overflow: clip; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .plannerRow[data-mobile-active="true"] { display: flex; }
   .plannerRow + .plannerRow { border-top: 1px solid var(--line); }
-  .plannerRow > div { padding: 11px; }
-  .accountCell { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
+  .plannerRow > div { flex: 1 1 100%; padding: 11px; }
+  .plannerRow > .metricCell { flex-basis: 50%; min-width: auto; }
+  .metricCell strong { white-space: nowrap; }
+  .accountCell { border-bottom: 1px solid var(--line); }
   .metricCell > span, .progressCell > div > span, .targetField > span { display: block; }
-  .metricCell:nth-of-type(2) { border-right: 1px solid var(--line); }
   .metricCell { border-bottom: 1px solid var(--line); }
-  .progressCell { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
-  .editCell { grid-column: 1 / -1; }
+  .metricCell + .metricCell { margin-left: -1px; border-left: 1px solid var(--line); }
+  .progressCell { border-bottom: 1px solid var(--line); }
   .message { margin: 10px 10px 0; }
-}
-
-@media (max-width: 340px) {
-  .plannerRow { grid-template-columns: 1fr; }
-  .metricCell:nth-of-type(2) { border-right: 0; }
 }

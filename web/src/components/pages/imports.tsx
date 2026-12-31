@@ -12,7 +12,7 @@ import { ConfirmDialog, canWrite, isOwner } from "@/components/ui";
 import { ColumnMappingDialog } from "@/components/column-mapping-dialog";
 import { Alert, Button } from "@/components/ui-system";
 import { invalidateApiCache, onApiRefresh, useApi } from "@/lib/use-api";
-import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays } from "@/lib/format";
+import { errorMessage, formatDateTime, formatDay, formatRelativeTime, integer, lastDays, undoText } from "@/lib/format";
 import { useOnline } from "@/lib/use-online";
 import type { AccountDirectory } from "@/lib/account-directory";
 import styles from "./imports.module.css";
@@ -445,7 +445,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
     try {
       const result = await undoImport(batchId, undo.confirmation, undo.identity);
       forgetBatch();
-      setMessage(`Đã hoàn tác ${result.filename}: gỡ ${integer.format(result.removed_lines)} dòng vừa nhập, đưa ${integer.format(result.restored_lines)} dòng bị ghi đè về đúng số liệu trước đó. Các đơn hàng khác không bị ảnh hưởng.`);
+      setMessage(`Đã hoàn tác ${result.filename}: ${undoText(result.removed_lines, result.restored_lines)}. Các đơn hàng khác không bị ảnh hưởng.`);
       await refreshAfterImportChange().catch(() => { undoneRow.current = false; });
     } catch (reason) {
       const text = errorMessage(reason, "Hoàn tác thất bại.");
@@ -632,7 +632,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
         onCancel={() => setUndo(null)}
         onConfirm={() => void confirmUndo()}
       >
-        <p>Hệ thống sẽ gỡ {integer.format(undo?.removed_lines ?? 0)} dòng vừa nhập, và đưa {integer.format(undo?.restored_lines ?? 0)} dòng bị ghi đè về đúng số liệu trước lần nhập này. Các đơn hàng khác không bị ảnh hưởng.</p>
+        <p>Hệ thống sẽ {undo ? undoText(undo.removed_lines, undo.restored_lines) : ""}. Các đơn hàng khác không bị ảnh hưởng.</p>
         {undo?.warning ? <p className="hint">{undo.warning}</p> : null}
         {undoError ? <Alert tone="danger" title={undoError} /> : null}
       </ConfirmDialog>

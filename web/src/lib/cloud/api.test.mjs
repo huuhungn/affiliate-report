@@ -149,6 +149,8 @@ test("the order search matches a name typed or stored with combining tone marks"
   world.model = buildReportModel({ batches: [{ id: "b", order: 1, rows }] }, [meta], { accounts: { A: { displayName: "A", displayOrder: 0, active: true } }, targets: {} });
   assert.equal((await api.loadOrders({ search: "đèn ngủ".normalize("NFD") })).total, 2);
   assert.equal((await api.loadOrders({ search: "ĐÈN NGỦ" })).total, 2);
+  assert.equal((await api.loadOrders({ search: "den ngu" })).total, 2);
+  assert.equal((await api.loadOrders({ search: "đèn ngu" })).total, 0);
 });
 
 test("an archived account keeps its name for the samples that still list it, and is offered nowhere else", async () => {

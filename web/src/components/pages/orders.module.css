@@ -236,10 +236,11 @@
   .mobileCardHead strong { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.9rem; }
   .mobileDate { color: var(--ink-soft); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
   .mobileProduct { margin: 0; overflow: visible; color: var(--ink); font-weight: 700; white-space: normal; }
-  .mobileMetrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
-  .mobileMetrics div { min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  /* Two figures a line while they fit; an amount in large text takes a line of its own instead of breaking inside. */
+  .mobileMetrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+  .mobileMetrics div { flex: 1 1 calc(50% - 4px); min-width: auto; padding-top: 6px; border-top: 1px solid var(--line); }
   .mobileMetrics dt { color: var(--ink-soft); font-size: 0.71rem; font-weight: 700; }
-  .mobileMetrics dd { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .mobileMetrics dd { margin: 1px 0 0; white-space: nowrap; font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
   .mobileCard :is(.details, .history) > summary { min-height: 44px; padding-block: 10px; }
   /* The account and the way into the details share a line; opened, the details take the whole card. */
   .mobileCardFoot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; font-size: 0.86rem; }
@@ -259,9 +260,8 @@
   .headingActions > :not(a, button) { grid-column: 1 / -1; }
   .headingActions :is(.primaryAction, .secondaryAction) { width: 100%; justify-content: center; padding-inline: 8px; font-size: 0.86rem; }
   .exportReason { text-align: center; }
-  .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 6px 0 10px; }
-  .totals div { display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
-  .totals dd { overflow-wrap: anywhere; white-space: normal; }
+  .totals { gap: 8px 12px; margin: 6px 0 10px; }
+  .totals div { display: grid; flex: 1 1 calc(50% - 6px); min-width: auto; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
   .copyStatus { max-width: none; text-align: center; }
   /* Below 16px iOS zooms the page when the field is tapped. */
   .copyFallback { width: 100%; font-size: 1rem; }
@@ -270,7 +270,7 @@
   .filterSummary { align-items: flex-start; flex-direction: column; gap: 6px; }
   .toolbarActions { display: grid; grid-template-columns: 1fr; }
   .secondaryAction { justify-content: center; }
-  .mobileList { margin: 0 10px; }
+  .mobileList { margin: 8px 10px 0; }
   .pagination { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px 10px 16px; }
   .pageInfo { grid-column: 1 / -1; grid-row: 1; justify-content: space-between; }
   .pagination button { grid-row: 2; justify-content: center; width: 100%; padding-inline: 8px; font-size: 0.86rem; white-space: nowrap; }

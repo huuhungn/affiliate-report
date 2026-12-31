@@ -8,7 +8,7 @@ import type * as Format from "@/lib/format";
  * import từ format.ts: file này chạy thẳng qua `node --test` (xem AGENTS.md), nơi không specifier
  * nào vừa chạy được ở Node vừa qua được `tsc --noEmit`.
  */
-export type SummaryFormat = Pick<typeof Format, "formatDateTime" | "formatMoney" | "freshnessState" | "integer" | "percent" | "statusLabel">;
+export type SummaryFormat = Pick<typeof Format, "formatDateTime" | "formatMoney" | "freshnessState" | "integer" | "percent" | "targetPercent" | "statusLabel">;
 
 export type SummaryInput = {
   accountLabels: readonly string[];
@@ -44,7 +44,7 @@ export function dashboardSummaryText({ accountLabels, accountLabel, analytics, c
   if (cancelledCommission) lines.push(`Hoa hồng bị hủy: ${format.formatMoney(cancelledCommission)}`);
   const goal = summaryTarget(analytics, kpi);
   if (goal) {
-    const achieved = goal.achievement == null ? "" : `, đã đạt ${format.percent(goal.achievement)}`;
+    const achieved = goal.achievement == null ? "" : `, đã đạt ${format.targetPercent(goal.achievement)}`;
     lines.push(`${goal.label}: ${format.formatMoney(goal.amount)}${achieved}`);
   }
   // Pace exists only for the API target, that is inside one month.
@@ -112,7 +112,7 @@ export function summaryCardModel({ accountLabels, accountLabel, analytics, kpi, 
     target: goal?.amount ? {
       label: goal.label,
       value: format.formatMoney(goal.amount),
-      achievement: goal.achievement == null ? null : `đã đạt ${format.percent(goal.achievement)}`,
+      achievement: goal.achievement == null ? null : `đã đạt ${format.targetPercent(goal.achievement)}`,
       progress: goal.achievement == null ? null : Math.max(0, Math.min(goal.achievement, 1)),
     } : null,
     warnings: coverageCaveats(quality, hideAccountNames ? masked : accountLabel, format),

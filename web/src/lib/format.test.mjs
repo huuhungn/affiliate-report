@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, roleLabel, statusLabel } from "./format.ts";
+import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, ringPercent, roleLabel, statusLabel, targetPercent, undoText } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -110,4 +110,20 @@ test("the gap to commission says which way it goes", () => {
   assert.match(receivedGapText(-800, pending), /^Còn 800\s₫ chờ quyết toán$/u);
   assert.match(receivedGapText(-1000, pending), /^Còn chờ 800\s₫ · đơn đã chốt nhận thấp hơn 200\s₫$/u);
   assert.match(receivedGapText(1000, pending), /^Cao hơn hoa hồng /u);
+});
+
+test("only a reached target reads 100 percent", () => {
+  assert.equal(targetPercent(0.9974), "99,7%");
+  assert.equal(targetPercent(0.9999), "99,9%");
+  assert.equal(targetPercent(1), "100,0%");
+  assert.equal(targetPercent(1.25), "125,0%");
+  assert.equal(targetPercent(null), "—");
+  assert.deepEqual([0, 49.6, 99.74, 100].map(ringPercent), ["0%", "50%", "99%", "100%"]);
+});
+
+test("undoing an import names only the lines it changes", () => {
+  assert.equal(undoText(2, 0), "gỡ 2 dòng vừa nhập");
+  assert.equal(undoText(0, 1200), "đưa 1.200 dòng bị ghi đè về đúng số liệu trước lần nhập này");
+  assert.equal(undoText(3, 4), "gỡ 3 dòng vừa nhập, và đưa 4 dòng bị ghi đè về đúng số liệu trước lần nhập này");
+  assert.match(undoText(0, 0), /số liệu giữ nguyên/u);
 });

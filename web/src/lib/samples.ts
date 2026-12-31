@@ -2,6 +2,8 @@
 // into colors, countdowns, priorities and day groups against the device clock, so the page stays current without
 // refetching.
 
+import { searchMatcher } from "./text-search.ts";
+
 export type SampleStatus = "todo" | "posted";
 export type SampleUrgency = "overdue" | "urgent" | "soon" | "later" | "done";
 
@@ -327,7 +329,7 @@ export const textWithoutName = (text: string, key: string) => text.split("\n").f
 
 /** The samples page's search box, over the product name and the note. */
 export function matchesSearch(task: Pick<SampleTask, "product_name" | "note">, query: string) {
-  return productNameKey(`${task.product_name} ${task.note ?? ""}`).includes(productNameKey(query));
+  return searchMatcher(query)(`${task.product_name} ${task.note ?? ""}`);
 }
 
 /** Samples of a product, by its whole name: samples are typed by hand and carry no product id, and a near match may be another product. */

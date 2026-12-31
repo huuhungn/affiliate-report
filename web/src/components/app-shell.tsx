@@ -12,7 +12,8 @@ import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-
 import { setOpenSampleKeys } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
 import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, sampleKeys, type MetaResponse } from "@/lib/api";
-import { productNameKey, stillPostable, urgencyCounts } from "@/lib/samples";
+import { stillPostable, urgencyCounts } from "@/lib/samples";
+import { searchMatcher } from "@/lib/text-search";
 import { useSampleList } from "@/lib/sample-store";
 import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
 import { refreshRecap } from "@/lib/recap-sync";
@@ -244,11 +245,14 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
   actions.push({ key: "amounts", label: amountsAreHidden ? "Hiện số tiền" : "Ẩn số tiền", desc: "Che mọi số tiền trên màn hình khi quay video hoặc chia sẻ màn hình", icon: amountsAreHidden ? Eye : EyeOff, afterClose: () => setAmountsHidden(!amountsAreHidden) });
   if (summaryReady) actions.push({ key: "copy-summary", label: "Sao chép tóm tắt", desc: "Chép số liệu Tổng quan đang xem để dán vào Zalo", icon: Copy, afterClose: () => copySummaryButton()?.dispatchEvent(new Event("copy-summary")) });
   const pages: CommandEntry[] = allItems.map((item) => ({ key: item.href, label: item.label, desc: item.desc, icon: item.icon, href: item.href, current: routeIsActive(pathname, item.href) }));
-  const matches = (entry: CommandEntry) => productNameKey(`${entry.label} ${entry.desc}`).includes(productNameKey(commandQuery));
+  const found = searchMatcher(commandQuery);
+  const matches = (entry: CommandEntry) => found(`${entry.label} ${entry.desc}`);
   const commandGroups = [
     { title: "Hành động", entries: [...(orderId ? [{ key: "order", label: `Tìm đơn ${orderId}`, desc: "Mở Đơn hàng và tìm theo mã này", icon: PackageSearch, href: orderSearchHref(orderId, searchParams.toString()) }] : []), ...actions.filter(matches)] },
     { title: "Trang", entries: pages.filter(matches) },
   ].filter((group) => group.entries.length);
+  // Enter runs the first result: the name of a page opens that page, never an action that happens to mention it.
+  if (commandQuery.trim() && pages.some((entry) => found(entry.label))) commandGroups.reverse();
 
   function selectCommand(entry: CommandEntry) {
     afterCommandClose.current = entry.afterClose ?? null;

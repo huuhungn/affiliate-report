@@ -40,6 +40,11 @@
 .nextText strong { overflow-wrap: anywhere; line-height: 1.35; }
 .nextMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 0.8rem; }
 .insights { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0; }
+/* Six figures: whole columns, so no amount or count breaks inside. */
+.resultFigures { display: flex; flex-wrap: wrap; gap: 12px 18px; margin: 0; }
+.resultFigures div { display: grid; flex: 1 1 8.5rem; align-content: start; gap: 2px; min-width: auto; }
+.resultFigures dt { color: var(--ink-soft); font-size: 0.76rem; font-weight: 700; }
+.resultFigures dd { margin: 0; font-size: 1.05rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .insights div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .insights dt { color: var(--ink-soft); font-size: 0.74rem; font-weight: 700; }
 .insights dd { margin: 0; font-size: 0.98rem; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -313,6 +318,11 @@
   .focusMain { gap: 8px; }
   .picker { padding: 10px 8px; }
   .calendar { padding: 4px; }
+}
+
+/* In em: a phone with large text has as little room as a very narrow one. */
+@media (max-width: 21.25em) {
+  .toolbar { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (min-width: 360px) and (max-width: 520px) {

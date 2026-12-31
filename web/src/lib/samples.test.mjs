@@ -256,8 +256,8 @@ test("a video can be the return of a sample from 14 days before its deadline, 21
 
 test("the search finds a name typed with combining tone marks, other case or spacing", () => {
   const task = { product_name: "Đèn  ngủ cảm ứng", note: "Gửi lại" };
-  for (const query of ["", "  đèn ngủ ", "CẢM ỨNG".normalize("NFD"), "gửi".normalize("NFD")]) assert.equal(matchesSearch(task, query), true, query);
-  assert.equal(matchesSearch(task, "quạt"), false);
+  for (const query of ["", "  đèn ngủ ", "CẢM ỨNG".normalize("NFD"), "gửi".normalize("NFD"), "den ngu", "gui lai"]) assert.equal(matchesSearch(task, query), true, query);
+  for (const query of ["quạt", "quat", "đen ngu"]) assert.equal(matchesSearch(task, query), false, query);
 });
 
 test("removing a name from the pasted text keeps every other line as typed", () => {

@@ -541,6 +541,83 @@ test("race and imports: at twice the text size a phone cuts nothing off the righ
   }
 });
 
+for (const zoom of ["browser font size", "Android text zoom"] as const) {
+  test(`phone with twice the text size (${zoom}): an amount of nine digits stays whole and inside its own cell`, async () => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const session = await page.context().newCDPSession(page);
+    await session.send("Page.enable");
+    if (zoom === "browser font size") await session.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    try {
+      for (const [path, amounts] of [["/", 9], ["/?account=MEVABE.REVIEW", 6], ["/analytics/", 2], ["/targets/", 1], [`/orders/?${sixtyDays()}`, 4], ["/samples/?account=SARAH.REIGN", 2]] as const) {
+        await open(path);
+        if (path === "/") await page.locator("summary, button[aria-expanded]").filter({ hasText: "Hiệu suất chi tiết" }).click();
+        if (path.startsWith("/samples/")) await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
+        const measure = () => page.evaluate((android) => {
+          if (android && !document.body.dataset.zoomed) {
+            // It scales every font size and no box.
+            const sizes = [...document.querySelectorAll<HTMLElement>("body *")].map((node) => [node, parseFloat(getComputedStyle(node).fontSize)] as const);
+            sizes.forEach(([node, size]) => { node.style.fontSize = `${size * 2}px`; });
+            document.body.dataset.zoomed = "true";
+          }
+          const cells = [...document.querySelectorAll<HTMLElement>("main dd, main strong")].filter((cell) => /^[\d.]+\s₫$/u.test(cell.innerText.trim()) && cell.checkVisibility());
+          // The made-up orders are small; a good month is not.
+          for (const cell of cells) if (cell.childNodes.length === 1) cell.firstChild!.nodeValue = "123.456.789\u00a0₫";
+          const faults: string[] = [], boxes: DOMRect[] = [];
+          for (const cell of cells) {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const box = range.getBoundingClientRect(), label = cell.parentElement!.innerText.replace(/\s+/g, " ").slice(0, 60);
+            // The cell grows with its amount, so what clips the cell counts as well.
+            let edge = cell.parentElement!.getBoundingClientRect().right;
+            for (let node = cell.parentElement; node && node.tagName !== "MAIN"; node = node.parentElement) if (getComputedStyle(node).overflowX !== "visible") edge = Math.min(edge, node.getBoundingClientRect().right);
+            if (box.height > 1.9 * parseFloat(getComputedStyle(cell).fontSize)) faults.push(`two lines: ${label}`);
+            if (box.right > edge + 1) faults.push(`leaves its cell by ${Math.round(box.right - edge)}px: ${label}`);
+            if (boxes.some((other) => box.left < other.right - 1 && other.left < box.right - 1 && box.top < other.bottom - 6 && other.top < box.bottom - 6)) faults.push(`over another amount: ${label}`);
+            boxes.push(box);
+          }
+          const scope = document.querySelector(".filter-summary small")?.firstChild;
+          if (scope) {
+            const date = document.createRange();
+            date.setStart(scope, 0);
+            date.setEnd(scope, 10);
+            if (date.getClientRects().length !== 1) faults.push(`a date over two lines: ${date.toString()}`);
+          }
+          return { faults, count: boxes.length };
+        }, zoom === "Android text zoom");
+        await expect.poll(async () => (await measure()).count, { message: path }).toBeGreaterThanOrEqual(amounts);
+        expect((await measure()).faults, path).toEqual([]);
+        // This account has a target: the amount beside the ring is one of those measured.
+        if (path.includes("MEVABE")) await expect(page.locator('[class*="targetFigures"] > strong')).toHaveText("123.456.789\u00a0₫");
+      }
+    } finally {
+      await session.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
+      await session.detach();
+    }
+  });
+}
+
+test("laptop: the page title and the controls beside it share one row", async () => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  for (const path of ["/", "/samples/"]) {
+    await open(path);
+    const title = (await page.locator(".page-heading").boundingBox())!, controls = (await page.locator(".header-actions").boundingBox())!;
+    expect(controls.x, path).toBeGreaterThanOrEqual(title.x + title.width);
+    expect(controls.y, path).toBeLessThan(title.y + title.height);
+  }
+});
+
+test("quick search: a page is found by its name typed without Vietnamese marks", async () => {
+  await open("/");
+  await page.getByRole("button", { name: /Tìm nhanh/ }).first().click();
+  await page.keyboard.type("don hang");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Hạn trả mẫu, đếm ngược")).toHaveCount(0);
+  await expect(dialog.getByText("Tra cứu và xuất Excel")).toBeVisible();
+  // The Excel export names the orders too, but Enter opens the page of that name.
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/orders\//);
+});
+
 test("samples: a dialog closed with Escape gives the focus back to its button", async () => {
   await open("/samples/");
   for (const opener of [page.getByRole("button", { name: "Thêm hàng mẫu" }).first(), page.getByRole("main").getByRole("button", { name: /^Sửa/ }).first()]) {
@@ -658,6 +735,8 @@ test("imports: no account is assumed, a failed file can be sent again, and new f
   await page.locator("#recent-imports").getByRole("article").first().getByRole("button", { name: /^Hoàn tác/ }).click();
   const dialog = page.getByRole("dialog");
   const box = dialog.getByRole("textbox");
+  // Nothing was overwritten, so nothing is said about it.
+  await expect(dialog).toContainText("Hệ thống sẽ gỡ 2 dòng vừa nhập. Các đơn hàng khác không bị ảnh hưởng.");
   await expect(box).toHaveAttribute("autocapitalize", "characters");
   const phrase = (await dialog.locator("label strong").innerText()).toLowerCase();
   const confirm = dialog.getByRole("button").last();
@@ -1369,6 +1448,15 @@ test("samples: what the returned ones paid is summed above their list", async ()
   await open("/samples/?account=SARAH.REIGN");
   await page.getByRole("group", { name: "Lọc theo hạn chót" }).getByRole("button", { name: /^Đã trả/ }).click();
   await expect(page.getByRole("region", { name: "Kết quả mẫu đã trả" })).toContainText("số liệu đơn");
+  await page.setViewportSize({ width: 390, height: 844 });
+  // A letter or an amount broken over lines makes its cell taller than one line of the value and two of the label.
+  const cells = page.getByRole("region", { name: "Kết quả mẫu đã trả" }).locator("dl > div");
+  await expect.poll(() => cells.count()).toBeGreaterThan(2);
+  for (const cell of await cells.all()) {
+    const lines = await cell.evaluate((node) => [...node.children].map((part) => { const range = document.createRange(); range.selectNodeContents(part); return Math.round(range.getBoundingClientRect().height / parseFloat(getComputedStyle(part).fontSize) / 1.3); }));
+    expect(lines[0], await cell.innerText()).toBeLessThanOrEqual(2);
+    expect(lines[1], await cell.innerText()).toBe(1);
+  }
   // The returned headphones are Tech Zone's; its colouring book is an open sample and is not offered as another product.
   const shops = page.getByRole("region", { name: "Shop có mẫu ra hoa hồng tốt" });
   await expect(shops).toContainText("Tech Zone Official");
@@ -2588,6 +2676,18 @@ test("a single account: its own KPI drives the dashboard without a separate over
     await fresh.goto(new URL("/", fresh.url()).href);
     await expect(fresh.getByText("Khả năng cán đích tháng này")).toBeVisible();
     await expect(fresh.locator("main")).not.toContainText("Chưa có mục tiêu cho phạm vi này");
+    // What is left reads as a warning only while something is left.
+    const left = fresh.locator('[data-widget-id="target_progress"] dl > div').filter({ hasText: "Còn thiếu" });
+    await expect(left).toHaveAttribute("data-tone", "warning");
+    await fresh.goto(new URL("/targets/", fresh.url()).href);
+    await own.fill("1000");
+    await own.press("Enter");
+    await expect(fresh.getByText(/^Đã lưu KPI\/ngày cho Sarah Reign/)).toBeVisible();
+    await fresh.goto(new URL("/", fresh.url()).href);
+    // Just after midnight on the 1st the new month may have no order yet, so nothing is reached then.
+    const met = /^0\s₫/u.test(await left.locator("dd").innerText());
+    if (new Date(Date.now() + 7 * 3_600_000).getUTCDate() > 1) expect(met).toBe(true);
+    await expect(left).toHaveAttribute("data-tone", met ? "success" : "warning");
   } finally {
     await fresh.context().close();
   }
