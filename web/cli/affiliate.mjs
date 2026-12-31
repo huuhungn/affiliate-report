@@ -41,6 +41,8 @@ async function main() {
   const [name, ...extra] = positionals;
   if (values.help || !name) return console.log(help());
   const { file, json, account, ...rest } = values;
+  // An option the server ignored would read as a limit it keeps, such as `mcp --account A`.
+  if (name === "mcp" && (extra.length || json || account || Object.keys(rest).length)) throw new Error("mcp takes no option but --file.");
   if (name === "mcp") return void (await import("./mcp.mjs")).serve(file);
   if (!Object.hasOwn(REPORTS, name) || extra.length) throw new Error(`Unknown report "${positionals.join(" ")}". Run with --help for the list.`);
   const args = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, NUMBERS.includes(key) ? Number(value) : value]));
