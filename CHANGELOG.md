@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v3.12.0 - 2027-01-01
+
+**Large files import without a freeze, names are found without typing the marks, and large text fits the phone.**
 
 - Imports: a large TikTok export no longer freezes the page. With 20,000 rows on a machine slowed down four times, the
   longest freeze went from about one second to under a tenth, and reading the rows takes about 30% less time.
