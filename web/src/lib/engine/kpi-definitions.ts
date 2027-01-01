@@ -41,7 +41,7 @@ export const KPI_DEFINITIONS: Readonly<Record<string, KpiDefinition>> = {
   },
   final_received: {
     label: "Đã nhận cuối cùng",
-    definition: "Số tiền cuối cùng TikTok ghi cho các đơn trong khoảng ngày đang xem. TikTok trừ thuế và tiền hoàn trước khi trả, nên số này thường thấp hơn hoa hồng thực tế.",
+    definition: "Số tiền cuối cùng TikTok ghi cho các đơn trong khoảng ngày đang xem. Dòng Chênh là số này trừ hoa hồng thực tế.",
     formula: "Cộng cột Tổng số tiền nhận được cuối cùng của mọi dòng, ở mọi trạng thái. Ô để trống tính là 0.",
     source: "summary",
     source_columns: ["Tổng số tiền nhận được cuối cùng", ORDER_DATE],
