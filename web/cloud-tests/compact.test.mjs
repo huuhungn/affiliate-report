@@ -4,7 +4,7 @@ import { getDocFromServer, Timestamp } from "firebase/firestore";
 import { adminList, client, device, fixture, mod, resetEmulators, stop } from "./harness.mjs";
 const { compactAccount, commitCompaction, maintainAfterImport } = await import("../src/lib/cloud/compact.ts");
 const { planCompaction } = await import("../src/lib/cloud/compaction-plan.ts");
-const { setWhole, runTx, createBatch } = await import("../src/lib/cloud/write.ts");
+const { setWhole, runTx } = await import("../src/lib/cloud/write.ts");
 const { encodeChunks } = await import("../src/lib/engine/chunk.ts");
 const { ORDER_COLUMNS } = await import("../src/lib/engine/fold.ts");
 
@@ -320,59 +320,5 @@ test("the undo window of an old file imported again holds across devices, accoun
   } finally {
     await stop(a);
     await stop(b);
-  }
-});
-
-test("a restore that takes over an upload keeps the mark that protects its undo, and writes none of its own", async () => {
-  await resetEmulators();
-  const c = await client("compact-restore-mark");
-  try {
-    await mod.commands.createAccount(c.store, { code: "A", display_name: "A" });
-    const { batchId } = await mod.importer.importFile(c.store, SAMPLE);
-    const chunks = encodeChunks((await c.store.loaded()).input.batches[0].rows);
-    const [shardId] = [...(await c.store.readShards(await c.store.serverIndex()))][0];
-    const entry = async () => (await getDocFromServer(c.store.refs.shard(shardId))).data().batches[batchId];
-    const bare = (current, attemptId) => {
-      const base = { ...current, attemptId };
-      for (const key of ["state", "staleAttempts", "importedAt", "order", "reimportedAt"]) delete base[key];
-      return base;
-    };
-    // What a restore from a backup runs: the batch's own place as the stamp, and a base that knows no mark.
-    const restore = async (attemptId, repair) => {
-      const current = await entry();
-      const stamp = { importedAt: current.importedAt, order: current.order ?? current.importedAt.toMillis() };
-      await mod.importer.publishBatch(c.store, { account: "A", batchId, attemptId, clock: Date.now(), base: bare(current, attemptId), chunks, repair, stamp });
-      return entry();
-    };
-    const loseChunk = async () => {
-      const current = await entry();
-      const batch = createBatch(c.store.db);
-      batch.delete(c.store.refs.chunk(mod.entries.chunkIds(batchId, current.attemptId, current.chunkCount)[0]));
-      await batch.commit();
-    };
-
-    await loseChunk();
-    assert.equal((await restore("repair01", true)).reimportedAt, undefined);
-
-    await mod.importer.undoBatch(c.store, batchId);
-    await mod.importer.importFile(c.store, SAMPLE);
-    const marked = (await entry()).reimportedAt;
-    assert.ok(marked);
-    await loseChunk();
-    const repaired = await restore("repair02", true);
-    assert.equal(repaired.state, "committed");
-    assert.deepEqual(repaired.reimportedAt, marked);
-
-    await mod.importer.undoBatch(c.store, batchId);
-    const base = bare(await entry(), "lost-attempt");
-    await runTx(c.store.db, (tx) => mod.importer.claimStep(tx, c.store, { account: "A", batchId, attemptId: "lost-attempt", clock: Date.now(), base: { ...base, undoneAt: null }, repair: false }));
-    const pending = await entry();
-    assert.equal(pending.state, "pending");
-    assert.ok(pending.reimportedAt);
-    const restored = await restore("restore3", false);
-    assert.equal(restored.state, "committed");
-    assert.deepEqual(restored.reimportedAt, pending.reimportedAt);
-  } finally {
-    await stop(c);
   }
 });

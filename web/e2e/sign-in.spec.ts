@@ -24,7 +24,7 @@ async function withOldLocalData(page: Page) {
 }
 
 test("the server serves the pages and its meta, and a fresh install has no old data to move", async ({ page, request }) => {
-  for (const path of ["/", "/login/", "/settings/cloud/", "/settings/update/"]) {
+  for (const path of ["/", "/login/", "/settings/update/"]) {
     expect((await request.get(path)).status(), path).toBe(200);
   }
   const meta = await (await request.get("/api/v1/meta")).json();
@@ -38,15 +38,13 @@ test("the server serves the pages and its meta, and a fresh install has no old d
   await expect(page.getByRole("button", { name: "Dùng chế độ lưu trên máy" })).toHaveCount(0);
 });
 
-for (const path of ["/login/", "/settings/cloud/"]) {
-  test(`${path} tells a machine with old local data to install v3.1.0 first`, async ({ page }) => {
-    await withOldLocalData(page);
-    await page.goto(path);
-    await expect(page.getByText(NOTICE)).toBeVisible();
-    await expect(page.getByRole("link", { name: "Affiliate Report v3.1.0" })).toHaveAttribute("href", RELEASE);
-    await expect(page.getByText("Dữ liệu cũ trên máy vẫn được giữ nguyên")).toBeVisible();
-  });
-}
+test("/login/ tells a machine with old local data to install v3.1.0 first", async ({ page }) => {
+  await withOldLocalData(page);
+  await page.goto("/login/");
+  await expect(page.getByText(NOTICE)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Affiliate Report v3.1.0" })).toHaveAttribute("href", RELEASE);
+  await expect(page.getByText("Dữ liệu cũ trên máy vẫn được giữ nguyên")).toBeVisible();
+});
 
 test("the notice does not block the sign-in", async ({ page }) => {
   await withOldLocalData(page);

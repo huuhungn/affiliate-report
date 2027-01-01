@@ -92,7 +92,7 @@ public final class MainActivityTest {
     @Test
     public void theDataOfAPageIsFoundWhereTheExportWritesIt() {
         assertEquals("public/orders/__next.orders/__PAGE__.txt", MainActivity.payloadAsset("/orders/__next.orders.__PAGE__.txt"));
-        assertEquals("public/settings/cloud/__next.settings/cloud/__PAGE__.txt", MainActivity.payloadAsset("/settings/cloud/__next.settings.cloud.__PAGE__.txt"));
+        assertEquals("public/settings/update/__next.settings/update/__PAGE__.txt", MainActivity.payloadAsset("/settings/cloud/__next.settings.update.__PAGE__.txt"));
         // Written as they are asked for.
         assertNull(MainActivity.payloadAsset("/__next.__PAGE__.txt"));
         assertNull(MainActivity.payloadAsset("/orders/__next._tree.txt"));

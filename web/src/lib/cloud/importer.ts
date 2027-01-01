@@ -111,8 +111,6 @@ export interface ClaimParams {
   base: Omit<Entry, "importedAt" | "staleAttempts" | "state">;
   /** The batch is committed but its chunks are gone: import it again to restore them, keeping its place in the history. */
   repair: boolean;
-  /** A migrated batch keeps the time of its legacy import (and its replay order) instead of the server's clock. */
-  stamp?: { importedAt: Timestamp; order: number };
 }
 
 export type Claim = { shardId: string; entry: Entry | null; dropped: { attemptId: string; plannedChunkCount: number }[] };
@@ -142,9 +140,8 @@ export async function claimStep(tx: Tx, store: CloudStore, p: ClaimParams): Prom
   const previous = current?.state === "pending" || current?.state === "committed" || current?.state === "undone" ? [...(current.staleAttempts ?? []), { attemptId: current.attemptId, plannedChunkCount: Math.max(current.plannedChunkCount, current.chunkCount) }] : [];
   // A batch that has had a place keeps it (repair, import again after undo, retry of either): a new place would make an
   // older export the newest, and its pending lines would replace settled ones.
-  // Keeping the place must not cost the upload its undo, so it also records when this happened. A restore
-  // records nothing of its own, but must not erase what an upload recorded.
-  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current), ...(!p.stamp ? { reimportedAt: serverTimestamp() } : current.reimportedAt ? { reimportedAt: current.reimportedAt } : {}) } : p.stamp ?? { importedAt: serverTimestamp() };
+  // Keeping the place must not cost the upload its undo, so it also records when this happened.
+  const keepOrder = current && isPlaced(current) ? { importedAt: current.importedAt, order: orderOf(current), reimportedAt: serverTimestamp() } : { importedAt: serverTimestamp() };
   putEntry(tx, store, snaps[at], shardId, p.batchId, { ...p.base, ...keepOrder, staleAttempts: previous.slice(-2), state: "pending" });
   return { shardId, entry: null, dropped: previous.slice(0, -2) };
 }
@@ -268,7 +265,6 @@ export interface PublishInput {
   base: ClaimParams["base"];
   chunks: { rowCount: number; payload: string }[];
   repair: boolean;
-  stamp?: ClaimParams["stamp"];
   stallMs?: number;
 }
 
@@ -280,7 +276,7 @@ export async function publishBatch(store: CloudStore, p: PublishInput): Promise<
 
   // 1. Pending: claim the batch id for this attempt (an earlier pending attempt becomes stale). The batch stays in the
   // shard that already holds it, also when the clock crossed New Year since (the neighbouring years are read too).
-  const claimed = await runTx(store.db, (tx) => claimStep(tx, store, { account, batchId, attemptId, clock, base, repair: p.repair, stamp: p.stamp }));
+  const claimed = await runTx(store.db, (tx) => claimStep(tx, store, { account, batchId, attemptId, clock, base, repair: p.repair }));
   if (claimed.entry) return { duplicate: true, stats: claimed.entry.stats };
   const { shardId } = claimed;
   const shardRef = store.refs.shard(shardId);

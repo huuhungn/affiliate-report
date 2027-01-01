@@ -6,9 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/affiliate.mjs",
     "lint": "eslint",
-    "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/*.test.mjs src/lib/cloud/*.test.mjs cli/*.test.mjs",
+    "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/*.test.mjs src/lib/cloud/*.test.mjs",
     "test:engine": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/engine/*.test.mjs",
     "test:rules": "pnpm exec firebase --config ../firebase.json emulators:exec --only firestore --project demo-affiliate-report \"node --test rules-tests/*.test.mjs\"",
     "test:e2e": "playwright test",
@@ -36,8 +35,6 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@firebase/rules-unit-testing": "^6.0.0",
-    "@modelcontextprotocol/client": "^2.6.0",
-    "@modelcontextprotocol/server": "^2.6.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^20",
     "@types/react": "^19.3.4",
@@ -45,7 +42,6 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "firebase-tools": "16.0.0",
-    "typescript": "^5",
-    "zod": "^4.6.7"
+    "typescript": "^5"
   }
 }

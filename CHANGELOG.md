@@ -9,6 +9,9 @@
 - Race: in the first days of a month the name of the lower runner no longer covers the day numbers, and in January the
   month it races against no longer sticks out of a phone with large text.
 - Dashboard: the sentence under the month-end forecast has the full width of its panel.
+- The cloud data page is gone, with its backup file, restore and erase: everything entered in the app is saved to the
+  cloud and reaches the other devices by itself. Undo a wrong import from Imports.
+- For developers: `pnpm report` and its MCP server are gone too, because they could only read that backup file.
 
 ## v3.12.0 - 2027-01-01
 

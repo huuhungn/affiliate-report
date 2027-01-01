@@ -56,7 +56,7 @@ export function receivedGapText(
   const pending = statuses.find((row) => row.status === "pending")?.actual_commission ?? 0;
   if (variance < 0 && pending > 0) {
     const short = -variance - pending;
-    return short > 0 ? `Còn chờ ${formatMoney(pending)} · TikTok trừ ${formatMoney(short)} (thuế, hoàn tiền)` : `Còn ${formatMoney(pending)} chờ quyết toán`;
+    return short > 0 ? `Còn chờ ${formatMoney(pending)} · đơn đã chốt nhận thấp hơn ${formatMoney(short)} (có thể do thuế, hoàn tiền)` : `Còn ${formatMoney(pending)} chờ quyết toán`;
   }
   return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}${variance < 0 ? " (có thể do thuế, hoàn tiền)" : ""}`;
 }

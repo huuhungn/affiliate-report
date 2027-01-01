@@ -13,7 +13,6 @@ const APP_SHELL = [
   "/samples/",
   "/accounts/",
   "/settings/preferences/",
-  "/settings/cloud/",
   "/login/",
   "/settings/update/",
   "/offline.html",

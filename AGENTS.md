@@ -199,14 +199,6 @@ The TikTok export file name (`affiliate_orders*.xlsx`) has two hand-written copi
 `FILENAME_PATTERN` in `web/src/lib/engine/parser.ts` (the final check) and `EXPORT_FILENAME_RE` in
 `imports.tsx` (the pre-check before upload). A mismatch only skips or retries files, but change both.
 
-## Command line tool and MCP server (`web/cli`)
-
-`web/cli/reports.mjs` holds the reports; `affiliate.mjs` prints them and `mcp.mjs` serves them as MCP tools. They read a
-backup file only: no sign-in, no Firestore, no write. Keep it that way, because a second place that holds a credential is
-a second place to leak it. Figures come from `src/lib/engine`; `engine/app-analytics.ts` is what the dashboard shows and
-both sides call it, so add a new dashboard figure there. The MCP SDK and zod are dev dependencies and never reach the app
-bundle. In MCP mode stdout belongs to the protocol: log to stderr.
-
 ## Android: đã thử và bỏ — thư mục đồng bộ liên tục qua SAF
 
 Từng xây một tính năng để người dùng chọn một thư mục (Download) qua `ACTION_OPEN_DOCUMENT_TREE`
