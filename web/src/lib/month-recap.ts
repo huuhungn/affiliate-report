@@ -25,7 +25,7 @@ export type RecapInput = RecapData & {
 };
 
 export type RecapPanel = {
-  id: "commission" | "target" | "best-day" | "product" | "streak" | "cash";
+  id: "commission" | "best-month" | "target" | "best-day" | "product" | "streak" | "cash";
   label: string;
   value: number;
   unit: "money" | "percent" | "count";
@@ -41,9 +41,9 @@ export type MonthRecap = {
   title: string;
   scope: string;
   panels: RecapPanel[];
-  /** Shown instead of the panels when the month has no order. */
+  /** Shown instead of the panels when the period has no order. */
   empty: string | null;
-  /** Accounts whose files miss the month or days of it. */
+  /** Accounts whose files miss the period or days of it. */
   warnings: string[];
   asOf: string;
   filename: string;
@@ -57,47 +57,59 @@ export function recapFigure({ unit, prefix = "", suffix = "", value }: RecapPane
   return `${prefix}${text}${suffix}`;
 }
 
-/** The closest months with orders on both sides of `month`; `last`, the month that ended most recently, is always offered. */
+/** The closest months (or years) with orders on both sides of `month`; `last`, the one that ended most recently, is always offered. */
 export function neighbourMonths(months: readonly string[], month: string, last: string) {
   const offered = [...new Set([...months.filter((item) => item < last), last])].sort();
   return { older: offered.filter((item) => item < month).pop() ?? null, newer: offered.find((item) => item > month) ?? null };
 }
 
-export function monthRecap(input: RecapInput, hideAccountNames = false): MonthRecap {
-  const { analytics, month, accountLabels, selectedAccounts } = input;
+type Scope = Pick<RecapInput, "analytics" | "accountLabels" | "accountLabel" | "selectedAccounts" | "hidden">;
+type Figures = Pick<RecapInput, "analytics" | "hidden">;
+
+/** Everything but the panels of the recap of `period` ("tháng 12/2026", "năm 2026"), and how its warnings name an account. */
+export function recapShell(input: Scope, period: string, filename: string, hideAccountNames: boolean) {
+  const { analytics, accountLabels, selectedAccounts } = input;
   const { summary, data_quality: quality, trend } = analytics;
   const masked = maskedAccountLabel(selectedAccounts);
   const labels = hideAccountNames && selectedAccounts.length ? selectedAccounts.map(masked) : accountLabels;
+  // A day nobody imported has no orders value at all, which is not the same as a day without orders.
+  const imported = trend.some((row) => row.orders != null);
   const recap: MonthRecap = {
-    title: `Tổng kết ${monthName(month)}`,
+    title: `Tổng kết ${period}`,
     scope: labels.join(" + "),
     panels: [],
-    empty: null,
+    empty: summary.order_lines ? null
+      : !imported ? `Chưa nhập tệp TikTok nào của ${period}.`
+      : incomplete(input) ? `Chưa thấy đơn nào của ${period} trong các tệp đã nhập.`
+      : `Không có đơn nào trong ${period}.`,
     warnings: [],
     asOf: `Dữ liệu cập nhật: ${format.formatDateTime(quality.latest_import_at)}`,
-    filename: `tong-ket-thang-${month}.png`,
+    filename,
   };
-  if (!summary.order_lines) {
-    // A day nobody imported has no orders value at all, which is not the same as a day without orders.
-    const imported = trend.some((row) => row.orders != null);
-    return { ...recap, empty: imported ? (incomplete(input) ? `Chưa thấy đơn nào của ${monthName(month)} trong các tệp đã nhập.` : `Không có đơn nào trong ${monthName(month)}.`) : `Chưa nhập tệp TikTok nào của ${monthName(month)}.` };
-  }
-  const [bestDay, streak] = dayPanels(input);
+  return { recap, accountLabel: hideAccountNames ? masked : input.accountLabel };
+}
+
+export function monthRecap(input: RecapInput, hideAccountNames = false): MonthRecap {
+  const { analytics, month, cash, hidden } = input;
+  const { recap, accountLabel } = recapShell(input, monthName(month), `tong-ket-thang-${month}.png`, hideAccountNames);
+  if (!analytics.summary.order_lines) return recap;
+  const [bestDay, streak] = dayPanels(input, "Tháng");
+  const paid = cash.months.find((item) => item.month === month);
   return {
     ...recap,
-    panels: [commissionPanel(input), targetPanel(input), bestDay, productPanel(input), streak, cashPanel(input)].filter((panel) => panel !== null),
-    warnings: importWarnings(input, hideAccountNames ? masked : input.accountLabel),
+    panels: [commissionPanel(input), targetPanel(input), bestDay, productPanel(input), streak, paid ? cashPanel(paid, "tháng", hidden) : null].filter((panel) => panel !== null),
+    warnings: importWarnings(input, "Tháng này", accountLabel),
   };
 }
 
-const missingDays = ({ analytics }: RecapInput) => (analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length > 0);
-const partlyImported = (input: RecapInput) => missingDays(input).length > 0;
+const missingDays = ({ analytics }: Pick<RecapInput, "analytics">) => (analytics.data_quality.range_coverage ?? []).filter((row) => row.not_imported.length > 0);
+const partlyImported = (input: Pick<RecapInput, "analytics">) => missingDays(input).length > 0;
 /** Files are missing for some account, one never imported included (range_coverage leaves that one out). */
-const incomplete = (input: RecapInput) => partlyImported(input) || input.analytics.data_quality.account_freshness.some((row) => !row.last_import_at);
+const incomplete = (input: Pick<RecapInput, "analytics">) => partlyImported(input) || input.analytics.data_quality.account_freshness.some((row) => !row.last_import_at);
 
 const NAMED = 3;
 
-function importWarnings(input: RecapInput, accountLabel: (account: string) => string) {
+export function importWarnings(input: Pick<RecapInput, "analytics">, period: string, accountLabel: (account: string) => string) {
   const names = (rows: readonly { account: string }[]) => {
     const more = rows.length - NAMED;
     return `${rows.slice(0, NAMED).map((row) => accountLabel(row.account)).join(", ")}${more > 0 ? ` và ${format.integer.format(more)} tài khoản khác` : ""}`;
@@ -106,7 +118,7 @@ function importWarnings(input: RecapInput, accountLabel: (account: string) => st
   const never = input.analytics.data_quality.account_freshness.filter((row) => !row.last_import_at);
   return [
     // One account has room for its missing days; the dashboard lists them for the others.
-    ...(partly.length ? [`Tháng này chưa nhập đủ (ước tính): ${names(partly)}${partly.length === 1 ? `, thiếu ${importGapsText(partly[0].not_imported)}` : ""}.`] : []),
+    ...(partly.length ? [`${period} chưa nhập đủ (ước tính): ${names(partly)}${partly.length === 1 ? `, thiếu ${importGapsText(partly[0].not_imported)}` : ""}.`] : []),
     ...(never.length ? [`Chưa từng nhập tệp TikTok: ${names(never)}.`] : []),
   ];
 }
@@ -162,7 +174,7 @@ function targetPanel(input: RecapInput): RecapPanel | null {
 }
 
 /** The best day and the longest streak, by the same rules as the streaks card. */
-function dayPanels(input: RecapInput): [bestDay: RecapPanel | null, streak: RecapPanel | null] {
+export function dayPanels(input: Figures, period: "Tháng" | "Năm"): [bestDay: RecapPanel | null, streak: RecapPanel | null] {
   const { analytics: { trend }, hidden } = input;
   const model = streakModel(trend);
   if (model.status === "empty") return [null, null];
@@ -187,38 +199,46 @@ function dayPanels(input: RecapInput): [bestDay: RecapPanel | null, streak: Reca
       suffix: " ngày",
       sentence: `Từ ${format.formatDay(start)} đến ${format.formatDay(end)}, ${rests ? `chỉ nghỉ ${rests} ngày mà chuỗi không đứt` : "ngày nào cũng có đơn"}.`,
       // A day nobody imported ends a streak, because nothing proves an order on it.
-      note: partlyImported(input) ? "Tháng còn ngày chưa nhập nên chuỗi thật có thể dài hơn." : undefined,
+      note: partlyImported(input) ? `${period} còn ngày chưa nhập nên chuỗi thật có thể dài hơn.` : undefined,
     } : null,
   ];
 }
 
+// The engine ranks products by commission; "unknown" gathers the lines without a product id.
+const topProduct = ({ analytics: { products } }: Figures) => products.find((row) => row.id !== "unknown" && row.actual_commission > 0);
+
+export function topProductPanel(input: Figures, label: string): RecapPanel | null {
+  const top = topProduct(input);
+  return top ? {
+    id: "product",
+    label,
+    subject: top.label === "unknown" ? top.id : top.label,
+    ...(input.hidden
+      ? { value: top.orders, unit: "count", suffix: " đơn", sentence: "Sản phẩm mang về nhiều hoa hồng nhất." }
+      : { value: top.actual_commission, unit: "money", sentence: `Mang về nhiều hoa hồng nhất, từ ${format.integer.format(top.orders)} đơn.` }),
+  } : null;
+}
+
 function productPanel(input: RecapInput): RecapPanel | null {
-  const { analytics: { products }, movers, month, hidden } = input;
-  // The engine ranks products by commission; "unknown" gathers the lines without a product id.
-  const top = products.find((row) => row.id !== "unknown" && row.actual_commission > 0);
-  if (!top) return null;
+  const { movers, month, hidden } = input;
+  const panel = topProductPanel(input, "Sản phẩm của tháng");
+  if (!panel) return null;
   const riser = partlyImported(input) ? undefined : movers?.products.find((row) => row.after > row.before);
   const before = monthName(format.monthsBack(1, month));
   return {
-    id: "product",
-    label: "Sản phẩm của tháng",
-    subject: top.label === "unknown" ? top.id : top.label,
-    ...(hidden
-      ? { value: top.orders, unit: "count", suffix: " đơn", sentence: "Sản phẩm mang về nhiều hoa hồng nhất." }
-      : { value: top.actual_commission, unit: "money", sentence: `Mang về nhiều hoa hồng nhất, từ ${format.integer.format(top.orders)} đơn.` }),
+    ...panel,
     // The name comes last: a long one is cut on screen, the amount never is.
     note: !riser ? undefined
-      : riser.id === top.id ? `Cũng là sản phẩm tăng mạnh nhất so với ${before}.`
+      : riser.id === topProduct(input)?.id ? `Cũng là sản phẩm tăng mạnh nhất so với ${before}.`
       : `Tăng mạnh nhất so với ${before}${hidden ? "" : ` (+${format.formatMoney(riser.after - riser.before)})`}: ${riser.label}`,
   };
 }
 
 /** Money by settlement date, as on "Tiền nhận theo tháng"; the dashboard's own "received" follows the order date. */
-function cashPanel({ cash, month, hidden }: RecapInput): RecapPanel | null {
-  const row = cash.months.find((item) => item.month === month);
-  if (!row || row.received <= 0) return null;
+export function cashPanel(row: { lines: number; received: number }, period: "tháng" | "năm", hidden: boolean): RecapPanel | null {
+  if (row.received <= 0) return null;
   const lines = format.integer.format(row.lines);
   return hidden
-    ? { id: "cash", label: "Đã quyết toán trong tháng", value: row.lines, unit: "count", suffix: " dòng đơn", sentence: "Theo ngày quyết toán trong tệp đã nhập, gồm cả đơn đặt từ trước." }
-    : { id: "cash", label: "Tiền đã nhận trong tháng", value: row.received, unit: "money", sentence: `Theo ${lines} dòng đơn quyết toán đã nhập, gồm cả đơn đặt từ trước.` };
+    ? { id: "cash", label: `Đã quyết toán trong ${period}`, value: row.lines, unit: "count", suffix: " dòng đơn", sentence: "Theo ngày quyết toán trong tệp đã nhập, gồm cả đơn đặt từ trước." }
+    : { id: "cash", label: `Tiền đã nhận trong ${period}`, value: row.received, unit: "money", sentence: `Theo ${lines} dòng đơn quyết toán đã nhập, gồm cả đơn đặt từ trước.` };
 }

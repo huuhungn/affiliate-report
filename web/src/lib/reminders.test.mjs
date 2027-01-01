@@ -396,6 +396,107 @@ test("Android: sign-out and an ended session remove the LIVE reminders for good"
   }
 });
 
+test("Android: LIVE reminders follow the cloud, and the ones set before they were kept there go up once", async () => {
+  const { calls, phone } = fakePhone();
+  const kept = new Map();
+  const cloud = {
+    load: async () => [...kept].map(([account, hour]) => ({ account, hour })),
+    add: async (own) => { for (const { account, hour } of own) { calls.push(`add ${account} ${hour}`); kept.set(account, hour); } },
+  };
+  try {
+    const app = await import("./reminders.ts?livecloud");
+    await app.setLiveReminder("A", 20);
+    await app.setLiveReminder("B", 9);
+    kept.set("B", 7); // already set on another phone
+    assert.deepEqual(await app.pullLiveReminders(cloud), [{ account: "B", hour: 7 }, { account: "A", hour: 20 }]);
+    await app.pullLiveReminders(cloud);
+    assert.deepEqual(calls.splice(0), ["add A 20"]);
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.equal(phone.pending.length, 2);
+
+    kept.set("A", null).set("B", 8); // switched off and moved on the other phone
+    assert.deepEqual(await app.pullLiveReminders(cloud), [{ account: "B", hour: 8 }]);
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(phone.pending.map((item) => item.extra), [{ account: "B", hour: 8 }]);
+    assert.deepEqual(calls.splice(0), ["schedule 2", "cancel 1", "schedule 1"]);
+
+    // Signed out while the answer was on its way: this phone must not ring for that user again.
+    const late = app.pullLiveReminders({ ...cloud, load: async () => { await app.cancelReminders(); return [{ account: "B", hour: 8 }]; } });
+    assert.deepEqual([await late, app.liveReminders(), phone.pending], [[], [], []]);
+    app.resumeReminders();
+    assert.deepEqual(await app.pullLiveReminders(cloud), [{ account: "B", hour: 8 }]); // back with the next sign-in
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: LIVE reminders that cannot go up yet stay on the phone and are offered again", async () => {
+  fakePhone();
+  let asked = 0;
+  const cloud = { load: async () => [{ account: "B", hour: 7 }], add: async () => { asked += 1; throw new Error("offline"); } };
+  try {
+    const app = await import("./reminders.ts?liveoffline");
+    await app.setLiveReminder("A", 20);
+    for (const times of [1, 2]) {
+      assert.deepEqual(await app.pullLiveReminders(cloud), [{ account: "B", hour: 7 }, { account: "A", hour: 20 }]);
+      assert.equal(asked, times);
+    }
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: an empty cloud leaves a lost LIVE list to what Android still holds", async () => {
+  fakePhone();
+  const cloud = { load: async () => [], add: async () => assert.fail("nothing to send") };
+  try {
+    const before = await import("./reminders.ts?cloudbefore");
+    await before.setLiveReminder("A", 20);
+    await before.syncLiveReminders(SHOPS, NOW);
+    window.localStorage.removeItem(LIVE_KEY);
+    const after = await import("./reminders.ts?cloudafter");
+    await after.pullLiveReminders(cloud);
+    await after.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(after.liveReminders(), [{ account: "A", hour: 20 }]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: an upload that never answers holds up no LIVE reminder and is not sent a second time", async () => {
+  const { phone } = fakePhone();
+  let sent = 0;
+  const cloud = { load: async () => [], add: () => { sent += 1; return new Promise(() => {}); } };
+  try {
+    const app = await import("./reminders.ts?livestuck");
+    await app.setLiveReminder("A", 20);
+    for (const _ of [1, 2]) assert.deepEqual(await app.pullLiveReminders(cloud), [{ account: "A", hour: 20 }]);
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.equal(sent, 1);
+    assert.equal(phone.pending.length, 1);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Android: the phone a LIVE reminder comes to has its notification channel before the first one is set", async () => {
+  const { phone } = fakePhone();
+  const plugin = window.Capacitor.Plugins.LocalNotifications;
+  const order = [];
+  const { schedule } = plugin;
+  plugin.createChannel = async ({ id }) => { order.push(id); };
+  plugin.schedule = async (plan) => { order.push("schedule"); await schedule(plan); };
+  try {
+    const app = await import("./reminders.ts?livechannel");
+    await app.pullLiveReminders({ load: async () => [{ account: "A", hour: 20 }], add: async () => assert.fail("nothing to send") });
+    await app.syncLiveReminders(SHOPS, NOW);
+    assert.deepEqual(order, ["live-slots", "schedule"]);
+    assert.equal(phone.pending[0].channelId, "live-slots");
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 // ---- weekly recap --------------------------------------------------------------------------------
 
 test("the recap rings the next Sunday at 20:00 in Vietnam, across the new year too", () => {

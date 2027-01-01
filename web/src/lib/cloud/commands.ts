@@ -7,6 +7,7 @@ import { LIVE_URL, type SampleTask } from "../samples.ts";
 import { aliasKey, aliasWrites, overflowHeaders, storedAliases } from "./column-aliases.ts";
 import { dayNoteWrite, isDay, storedDayNotes } from "./day-notes.ts";
 import { dreamFundWrite, storedDreamFund, FUND_KEY, type DreamFund } from "./dream-fund.ts";
+import { liveReminderWrite, missingLiveReminders, storedLiveReminders } from "./live-reminders.ts";
 import { accountPath, columnAliasPath, dayNotePath, dreamFundPath, targetPath, prefPath, viewPath, type Path } from "./field-paths.ts";
 import { addNotice } from "./notices.ts";
 import { countDoc } from "./meter.ts";
@@ -283,6 +284,24 @@ export async function saveDreamFund(store: CloudStore, fund: DreamFund): Promise
 export async function deleteDreamFund(store: CloudStore): Promise<void> {
   const path = dreamFundPath(FUND_KEY);
   await journaled(store, [[path, DELETED]], () => updateFields(store.refs.settings, [[path, deleteField()]]));
+}
+
+// ---- the daily LIVE reminders -----------------------------------------------------------------------
+
+export const loadLiveReminders = async (store: CloudStore) => storedLiveReminders(await store.settings());
+
+/** `hour` null switches the reminder off on every phone. */
+export async function saveLiveReminder(store: CloudStore, account: string, hour: number | null): Promise<void> {
+  await editSettings(store, [liveReminderWrite(account, hour)]);
+}
+
+/**
+ * Sends up what a phone had before the reminders were kept here. Decided on what the server holds: this phone's copy can
+ * be older than an hour moved, or a reminder switched off, on another one.
+ */
+export async function addLiveReminders(store: CloudStore, own: readonly { account: string; hour: number }[]): Promise<void> {
+  if (!missingLiveReminders(await store.settings(), own).length) return;
+  await editSettingsOnline(store, "Lưu lịch nhắc LIVE", (settings) => ({ writes: missingLiveReminders(settings, own), result: undefined }));
 }
 
 export async function loadViews(store: CloudStore, route: SavedViewRoute) {

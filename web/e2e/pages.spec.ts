@@ -899,7 +899,7 @@ test("dashboard: everything that sends the figures sits behind one button, by ke
   const menu = page.getByRole("dialog", { name: "Chia sẻ" });
   await expect(page.getByRole("button", { name: "Sao chép tóm tắt" })).toHaveCount(0);
   await share.press("Enter");
-  for (const name of ["Sao chép tóm tắt", "Lưu ảnh tóm tắt", /tổng kết tháng/i]) await expect(menu.getByRole("button", { name }).first()).toBeVisible();
+  for (const name of ["Sao chép tóm tắt", "Lưu ảnh tóm tắt", /tổng kết (tháng|năm)/i]) await expect(menu.getByRole("button", { name }).first()).toBeVisible();
   await expect(menu.getByRole("checkbox", { name: "Ẩn tên tài khoản trong ảnh" })).toBeVisible();
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
   await page.keyboard.press("Escape");
@@ -2330,10 +2330,14 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
   await open("/");
   const share = page.getByRole("button", { name: /^Chia sẻ($| ?,)/ });
   // The first week of a month words the same button as an invitation.
-  const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết tháng/i }).and(page.locator(":not([aria-label])"));
+  const entry = page.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /tổng kết (tháng|năm)/i }).and(page.locator(":not([aria-label])"));
   const openRecap = async () => {
     await share.click();
     await entry.click();
+    // In the first week of January the invitation is to the year.
+    const recap = page.getByRole("dialog", { name: /^Tổng kết/ });
+    await expect(recap).toBeVisible();
+    if (await recap.getByRole("heading", { name: /^Năm / }).isVisible()) await recap.getByRole("button", { name: "Tháng", exact: true }).click();
   };
   await openRecap();
   const dialog = page.getByRole("dialog", { name: "Tổng kết tháng" });
@@ -2380,6 +2384,35 @@ test("the month recap: one whole month in short panels, by keyboard, without amo
     await page.keyboard.press("Escape");
   } finally {
     await hide.click();
+  }
+});
+
+test("the year recap: one button away from the month, in short panels and as an image", async ({ browser }) => {
+  const fresh = await signedIn(browser);
+  try {
+    // In the next January the seed's newest orders are in the year that has just ended, whatever day the test runs.
+    const year = new Date(Date.now() + 7 * 3_600_000).getUTCFullYear();
+    await fresh.clock.setFixedTime(new Date(`${year + 1}-01-03T05:00:00Z`));
+    await fresh.goto("/");
+    await fresh.getByRole("button", { name: /^Chia sẻ($| ?,)/ }).click();
+    await fresh.getByRole("dialog", { name: "Chia sẻ" }).getByRole("button", { name: /^(Xem tổng kết năm|Tổng kết tháng)/ }).click();
+    const dialog = fresh.getByRole("dialog", { name: /^Tổng kết/ });
+    await dialog.getByRole("button", { name: "Năm", exact: true }).click();
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(`Năm ${year}`);
+    const progress = dialog.getByRole("status").filter({ hasText: /^\d\/\d / });
+    await expect(progress).toHaveText(/^1\/[3-6] Hoa hồng thực tế cả năm: .*\d\s₫$/);
+    await expect(dialog.getByTestId("recap-product")).toContainText("Sản phẩm của năm");
+    const { violations } = await new AxeBuilder({ page: fresh }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((violation) => violation.id)).toEqual([]);
+    await fresh.keyboard.press("ArrowRight");
+    await expect(progress).toHaveText(/^2\//);
+    const download = fresh.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Lưu ảnh", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe(`tong-ket-nam-${year}.png`);
+    await dialog.getByRole("button", { name: "Tháng", exact: true }).click();
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(`Tháng 12/${year}`);
+  } finally {
+    await fresh.context().close();
   }
 });
 
@@ -2616,6 +2649,62 @@ test("Android app: notifications blocked under the sample switch are said above 
     expect((await fresh.getByRole("switch", { name: "Nhắc trên điện thoại" }).boundingBox())!.y).toBeGreaterThan((await chips.boundingBox())!.y);
   } finally {
     await fresh.context().close();
+  }
+});
+
+test("Android app: a LIVE reminder reaches the seller's other phone and is switched off on both", async ({ browser }) => {
+  const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;
+  const phone = async (asked: boolean) => {
+    const opened = await signedIn(browser, async (page) => {
+      await page.addInitScript(fakeAndroidReminders);
+      // A phone that was never asked: Android lets nothing through until the app asks and the user agrees.
+      if (!asked) await page.addInitScript(() => {
+        const plugin = (window as unknown as { Capacitor: { Plugins: { LocalNotifications: Record<string, () => Promise<{ display: string }>> } } }).Capacitor.Plugins.LocalNotifications;
+        let display = "prompt";
+        plugin.checkPermissions = async () => ({ display });
+        plugin.requestPermissions = async () => ({ display: (display = "granted") });
+      });
+    });
+    await opened.goto(path);
+    const box = opened.getByRole("group", { name: "Nhắc giờ LIVE" });
+    return {
+      opened,
+      box,
+      toggle: box.getByRole("switch", { name: "Nhắc LIVE trước khung này 15 phút" }),
+      held: () => opened.evaluate(() => (window as unknown as { liveHeld: () => Array<{ schedule: { on?: { hour: number; minute: number } } }> }).liveHeld().map((item) => item.schedule.on)),
+    };
+  };
+  const first = await phone(true);
+  const second = await phone(false);
+  try {
+    await expect(second.toggle).not.toBeChecked();
+    await first.box.getByRole("combobox", { name: "Khung giờ LIVE" }).selectOption("9");
+    await first.toggle.check();
+    await expect.poll(first.held).toEqual([{ hour: 8, minute: 45 }]);
+
+    // The other phone shows it without a reload, and rings once it may.
+    await expect(second.toggle).toBeChecked();
+    await expect(second.box.getByRole("combobox", { name: "Khung giờ LIVE" })).toHaveValue("9");
+    await expect(second.box.getByRole("alert")).toContainText("Máy này chưa được phép hiện thông báo");
+    expect(await second.held()).toEqual([]);
+    // Allowed while it is offline and still shows the old hour: that hour must not go up over the newer one.
+    await second.opened.context().setOffline(true);
+    await first.box.getByRole("combobox", { name: "Khung giờ LIVE" }).selectOption("10");
+    await expect.poll(first.held).toEqual([{ hour: 9, minute: 45 }]);
+    await second.box.getByRole("button", { name: "Cho phép thông báo trên máy này" }).click();
+    await expect.poll(second.held).toEqual([{ hour: 8, minute: 45 }]);
+    await expect(second.box.getByRole("alert")).toHaveCount(0);
+    await second.opened.context().setOffline(false);
+    await expect.poll(second.held, { timeout: 30_000 }).toEqual([{ hour: 9, minute: 45 }]);
+    await expect(first.box.getByRole("combobox", { name: "Khung giờ LIVE" })).toHaveValue("10");
+
+    await second.toggle.uncheck();
+    await expect(first.toggle).not.toBeChecked();
+    await expect.poll(first.held).toEqual([]);
+    expect(await second.held()).toEqual([]);
+  } finally {
+    await first.opened.context().close();
+    await second.opened.context().close();
   }
 });
 

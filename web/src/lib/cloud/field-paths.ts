@@ -23,6 +23,9 @@ export const dayNotePath = (day: string): Path => ["prefs", "day_notes", day];
 /** `meta/settings`: `prefs.dream_fund.<key>` (only the key "current" is used) */
 export const dreamFundPath = (key: string): Path => ["prefs", "dream_fund", key];
 
+/** `meta/settings`: `prefs.live_reminders.<account>` (an account `"ALL"` is the reminder for all of them) */
+export const liveReminderPath = (account: string): Path => ["prefs", "live_reminders", account];
+
 /** `meta/settings`: `views.<id>` */
 export const viewPath = (id: string): Path => ["views", id];
 

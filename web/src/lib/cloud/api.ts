@@ -213,6 +213,9 @@ export const saveUiPreferences = async (changes: Parameters<typeof commands.save
 export const loadDayNotes = async () => commands.loadDayNotes(await store());
 export const saveDayNote = async (day: string, text: string) => commands.saveDayNote(await store(), day, text);
 export const deleteDayNote = async (day: string) => commands.deleteDayNote(await store(), day);
+export const loadLiveReminders = async () => commands.loadLiveReminders(await store());
+export const saveLiveReminder = async (account: string, hour: number | null) => commands.saveLiveReminder(await store(), account, hour);
+export const addLiveReminders = async (own: readonly { account: string; hour: number }[]) => commands.addLiveReminders(await store(), own);
 export const loadDreamFund = async () => commands.loadDreamFund(await store());
 export const saveDreamFund = async (fund: Parameters<typeof commands.saveDreamFund>[1]) => commands.saveDreamFund(await store(), fund);
 export const deleteDreamFund = async () => commands.deleteDreamFund(await store());
