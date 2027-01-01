@@ -488,6 +488,15 @@
   margin: 9px 0 0;
 }
 
+/* The forecast's note is a sentence: squeezed into half the row it stood taller than everything beside it. */
+.paceList:has(> :first-child small) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7.5rem, 33% - 8px)), 1fr));
+}
+
+.paceList > :first-child:has(small) {
+  grid-column: 1 / -1;
+}
+
 .paceList > div {
   display: grid;
   align-content: start;

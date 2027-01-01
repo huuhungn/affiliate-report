@@ -4,6 +4,7 @@ import { useId } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { RaceMonth } from "@/lib/engine/race";
 import { compactMoney, formatMoney } from "@/lib/format";
+import { markerLabel } from "@/lib/race-marker";
 import styles from "./race.module.css";
 
 type Props = {
@@ -20,12 +21,11 @@ type Props = {
 function marker(label: string, at: number, days: number, above: boolean, kind: "now" | "ghost") {
   return function Marker({ cx, cy }: { cx?: number; cy?: number }) {
     if (cx == null || cy == null) return <g />;
-    // Kept inside the plot near either end.
-    const anchor = at < days * 0.15 ? "start" : at > days * 0.85 ? "end" : "middle";
+    const { dx, dy, anchor } = markerLabel(at, days, above);
     return (
       <g className={styles.marker} data-kind={kind}>
         <circle cx={cx} cy={cy} r={6} />
-        <text x={cx} y={above ? cy - 13 : cy + 22} textAnchor={anchor}>{label}</text>
+        <text x={cx + dx} y={cy + dy} textAnchor={anchor}>{label}</text>
       </g>
     );
   };
