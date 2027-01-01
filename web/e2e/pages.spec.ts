@@ -829,6 +829,22 @@ test("imports: coming back while an import runs cannot start a second one", asyn
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("affiliate_orders_e2e-hours.xlsx");
 });
 
+test("imports: an import is undone only after its phrase is typed, in any letter case", async () => {
+  await open("/imports/?account=TECH.DAILY");
+  await page.locator("#recent-imports").getByRole("button", { name: /Hoàn tác/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Hoàn tác lần nhập/ });
+  const confirm = dialog.getByRole("button", { name: "Hoàn tác lần nhập" });
+  const phrase = dialog.getByRole("textbox");
+  await expect(confirm).toBeDisabled();
+  await phrase.fill("hoan tac");
+  await expect(dialog).toContainText("Chưa khớp với cụm ở trên.");
+  await expect(confirm).toBeDisabled();
+  await phrase.fill((await dialog.locator("label strong").innerText()).toLowerCase());
+  await expect(confirm).toBeEnabled();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("imports: a dropped file joins the queue instead of leaving the app", async () => {
   await open("/imports/?account=TECH.DAILY");
   await expect(page.getByLabel("Tài khoản TikTok")).toHaveValue("TECH.DAILY");
@@ -1176,7 +1192,6 @@ test("phone: every link of the More sheet opens its page", async () => {
   expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/race", "/targets", "/accounts", "/settings/preferences", "/settings/update"]);
   await page.keyboard.press("Escape");
   for (const path of paths) {
-    // Cloud data has no bottom bar: each link starts from the dashboard again.
     await open("/");
     await more.click();
     await sheet.locator(`a[href="${path}"]`).click();

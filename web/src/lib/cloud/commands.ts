@@ -170,7 +170,6 @@ export async function updateAccount(store: CloudStore, rawCode: string, changes:
   return accountItem(code, next);
 }
 
-/** The cloud only archives: deleting an account's data is a separate "delete my data" action. */
 // ---- targets -------------------------------------------------------------------------------------
 
 export async function saveTarget(store: CloudStore, rawAccount: string, month: string, value: number): Promise<TargetRow> {

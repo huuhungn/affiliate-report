@@ -1,6 +1,5 @@
 // The one "quỹ ước mơ" of the race page, kept in `meta/settings` as `prefs.dream_fund.current` = {name, price, since, at},
-// so it follows the seller to their other devices; a backup merges it by its own `at`, like a day note. Plain data, so
-// it runs under `node --test`.
+// so it follows the seller to their other devices. Plain data, so it runs under `node --test`.
 import { dayNumber, fromDayNumber } from "../engine/report-model.ts";
 import { dreamFundPath, type Path } from "./field-paths.ts";
 import { CloudError } from "./sample-model.ts";

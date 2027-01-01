@@ -47,7 +47,7 @@ export function planCompaction(input: FoldInput, live: readonly LiveEntry[], acc
   const selected: FoldInput = { batches: input.batches.filter((batch) => covered.has(batch.id)), snapshot };
   const expanded = expandBatches(selected);
   if (old.some((item) => !expanded.some((batch) => batch.id === item.id && batch.rows.length === item.entry.rowCount && batch.rows.length > 0))) return null;
-  // Snapshots deduplicate identical rows within a file; keep those files intact for exact migration and backup replay.
+  // Snapshots deduplicate identical rows within a file; keep those files intact, so each can be replayed row by row.
   if (expanded.some((batch) => new Set(batch.rows.map((row) => `${row.business_key}\0${row.h}`)).size !== batch.rows.length)) return null;
   const sources = [...old, ...snapshots];
   if (new Set(sources.map((item) => item.shardId)).size > MAX_COMPACTION_SHARDS) {

@@ -24,7 +24,7 @@ export const valid = (item: unknown): item is ColumnAlias => {
 };
 
 /** One stored match, or null when it fails validation or sits under another header's key. */
-export const readAlias = (key: string, item: unknown): ColumnAlias | null => (valid(item) && aliasKey(item.header) === key ? { header: item.header, field: item.field } : null);
+const readAlias = (key: string, item: unknown): ColumnAlias | null => (valid(item) && aliasKey(item.header) === key ? { header: item.header, field: item.field } : null);
 
 /** The stored matches, oldest first; an entry that fails validation or sits under another header's key is dropped. */
 export function storedAliases(settings: SettingsDoc): ColumnAlias[] {

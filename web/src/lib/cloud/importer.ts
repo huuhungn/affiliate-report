@@ -14,7 +14,7 @@ import type { CloudStore, IndexDoc } from "./store.ts";
 import { createBatch, runTx, setWhole, type Tx } from "./write.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-export const MAX_CHUNKS = 999; // the chunk id has three digits
+const MAX_CHUNKS = 999; // the chunk id has three digits
 const PARALLEL_CHUNKS = 4;
 const DELETE_GROUP = 400;
 // A write answers only once the server has it, so without a network it never does. This long with no answer gives up.
@@ -257,7 +257,7 @@ export async function importFile(store: CloudStore, input: ImportInput): Promise
   };
 }
 
-export interface PublishInput {
+interface PublishInput {
   account: string;
   batchId: string;
   attemptId: string;
@@ -269,7 +269,7 @@ export interface PublishInput {
 }
 
 /** Steps 1 to 4 of an import (pending, chunks, commit, cleanup) for a batch whose rows are already encoded. */
-export async function publishBatch(store: CloudStore, p: PublishInput): Promise<{ duplicate: true; stats: EntryStats | undefined } | { duplicate: false }> {
+async function publishBatch(store: CloudStore, p: PublishInput): Promise<{ duplicate: true; stats: EntryStats | undefined } | { duplicate: false }> {
   const { account, batchId, attemptId, clock, base, chunks } = p;
   // Every step below may run twice: the SDK re-runs a transaction after `unavailable` even when the first commit landed,
   // and the re-run then sees its own write. So each step compares attempt ids instead of assuming a clean slate.
