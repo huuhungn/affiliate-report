@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, ringPercent, roleLabel, statusLabel, targetPercent, undoText } from "./format.ts";
+import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, withheldText, ringPercent, roleLabel, statusLabel, targetPercent, undoText } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -101,14 +101,17 @@ test("quick ranges follow the Vietnamese calendar, whatever zone the device is s
 });
 
 test("the gap to commission says which way it goes", () => {
-  assert.match(receivedGapText(-35_031_749), /^Thấp hơn hoa hồng 35\.031\.749\s₫$/u);
+  assert.match(receivedGapText(-35_031_749), /^Thấp hơn hoa hồng 35\.031\.749\s₫ \(thuế, hoàn tiền\)$/u);
   assert.match(receivedGapText(1000), /^Cao hơn hoa hồng 1\.000\s₫$/u);
   assert.equal(receivedGapText(0), "Khớp với hoa hồng thực tế");
+  assert.match(withheldText(1000, 900), /^TikTok trừ 100\s₫ \(10,0%\)$/u);
+  // Estimate and payout differ by a hair on some lines: that is not a deduction.
+  assert.deepEqual([withheldText(1000, 995), withheldText(1000, 1100), withheldText(0, 0)], [null, null, null]);
   assert.equal(receivedGapText(null), "Chưa có số để so với hoa hồng");
   // Most of a gap is often money still to come, which is not TikTok paying less.
   const pending = [{ status: "pending", actual_commission: 800 }, { status: "settled", actual_commission: 5000 }];
   assert.match(receivedGapText(-800, pending), /^Còn 800\s₫ chờ quyết toán$/u);
-  assert.match(receivedGapText(-1000, pending), /^Còn chờ 800\s₫ · đơn đã chốt nhận thấp hơn 200\s₫$/u);
+  assert.match(receivedGapText(-1000, pending), /^Còn chờ 800\s₫ · TikTok trừ 200\s₫ \(thuế, hoàn tiền\)$/u);
   assert.match(receivedGapText(1000, pending), /^Cao hơn hoa hồng /u);
 });
 

@@ -22,7 +22,7 @@ import { exportRecency, lineProgress, oldestFirst, type ColumnAlias, type Column
 import { bangkokToday, orderHours } from "../engine/analytics.ts";
 import { unfinishedCommission, withPaceAchievement } from "../engine/days-left.ts";
 import { payoutForecast } from "../engine/payout-forecast.ts";
-import { cashflow } from "../engine/cashflow.ts";
+import { cashflow, incomeSheet } from "../engine/cashflow.ts";
 import { movers } from "../engine/movers.ts";
 import { appAnalytics } from "../engine/app-analytics.ts";
 import { productDetail } from "../engine/product-detail.ts";
@@ -399,6 +399,12 @@ export async function ordersExport(filters: Filters) {
 
 export async function dailyExport(filters: Filters) {
   return sheetToXlsx(dailySheet(await model(), request(filters)));
+}
+
+/** A year of settled money per month and account, from the finance page. */
+export async function incomeExport(accounts: string[] | undefined, year: string) {
+  const m = await model();
+  return sheetToXlsx(incomeSheet(m, resolveAccounts(m.settings, accounts ?? null), year));
 }
 
 export async function loadImportHistory(limit = 10, accounts?: string[]): Promise<ListResponse<ImportHistoryRow> & { limit: number }> {

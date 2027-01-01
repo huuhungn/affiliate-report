@@ -5,3 +5,57 @@
   font-size: 0.875rem;
   line-height: 1.5;
 }
+
+.years {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.years h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.years ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.years li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 28px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.years dl {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 0;
+}
+
+.years dt {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.years dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--interactive-primary);
+  font-weight: 700;
+}

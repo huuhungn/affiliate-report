@@ -56,9 +56,15 @@ export function receivedGapText(
   const pending = statuses.find((row) => row.status === "pending")?.actual_commission ?? 0;
   if (variance < 0 && pending > 0) {
     const short = -variance - pending;
-    return short > 0 ? `Còn chờ ${formatMoney(pending)} · đơn đã chốt nhận thấp hơn ${formatMoney(short)}` : `Còn ${formatMoney(pending)} chờ quyết toán`;
+    return short > 0 ? `Còn chờ ${formatMoney(pending)} · TikTok trừ ${formatMoney(short)} (thuế, hoàn tiền)` : `Còn ${formatMoney(pending)} chờ quyết toán`;
   }
-  return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}`;
+  return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}${variance < 0 ? " (thuế, hoàn tiền)" : ""}`;
+}
+
+/** What TikTok kept back of a settled commission; null under 1%, where it is the rounding between estimate and payout. */
+export function withheldText(commission: number, received: number) {
+  const kept = commission - received;
+  return commission > 0 && kept / commission >= 0.01 ? `TikTok trừ ${formatMoney(kept)} (${percent(kept / commission)})` : null;
 }
 
 export function percent(value: number | null | undefined) {

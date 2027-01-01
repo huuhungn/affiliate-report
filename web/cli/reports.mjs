@@ -152,7 +152,7 @@ export const REPORTS = {
     run: ({ model }, args, now) => filmNext(model, resolveAccounts(model.settings, args.accounts), bangkokToday(now), args.limit),
   },
   payouts: {
-    description: "Commission still waiting for settlement, when it should arrive, and what was received per month.",
+    description: "Commission still waiting for settlement, when it should arrive, and what was received per month. `withheld_share` is the part of the newest settled commission TikTok kept back (usually tax).",
     input: z.strictObject({ accounts }),
     run: ({ model }, args, now) => {
       const scope = resolveAccounts(model.settings, args.accounts);

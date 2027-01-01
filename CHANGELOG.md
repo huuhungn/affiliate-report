@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Money still to come: the estimate now takes off what TikTok kept back of the newest settled orders, usually tax. It was
+  read from orders paid before the deduction started on 2026-12-06, which made it about a tenth too high.
+- Received money: each month and the whole year show the commission before the deduction, what TikTok kept and what
+  arrived, and the year can be saved as an Excel file per month and account.
+
 ## v3.12.0 - 2027-01-01
 
 **Large files import with far shorter pauses, names are found without typing the marks, and large text fits the phone.**

@@ -908,6 +908,11 @@ export function dailyReportExportUrl(filters: ReportFilters) {
   return `${CLOUD_EXPORT_PREFIX}daily${query}`;
 }
 
+/** One year of settled money per month and account. */
+export function incomeExportUrl(accounts: string[], year: string) {
+  return `${CLOUD_EXPORT_PREFIX}income${queryString({ account: accounts, year })}`;
+}
+
 export function visibleRejectedRows(rows: RejectedRow[] = []) {
   return rows.slice(0, 10);
 }
