@@ -3,59 +3,88 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { LoadError, Skeleton } from "@/components/ui";
-import { AppDialog, IconButton } from "@/components/ui-system";
+import { AppDialog, IconButton, SegmentedControl } from "@/components/ui-system";
 import { loadAnalytics, loadCashflow, loadMonthlyKpi, loadMovers, loadOrderMonths } from "@/lib/api";
 import { wholeMonth } from "@/lib/format";
 import { amountsHidden } from "@/lib/hide-amounts";
 import { monthName, monthRecap, neighbourMonths, recapFigure, type RecapData, type RecapPanel } from "@/lib/month-recap";
 import { renderRecapCard } from "@/lib/recap-image";
 import { useApi } from "@/lib/use-api";
+import { yearRecap } from "@/lib/year-recap";
 import type { MonthRecapScope } from "./month-recap";
 import { SummaryImage } from "./summary-image";
 import styles from "./month-recap-dialog.module.css";
 
-async function loadRecap(accounts: string[], month: string): Promise<RecapData> {
-  const { start, end } = wholeMonth(month);
+/** `period` is a month (YYYY-MM) or a year (YYYY). */
+const isYear = (period: string) => period.length === 4;
+const nameOf = (period: string) => (isYear(period) ? `năm ${period}` : monthName(period));
+
+type Loaded = RecapData & { firstMonths: Record<string, string | null> };
+
+async function loadRecap(accounts: string[], period: string): Promise<Loaded> {
+  if (isYear(period)) {
+    const [analytics, cash] = await Promise.all([loadAnalytics({ accounts, start: `${period}-01-01`, end: `${period}-12-31` }), loadCashflow(accounts)]);
+    const counted = (analytics.data_quality.range_coverage ?? []).map((row) => row.account);
+    const firstMonths = Object.fromEntries(await Promise.all(counted.map(async (account) => [account, (await loadOrderMonths([account]))[0] ?? null] as const)));
+    return { analytics, kpi: [], cash, movers: null, firstMonths };
+  }
+  const { start, end } = wholeMonth(period);
   const scope = { accounts, start, end };
   const [analytics, kpi, cash] = await Promise.all([loadAnalytics(scope), loadMonthlyKpi(scope), loadCashflow(accounts)]);
   const previous = analytics.previous_period;
-  return { analytics, kpi: kpi.items, cash, movers: previous && !previous.partial ? await loadMovers(scope, previous.range) : null };
+  return { analytics, kpi: kpi.items, cash, firstMonths: {}, movers: previous && !previous.partial ? await loadMovers(scope, previous.range) : null };
 }
 
-export function MonthRecapDialog({ accounts, selectedAccounts, accountLabels, accountLabel, statusFiltered, lastMonth, onClose }: MonthRecapScope & {
+export function MonthRecapDialog({ accounts, selectedAccounts, accountLabels, accountLabel, statusFiltered, lastMonth, openYear, onClose }: MonthRecapScope & {
   /** The month that ended most recently: where the dialog opens and as far as it goes. */
   lastMonth: string;
+  /** Opens on the year of `lastMonth`, which ended with it. */
+  openYear: boolean;
   onClose: () => void;
 }) {
-  const [month, setMonth] = useState(lastMonth);
+  const [period, setPeriod] = useState(openYear ? lastMonth.slice(0, 4) : lastMonth);
+  const yearly = isYear(period);
+  const kind = yearly ? "năm" : "tháng";
   const hideNamesState = useState(false);
-  const { data, error, retry } = useApi<RecapData>(`month-recap:${JSON.stringify([accounts, month])}`, () => loadRecap(accounts, month), "Không thể tải tổng kết tháng.");
+  const { data, error, retry } = useApi<Loaded>(`month-recap:${JSON.stringify([accounts, period])}`, () => loadRecap(accounts, period), "Không thể tải tổng kết.");
   const months = useApi<string[]>(`month-recap-months:${JSON.stringify(accounts)}`, () => loadOrderMonths(accounts), "Không thể tải danh sách tháng.");
-  const { older, newer } = neighbourMonths(months.data ?? [], month, lastMonth);
-  const recapOf = (loaded: RecapData, hideAccountNames = false) =>
-    monthRecap({ ...loaded, month, accountLabels, accountLabel, selectedAccounts, hidden: amountsHidden() }, hideAccountNames);
+  // Only a year that is over: the running one would change with every file.
+  const lastYear = lastMonth.endsWith("-12") ? lastMonth.slice(0, 4) : String(Number(lastMonth.slice(0, 4)) - 1);
+  const years = (months.data ?? []).map((item) => item.slice(0, 4)).filter((item) => item <= lastYear);
+  const { older, newer } = yearly ? neighbourMonths(years, period, lastYear) : neighbourMonths(months.data ?? [], period, lastMonth);
+  const recapOf = (loaded: Loaded, hideAccountNames = false) => {
+    const input = { ...loaded, accountLabels, accountLabel, selectedAccounts, hidden: amountsHidden() };
+    return yearly ? yearRecap({ ...input, year: period }, hideAccountNames) : monthRecap({ ...input, month: period }, hideAccountNames);
+  };
   const recap = data && recapOf(data);
 
   return (
     <AppDialog
       open
       onOpenChange={(open) => { if (!open) onClose(); }}
-      title="Tổng kết tháng"
+      title={`Tổng kết ${kind}`}
       description={`${accountLabels.join(" + ")}${statusFiltered ? " · tính mọi trạng thái đơn" : ""}`}
       className={styles.dialog}
       footer={data && recap?.panels.length ? (
-        <SummaryImage scope={JSON.stringify([accounts, month])} model={(hideAccountNames) => recapOf(data, hideAccountNames)} render={renderRecapCard} saveLabel="Lưu ảnh" shareLabel="Chia sẻ" androidLabel="Chia sẻ" hideNamesState={hideNamesState} />
+        <SummaryImage scope={JSON.stringify([accounts, period])} model={(hideAccountNames) => recapOf(data, hideAccountNames)} render={renderRecapCard} saveLabel="Lưu ảnh" shareLabel="Chia sẻ" androidLabel="Chia sẻ" hideNamesState={hideNamesState} />
       ) : undefined}
     >
+      {/* There from the start, so the month under it does not move when the list of months arrives. */}
+      {yearly || years.length || !months.data ? (
+        <SegmentedControl aria-label="Tổng kết theo">
+          <button type="button" aria-pressed={!yearly} onClick={() => { if (yearly) setPeriod(lastMonth); }}>Tháng</button>
+          <button type="button" aria-pressed={yearly} disabled={!yearly && !years.length} onClick={() => { if (!yearly) setPeriod(lastYear); }}>Năm</button>
+        </SegmentedControl>
+      ) : null}
       <div className={styles.months}>
-        <Step to={older} label={older ? `Xem ${monthName(older)}` : months.data ? "Không có tháng trước đó" : "Chưa có danh sách tháng"} onStep={setMonth}><ChevronLeft size={20} aria-hidden="true" /></Step>
-        <h3 aria-live="polite">Tháng {month.slice(5)}/{month.slice(0, 4)}</h3>
-        <Step to={newer} label={newer ? `Xem ${monthName(newer)}` : "Không có tháng sau đó"} onStep={setMonth}><ChevronRight size={20} aria-hidden="true" /></Step>
+        <Step to={older} label={older ? `Xem ${nameOf(older)}` : months.data ? `Không có ${kind} trước đó` : `Chưa có danh sách ${kind}`} onStep={setPeriod}><ChevronLeft size={20} aria-hidden="true" /></Step>
+        <h3 aria-live="polite">{yearly ? `Năm ${period}` : `Tháng ${period.slice(5)}/${period.slice(0, 4)}`}</h3>
+        <Step to={newer} label={newer ? `Xem ${nameOf(newer)}` : `Không có ${kind} sau đó`} onStep={setPeriod}><ChevronRight size={20} aria-hidden="true" /></Step>
       </div>
       {error && !data ? <LoadError inline message={error} onRetry={() => { retry(); months.retry(); }} />
-        : !recap ? <div className={styles.waiting}><Skeleton rows={1} label="Đang tổng kết tháng" /></div>
+        : !recap ? <div className={styles.waiting}><Skeleton rows={1} label={`Đang tổng kết ${kind}`} /></div>
         : recap.empty ? <p className={styles.empty}>{recap.empty}</p>
-        : <Panels key={month} panels={recap.panels} warnings={recap.warnings} />}
+        : <Panels key={period} panels={recap.panels} warnings={recap.warnings} />}
     </AppDialog>
   );
 }

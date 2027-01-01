@@ -8,6 +8,9 @@
   arrived, and the year can be saved as an Excel file per month and account.
 - Race: in the first days of a month the name of the lower runner no longer covers the day numbers, and in January the
   month it races against no longer sticks out of a phone with large text.
+- Year recap: once a year is over, the monthly recap has a button for the whole year: commission, best month and day, top
+  product, longest streak and money received, as short panels and as a picture to share. In the first week of January the
+  Share menu invites you to it.
 - LIVE reminders are kept with your account: set, move or switch one off on one phone and the others follow as soon as the
   app is open there. Each phone has to allow notifications once. Signing out silences that phone only, and signing in
   brings its reminders back.

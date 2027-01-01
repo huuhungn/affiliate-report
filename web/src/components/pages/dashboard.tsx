@@ -601,7 +601,7 @@ function ShareMenu({ scope, text, recap, freshness, children }: { scope: string;
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      {recapOpen ? <MonthRecapDialog {...recap} lastMonth={previousMonth()} onClose={() => { setRecapOpen(false); invitation.markSeen(); }} /> : null}
+      {recapOpen ? <MonthRecapDialog {...recap} lastMonth={previousMonth()} openYear={invitation.year !== null} onClose={() => { setRecapOpen(false); invitation.markSeen(); }} /> : null}
       <span className={styles.copyStatus} role="status" data-tone={result?.copied === false ? "danger" : "success"}>
         {result == null ? "" : result.copied ? "Đã sao chép, dán vào Zalo để gửi." : "Không tự sao chép được. Hãy chọn đoạn dưới đây rồi sao chép."}
       </span>
