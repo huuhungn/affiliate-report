@@ -22,7 +22,7 @@
 | Who may use the cloud | Email allowlist (hashes in the rules) plus a verified email. |
 | Rules deploy | The owner deploys rules locally. |
 | Legacy cutoff | v3.2 (brought forward from 2027-06-30): the local data API, the legacy export and the oracle are deleted. A device that still holds unmigrated local data is asked to install v3.1.0 first. |
-| Going back from cloud | One-way. The legacy SQLite file is kept and never modified, moved or deleted; the JSON backup restores into the cloud only. |
+| Going back from cloud | One-way. The legacy SQLite file is kept and never modified, moved or deleted. |
 | Users | Up to about 10 people, 1-3 devices each. No cross-account sharing for now. |
 
 Principles:
@@ -111,7 +111,7 @@ Frozen into chunk schema 1 before v2.10.
 
 - Chunk rows may carry an optional `seen` column: for each distinct `(key, content)` run, the source batches that carried it, as indexes into a per-chunk `batches` table (self-contained; included in the byte cap), and a parallel `pos` column with the row's index inside each of those files. The fold expands these into occurrences ordered by each source batch's `order` and, inside a batch, by `pos` (so the order of a batch's new versions, which gives report line ids and tie order, equals the uncompacted fold), so a batch migrated later with an `order` inside the compacted range interleaves exactly as in the uncompacted fold. Readers refuse `schema > known` with "update the app".
 - **Content identity.** Each chunk row stores `h` = `normalized_hash` (a hash over all 47 headers plus derived fields, `web/src/lib/engine/parser.ts`, ported from the retired Python parser). Versioning and dedupe compare `(business_key, h)`, so a change in a non-uploaded header still creates a version exactly as today. The TS engine reproduces the canonical JSON byte for byte.
-- **Trigger** (per account, client-side, online, after an import): stored row-occurrences > 2x distinct versions **and** at least 3 committed batches older than 90 days. The planner requires complete source rows and leaves histories with repeated identical rows inside a file uncompacted, preserving exact row-by-row migration verification and backup replay. A file imported again keeps its old `order`, so its claim also writes `reimportedAt` and the planner ages the batch from the later of the two: it can be undone for the same 90 days as any other upload, while the batches around it still compact (exact, because the fold orders snapshot rows by each source batch's own `order`). Releases up to v3.8.0 neither write nor read the field: a file one of them imported again, or an upload from such a device, compacts as before. The upload of a re-imported file that kept a place older than 90 days also skips this step.
+- **Trigger** (per account, client-side, online, after an import): stored row-occurrences > 2x distinct versions **and** at least 3 committed batches older than 90 days. The planner requires complete source rows and leaves histories with repeated identical rows inside a file uncompacted, so every file can still be replayed row by row. A file imported again keeps its old `order`, so its claim also writes `reimportedAt` and the planner ages the batch from the later of the two: it can be undone for the same 90 days as any other upload, while the batches around it still compact (exact, because the fold orders snapshot rows by each source batch's own `order`). Releases up to v3.8.0 neither write nor read the field: a file one of them imported again, or an upload from such a device, compacts as before. The upload of a re-imported file that kept a place older than 90 days also skips this step.
 - **Snapshot** = one entry with deterministic id `snapshot-{account}-{last newly covered batchId}`, stored in the final covered batch S's shard. Using the newly covered batch avoids ID collisions when migration inserts older history before S. Its commit transaction spans every `{account}_{yyyy}` shard holding a batch <= S plus the index, aborts if any of those batches changed since pending, and marks them `compacted`. Two devices compacting at once contend on the same entry; the loser deletes its own chunks. Compacted chunks are then deleted by derived ids.
 - **Successive compactions:** S2 expands S1's `seen` lists back to original source batches, merges later batches, and names only original batches. A snapshot id never appears in a `seen` list. S2's commit marks S1 `compacted`.
 - **Limits:** one compaction covers at most 10 shard-years (10 MiB request limit); larger histories compact in successive runs.
@@ -147,19 +147,18 @@ Project-wide: about 350 reads and 20 writes per user-day. With 50% headroom that
 
 ## Where code runs
 
-- **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter, migrate, backup, delete-my-data). `api.ts` keeps its signatures and routes every data call to the cloud; only `/auth/me` and `/api/v1/meta` go to the local server.
+- **Web:** `web/src/lib/engine/` (TS parser, normalize, business key, fold, chunk codec, compaction, reports, exports) and `web/src/lib/cloud/` (init, auth, index/shards, chunks, settings, samples, outbox, meter). `api.ts` keeps its signatures and routes every data call to the cloud; only `/auth/me` and `/api/v1/meta` go to the local server.
 - **Desktop Python:** launcher, tray, static server, `/health`, `/api/v1/meta` (version, platform, capabilities including `legacy_unmigrated`), updater endpoints and shutdown. No business data since v3.2. A busy saved port fails loudly (no silent origin change), because the origin includes the port and Auth and IndexedDB are per origin.
 - **Android:** no Python since Phase 6. Capacitor serves the export at `https://localhost`; the app answers what `/api/v1/meta` gave (version, `legacy_unmigrated`) through its bridge, and the page verifies the signed update feed (`docs/android-runtime.md`).
 - **Pairing and `.affsync`:** phone imports go straight to Firestore. Legacy sync and pairing were removed in v3.1, and `infra/cloudflare` in v3.2.
 - **xlsx:** `read-excel-file` parses with the same 47-header validation and 20 MiB / 50,000-row limits; `write-excel-file` produces the exports. Not npm SheetJS.
-- **Backup:** JSON export from the local cache (0 reads); restore uses the same idempotent uploader. A restore leaves imports undone in the cloud and samples deleted there as they are; the result counts both and says how to get them back (import the file again; add the sample again). Spark has no managed backups.
-- **Delete my data** (`web/src/lib/cloud/erase.ts`, on the cloud settings page): after a typed confirmation, deletes chunks by the ids the manifest derives plus a sweep of the chunk collection, then samples (a live sample is first turned into a tombstone, the only state the rules let be deleted), shards, devices, settings and migration reports, the user document and the index last, then the Auth user. Each step re-reads the server, so a run that stopped half way is finished by running it again. Listing costs one read per doc. `auth/requires-recent-login` after the data is gone asks for the password or Google again and then deletes the account.
+- **Backup, restore and delete my data:** removed after v3.12.0 (owner decision, 2027-01-02). Every kind of business data is in Firestore and reaches the other devices by itself, so the page, the file and the code behind them only added weight. Consequences: there is no copy outside Firestore (Spark has no managed backups), a wrong import is undone from Imports, a deleted sample is put back right after deleting it, and deleting a whole user is done in the Firebase console in two steps: `users/{uid}` with all its subcollections in Firestore, then the user in Authentication (removing only the user leaves the data). Versions up to v3.12.0 can still erase the cloud data, so the store keeps coping with data that disappears (`web/cloud-tests/erase.test.mjs`).
 
 ## Offline behavior and outbox
 
 - Cache: `persistentLocalCache({tabManager: persistentMultipleTabManager(), cacheSizeBytes: 256 MB})`.
 - **Works offline:** all reports (cached index, shards, chunks, settings); sample and settings edits (queued).
-- **Needs the network:** first sign-in, new-device load, import, undo, compaction, migration, restore, delete-my-data.
+- **Needs the network:** first sign-in, new-device load, import, undo, compaction.
 - **Edit stamp.** An edit or deletion of a sample sends `clientUpdatedAt = max(device clock, stored + 1 ms)`, so a device with a slower clock is not locked out by the `>=` rule. Strictly later, because the outbox reads an equal stamp with other fields as a refusal. The rules' one-day limit ahead of the server still holds.
 - **Online-only settings edits.** Copying last month's KPI targets and overwriting a saved view replace whole values, so a queued replay could undo newer edits. They run as a transaction on the settings the server holds, fail with a plain message when offline, and are never queued. Single KPI edits and other preferences queue as before.
 - **Lost connection.** A queued write is answered only when the server has it. An import whose chunk writes get no answer for 60 s fails with a message and is retried as a new attempt; chunk clean-up is left queued instead of being waited for. Once the commit has landed, a lost connection during the clean-up no longer fails the import. A report folded from a cached shard older than the index is folded again when the network can be asked, and an open page does so as soon as the connection returns.
@@ -187,10 +186,10 @@ Summary only; the rules file and its tests are the reference.
 - **Gate for every path:** `request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true && allowed()`. `allowed()` checks `hashing.sha256(request.auth.token.email.lower()).toHexString()` against a list of hashes in `firestore.rules`, so the public repo shows hashes only and the check costs no read. Fallback: a custom claim set by an owner-run Admin SDK script. Real emails are never committed.
 - **`chunks`:** create-only (update only if identical), key whitelist, `payload` is a string under 900000 characters (`size()` counts characters; the 1 MiB document limit bounds multi-byte text), `rowCount <= 5000`, id regex `^[A-Za-z0-9_.-]+~[a-z0-9]{8}~[0-9]{3}$`, and the body is bound to its id: `batchId`, `attemptId` and `index` (`>= 0`) must equal the three `~` parts; owner may delete.
 - **`manifest/{shard}`:** `batches.size() <= 900`, key whitelist. The client checks this cap (and the 200 accounts of `meta/settings`) before writing and names it. Rules cannot check lists nested inside the `batches` map, so the cap of 2 `staleAttempts` per Entry is enforced by clients only.
-- **`samples`:** id is a lower-case UUID (the legacy `sync_id`), `account` matches `ACCOUNT_CODE_RE` (`^[A-Z0-9_.-]{1,64}$`), enums, length caps (200/500/500), `updatedAt == request.time`, `clientUpdatedAt <= request.time + 1d` (keeps the v2.9.0 clock guard, `SAMPLE_CLOCK_SLACK`), last-writer-wins with `>=` on `clientUpdatedAt` so a retried queued write is not rejected, and `status == 'deleted'` is a frozen tombstone: an update may only change `updatedAt` and `clientUpdatedAt`. Only a tombstone may be deleted (delete my data), so no edit path can drop a live sample.
-- **`meta/*`, `devices`:** owner only, whitelists, size caps. The owner may list `meta` (delete my data finds the migration reports that way).
+- **`samples`:** id is a lower-case UUID (the legacy `sync_id`), `account` matches `ACCOUNT_CODE_RE` (`^[A-Z0-9_.-]{1,64}$`), enums, length caps (200/500/500), `updatedAt == request.time`, `clientUpdatedAt <= request.time + 1d` (keeps the v2.9.0 clock guard, `SAMPLE_CLOCK_SLACK`), last-writer-wins with `>=` on `clientUpdatedAt` so a retried queued write is not rejected, and `status == 'deleted'` is a frozen tombstone: an update may only change `updatedAt` and `clientUpdatedAt`. Only a tombstone may be deleted (delete my data, versions up to v3.12.0), so no edit path can drop a live sample.
+- **`meta/*`, `devices`:** owner only, whitelists, size caps. The owner may list `meta` (delete my data in versions up to v3.12.0 finds the migration reports that way).
 - No `get()` or `exists()` (each bills a read).
-- Owner deletes stay allowed on every path; on `samples` only for a tombstone: update rights already let the owner overwrite a document, so denying delete would add no protection. The mitigation for a bad client or a stolen session is the JSON backup (Phase 3) plus the allowlist.
+- Owner deletes stay allowed on every path; on `samples` only for a tombstone: update rights already let the owner overwrite a document, so denying delete would add no protection. The mitigation for a bad client or a stolen session is the allowlist.
 - Residual risk: denied requests from strangers still bill a read each. App Check is unusable for a sideloaded APK, so it stays a follow-up.
 
 ### Change policy
@@ -202,7 +201,7 @@ Summary only; the rules file and its tests are the reference.
 
 ## Migration of existing SQLite data
 
-> Historical (v2.10 to v3.1). v3.2 deleted the export, oracle and freeze endpoints, `legacy_migration.py` and the migration screen: v3.1.0 is the last version that moves local data. What remains: restore from a cloud backup reuses `runMigration` and `parsePayload`, and the server's read-only check (`affiliate_report/legacy_data.py`, SQLite `mode=ro`) reports `legacy_unmigrated` in `/api/v1/meta` when a database at the `DATABASE_URL` path holds accounts, import batches, samples or targets and has no `legacy-frozen.json` marker. A database it cannot read counts as unmigrated and is logged. The web then shows the install-v3.1-first notice on the sign-in page and in the app shell; it does not block sign-in.
+> Historical (v2.10 to v3.1). v3.2 deleted the export, oracle and freeze endpoints, `legacy_migration.py` and the migration screen: v3.1.0 is the last version that moves local data. The code named below is gone too, since the cloud backup that reused it was removed after v3.12.0. What remains: the server's read-only check (`affiliate_report/legacy_data.py`, SQLite `mode=ro`) reports `legacy_unmigrated` in `/api/v1/meta` when a database at the `DATABASE_URL` path holds accounts, import batches, samples or targets and has no `legacy-frozen.json` marker. A database it cannot read counts as unmigrated and is logged. The web then shows the install-v3.1-first notice on the sign-in page and in the app shell; it does not block sign-in.
 
 One-way. Pre-migration SQLite copy first.
 
@@ -258,7 +257,7 @@ Total: about 10-13 weeks to v3.1, 12-15 with Phase 6. Long poles: Phase 1 parity
 | Origin instability | Phase 0 spike; fixed port with loud failure; Phase 6 isolated |
 | Rules vs released clients | Additive policy, N-1 write fixtures, schema refusal |
 | Lost offline edits | Outbox with visible rejections |
-| No managed backups | JSON backup; legacy SQLite never touched |
+| No managed backups | Accepted by the owner (2027-01-02); legacy SQLite never touched |
 
 Pre-mortem scenarios:
 
@@ -303,7 +302,7 @@ Reads are bounded by chunk count with about 140x headroom per user. The end stat
 - Version numbers become dense ordinals; undo semantics change for one rare pattern; compacted batches cannot be undone.
 - Sign-in and internet are needed for first load, import and undo.
 - The cloud switch is one-way. `.affsync`, pairing, OIDC and roles retire.
-- Spark has no managed backups; the JSON backup is the recovery path.
+- Spark has no managed backups, and since 2027-01-02 the app writes no copy of its own either.
 
 ### Follow-ups
 

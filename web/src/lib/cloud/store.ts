@@ -395,11 +395,6 @@ export class CloudStore {
     this.unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
   }
 
-  /** Forgets what this device keeps in localStorage for the user (sign-out wipes the SDK cache the same way). */
-  clearLocal() {
-    clearLocalFor(this.storage, this.uid);
-  }
-
   private assertAllowed() {
     if (this.failure) throw this.failure;
   }

@@ -7,7 +7,7 @@ import { EXPECTED_HEADERS } from "../src/lib/engine/parser.ts";
 // Every signed-in page against made-up shops (e2e/seed.mjs) on the Firebase emulator. Run like page-transitions.spec.ts.
 test.skip(process.env.NEXT_PUBLIC_FIREBASE_EMULATOR !== "1", "Requires the local Firebase emulator build.");
 
-const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/race/", "/targets/", "/accounts/", "/samples/", "/settings/preferences/", "/settings/cloud/", "/settings/update/"];
+const ROUTES = ["/", "/orders/", "/imports/", "/analytics/", "/race/", "/targets/", "/accounts/", "/samples/", "/settings/preferences/", "/settings/update/"];
 
 let page: Page;
 
@@ -33,8 +33,7 @@ const sixtyDays = () => {
 
 async function open(path: string) {
   await page.goto(path);
-  // The cloud data page works without the app shell.
-  await expect(path === "/settings/cloud/" ? page.getByRole("button", { name: "Tải bản sao lưu" }) : page.locator(".workspace-frame")).toBeVisible();
+  await expect(page.locator(".workspace-frame")).toBeVisible();
   await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
 }
 
@@ -830,6 +829,22 @@ test("imports: coming back while an import runs cannot start a second one", asyn
   await expect(page.locator("#recent-imports").getByRole("article").first()).toContainText("affiliate_orders_e2e-hours.xlsx");
 });
 
+test("imports: an import is undone only after its phrase is typed, in any letter case", async () => {
+  await open("/imports/?account=TECH.DAILY");
+  await page.locator("#recent-imports").getByRole("button", { name: /Hoàn tác/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Hoàn tác lần nhập/ });
+  const confirm = dialog.getByRole("button", { name: "Hoàn tác lần nhập" });
+  const phrase = dialog.getByRole("textbox");
+  await expect(confirm).toBeDisabled();
+  await phrase.fill("hoan tac");
+  await expect(dialog).toContainText("Chưa khớp với cụm ở trên.");
+  await expect(confirm).toBeDisabled();
+  await phrase.fill((await dialog.locator("label strong").innerText()).toLowerCase());
+  await expect(confirm).toBeEnabled();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("imports: a dropped file joins the queue instead of leaving the app", async () => {
   await open("/imports/?account=TECH.DAILY");
   await expect(page.getByLabel("Tài khoản TikTok")).toHaveValue("TECH.DAILY");
@@ -1174,10 +1189,9 @@ test("phone: every link of the More sheet opens its page", async () => {
   await more.click();
   await expect(sheet.getByRole("link").first()).toBeVisible();
   const paths = await sheet.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
-  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/race", "/targets", "/accounts", "/settings/preferences", "/settings/cloud", "/settings/update"]);
+  expect(paths.map((path) => path.replace(/\/$/, ""))).toEqual(["/analytics", "/race", "/targets", "/accounts", "/settings/preferences", "/settings/update"]);
   await page.keyboard.press("Escape");
   for (const path of paths) {
-    // Cloud data has no bottom bar: each link starts from the dashboard again.
     await open("/");
     await more.click();
     await sheet.locator(`a[href="${path}"]`).click();
@@ -2267,28 +2281,7 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   expect(await back()).toBe(false);
   expect(page.url()).toBe(url);
 
-  // A native modal dialog, which no script's Escape reaches.
-  await open("/settings/cloud/");
-  const erase = page.getByRole("button", { name: "Xoá dữ liệu và tài khoản" });
-  await erase.click();
-  const confirm = page.getByRole("dialog", { name: "Xoá vĩnh viễn dữ liệu đám mây và tài khoản?" });
-  await expect(confirm).toBeVisible();
-  // Erasing keeps the exact phrase; only undoing an import takes another letter case.
-  const phrase = confirm.getByRole("textbox");
-  await phrase.fill("xoa du lieu dam may");
-  await expect(confirm.getByRole("button", { name: "Xoá vĩnh viễn" })).toBeDisabled();
-  await phrase.fill("XOA DU LIEU DAM MAY");
-  await expect(confirm.getByRole("button", { name: "Xoá vĩnh viễn" })).toBeEnabled();
-  expect(await back()).toBe(true);
-  await expect(confirm).toBeHidden();
-  expect(await back()).toBe(false);
-  // The page heard it too: it can ask again.
-  await erase.click();
-  await expect(confirm).toBeVisible();
-  expect(await back()).toBe(true);
-  await expect(confirm).toBeHidden();
-
-  // A confirmation at work refuses, and Back still counts as taken.
+  // Back closes a confirmation; one at work refuses, and Back still counts as taken.
   await page.setViewportSize({ width: 1440, height: 900 });
   await open("/analytics/");
   const trigger = page.getByRole("form", { name: "Phạm vi báo cáo" }).getByRole("button", { name: /Chế độ xem|Back e2e/ });
@@ -2296,8 +2289,15 @@ test("Android Back closes the topmost layer as Escape does, and nothing else", a
   await trigger.click();
   await views.getByLabel("Tên chế độ xem mới").fill("Back e2e");
   await views.getByLabel("Tên chế độ xem mới").press("Enter");
-  await views.getByRole("button", { name: /^X(óa|oá)/ }).click();
+  const askRemove = views.getByRole("button", { name: /^X(óa|oá)/ });
   const remove = page.getByRole("dialog", { name: /^Xóa chế độ xem/ });
+  // A native modal dialog, which no script's Escape reaches. The page hears it too: it can ask again.
+  await askRemove.click();
+  await expect(remove).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(remove).toBeHidden();
+  await askRemove.click();
+  await expect(remove).toBeVisible();
   await whileSaving(async () => {
     await remove.getByRole("button", { name: "Xóa chế độ xem" }).click();
     await expect(remove.getByRole("button", { name: "Huỷ" })).toBeDisabled();
@@ -2415,12 +2415,9 @@ test("Android app: the widget gets the page's figures and none after sign-out, a
     expect(latest().monthAmount).toMatch(money);
     expect(latest().samples?.length).toBeGreaterThan(0);
 
-    // A tap while the app is open, on a page with the app shell and on the one without it.
+    // A tap while the app is open.
     await fresh.getByRole("link", { name: /^Đơn hàng/ }).first().click();
     await expect(fresh).toHaveURL(/\/orders\/$/);
-    await tap();
-    await expect(fresh).toHaveURL(/\/samples\/$/);
-    await fresh.goto("/settings/cloud/");
     await tap();
     await expect(fresh).toHaveURL(/\/samples\/$/);
     // The "Nhập tệp" shortcut.

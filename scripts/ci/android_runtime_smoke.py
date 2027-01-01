@@ -40,7 +40,6 @@ ROUTES = (
     "/samples/",
     "/accounts/",
     "/settings/preferences/",
-    "/settings/cloud/",
     "/settings/update/",
     "/login/",  # the cloud sign-in page ships in the APK
 )
@@ -326,9 +325,9 @@ def _show_widget(scale: str = "1.0", widget: int = 0) -> dict[str, list[ElementT
     deadline = time.monotonic() + 60
     seen = "no dump"
     while time.monotonic() < deadline:
-        # Again in every round: a new font scale reaches the app a moment after the setting changes.
-        _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity", "--ei", "widget", str(widget))
         try:
+            # Again in every round: a new font scale reaches the app a moment after the setting changes.
+            _adb("shell", "am", "start", "-W", "--activity-clear-task", "-n", f"{PACKAGE}/.WidgetPreviewActivity", "--ei", "widget", str(widget))
             nodes = _dump()
             seen = str([node.get("text") for node in nodes if node.get("text")])
             report = next((n.get("text") for n in nodes if n.get("text", "").startswith(f"font {scale} cut:")), None)
@@ -341,7 +340,10 @@ def _show_widget(scale: str = "1.0", widget: int = 0) -> dict[str, list[ElementT
                 if report != f"font {scale} cut: none":
                     raise RuntimeError(f"The widget cuts text: {report}")
                 return cells
-        except (subprocess.CalledProcessError, ElementTree.ParseError):
+        except subprocess.CalledProcessError as error:
+            # Android 7 refuses a start now and then while the app before is still closing; the next round asks again.
+            seen = f"{error} {error.stdout or ''} {error.stderr or ''}"
+        except ElementTree.ParseError:
             pass
         time.sleep(2)
     raise RuntimeError(f"The widget preview did not show at font scale {scale}: {seen[:2000]}")

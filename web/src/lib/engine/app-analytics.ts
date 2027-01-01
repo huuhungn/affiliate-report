@@ -1,5 +1,4 @@
-// The analytics report as the app shows it: the Python-checked figures plus what the app adds to them. The pages and
-// the command line tool (web/cli) both read it here, so they cannot tell a seller two different numbers.
+// The analytics report as the app shows it: the Python-checked figures plus what the app adds to them.
 import { analytics, bangkokToday, type AnalyticsRequest } from "./analytics.ts";
 import { unfinishedCommission, withTodayLeft } from "./days-left.ts";
 import { withPreviousDays } from "./previous-days.ts";

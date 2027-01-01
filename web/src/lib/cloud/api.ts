@@ -72,7 +72,7 @@ let current: Promise<Session> | null = null;
 /** Sample numbers carried into the session that replaces one stopped by the quota (same user only). */
 let keptIds: { uid: string; ids: commands.SampleIds } | null = null;
 
-export function deviceIdentity(): Device {
+function deviceIdentity(): Device {
   let deviceId = typeof localStorage === "undefined" ? null : localStorage.getItem("ar.cloud.deviceId");
   if (!deviceId) {
     deviceId = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");

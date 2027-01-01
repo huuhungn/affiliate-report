@@ -178,7 +178,7 @@ function Stop-App {
 
 function Assert-Routes([string]$BaseUrl, [switch]$Current) {
     $expectedRoutes = @($routes)
-    if ($Current) { $expectedRoutes += '/settings/preferences', '/settings/cloud', '/login' }
+    if ($Current) { $expectedRoutes += '/settings/preferences', '/login' }
     foreach ($route in $expectedRoutes) {
         $response = Invoke-WebRequest -UseBasicParsing "$BaseUrl$route" -TimeoutSec 10
         if ($response.StatusCode -ne 200 -or $response.Content -notmatch '<html') {

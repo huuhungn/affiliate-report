@@ -108,8 +108,7 @@ export const clearWhenHidden = () => onAmountsHiddenChange(() => {
 
 /**
  * A page asked for outside the app (the widget's samples lines, the LIVE notification, an app shortcut), the tap that
- * started the app included: the app keeps it until a page takes it (the app shell, which only a signed-in user sees, and
- * Cloud data). The event says another tap waits (MainActivity.onNewIntent).
+ * started the app included: the app keeps it until the app shell takes it, which only a signed-in user sees. The event says another tap waits (MainActivity.onNewIntent).
  */
 export function onAppOpenRequest(open: (path: "/samples" | "/imports") => void) {
   const take = androidOpenRequest();

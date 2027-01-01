@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dreamFundWrite, readDreamFund, storedDreamFund } from "./dream-fund.ts";
-import { planSettings } from "./migrate-model.ts";
 
 const fund = { name: "Điện thoại mới", price: 30_000_000, since: "2026-12-01" };
 
@@ -18,17 +17,6 @@ test("a name over 60 characters, a price that is not a positive whole amount and
     assert.equal(storedDreamFund({ prefs: { dream_fund: { current: { ...fund, ...bad } } } }), null, JSON.stringify(bad));
   }
   for (const prefs of [undefined, {}, { dream_fund: null }, { dream_fund: "x" }, { dream_fund: {} }]) assert.equal(storedDreamFund({ prefs }), null);
-});
-
-test("restoring a backup adds the fund, keeps the newer one and skips a broken one", () => {
-  const plan = (mine, theirs) => planSettings({ prefs: mine }, { accounts: [], targets: [], views: [], pref: { t: "pref", values: theirs } }, [], 100, () => "id");
-  const stored = (item) => ({ dream_fund: { current: item } });
-  const write = [["prefs", "dream_fund", "current"], { ...fund, at: 5 }];
-  assert.deepEqual(plan({}, stored({ ...fund, at: 5 })).writes, [write]);
-  assert.deepEqual(plan(stored({ ...fund, name: "Xe máy", at: 1 }), stored({ ...fund, at: 5 })).writes, [write]);
-  const kept = plan(stored({ ...fund, name: "Xe máy", at: 9 }), stored({ ...fund, at: 5 }));
-  assert.deepEqual([kept.writes, kept.conflicts.length], [[], 1]);
-  assert.deepEqual(plan({}, stored({ ...fund, price: -1, at: 5 })).skipped, ["pref dream_fund current"]);
 });
 
 test("the cheer of a full jar is kept with the fund", () => {

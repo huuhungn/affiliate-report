@@ -20,7 +20,7 @@ export const isDay = (day: unknown): day is string => typeof day === "string" &&
 const fits = (text: string) => text !== "" && [...text].length <= MAX_DAY_NOTE_CHARS;
 
 /** One stored entry, or null when its day or text fails validation. */
-export function readDayNote(day: string, item: unknown): DayNote | null {
+function readDayNote(day: string, item: unknown): DayNote | null {
   const stored = (item as { text?: unknown } | null)?.text;
   const text = typeof stored === "string" ? stored.trim() : "";
   return isDay(day) && fits(text) ? { day, text } : null;

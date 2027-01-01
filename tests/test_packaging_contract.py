@@ -293,7 +293,6 @@ def test_windows_installer_smoke_is_version_parameterized():
     # An upgrade from a v2 install leaves its database byte for byte and reports it as data to move with v3.1.0.
     assert "Assert-CurrentMeta (Assert-Routes $baseUrl -Current) $true" in smoke
     assert "Assert-DatabasesUnchanged $before" in smoke
-    assert "'/settings/cloud'" in smoke
     assert "'/settings/data'" not in smoke
     assert "PreviousVersion must be lower than CurrentVersion" in smoke
 
