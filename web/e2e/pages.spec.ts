@@ -2619,6 +2619,62 @@ test("Android app: notifications blocked under the sample switch are said above 
   }
 });
 
+test("Android app: a LIVE reminder reaches the seller's other phone and is switched off on both", async ({ browser }) => {
+  const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;
+  const phone = async (asked: boolean) => {
+    const opened = await signedIn(browser, async (page) => {
+      await page.addInitScript(fakeAndroidReminders);
+      // A phone that was never asked: Android lets nothing through until the app asks and the user agrees.
+      if (!asked) await page.addInitScript(() => {
+        const plugin = (window as unknown as { Capacitor: { Plugins: { LocalNotifications: Record<string, () => Promise<{ display: string }>> } } }).Capacitor.Plugins.LocalNotifications;
+        let display = "prompt";
+        plugin.checkPermissions = async () => ({ display });
+        plugin.requestPermissions = async () => ({ display: (display = "granted") });
+      });
+    });
+    await opened.goto(path);
+    const box = opened.getByRole("group", { name: "Nhắc giờ LIVE" });
+    return {
+      opened,
+      box,
+      toggle: box.getByRole("switch", { name: "Nhắc LIVE trước khung này 15 phút" }),
+      held: () => opened.evaluate(() => (window as unknown as { liveHeld: () => Array<{ schedule: { on?: { hour: number; minute: number } } }> }).liveHeld().map((item) => item.schedule.on)),
+    };
+  };
+  const first = await phone(true);
+  const second = await phone(false);
+  try {
+    await expect(second.toggle).not.toBeChecked();
+    await first.box.getByRole("combobox", { name: "Khung giờ LIVE" }).selectOption("9");
+    await first.toggle.check();
+    await expect.poll(first.held).toEqual([{ hour: 8, minute: 45 }]);
+
+    // The other phone shows it without a reload, and rings once it may.
+    await expect(second.toggle).toBeChecked();
+    await expect(second.box.getByRole("combobox", { name: "Khung giờ LIVE" })).toHaveValue("9");
+    await expect(second.box.getByRole("alert")).toContainText("Máy này chưa được phép hiện thông báo");
+    expect(await second.held()).toEqual([]);
+    // Allowed while it is offline and still shows the old hour: that hour must not go up over the newer one.
+    await second.opened.context().setOffline(true);
+    await first.box.getByRole("combobox", { name: "Khung giờ LIVE" }).selectOption("10");
+    await expect.poll(first.held).toEqual([{ hour: 9, minute: 45 }]);
+    await second.box.getByRole("button", { name: "Cho phép thông báo trên máy này" }).click();
+    await expect.poll(second.held).toEqual([{ hour: 8, minute: 45 }]);
+    await expect(second.box.getByRole("alert")).toHaveCount(0);
+    await second.opened.context().setOffline(false);
+    await expect.poll(second.held, { timeout: 30_000 }).toEqual([{ hour: 9, minute: 45 }]);
+    await expect(first.box.getByRole("combobox", { name: "Khung giờ LIVE" })).toHaveValue("10");
+
+    await second.toggle.uncheck();
+    await expect(first.toggle).not.toBeChecked();
+    await expect.poll(first.held).toEqual([]);
+    expect(await second.held()).toEqual([]);
+  } finally {
+    await first.opened.context().close();
+    await second.opened.context().close();
+  }
+});
+
 test("Android app: a LIVE reminder is set for the best hour, moved and removed on the Analytics page", async ({ browser }) => {
   const path = `/analytics/?tab=hours&account=SARAH.REIGN&${sixtyDays()}`;
   // In a browser there is no control at all.

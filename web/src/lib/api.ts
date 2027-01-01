@@ -1048,6 +1048,18 @@ export async function deleteDayNote(day: string) {
   return viaCloud((cloud) => cloud.deleteDayNote(day));
 }
 
+export async function loadLiveReminders() {
+  return viaCloud((cloud) => cloud.loadLiveReminders());
+}
+
+export async function saveLiveReminder(account: string, hour: number | null) {
+  return viaCloud((cloud) => cloud.saveLiveReminder(account, hour));
+}
+
+export async function addLiveReminders(own: readonly { account: string; hour: number }[]) {
+  return viaCloud((cloud) => cloud.addLiveReminders(own));
+}
+
 export type { DreamFund } from "./cloud/dream-fund.ts";
 
 export async function loadDreamFund() {

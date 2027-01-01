@@ -8,6 +8,9 @@
   arrived, and the year can be saved as an Excel file per month and account.
 - Race: in the first days of a month the name of the lower runner no longer covers the day numbers, and in January the
   month it races against no longer sticks out of a phone with large text.
+- LIVE reminders are kept with your account: set, move or switch one off on one phone and the others follow as soon as the
+  app is open there. Each phone has to allow notifications once. Signing out silences that phone only, and signing in
+  brings its reminders back.
 - Dashboard: the sentence under the month-end forecast has the full width of its panel.
 - The cloud data page is gone, with its backup file, restore and erase: everything entered in the app is saved to the
   cloud and reaches the other devices by itself. Undo a wrong import from Imports.

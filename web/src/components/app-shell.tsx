@@ -11,11 +11,11 @@ import { androidHomeWidget, androidLiveTimer, androidNotifications } from "@/lib
 import { clearWhenHidden, onAppOpenRequest, updateHomeWidget } from "@/lib/home-widget";
 import { setOpenSampleKeys } from "@/lib/sample-live";
 import { onApiRefresh } from "@/lib/use-api";
-import { ApiError, CurrentUser, exitApplication, loadWidgetCommission, loginUrl, logout, ordersExportUrl, sampleKeys, type MetaResponse } from "@/lib/api";
+import { ApiError, CurrentUser, exitApplication, addLiveReminders, loadLiveReminders, loadWidgetCommission, loginUrl, logout, ordersExportUrl, sampleKeys, type MetaResponse } from "@/lib/api";
 import { stillPostable, urgencyCounts } from "@/lib/samples";
 import { searchMatcher } from "@/lib/text-search";
 import { useSampleList } from "@/lib/sample-store";
-import { onReminderTap, syncLiveReminders, syncReminders } from "@/lib/reminders";
+import { onReminderTap, pullLiveReminders, syncLiveReminders, syncReminders } from "@/lib/reminders";
 import { refreshRecap } from "@/lib/recap-sync";
 import { useNow } from "@/lib/use-now";
 import { ConfirmDialog, canWrite } from "@/components/ui";
@@ -124,13 +124,20 @@ function useSampleReminders(accounts: MetaResponse["account_items"] | undefined)
   const samples = useSampleList();
   const now = useNow(60_000);
   const router = useRouter();
+  const dataRound = useDataRound(androidNotifications);
   useEffect(() => {
     if (samples) void syncReminders(samples, now).catch(() => console.warn("Sample reminders were not scheduled."));
   }, [samples, now]);
   useEffect(() => {
     // Without the list, the LIVE reminders Android holds are left as they are.
-    if (accounts) void syncLiveReminders(accounts, now).catch(() => console.warn("LIVE reminders were not scheduled."));
-  }, [accounts, now]);
+    if (!accounts || !androidNotifications()) return;
+    let current = true;
+    void (async () => {
+      await pullLiveReminders({ load: loadLiveReminders, add: addLiveReminders }).catch(() => console.warn("LIVE reminders were not read from the cloud.")); // the phone's own copy is still there
+      if (current) await syncLiveReminders(accounts, now);
+    })().catch(() => console.warn("LIVE reminders were not scheduled."));
+    return () => { current = false; };
+  }, [accounts, now, dataRound]);
   useEffect(() => {
     const offReminder = onReminderTap((path) => router.push(path));
     const offRequest = onAppOpenRequest((path) => router.push(path));

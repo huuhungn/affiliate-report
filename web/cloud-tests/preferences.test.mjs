@@ -45,6 +45,49 @@ test("the note of a day reaches another client, outlives a preference write and 
   await assert.rejects(deleteDayNote(b.store, "2026-02-30"), { name: "CloudError" });
 });
 
+test("a LIVE reminder set, moved and switched off on one client reaches another that stays open", async () => {
+  const { loadLiveReminders, saveLiveReminder, savePreferences } = mod.commands;
+  const a = await client("live-a");
+  const b = await client("live-b");
+  clients.push(a, b);
+  await b.store.ready;
+  const seen = async (expected) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const got = await loadLiveReminders(b.store);
+      if (JSON.stringify(got) === JSON.stringify(expected) || Date.now() > until) return assert.deepEqual(got, expected);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  await saveLiveReminder(a.store, "SARAH.REIGN", 20);
+  await saveLiveReminder(a.store, "", 9);
+  await seen([{ account: "", hour: 9 }, { account: "SARAH.REIGN", hour: 20 }]);
+  await savePreferences(b.store, { theme: "light" });
+  await saveLiveReminder(a.store, "SARAH.REIGN", null);
+  await seen([{ account: "", hour: 9 }, { account: "SARAH.REIGN", hour: null }]);
+});
+
+test("a phone with an older list and an older copy of the settings does not undo what another one changed since", async () => {
+  const { disableNetwork, enableNetwork } = await import("firebase/firestore");
+  const { addLiveReminders, createAccount, loadLiveReminders, saveLiveReminder } = mod.commands;
+  const a = await client("live-old");
+  const b = await client("live-new");
+  clients.push(a, b);
+  for (const code of ["LIVE.OLD", "LIVE.NEW"]) await createAccount(a.store, { code, display_name: code });
+  const hours = async (one) => Object.fromEntries((await loadLiveReminders(one.store)).map(({ account, hour }) => [account, hour]));
+  await a.store.settings();
+  await disableNetwork(a.cloud.db);
+  await saveLiveReminder(b.store, "LIVE.OLD", null);
+  assert.equal((await hours(a))["LIVE.OLD"], undefined); // this phone has not heard of it
+  const own = [{ account: "LIVE.OLD", hour: 20 }, { account: "LIVE.NEW", hour: 9 }];
+  const sent = addLiveReminders(a.store, own).catch(() => undefined);
+  await enableNetwork(a.cloud.db);
+  await sent;
+  await addLiveReminders(a.store, own); // what the next minute does when the first try found no connection
+  const got = await hours(a);
+  assert.deepEqual([got["LIVE.OLD"], got["LIVE.NEW"]], [null, 9]);
+});
+
 // Copying a month and overwriting a view replace whole values: replayed from an offline queue, or computed from a stale
 // cache, they would undo newer edits.
 test("copying KPI targets and overwriting a saved view need the network and use what the server holds now", async () => {

@@ -136,7 +136,7 @@ export function syncReminders(tasks: readonly SampleTask[], now: Date): Promise<
 export type LiveReminder = { account: string; hour: number };
 
 const LIVE_KEY = "affiliate-report.live-reminders";
-const LIVE_CHANNEL = "live-slots";
+const LIVE_CHANNEL = { id: "live-slots", name: "Nhắc giờ LIVE", importance: 3 } as const;
 const LIVE_LEAD_MS = 15 * 60_000;
 const LIVE_ID = 900_000_000;
 const isLive = (id: number) => id >= LIVE_ID && id < LIVE_ID + 1_000;
@@ -168,12 +168,38 @@ export async function setLiveReminder(account: string, hour: number | null): Pro
     return "off";
   }
   if ((await plugin.requestPermissions()).display !== "granted") return "denied";
-  await plugin.createChannel({ id: LIVE_CHANNEL, name: "Nhắc giờ LIVE", importance: 3 });
   const found = list.findIndex((item) => item.account === account);
   list[found < 0 ? list.length : found] = { account, hour };
   storeLive(list);
   liveApplied = null;
   return "on";
+}
+
+/** Where the reminders are kept for all of the user's phones; `hour` null is one that was switched off. */
+type LiveCloud = {
+  load: () => Promise<readonly { account: string; hour: number | null }[]>;
+  /** Keeps those the cloud knows nothing about; an entry that is there wins. */
+  add: (own: readonly LiveReminder[]) => Promise<void>;
+};
+
+let uploading = false;
+
+/**
+ * Takes over what the cloud holds, and sends up the reminders this phone set before they were kept there. The phone's
+ * list stays as the copy to plan from without a connection.
+ */
+export async function pullLiveReminders(cloud: LiveCloud): Promise<LiveReminder[]> {
+  const known = await cloud.load();
+  if (signedOut) return [];
+  const own = liveReminders().filter(({ account }) => !known.some((item) => item.account === account));
+  // With nothing up there the list is left alone: one the WebView lost can still come back from Android.
+  if (known.length) storeLive([...known.flatMap(({ account, hour }) => (hour === null ? [] : [{ account, hour }])), ...own]);
+  if (own.length && !uploading) {
+    // Not waited for: a dead connection must not hold up the schedule. They stay here and go up later.
+    uploading = true;
+    void cloud.add(own).catch(() => console.warn("This phone's LIVE reminders were not sent to the cloud.")).finally(() => { uploading = false; });
+  }
+  return liveReminders();
 }
 
 /**
@@ -238,6 +264,8 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
       if ((await plugin.checkPermissions()).display !== "granted") return;
       // On time where Android already allows it (below 12, and 13 on). On Android 12 asking for it would open its settings.
       const isExactNotification = (await plugin.checkExactNotificationSetting()).exact_alarm === "granted";
+      // Android drops what names a channel it does not have, and a reminder set on another phone never made one here.
+      await plugin.createChannel(LIVE_CHANNEL);
       await plugin.schedule({
         notifications: send.map(({ id, title, body, on, extra }) => ({
           id,
@@ -245,7 +273,7 @@ export function syncLiveReminders(accounts: readonly Pick<AccountItem, "code" | 
           body,
           largeBody: body,
           extra,
-          channelId: LIVE_CHANNEL,
+          channelId: LIVE_CHANNEL.id,
           smallIcon: "ic_stat_sample",
           isExactNotification,
           schedule: { on, allowWhileIdle: true },
@@ -351,7 +379,7 @@ export function syncRecap(write: ((at: Date) => Recap | null) | null, now: Date)
   return run;
 }
 
-/** Sign-out: nothing stays scheduled or on screen, and the LIVE reminders are forgotten. Never blocks the sign-out. */
+/** Sign-out: nothing stays scheduled or on screen, and this phone forgets the LIVE reminders (the cloud keeps them). Never blocks the sign-out. */
 export function cancelReminders() {
   signedOut = true;
   liveApplied = null;
