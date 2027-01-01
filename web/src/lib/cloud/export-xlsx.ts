@@ -13,7 +13,7 @@ export async function sheetToXlsx(sheet: SheetData): Promise<ArrayBuffer> {
     sheet: sheet.name,
     dateFormat: DATE_FORMAT,
     stickyRowsCount: 1,
-    // the range openpyxl's `worksheet.dimensions` gives: header and data, every column
-    autoFilter: { from: { row: 1, column: 1 }, to: { row: sheet.rows.length + 1, column: sheet.columns.length } },
+    // the range openpyxl's `worksheet.dimensions` gives: header and data, every column; sums below stay out of a sort
+    autoFilter: { from: { row: 1, column: 1 }, to: { row: sheet.rows.length + 1 - (sheet.footerRows ?? 0), column: sheet.columns.length } },
   }).toArrayBuffer();
 }

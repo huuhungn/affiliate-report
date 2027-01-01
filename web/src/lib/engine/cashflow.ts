@@ -45,10 +45,16 @@ export function incomeSheet(model: ReportModel, accounts: readonly string[], yea
     .map((row) => [row.month, account, row.lines, row.commission, row.commission - row.received, row.received]));
   rows.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : a[0] === b[0] ? 0 : 1));
   const total = (column: number) => rows.reduce((sum, row) => sum + Number(row[column]), 0);
+  // In no year, so outside the sum; left out silently the file would look complete.
+  const undated = accounts.flatMap((account) => {
+    const { lines, commission, received } = cashflow(model, [account]).undated;
+    return lines ? [["Thiếu ngày quyết toán, chưa cộng", account, lines, commission, commission - received, received]] : [];
+  });
   return {
     name: `Thu nhap ${year}`,
-    columns: ["Tháng quyết toán", "Tài khoản", "Số dòng đơn", "Hoa hồng trước khi trừ", "TikTok đã trừ", "Đã nhận"],
-    rows: [...rows, [`Cả năm ${year}`, "", total(2), total(3), total(4), total(5)]],
+    columns: ["Tháng quyết toán", "Tài khoản", "Số dòng đơn", "Hoa hồng trước khi trừ", "TikTok đã trừ (thuế, hoàn tiền)", "Đã nhận"],
+    rows: [...rows, [`Cả năm ${year}`, "", total(2), total(3), total(4), total(5)], ...undated],
     dateColumns: [],
+    footerRows: 1 + undated.length,
   };
 }

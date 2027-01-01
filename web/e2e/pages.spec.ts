@@ -1193,7 +1193,7 @@ test("analytics: money received is listed by settlement month and ignores the vi
   await expect(cash.getByRole("listitem").first()).toContainText(/Tháng \d{2}\/\d{4}.*[\d.]+\s₫\d+ dòng/);
   const all = await cash.innerText();
   // The demo pays a tenth less than the commission: every month says so, and the year can be saved as a file.
-  await expect(cash.getByRole("listitem").first()).toContainText(/TikTok trừ [\d.]+\s₫ \(10,0%\)/);
+  await expect(cash.getByRole("listitem").first()).toContainText(/TikTok trừ [\d.]+\s₫ \(10,0%: thuế, hoàn tiền\)/);
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /^Tải Excel \d{4}$/ }).last().click()]);
   expect(file.suggestedFilename()).toMatch(/^affiliate-thu-nhap-\d{4}\.xlsx$/);
   await open("/analytics/?tab=settlement&account=TECH.DAILY");

@@ -101,10 +101,10 @@ test("quick ranges follow the Vietnamese calendar, whatever zone the device is s
 });
 
 test("the gap to commission says which way it goes", () => {
-  assert.match(receivedGapText(-35_031_749), /^Thấp hơn hoa hồng 35\.031\.749\s₫ \(thuế, hoàn tiền\)$/u);
+  assert.match(receivedGapText(-35_031_749), /^Thấp hơn hoa hồng 35\.031\.749\s₫ \(có thể do thuế, hoàn tiền\)$/u);
   assert.match(receivedGapText(1000), /^Cao hơn hoa hồng 1\.000\s₫$/u);
   assert.equal(receivedGapText(0), "Khớp với hoa hồng thực tế");
-  assert.match(withheldText(1000, 900), /^TikTok trừ 100\s₫ \(10,0%\)$/u);
+  assert.match(withheldText(1000, 900), /^TikTok trừ 100\s₫ \(10,0%: thuế, hoàn tiền\)$/u);
   // Estimate and payout differ by a hair on some lines: that is not a deduction.
   assert.deepEqual([withheldText(1000, 995), withheldText(1000, 1100), withheldText(0, 0)], [null, null, null]);
   assert.equal(receivedGapText(null), "Chưa có số để so với hoa hồng");

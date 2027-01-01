@@ -79,6 +79,18 @@ test("what TikTok withholds is read from the newest settlements, not from the ol
   assert.deepEqual([Math.round(after.expected_commission), Math.round(after.withheld_share * 100)], [72, 10]);
 });
 
+test("an account with few or no new settlements takes the deduction from the newest ones of all accounts", () => {
+  const old = Array.from({ length: 40 }, (_, index) => settled(60 + index, 15, 100));
+  const taxed = (count) => Array.from({ length: count }, (_, index) => settled(18 + (index % 5), 15, 90));
+  const few = payoutForecast(model({ A: [...old, ...taxed(8), pending(10)] }), null, TODAY);
+  assert.deepEqual([Math.round(few.expected_commission), Math.round(few.withheld_share * 100)], [90, 10]);
+  // B was last paid before the deduction began.
+  for (const accounts of [null, ["B"]]) {
+    const stale = payoutForecast(model({ A: [...old, ...taxed(40)], B: [...old, pending(10)] }), accounts, TODAY);
+    assert.deepEqual([Math.round(stale.expected_commission), Math.round(stale.withheld_share * 100)], [90, 10]);
+  }
+});
+
 test("a refunded line counts as lost once, not as money withheld too", () => {
   const back = Array.from({ length: 20 }, (_, index) => ({ ...settled(50 + index, 15, 0), units_sold: 1, units_refunded: 1 }));
   const full = Array.from({ length: 20 }, (_, index) => settled(50 + index, 15, 100));

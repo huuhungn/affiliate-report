@@ -37,6 +37,8 @@ test("the commission beside the money received shows what was withheld, without 
 
 test("a year's income lists every settlement month per account and closes with the sum", () => {
   const sheet = incomeSheet(model({ ...lines, B: [paid("2026-12-10", "2026-12-28", 900, { estimated_commission: 1000 }), paid("2026-12-20", "2027-01-04", 5)] }), ["A", "B"], "2026");
-  assert.deepEqual(sheet.rows, [["2026-11", "A", 1, 40, 0, 40], ["2026-12", "A", 2, 90, 0, 90], ["2026-12", "B", 1, 1000, 100, 900], ["Cả năm 2026", "", 4, 1130, 100, 1030]]);
+  assert.deepEqual(sheet.rows, [["2026-11", "A", 1, 40, 0, 40], ["2026-12", "A", 2, 90, 0, 90], ["2026-12", "B", 1, 1000, 100, 900], ["Cả năm 2026", "", 4, 1130, 100, 1030],
+    ["Thiếu ngày quyết toán, chưa cộng", "A", 1, 7, 0, 7]]);
+  assert.equal(sheet.footerRows, 2);
   assert.equal(sheet.columns.length, sheet.rows[0].length);
 });

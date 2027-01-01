@@ -41,7 +41,7 @@ export function CashByMonth({ accounts }: { accounts: string[] }) {
                 <strong>Năm {year}</strong>
                 <dl>
                   <div><dt>Hoa hồng trước khi trừ</dt><dd>{formatMoney(commission)}</dd></div>
-                  <div><dt>TikTok đã trừ</dt><dd>{formatMoney(commission - received)}</dd></div>
+                  <div><dt>TikTok đã trừ (thuế, hoàn tiền)</dt><dd>{formatMoney(commission - received)}</dd></div>
                   <div><dt>Đã nhận</dt><dd>{formatMoney(received)}</dd></div>
                 </dl>
                 <a className={styles.download} href={incomeExportUrl(accounts, year)}><Download size={17} aria-hidden="true" />Tải Excel {year}</a>
