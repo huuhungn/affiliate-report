@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, receivedGapText, withheldText, ringPercent, roleLabel, statusLabel, targetPercent, undoText } from "./format.ts";
+import { achievementTone, errorMessage, formatDateTime, formatDay, formatRelativeTime, formatShortDay, fullyImportedAccounts, lastDays, monthsBack, monthsInRange, previousMonth, raceMonthName, receivedGapText, withheldText, ringPercent, roleLabel, statusLabel, targetPercent, undoText } from "./format.ts";
 
 test("Vietnamese presentation labels keep canonical values out of the UI", () => {
   assert.equal(statusLabel("settled"), "Đã quyết toán");
@@ -129,4 +129,9 @@ test("undoing an import names only the lines it changes", () => {
   assert.equal(undoText(0, 1200), "đưa 1.200 dòng bị ghi đè về đúng số liệu trước lần nhập này");
   assert.equal(undoText(3, 4), "gỡ 3 dòng vừa nhập, và đưa 4 dòng bị ghi đè về đúng số liệu trước lần nhập này");
   assert.match(undoText(0, 0), /số liệu giữ nguyên/u);
+});
+
+test("a month of another year may wrap after its first word, a month of this year stays on one line", () => {
+  assert.equal(raceMonthName("2027-02", "2027-03"), "tháng\u00a02");
+  assert.equal(raceMonthName("2026-12", "2027-01"), "tháng 12/2026");
 });

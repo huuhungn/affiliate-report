@@ -4,6 +4,7 @@ import { useId } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { RaceMonth } from "@/lib/engine/race";
 import { compactMoney, formatMoney } from "@/lib/format";
+import { markerLabel } from "@/lib/race-marker";
 import styles from "./race.module.css";
 
 type Props = {
@@ -17,15 +18,14 @@ type Props = {
 };
 
 /** A runner's mark at the day both are compared at, named beside it so color is not the only way to tell them apart. */
-function marker(label: string, at: number, days: number, above: boolean, kind: "now" | "ghost") {
+function marker(label: string, at: number, days: number, above: boolean, low: boolean, kind: "now" | "ghost") {
   return function Marker({ cx, cy }: { cx?: number; cy?: number }) {
     if (cx == null || cy == null) return <g />;
-    // Kept inside the plot near either end.
-    const anchor = at < days * 0.15 ? "start" : at > days * 0.85 ? "end" : "middle";
+    const { dx, dy, anchor } = markerLabel(at, days, above, low);
     return (
       <g className={styles.marker} data-kind={kind}>
         <circle cx={cx} cy={cy} r={6} />
-        <text x={cx} y={above ? cy - 13 : cy + 22} textAnchor={anchor}>{label}</text>
+        <text x={cx + dx} y={cy + dy} textAnchor={anchor}>{label}</text>
       </g>
     );
   };
@@ -52,6 +52,8 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
   const then = thenAt ? ghost!.cumulative[thenAt - 1] : null;
   const ahead = now !== null && then !== null && now >= then;
   const ticks = moneyTicks(Math.max(0, ...current, ghost?.total ?? 0, ...(ghost?.cumulative ?? [])));
+  // A name below its mark needs about a tenth of the plot's height.
+  const low = (value: number) => !ticks || value < ticks[ticks.length - 1] * 0.1;
   const title = ghost ? `Hoa hồng cộng dồn theo ngày: ${currentName} và ${ghostName}` : `Hoa hồng cộng dồn theo ngày: ${currentName}`;
   return (
     <>
@@ -81,8 +83,8 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
             {day ? <Line type="monotone" dataKey="now" name={currentName} className={styles.nowLine} pathLength={1} stroke="var(--chart-cyan)" strokeWidth={3.5} strokeLinecap="round" dot={false} isAnimationActive={false} /> : null}
             {/* The gap between the two runners at the compared day. */}
             {now !== null && then !== null ? <ReferenceLine segment={[{ x: day, y: now }, { x: thenAt, y: then }]} stroke={ahead ? "var(--status-success-text)" : "var(--interactive-primary)"} strokeWidth={4} ifOverflow="visible" /> : null}
-            {then !== null ? <ReferenceDot x={thenAt} y={then} ifOverflow="visible" shape={marker(ghostName, thenAt, length, !ahead, "ghost")} /> : null}
-            {now !== null ? <ReferenceDot x={day} y={now} ifOverflow="visible" shape={marker("Bạn", day, length, ahead || then === null, "now")} /> : null}
+            {then !== null ? <ReferenceDot x={thenAt} y={then} ifOverflow="visible" shape={marker(ghostName, thenAt, length, !ahead, low(then), "ghost")} /> : null}
+            {now !== null ? <ReferenceDot x={day} y={now} ifOverflow="visible" shape={marker("Bạn", day, length, ahead || then === null, low(now), "now")} /> : null}
           </LineChart>
         </ResponsiveContainer>
       </figure>

@@ -173,10 +173,13 @@ export function lastDayOfMonth(month: string) {
 }
 
 /** The month (YYYY-MM) `count` months before `from`, the current one by default. */
-/** "tháng 11", with its year when that is not the year of `current`; both are "YYYY-MM". */
+/**
+ * "tháng 11", with its year when that is not the year of `current`; both are "YYYY-MM". Only the short name is kept on one
+ * line: with the year it is wider than a phone at twice the text size.
+ */
 export function raceMonthName(month: string, current: string) {
-  const name = `tháng\u00a0${Number(month.slice(5))}`;
-  return month.slice(0, 4) === current.slice(0, 4) ? name : `${name}/${month.slice(0, 4)}`;
+  const number = Number(month.slice(5));
+  return month.slice(0, 4) === current.slice(0, 4) ? `tháng\u00a0${number}` : `tháng ${number}/${month.slice(0, 4)}`;
 }
 
 export function monthsBack(count: number, from = currentMonth()) {
