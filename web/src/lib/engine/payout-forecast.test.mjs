@@ -67,3 +67,33 @@ test("settled lines without a paid amount never turn into a forecast of zero", (
   const forecast = payoutForecast(model({ A: [...unknown, { status: "ineligible", order_date: at(addDays(TODAY, -60)) }, pending(10)] }), null, TODAY);
   assert.deepEqual([forecast.lag_days, forecast.unknown_lines], [null, 1]);
 });
+
+test("what TikTok withholds is read from the newest settlements, not from the old orders the cancellations come from", () => {
+  // Old orders were paid in full; the ones settled in the last days arrive with a tenth kept back.
+  const old = Array.from({ length: 40 }, (_, index) => settled(60 + index, 15, 100));
+  const taxed = Array.from({ length: MIN_SETTLED_LINES }, (_, index) => settled(18 + (index % 5), 15, 90));
+  const cancelled = Array.from({ length: 10 }, () => ({ status: "ineligible", order_date: at(addDays(TODAY, -70)) }));
+  const before = payoutForecast(model({ A: [...old, ...cancelled, pending(10)] }), null, TODAY);
+  assert.deepEqual([Math.round(before.expected_commission), before.withheld_share], [80, 0]);
+  const after = payoutForecast(model({ A: [...old, ...cancelled, ...taxed, pending(10)] }), null, TODAY);
+  assert.deepEqual([Math.round(after.expected_commission), Math.round(after.withheld_share * 100)], [72, 10]);
+});
+
+test("an account with few or no new settlements takes the deduction from the newest ones of all accounts", () => {
+  const old = Array.from({ length: 40 }, (_, index) => settled(60 + index, 15, 100));
+  const taxed = (count) => Array.from({ length: count }, (_, index) => settled(18 + (index % 5), 15, 90));
+  const few = payoutForecast(model({ A: [...old, ...taxed(8), pending(10)] }), null, TODAY);
+  assert.deepEqual([Math.round(few.expected_commission), Math.round(few.withheld_share * 100)], [90, 10]);
+  // B was last paid before the deduction began.
+  for (const accounts of [null, ["B"]]) {
+    const stale = payoutForecast(model({ A: [...old, ...taxed(40)], B: [...old, pending(10)] }), accounts, TODAY);
+    assert.deepEqual([Math.round(stale.expected_commission), Math.round(stale.withheld_share * 100)], [90, 10]);
+  }
+});
+
+test("a refunded line counts as lost once, not as money withheld too", () => {
+  const back = Array.from({ length: 20 }, (_, index) => ({ ...settled(50 + index, 15, 0), units_sold: 1, units_refunded: 1 }));
+  const full = Array.from({ length: 20 }, (_, index) => settled(50 + index, 15, 100));
+  const forecast = payoutForecast(model({ A: [...full, ...back, pending(10)] }), null, TODAY);
+  assert.deepEqual([Math.round(forecast.expected_commission), forecast.withheld_share], [50, 0]);
+});

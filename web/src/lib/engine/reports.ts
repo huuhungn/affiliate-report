@@ -560,6 +560,8 @@ export interface SheetData {
   columns: string[];
   rows: (string | number | null)[][];
   dateColumns: string[];
+  /** Sums and notes after the data: the last rows of `rows`, kept out of the filter. */
+  footerRows?: number;
 }
 
 /** reports.ORDER_EXPORT_COLUMNS: the order list without the internal business key. */

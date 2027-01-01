@@ -56,9 +56,15 @@ export function receivedGapText(
   const pending = statuses.find((row) => row.status === "pending")?.actual_commission ?? 0;
   if (variance < 0 && pending > 0) {
     const short = -variance - pending;
-    return short > 0 ? `Còn chờ ${formatMoney(pending)} · đơn đã chốt nhận thấp hơn ${formatMoney(short)}` : `Còn ${formatMoney(pending)} chờ quyết toán`;
+    return short > 0 ? `Còn chờ ${formatMoney(pending)} · TikTok trừ ${formatMoney(short)} (thuế, hoàn tiền)` : `Còn ${formatMoney(pending)} chờ quyết toán`;
   }
-  return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}`;
+  return `${variance < 0 ? "Thấp" : "Cao"} hơn hoa hồng ${formatMoney(Math.abs(variance))}${variance < 0 ? " (có thể do thuế, hoàn tiền)" : ""}`;
+}
+
+/** What TikTok kept back of a settled commission; null under 1%, where it is the rounding between estimate and payout. */
+export function withheldText(commission: number, received: number) {
+  const kept = commission - received;
+  return commission > 0 && kept / commission >= 0.01 ? `TikTok trừ ${formatMoney(kept)} (${percent(kept / commission)}: thuế, hoàn tiền)` : null;
 }
 
 export function percent(value: number | null | undefined) {
@@ -167,10 +173,13 @@ export function lastDayOfMonth(month: string) {
 }
 
 /** The month (YYYY-MM) `count` months before `from`, the current one by default. */
-/** "tháng 11", with its year when that is not the year of `current`; both are "YYYY-MM". */
+/**
+ * "tháng 11", with its year when that is not the year of `current`; both are "YYYY-MM". Only the short name is kept on one
+ * line: with the year it is wider than a phone at twice the text size.
+ */
 export function raceMonthName(month: string, current: string) {
-  const name = `tháng\u00a0${Number(month.slice(5))}`;
-  return month.slice(0, 4) === current.slice(0, 4) ? name : `${name}/${month.slice(0, 4)}`;
+  const number = Number(month.slice(5));
+  return month.slice(0, 4) === current.slice(0, 4) ? `tháng\u00a0${number}` : `tháng ${number}/${month.slice(0, 4)}`;
 }
 
 export function monthsBack(count: number, from = currentMonth()) {
