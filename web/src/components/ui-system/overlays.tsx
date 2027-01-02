@@ -84,7 +84,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
   const bodyId = useId();
   return (
     <Popover.Root>
-      <Popover.Trigger className={styles.infoTrigger} aria-label={`Cách tính ${label}`}><Info size={15} strokeWidth={2} aria-hidden="true" /></Popover.Trigger>
+      <Popover.Trigger className={styles.infoTrigger} aria-label={`Cách tính ${label}`}><Info size={16} strokeWidth={2} aria-hidden="true" /></Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className={styles.infoPopover} data-motion="pop" aria-labelledby={titleId} aria-describedby={bodyId} side="bottom" align="start" sideOffset={4} collisionPadding={12}>
           <p id={titleId} className={styles.infoTitle}>{label}</p>

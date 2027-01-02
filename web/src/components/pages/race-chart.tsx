@@ -71,7 +71,7 @@ export function RaceChart({ days, current, ghost, ghostName, currentName }: Prop
             <XAxis dataKey="day" type="number" domain={[1, length]} ticks={[1, 5, 10, 15, 20, 25, length]} interval="preserveStartEnd" tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
             <YAxis tickFormatter={(value) => compactMoney(Number(value))} tickLine={false} axisLine={false} width={56} ticks={ticks} domain={ticks ? [0, ticks[ticks.length - 1]] : undefined} tick={{ fill: "var(--text-muted)", fontSize: 12 }} />
             <Tooltip
-              contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border-strong)", borderRadius: 12, color: "var(--text-primary)", boxShadow: "var(--shadow-popover)" }}
+              contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-control)", color: "var(--text-primary)", boxShadow: "var(--shadow-popover)" }}
               labelStyle={{ color: "var(--text-primary)" }}
               itemStyle={{ color: "var(--text-primary)", paddingTop: 1, paddingBottom: 1 }}
               labelFormatter={(value) => `Ngày ${value}`}

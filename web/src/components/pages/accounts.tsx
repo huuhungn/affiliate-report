@@ -116,7 +116,7 @@ export function AccountsPage() {
           <span className={styles.code}>Mã: {record.code}</span>
         </div>
         <div className={styles.actions}>
-          {record.active ? <Link className="button-link secondary-link" href={`/imports/?account=${encodeURIComponent(record.code)}`} aria-label={`Nhập tệp cho ${record.display_name}`}><Upload size={15} aria-hidden="true" /> Nhập tệp</Link> : <Badge>Đã lưu trữ</Badge>}
+          {record.active ? <Link className="button-link secondary-link" href={`/imports/?account=${encodeURIComponent(record.code)}`} aria-label={`Nhập tệp cho ${record.display_name}`}><Upload size={16} aria-hidden="true" /> Nhập tệp</Link> : <Badge>Đã lưu trữ</Badge>}
           <button
             id={`account-edit-${record.code}`}
             type="button"
@@ -127,16 +127,16 @@ export function AccountsPage() {
               setEditing(open ? "" : record.code);
               setMessage(null);
             }}
-          ><Pencil size={15} aria-hidden="true" /> Sửa</button>
+          ><Pencil size={16} aria-hidden="true" /> Sửa</button>
           <button id={`account-archive-${record.code}-${record.active}`} type="button" aria-disabled={Boolean(busy) || undefined} aria-label={`${record.active ? "Lưu trữ" : "Kích hoạt lại"} ${record.display_name}`} onClick={() => toggleArchived(record)}>
-            {record.active ? <Archive size={15} aria-hidden="true" /> : <ArchiveRestore size={15} aria-hidden="true" />} {record.active ? "Lưu trữ" : "Kích hoạt lại"}
+            {record.active ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />} {record.active ? "Lưu trữ" : "Kích hoạt lại"}
           </button>
         </div>
         {open ? (
           <form className={styles.editForm} aria-label={`Sửa ${record.display_name}`} onSubmit={(event) => save(event, record)}>
             <div className="field"><label htmlFor={`account-name-${record.code}`}>Tên hiển thị</label><input id={`account-name-${record.code}`} autoFocus maxLength={128} value={draft.display_name} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></div>
             <div className="field"><label htmlFor={`account-order-${record.code}`}>Thứ tự hiển thị</label><input id={`account-order-${record.code}`} type="number" step="1" value={draft.display_order} onChange={(event) => setDraft({ ...draft, display_order: event.target.value })} /></div>
-            <button className="primary" type="submit" aria-disabled={Boolean(busy) || undefined}><Save size={15} aria-hidden="true" /> {busy === record.code ? "Đang lưu…" : "Lưu thay đổi"}</button>
+            <button className="primary" type="submit" aria-disabled={Boolean(busy) || undefined}><Save size={16} aria-hidden="true" /> {busy === record.code ? "Đang lưu…" : "Lưu thay đổi"}</button>
           </form>
         ) : null}
         {status(record.code)}

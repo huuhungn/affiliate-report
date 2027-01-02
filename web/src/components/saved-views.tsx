@@ -137,7 +137,7 @@ export function SavedViews({ route }: { route: SavedViewRoute }) {
     <>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger type="button" className={styles.trigger}>
-          <Bookmark size={17} aria-hidden="true" />
+          <Bookmark size={16} aria-hidden="true" />
           <span>{showing?.name ?? "Chế độ xem"}</span>
           <ChevronDown size={16} aria-hidden="true" />
         </Popover.Trigger>

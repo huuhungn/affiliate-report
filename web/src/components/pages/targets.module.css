@@ -1,47 +1,47 @@
-.page { min-width: 0; overflow: clip; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.page { min-width: 0; overflow: clip; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); }
 .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 20px 22px 16px; border-bottom: 1px solid var(--line); }
-.heading h2 { margin: 3px 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
+.heading h2 { margin: 4px 0 6px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .heading p { margin: 0; }
-.copyButton { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; }
-.copy { display: grid; flex: 0 0 auto; gap: 5px; justify-items: end; }
+.copyButton { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.copy { display: grid; flex: 0 0 auto; gap: 6px; justify-items: end; }
 .copy small { color: var(--ink-soft); font-size: 0.76rem; }
-.readOnly { padding: 6px 9px; border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
+.readOnly { padding: 6px 10px; border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
 
 .mobileAccountPicker { display: none; }
-.planner { margin: 14px 18px 18px; border: 1px solid var(--line); border-radius: 12px; overflow: visible; }
+.planner { margin: 14px 18px 18px; border: 1px solid var(--line); border-radius: var(--radius-control); overflow: visible; }
 .plannerHeader,
 .plannerRow { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(120px, .7fr) minmax(120px, .7fr) minmax(180px, 1.05fr) minmax(260px, 1.35fr); align-items: center; }
-.plannerHeader { min-height: 42px; border-radius: 11px 11px 0 0; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.7rem; font-weight: 850; text-transform: uppercase; letter-spacing: 0.045em; }
+.plannerHeader { min-height: 42px; border-radius: calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0 0; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.7rem; font-weight: 850; text-transform: uppercase; letter-spacing: 0.045em; }
 .plannerHeader > span { padding: 0 12px; }
 .plannerRow { min-height: 96px; }
 .plannerRow + .plannerRow { border-top: 1px solid var(--line); }
 .plannerRow:hover { background: color-mix(in srgb, var(--teal-soft) 28%, var(--surface)); }
-.plannerRow > div { min-width: 0; padding: 11px 12px; }
+.plannerRow > div { min-width: 0; padding: 12px; }
 
 .accountIdentity { display: flex; align-items: center; gap: 10px; }
-.accountIdentity > div { display: grid; min-width: 0; gap: 3px; }
+.accountIdentity > div { display: grid; min-width: 0; gap: 4px; }
 .accountHint { color: var(--ink-soft); font-size: 0.7rem; line-height: 1.35; }
-.targetIcon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--teal-soft); color: var(--accent-strong); }
+.targetIcon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: var(--radius-control); background: var(--teal-soft); color: var(--accent-strong); }
 .metricCell { display: grid; gap: 4px; }
 .metricCell > span, .progressCell > div > span, .targetField > span { display: none; color: var(--ink-soft); font-size: 0.68rem; font-weight: 700; }
 .metricCell strong { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 
 .progressCell { display: grid; gap: 6px; }
 .progressCell > div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.progressCell progress { width: 100%; height: 7px; overflow: hidden; appearance: none; border: 0; border-radius: 999px; background: var(--line); }
+.progressCell progress { width: 100%; height: 7px; overflow: hidden; appearance: none; border: 0; border-radius: var(--radius-pill); background: var(--line); }
 .progressCell progress::-webkit-progress-bar { background: var(--line); }
-.progressCell progress::-webkit-progress-value { border-radius: 999px; background: var(--chart-lime); }
-.progressCell progress::-moz-progress-bar { border-radius: 999px; background: var(--chart-lime); }
+.progressCell progress::-webkit-progress-value { border-radius: var(--radius-pill); background: var(--chart-lime); }
+.progressCell progress::-moz-progress-bar { border-radius: var(--radius-pill); background: var(--chart-lime); }
 .progressCell > span { color: var(--ink-soft); font-size: 0.7rem; line-height: 1.3; }
-.editCell { display: grid; gap: 5px; }
-.editCell form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 7px; }
+.editCell { display: grid; gap: 6px; }
+.editCell form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .editCell small { color: var(--ink-soft); font-size: 0.72rem; font-variant-numeric: tabular-nums; line-height: 1.35; }
 .editCell small:empty { position: absolute; }
 .targetField { min-width: 0; }
 .targetField input { width: 100%; min-height: var(--touch-target); font-variant-numeric: tabular-nums; text-align: right; }
-.editCell form button { display: inline-flex; min-height: var(--touch-target); align-items: center; gap: 5px; padding: 0.45rem 0.65rem; }
+.editCell form button { display: inline-flex; min-height: var(--touch-target); align-items: center; gap: 6px; padding: 0.5rem 0.625rem; }
 .editCell form button[aria-disabled="true"], .editCell form button[aria-disabled="true"]:hover { border-color: var(--line); color: var(--ink-soft); cursor: default; }
-.suggest { display: inline-flex; min-height: var(--touch-target); align-items: center; justify-self: start; gap: 5px; padding: 0 2px; border: 0; background: none; color: var(--accent-strong); font-size: 0.78rem; text-align: left; }
+.suggest { display: inline-flex; min-height: var(--touch-target); align-items: center; justify-self: start; gap: 6px; padding: 0 2px; border: 0; background: none; color: var(--accent-strong); font-size: 0.78rem; text-align: left; }
 .suggest:hover { text-decoration: underline; }
 .editCell .rowMessage { color: var(--status-success-text); font-size: 0.78rem; font-weight: 700; }
 .editCell .rowMessage[data-tone="danger"] { color: var(--status-danger-text); }
@@ -57,17 +57,17 @@
   .heading { align-items: stretch; flex-direction: column; padding: 16px; }
   .copy { justify-items: stretch; }
   .copyButton { justify-content: center; }
-  .mobileAccountPicker { display: flex; gap: 7px; margin: 10px; overflow-x: auto; scrollbar-width: thin; }
-  .mobileAccountPicker button { min-height: var(--touch-target); flex: 0 0 auto; padding: 0.45rem 0.75rem; color: var(--ink-soft); }
+  .mobileAccountPicker { display: flex; gap: 8px; margin: 10px; overflow-x: auto; scrollbar-width: thin; }
+  .mobileAccountPicker button { min-height: var(--touch-target); flex: 0 0 auto; padding: 0.5rem 0.75rem; color: var(--ink-soft); }
   .mobileAccountPicker button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
   .planner { margin: 0 10px 14px; overflow: visible; border: 0; }
   .plannerHeader { display: none; }
   .plannerRow, .plannerHeader { min-width: 0; }
   /* The two figures share a line while they fit; in large text each takes its own. */
-  .plannerRow { display: none; flex-wrap: wrap; gap: 0; overflow: clip; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .plannerRow { display: none; flex-wrap: wrap; gap: 0; overflow: clip; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
   .plannerRow[data-mobile-active="true"] { display: flex; }
   .plannerRow + .plannerRow { border-top: 1px solid var(--line); }
-  .plannerRow > div { flex: 1 1 100%; padding: 11px; }
+  .plannerRow > div { flex: 1 1 100%; padding: 12px; }
   .plannerRow > .metricCell { flex-basis: 50%; min-width: auto; }
   .metricCell strong { white-space: nowrap; }
   .accountCell { border-bottom: 1px solid var(--line); }

@@ -32,7 +32,7 @@ export function Alert({
   const Icon = alertIcons[tone];
   return (
     <section data-slot="alert" data-tone={tone} className={cn(styles.alert, className)} role={tone === "danger" ? "alert" : "status"}>
-      <Icon size={19} aria-hidden="true" />
+      <Icon size={20} aria-hidden="true" />
       <div><strong>{title}</strong>{children ? <div className={styles.alertBody}>{children}</div> : null}</div>
       {actions ? <div className={styles.alertActions}>{actions}</div> : null}
     </section>
@@ -54,7 +54,7 @@ export function Progress({ value, label, detail, className }: { value: number; l
 export function EmptyState({ icon: Icon = Info, title, description, action, className }: { icon?: LucideIcon; title: string; description?: string; action?: ReactNode; className?: string }) {
   return (
     <section data-slot="empty-state" className={cn(styles.state, className)}>
-      <span className={styles.stateIcon}><Icon size={21} aria-hidden="true" /></span>
+      <span className={styles.stateIcon}><Icon size={20} aria-hidden="true" /></span>
       <div><h2>{title}</h2>{description ? <p>{description}</p> : null}</div>
       {action}
     </section>

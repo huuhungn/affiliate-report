@@ -50,7 +50,7 @@
 
 .headingStack {
   display: grid;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -65,7 +65,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 12px;
+  gap: 6px 12px;
   /* Lets the one-line missing-accounts text shrink instead of widening the heading grid. */
   min-width: 0;
   color: var(--text-secondary);
@@ -166,7 +166,7 @@
   min-width: min(100%, 320px);
   padding: 8px 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--surface-secondary);
   color: var(--text-primary);
   font: inherit;
@@ -211,8 +211,8 @@
   align-items: center;
   gap: 1px 8px;
   flex: 0 0 auto;
-  padding: 7px 10px;
-  border-radius: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
   background: var(--surface-secondary);
   color: var(--text-secondary);
   font-size: 0.72rem;
@@ -241,7 +241,7 @@
 .freshnessDot,
 .metricSignal,
 .alertSignal {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .freshnessDot {
@@ -274,7 +274,7 @@
   gap: 6px;
   min-width: 0;
   min-height: 110px;
-  padding: 15px 16px;
+  padding: 16px;
 }
 
 .metric + .metric {
@@ -305,7 +305,7 @@
 .metric small {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
   color: var(--text-secondary);
   line-height: 1.45;
 }
@@ -406,7 +406,7 @@
 .targetFigures {
   display: grid;
   flex: 1;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   container-type: inline-size;
 }
@@ -466,7 +466,7 @@
 .progressTrack {
   height: 8px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-secondary);
 }
 
@@ -485,7 +485,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 50% - 6px)), 1fr));
   column-gap: 12px;
-  margin: 9px 0 0;
+  margin: 10px 0 0;
 }
 
 /* The forecast's note is a sentence: squeezed into half the row it stood taller than everything beside it. */
@@ -502,7 +502,7 @@
 }
 
 .paceNote {
-  margin: 9px 0 0;
+  margin: 10px 0 0;
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-secondary);
@@ -539,7 +539,7 @@
 
 .alertList {
   display: grid;
-  margin: 13px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -569,7 +569,7 @@
 }
 
 .alertRow p {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   color: var(--text-secondary);
   font-size: 0.84rem;
   line-height: 1.5;
@@ -719,7 +719,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 48px;
-  padding: 9px 14px;
+  padding: 10px 14px;
   cursor: pointer;
   list-style: none;
 }
@@ -787,7 +787,7 @@
   justify-content: space-between;
   gap: 16px;
   min-height: 48px;
-  padding: 9px 14px;
+  padding: 10px 14px;
   cursor: pointer;
   list-style: none;
 }
@@ -798,7 +798,7 @@
 
 .widgetList {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   padding: 0 12px 12px;
 }
 
@@ -808,7 +808,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--surface-secondary);
 }
 
@@ -822,17 +822,17 @@
 .rowActions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .rowActions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 44px;
   min-height: 44px;
-  padding: 6px 9px;
+  padding: 6px 10px;
 }
 
 .firstRun {
@@ -867,7 +867,7 @@
   height: 32px;
   flex: 0 0 32px;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--interactive-primary-soft);
   color: var(--interactive-primary);
   font-weight: 800;
@@ -916,7 +916,7 @@
 
 .tableWrap th,
 .tableWrap td {
-  padding: 11px 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--border-subtle);
   text-align: start;
   white-space: nowrap;
@@ -947,7 +947,7 @@
 .chartLoading {
   min-height: 260px;
   margin-top: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: var(--surface-secondary);
 }
 
@@ -979,7 +979,7 @@
 .streakPending {
   min-height: 264px;
   margin-top: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: var(--surface-secondary);
 }
 
@@ -1007,7 +1007,7 @@
 
 .streakList > div {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   padding: 10px 0;
   border-top: 1px solid var(--border-subtle);
 }
@@ -1193,7 +1193,7 @@
   .mobileAccountCard {
     display: grid;
     gap: 10px;
-    padding: 13px 0;
+    padding: 14px 0;
     border-top: 1px solid var(--border-subtle);
   }
 
@@ -1231,7 +1231,7 @@
   }
 
   .mobileAccountCard dd {
-    margin: 3px 0 0;
+    margin: 4px 0 0;
     white-space: nowrap;
     font-weight: 800;
     font-variant-numeric: tabular-nums;

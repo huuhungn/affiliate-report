@@ -237,7 +237,7 @@ export function TargetsPage({ user, filters, accounts, directory }: { user: Curr
                   </label>
                   {/* aria-disabled, not disabled: saving must not throw keyboard focus back to the top of the page. */}
                   <button className={dirty ? "primary" : undefined} type="submit" aria-disabled={!dirty || Boolean(saving) || !editable || undefined}>
-                    {removing ? <Trash2 size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? "Đang lưu…" : removing ? "Xoá KPI" : "Lưu"}
+                    {removing ? <Trash2 size={16} aria-hidden="true" /> : <Save size={16} aria-hidden="true" />} {busy ? "Đang lưu…" : removing ? "Xoá KPI" : "Lưu"}
                   </button>
                 </form>
                 <small id={`target-hint-${account}`}>{value ? `${formatMoney(value * monthDays)} cho ${monthDays} ngày` : removing ? "Lưu ô trống sẽ xoá KPI tháng này." : ""}</small>

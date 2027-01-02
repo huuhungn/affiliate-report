@@ -1,4 +1,4 @@
-.page { min-width: 0; overflow: clip; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.page { min-width: 0; overflow: clip; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); }
 .page h2 { margin: 0; font-size: 1.05rem; letter-spacing: -0.02em; }
 
 .create { display: grid; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
@@ -11,7 +11,7 @@
 .section { display: grid; gap: 6px; padding: 18px 20px; }
 .section + .section { border-top: 1px solid var(--line); }
 .section h2 { display: flex; align-items: center; gap: 8px; }
-.count { display: inline-grid; min-width: 26px; height: 26px; padding: 0 7px; place-items: center; border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.75rem; }
+.count { display: inline-grid; min-width: 26px; height: 26px; padding: 0 8px; place-items: center; border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--ink-soft); font-size: 0.75rem; }
 
 .list { display: grid; margin: 0; padding: 0; list-style: none; }
 .card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 0; }
@@ -24,7 +24,7 @@
 .actions button,
 .actions a { margin: 0; padding: 0 12px; font-size: 0.85rem; }
 
-.editForm { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 150px auto; align-items: end; gap: 12px; margin-top: 12px; padding: 14px; border-radius: 12px; background: var(--surface-soft); }
+.editForm { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 150px auto; align-items: end; gap: 12px; margin-top: 12px; padding: 14px; border-radius: var(--radius-control); background: var(--surface-soft); }
 
 .message { grid-column: 1 / -1; margin: 8px 0 0; color: var(--ink-soft); font-size: 0.85rem; }
 .message:empty { display: none; }
