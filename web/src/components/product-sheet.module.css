@@ -73,7 +73,7 @@
 
 .trend i {
   width: 100%;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
   background: var(--chart-cyan);
 }
 
@@ -81,7 +81,7 @@
 .trend li[data-missing] {
   border: 1px dashed var(--border-strong);
   border-bottom: 0;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
 }
 
 .axis {

@@ -78,7 +78,7 @@ export function RecentImports({ rows: loaded, error = "", onRetry, directory, on
             </div>
             {onUndo ? <button type="button" className={styles.undoButton} onClick={() => onUndo(item)}><RotateCcw size={16} aria-hidden="true" /> Hoàn tác lần nhập này</button> : null}
           </article>
-        )) : !loaded ? (error ? null : <Skeleton rows={1} tall label="Đang tải lịch sử nhập" />) : <div className={styles.historyEmpty}><FileClock size={22} aria-hidden="true" /><p>Chưa có lịch sử. Hãy nhập tệp TikTok đầu tiên để bắt đầu.</p></div>}
+        )) : !loaded ? (error ? null : <Skeleton rows={1} tall label="Đang tải lịch sử nhập" />) : <div className={styles.historyEmpty}><FileClock size={24} aria-hidden="true" /><p>Chưa có lịch sử. Hãy nhập tệp TikTok đầu tiên để bắt đầu.</p></div>}
       </div>
     </section>
   );

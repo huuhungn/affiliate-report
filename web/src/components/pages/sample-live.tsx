@@ -295,7 +295,7 @@ export function LiveSessionCard({ session, items, directory, onChange, onReturne
               <li key={key} data-met={done || undefined} data-full={!leftMs || undefined}>
                 <div className={styles.liveName}>
                   <strong>{task.product_name}</strong>
-                  <small><AlarmClock size={13} aria-hidden="true" />{countdownText(new Date(task.deadline_at), now)}</small>
+                  <small><AlarmClock size={14} aria-hidden="true" />{countdownText(new Date(task.deadline_at), now)}</small>
                 </div>
                 <div className={styles.liveBag}>
                   {done

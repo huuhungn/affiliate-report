@@ -353,7 +353,7 @@ export function AppShell({ user, accountItems, appVersion, runtimePlatform, head
             <span>{appVersion ? `Phiên bản ${appVersion}` : "Báo cáo vận hành"}</span>
           </div>
           <button className={cn("sidebar-collapse", styles.sidebarCollapse)} type="button" onClick={() => void toggleSidebar()} disabled={savingSidebar} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"} title={collapsed ? "Mở rộng" : "Thu gọn"}>
-            {collapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+            {collapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
           </button>
         </div>
         <nav>
@@ -503,7 +503,7 @@ export function SignInCard({ message }: { message: string }) {
         <div className="brand-badge">AFF</div>
         <h1>Affiliate Report</h1>
         <p>Phiên đăng nhập đã hết hạn hoặc chưa xác thực.</p>
-        <a className="button-link" href={loginUrl()}><LogIn size={17} aria-hidden="true" />Đăng nhập</a>
+        <a className="button-link" href={loginUrl()}><LogIn size={16} aria-hidden="true" />Đăng nhập</a>
         <p className="hint">{message}</p>
       </section>
     </main>
@@ -524,7 +524,7 @@ export function ConnectionErrorCard({ message, onRetry }: { message: string; onR
         {/* Bấm Thử lại đặt loading=true, và nhánh "if (loading)" của OperationsPage vẽ lại
             trước khi component này kịp render busy state — nên không cần disabled/nhãn riêng,
             màn hình "Đang tải…" đã là chỉ báo bận sẵn có. */}
-        <button className="button-link" type="button" onClick={onRetry}><RefreshCw size={17} aria-hidden="true" />Thử lại</button>
+        <button className="button-link" type="button" onClick={onRetry}><RefreshCw size={16} aria-hidden="true" />Thử lại</button>
       </section>
     </main>
   );

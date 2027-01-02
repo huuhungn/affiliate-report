@@ -72,7 +72,7 @@
   margin: 12px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--status-warning-border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--status-warning-bg);
   color: var(--status-warning-text);
   font-size: 0.875rem;

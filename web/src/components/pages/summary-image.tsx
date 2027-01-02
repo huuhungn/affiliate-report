@@ -73,10 +73,10 @@ export function SummaryImage<Model extends { filename: string }>({ scope, model,
   return (
     <div className={styles.summaryImage}>
       {share !== "android" ? (
-        <Button type="button" loading={busy} leading={<ImageDown size={17} aria-hidden="true" />} onClick={() => void run("download")}>{saveLabel}</Button>
+        <Button type="button" loading={busy} leading={<ImageDown size={16} aria-hidden="true" />} onClick={() => void run("download")}>{saveLabel}</Button>
       ) : null}
       {share ? (
-        <Button type="button" loading={busy} leading={<Share2 size={17} aria-hidden="true" />} onClick={() => void run("share")}>{share === "android" ? androidLabel : shareLabel}</Button>
+        <Button type="button" loading={busy} leading={<Share2 size={16} aria-hidden="true" />} onClick={() => void run("share")}>{share === "android" ? androidLabel : shareLabel}</Button>
       ) : null}
       <label className={styles.hideNames}>
         <input type="checkbox" checked={hideNames} onChange={(event) => setHideNames(event.target.checked)} />

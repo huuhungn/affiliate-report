@@ -304,7 +304,7 @@ function OrderList({ filters, directory }: { filters: UrlFilters; directory: Acc
         <div className={styles.headingActions}>
           {total ? (
             <a className={`${styles.primaryAction} button-link`} download="affiliate-orders.xlsx" href={ordersExportUrl(scope)}>
-              <Download size={17} aria-hidden="true" />
+              <Download size={16} aria-hidden="true" />
               Xuất Excel
             </a>
           ) : (
@@ -312,7 +312,7 @@ function OrderList({ filters, directory }: { filters: UrlFilters; directory: Acc
             // keeps the button in the tab order so keyboard and screen reader users hear why; it has no action.
             <>
               <button className={`${styles.primaryAction} button-link`} type="button" aria-disabled="true" aria-describedby="orders-export-reason">
-                <Download size={17} aria-hidden="true" />
+                <Download size={16} aria-hidden="true" />
                 Xuất Excel
               </button>
               <small className={styles.exportReason} id="orders-export-reason">Không có đơn trong bộ lọc để xuất.</small>
@@ -351,7 +351,7 @@ function OrderList({ filters, directory }: { filters: UrlFilters; directory: Acc
               </div>
             </div>
           ))}
-          {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={22} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
+          {!orders.length ? <div className={styles.mobileEmpty}><PackageSearch size={24} aria-hidden="true" /><span>Không có đơn phù hợp. Hãy đổi bộ lọc hoặc <Link className={styles.emptyLink} href="/imports">nhập thêm tệp TikTok</Link>.</span></div> : null}
         </div>
       ) : (
         <div className={`${styles.tableWrap} orders-table`} role="region" aria-label="Danh sách đơn hàng, có thể cuộn ngang" tabIndex={0}>
@@ -384,7 +384,7 @@ function OrderList({ filters, directory }: { filters: UrlFilters; directory: Acc
 
       <nav className={`${styles.pagination} pagination`} aria-label="Phân trang đơn hàng">
         {/* Pin the effective size: the default depends on the viewport, and rotating a phone on page 2 must not change the offset. */}
-        <button type="button" onClick={() => navigate({ page: String(Math.max(1, page - 1)), size: String(filters.size) })} disabled={page <= 1}><ChevronLeft size={17} aria-hidden="true" /> Trang trước</button>
+        <button type="button" onClick={() => navigate({ page: String(Math.max(1, page - 1)), size: String(filters.size) })} disabled={page <= 1}><ChevronLeft size={16} aria-hidden="true" /> Trang trước</button>
         <div className={styles.pageInfo}>
           <span>Trang {integer.format(page)} / {integer.format(totalPages)}</span>
           <label className={styles.pageSize}>
@@ -394,7 +394,7 @@ function OrderList({ filters, directory }: { filters: UrlFilters; directory: Acc
             </select>
           </label>
         </div>
-        <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)), size: String(filters.size) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={17} aria-hidden="true" /></button>
+        <button type="button" onClick={() => navigate({ page: String(Math.min(totalPages, page + 1)), size: String(filters.size) })} disabled={page >= totalPages}>Trang sau <ChevronRight size={16} aria-hidden="true" /></button>
       </nav>
     </section>
   );

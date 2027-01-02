@@ -12,7 +12,7 @@
   margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid var(--accent-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
   background: var(--teal-soft);
   color: var(--ink);
 }

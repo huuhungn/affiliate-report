@@ -390,7 +390,7 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
   if (!checkCapability.available) {
     return (
       <section className={`${styles.surface} section ${styles.section} panel wide ${styles.wide} capability-gate ${styles.capabilityGate}`} role="status">
-        <div className={`capability-gate-icon ${styles.capabilityGateIcon}`}><CloudCog size={22} aria-hidden="true" /></div>
+        <div className={`capability-gate-icon ${styles.capabilityGateIcon}`}><CloudCog size={24} aria-hidden="true" /></div>
         <div className={`capability-gate-copy ${styles.capabilityGateCopy}`}>
           <p className={`section-label ${styles.sectionLabel}`}>Cập nhật phiên bản</p>
           <h2>Thiết bị này không tự cập nhật</h2>
@@ -420,12 +420,12 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
               </div>
             </div>
             <div className={`update-state-actions ${styles.updateStateActions}`}>
-              {canInstall ? <button className={`primary`} type="button" onClick={() => setAskInstall(true)}><Download size={17} aria-hidden="true" />Tải và cài bản {presentation.availableVersion}</button> : null}
+              {canInstall ? <button className={`primary`} type="button" onClick={() => setAskInstall(true)}><Download size={16} aria-hidden="true" />Tải và cài bản {presentation.availableVersion}</button> : null}
               {presentation.state === "manual" && status?.release_url ? <a className={`button-link ${styles.buttonLink}`} href={status.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" />Mở trang tải</a> : null}
               {!presentation.showWorkflow && !showRetry ? <button type="button" onClick={() => void check()} disabled={busy || installing}>
-                <RefreshCw size={17} aria-hidden="true" />{busy ? "Đang kiểm tra…" : "Kiểm tra lại"}
+                <RefreshCw size={16} aria-hidden="true" />{busy ? "Đang kiểm tra…" : "Kiểm tra lại"}
               </button> : null}
-              {showRetry ? <button className={`primary`} type="button" onClick={() => void check()} disabled={busy}><RefreshCw size={17} aria-hidden="true" />Thử lại</button> : null}
+              {showRetry ? <button className={`primary`} type="button" onClick={() => void check()} disabled={busy}><RefreshCw size={16} aria-hidden="true" />Thử lại</button> : null}
             </div>
           </div>
 
@@ -436,7 +436,7 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
             <div><span>Đã kiểm tra</span><strong>{checkedText}</strong></div>
           </section>
 
-          {presentation.feedBehindCurrent ? <p className={`update-feed-note ${styles.updateFeedNote}`} role="status"><Info size={17} aria-hidden="true" /><span>Ứng dụng hiện tại mới hơn phiên bản nguồn đang công bố; tiến trình cũ đã được ẩn để tránh gây nhầm lẫn.</span></p> : null}
+          {presentation.feedBehindCurrent ? <p className={`update-feed-note ${styles.updateFeedNote}`} role="status"><Info size={16} aria-hidden="true" /><span>Ứng dụng hiện tại mới hơn phiên bản nguồn đang công bố; tiến trình cũ đã được ẩn để tránh gây nhầm lẫn.</span></p> : null}
 
           {presentation.showWorkflow ? <section className={`update-workflow ${styles.updateWorkflow}`} aria-labelledby="update-workflow-title">
             <div className={`update-workflow-heading ${styles.updateWorkflowHeading}`}>
@@ -447,7 +447,7 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
               {updateStages.map((stage) => {
                 const StageIcon = stage.icon;
                 const stageState = updateStageState(stage, phase);
-                return <li key={stage.key} data-state={stageState}><span className={`update-stage-icon ${styles.updateStageIcon}`} aria-hidden="true">{stageState === "done" ? <Check size={16} /> : <StageIcon size={17} />}</span><span>{stage.label}</span></li>;
+                return <li key={stage.key} data-state={stageState}><span className={`update-stage-icon ${styles.updateStageIcon}`} aria-hidden="true">{stageState === "done" ? <Check size={16} /> : <StageIcon size={16} />}</span><span>{stage.label}</span></li>;
               })}
             </ol>
             {presentation.showDownloadProgress ? <div className={`download-progress ${styles.downloadProgress}`} aria-live="polite">
@@ -470,10 +470,10 @@ export function UpdateSettingsPage({ checkCapability, installCapability }: { che
             {status?.release_url ? <a className={`button-link ${styles.buttonLink} secondary-link`} href={status.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" />Xem bản phát hành</a> : null}
           </section>
 
-          {status?.notes ? <details className={`update-notes ${styles.updateNotes}`}><summary><span>Ghi chú phiên bản</span><ChevronDown size={17} aria-hidden="true" /></summary><p>{status.notes}</p></details> : null}
+          {status?.notes ? <details className={`update-notes ${styles.updateNotes}`}><summary><span>Ghi chú phiên bản</span><ChevronDown size={16} aria-hidden="true" /></summary><p>{status.notes}</p></details> : null}
 
           <details className={`update-technical ${styles.updateTechnical}`}>
-            <summary><span><ShieldCheck size={18} aria-hidden="true" />Chi tiết kỹ thuật</span><ChevronDown size={17} aria-hidden="true" /></summary>
+            <summary><span><ShieldCheck size={18} aria-hidden="true" />Chi tiết kỹ thuật</span><ChevronDown size={16} aria-hidden="true" /></summary>
             <div className={`update-technical-body ${styles.updateTechnicalBody}`}>
               <p>Manifest được xác minh bằng Ed25519; dung lượng và SHA-256 của gói cài được kiểm tra lại trước khi chạy.</p>
               <dl>

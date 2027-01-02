@@ -503,7 +503,7 @@ function FocusPanel({ open, keeping, pace, onTime, priorities, counts, selectedA
               <strong>{next.product_name}</strong>
               <span className={styles.nextMeta}>
                 <AccountIdentity directory={directory} code={next.account} markArchived />
-                <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
+                <span className={styles.countdown}><AlarmClock size={16} aria-hidden="true" />{countdownText(new Date(next.deadline_at), now)}</span>
               </span>
             </div>
             {onPost ? <Button key={next.id} tone="primary" leading={<Check size={16} aria-hidden="true" />} onClick={() => onPost(next)} aria-label={`Đánh dấu đã trả ${next.product_name}`}>Đã trả</Button> : null}
@@ -727,7 +727,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
           <AccountIdentity directory={directory} code={task.account} markArchived />
           <span>Hạn {timeOfDay(deadline)} · {shortDate(deadline)}</span>
           {task.extended ? <span className={styles.tag}>Đã gia hạn</span> : null}
-          {live && urgency !== "done" ? <span className={styles.tag}><Radio size={12} aria-hidden="true" />Chờ LIVE</span> : null}
+          {live && urgency !== "done" ? <span className={styles.tag}><Radio size={14} aria-hidden="true" />Chờ LIVE</span> : null}
           {task.note ? <span className={styles.note}>{task.note}</span> : null}
         </p>
         {found && writer ? (
@@ -764,7 +764,7 @@ function SampleRow({ task, earnings, earningsStale, likely, likelyStale, now, di
         ) : (
           <>
             <span className={styles.flag} data-urgency={urgency}>{URGENCY_LABELS[urgency]}</span>
-            <span className={styles.countdown}><AlarmClock size={15} aria-hidden="true" />{countdownText(deadline, now)}</span>
+            <span className={styles.countdown}><AlarmClock size={16} aria-hidden="true" />{countdownText(deadline, now)}</span>
             {urgency === "overdue" ? <span className={styles.latePost}>{latePostText(deadline, now)}</span> : null}
           </>
         )}

@@ -54,7 +54,7 @@ export function MonthRecapEntry({ invitation: { month, year, invited, markSeen }
 
   return (
     <span ref={entry} className={styles.entry} data-invited={invited || undefined}>
-      <Button type="button" tone="quiet" aria-haspopup="dialog" leading={<CalendarCheck size={17} aria-hidden="true" />} onClick={onOpen}>
+      <Button type="button" tone="quiet" aria-haspopup="dialog" leading={<CalendarCheck size={16} aria-hidden="true" />} onClick={onOpen}>
         {year ? `Xem tổng kết năm ${year}` : invited ? `Xem tổng kết tháng ${Number(month!.slice(5))}` : "Tổng kết tháng"}
       </Button>
       {invited ? (

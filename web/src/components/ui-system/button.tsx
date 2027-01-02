@@ -44,7 +44,7 @@ export function Button({
       onClick={loading ? (event) => event.preventDefault() : onClick}
       {...props}
     >
-      {loading ? <LoaderCircle className={styles.spinner} size={17} aria-hidden="true" /> : leading}
+      {loading ? <LoaderCircle className={styles.spinner} size={16} aria-hidden="true" /> : leading}
       <span>{children}</span>
       {trailing}
     </Component>

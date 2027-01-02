@@ -32,7 +32,7 @@ export function StandaloneUpdate() {
         {meta ? meta.runtime_platform === "android"
           ? <AndroidUpdateSettings capability={meta.capabilities.android_update} />
           : <UpdateSettingsPage checkCapability={meta.capabilities.update_check} installCapability={meta.capabilities.update_install} /> : null}
-        <a className="button-link secondary-link" href={loginUrl()}><LogIn size={17} aria-hidden="true" />Đăng nhập để dùng dữ liệu đám mây</a>
+        <a className="button-link secondary-link" href={loginUrl()}><LogIn size={16} aria-hidden="true" />Đăng nhập để dùng dữ liệu đám mây</a>
       </section>
     </main>
   );

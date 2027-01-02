@@ -481,7 +481,7 @@ function DashboardCustomizer({ preferences, onPreferencesChange }: { preferences
 
   return (
     <details className={styles.customizer} data-testid="dashboard-customizer" style={{ order: 98 }}>
-      <summary><span><SlidersHorizontal size={17} aria-hidden="true" /><strong>Tùy chỉnh Tổng quan</strong></span><small>Ẩn, hiện hoặc đổi thứ tự các khối</small></summary>
+      <summary><span><SlidersHorizontal size={16} aria-hidden="true" /><strong>Tùy chỉnh Tổng quan</strong></span><small>Ẩn, hiện hoặc đổi thứ tự các khối</small></summary>
       <div className={styles.widgetList} aria-busy={saving}>
         {layout.order.map((id, index) => (
           <div key={id} className={styles.widgetRow} data-widget-control={id}>
@@ -587,14 +587,14 @@ function ShareMenu({ scope, text, recap, freshness, children }: { scope: string;
     <div className={styles.copySummary}>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <Button ref={trigger} type="button" data-command="copy-summary" leading={<Share2 size={17} aria-hidden="true" />} trailing={<ChevronDown size={16} aria-hidden="true" />}>
+          <Button ref={trigger} type="button" data-command="copy-summary" leading={<Share2 size={16} aria-hidden="true" />} trailing={<ChevronDown size={16} aria-hidden="true" />}>
             Chia sẻ
             {invitation.invited ? <><span className={styles.inviteDot} aria-hidden="true" /><span className="sr-only">, có bản tổng kết mới</span></> : null}
           </Button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content className={styles.shareMenu} data-motion="pop" aria-label="Chia sẻ" align="end" sideOffset={6} collisionPadding={12}>
-            <Button type="button" leading={<Copy size={17} aria-hidden="true" />} onClick={() => void copy()}>Sao chép tóm tắt</Button>
+            <Button type="button" leading={<Copy size={16} aria-hidden="true" />} onClick={() => void copy()}>Sao chép tóm tắt</Button>
             {children}
             {/* The menu closes first: a dialog inside it would go away with it, on the first focus elsewhere. */}
             <MonthRecapEntry invitation={invitation} onOpen={() => { setOpen(false); setRecapOpen(true); }} />

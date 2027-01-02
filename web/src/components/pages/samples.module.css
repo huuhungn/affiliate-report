@@ -1,7 +1,7 @@
 /* One color scale carries state, always next to a text label:
    overdue (solid red) > 3 days or less (red) > 4-5 days (amber) > later (neutral);
    posted: keeping the video up for 3 days (blue) > done (green). */
-.page { --urgency: var(--line-strong); display: grid; gap: 14px; min-width: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.page { --urgency: var(--line-strong); display: grid; gap: 14px; min-width: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); }
 .page [data-urgency="overdue"], .page [data-tint="overdue"], .wideDialog [data-urgency="overdue"] { --urgency: var(--danger); --urgency-soft: var(--danger-soft); --urgency-text: var(--danger-strong); --urgency-solid: var(--danger); }
 .page [data-urgency="urgent"], .page [data-tint="urgent"], .wideDialog [data-urgency="urgent"], .wideDialog [data-tint="urgent"] { --urgency: var(--danger); --urgency-soft: var(--danger-soft); --urgency-text: var(--danger-strong); }
 .page [data-urgency="soon"], .page [data-tint="soon"], .wideDialog [data-urgency="soon"], .wideDialog [data-tint="soon"] { --urgency: var(--warning-line); --urgency-soft: var(--warning-soft); --urgency-text: var(--warning-text); }
@@ -11,7 +11,7 @@
 
 .heading { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .headingActions { display: flex; flex-wrap: wrap; gap: 8px; }
-.heading h2 { margin: 0 0 5px; font-size: 1.18rem; letter-spacing: -0.02em; }
+.heading h2 { margin: 0 0 6px; font-size: 1.18rem; letter-spacing: -0.02em; }
 .subtle { margin: 0; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.5; }
 .legend { display: none; }
 .reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
@@ -19,11 +19,11 @@
 .reminders [role="alert"] { flex: 1 0 100%; }
 .reminderSwitch { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; font-weight: 700; cursor: pointer; }
 .reminderSwitch input { width: 20px; height: 20px; accent-color: var(--teal); }
-.readOnly { flex: 0 0 auto; padding: 6px 9px; border-radius: 999px; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
+.readOnly { flex: 0 0 auto; padding: 6px 10px; border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
 
 /* Priority panel: the one place on the page that raises its voice, and only as loud as the worst sample. One tinted
    band with hairlines inside, not cards in a card. */
-.focus { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 16px 18px; border-top: 2px solid var(--focus-line, var(--line)); border-radius: 0 0 10px 10px; background: var(--focus-bg, var(--surface-soft)); }
+.focus { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 16px 18px; border-top: 2px solid var(--focus-line, var(--line)); border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--focus-bg, var(--surface-soft)); }
 .focus[data-tone="overdue"] { --focus-line: var(--danger); --focus-bg: var(--danger-wash); --focus-ink: var(--danger-strong); }
 .focus[data-tone="urgent"] { --focus-line: var(--danger-line); --focus-bg: var(--danger-wash); --focus-ink: var(--danger-strong); }
 .focus[data-tone="soon"] { --focus-line: var(--warning-line); --focus-bg: var(--warning-soft); --focus-ink: var(--warning-text); }
@@ -31,7 +31,7 @@
 .focusMain { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; min-width: 0; }
 .focusTitle { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--focus-ink, var(--ink)); font-size: 1.12rem; font-weight: 820; letter-spacing: -0.015em; }
 .focusBreakdown { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.focusBreakdown span { padding: 2px 9px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.focusBreakdown span { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .focusBreakdown span[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
 .nextUp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--urgency); }
 .nextText { display: grid; flex: 1 1 12ch; gap: 2px; min-width: 0; } /* ch, not em, follows Android's text zoom: with large text the button drops below. */
@@ -69,23 +69,23 @@
 .accountsToggle { display: none; }
 .accountList { display: grid; margin: 0; padding: 0; list-style: none; }
 .accountList li + li { border-top: 1px solid var(--line); }
-.accountRow { display: grid; gap: 6px; width: 100%; min-height: var(--touch-target); padding: 9px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.accountRow { display: grid; gap: 6px; width: 100%; min-height: var(--touch-target); padding: 10px 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink); font: inherit; text-align: left; }
 .accountRow:hover { background: var(--surface); }
 .accountRow[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--teal); }
 .accountTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .accountTop strong { font-variant-numeric: tabular-nums; }
-.stack { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-soft); }
+.stack { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-soft); }
 .stack span { flex-basis: 0; min-width: 4px; background: var(--urgency); }
 .stack span[data-urgency="later"] { background: var(--line-strong); }
 .accountMeta { color: var(--ink-soft); font-size: 0.76rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 /* Losing the right to request samples outweighs any single deadline, so it gets the solid red. */
-.risk { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border: 1px solid var(--status-danger-border); border-radius: 10px; background: var(--status-danger-bg); color: var(--status-danger-text); font-size: 0.84rem; line-height: 1.45; }
+.risk { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); background: var(--status-danger-bg); color: var(--status-danger-text); font-size: 0.84rem; line-height: 1.45; }
 .risk svg { flex: 0 0 auto; margin-top: 1px; }
-.riskChip { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--danger); color: var(--on-accent); font-size: 0.72rem; font-weight: 800; }
+.riskChip { justify-self: start; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--danger); color: var(--on-accent); font-size: 0.72rem; font-weight: 800; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 0.84rem; font-weight: 650; }
-.chip strong { min-width: 1.6em; padding: 1px 7px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-variant-numeric: tabular-nums; text-align: center; }
+.chip strong { min-width: 1.6em; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--urgency-soft); color: var(--urgency-text); font-variant-numeric: tabular-nums; text-align: center; }
 .chip[data-urgency="overdue"] strong { background: var(--urgency-solid); color: var(--on-accent); }
 .chip:hover { border-color: var(--line-strong); }
 .chip[aria-pressed="true"] { border-color: var(--urgency); box-shadow: inset 0 0 0 1px var(--urgency); background: var(--urgency-soft); }
@@ -97,7 +97,7 @@
 .searchWrap svg { position: absolute; top: 50%; left: 11px; color: var(--ink-soft); transform: translateY(-50%); pointer-events: none; }
 .searchWrap input { width: 100%; padding-left: 34px; }
 
-.message { margin: 0; padding: 9px 12px; border-radius: var(--radius-control); background: var(--success-soft); color: var(--success-text); font-size: 0.86rem; font-weight: 650; overflow-wrap: anywhere; }
+.message { margin: 0; padding: 10px 12px; border-radius: var(--radius-control); background: var(--success-soft); color: var(--success-text); font-size: 0.86rem; font-weight: 650; overflow-wrap: anywhere; }
 .message[data-tone="danger"] { background: var(--danger-soft); color: var(--danger-strong); }
 /* In view wherever the page is scrolled: the row just pressed may be far down, and so is the wish to undo it. Fixed, since
    nothing sticks inside .cockpit-main (its overflow makes it a scroll container). */
@@ -112,7 +112,7 @@
 /* What the returned samples paid, between hairlines on the page's own ground. */
 .results { display: grid; gap: 10px; min-width: 0; padding-block: 4px 12px; border-bottom: 1px solid var(--line); }
 .bestTitle { margin: 0; color: var(--ink-soft); font-size: 0.78rem; font-weight: 800; }
-.bestRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 7px 0; font-size: 0.86rem; }
+.bestRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 8px 0; font-size: 0.86rem; }
 .bestRow strong { margin-left: auto; font-variant-numeric: tabular-nums; }
 .bestName { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; overflow-wrap: anywhere; }
 .shopLine, .shopMore { flex-basis: 100%; min-width: 0; margin: 0; color: var(--ink-soft); line-height: 1.5; overflow-wrap: anywhere; }
@@ -122,29 +122,29 @@
 .group { display: grid; gap: 6px; min-width: 0; }
 .groupHeading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 6px 0 0; color: var(--urgency-text); font-size: 0.92rem; font-weight: 800; }
 .groupHeading span { color: var(--ink-soft); font-size: 0.78rem; font-weight: 600; }
-.list { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; overflow: clip; }
+.list { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: clip; }
 
-.item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, auto) auto; gap: 8px 16px; align-items: center; padding: 11px 14px 11px 12px; border-left: 4px solid var(--urgency); }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, auto) auto; gap: 8px 16px; align-items: center; padding: 12px 14px 12px 12px; border-left: 4px solid var(--urgency); }
 .item + .item { border-top: 1px solid var(--line); }
 .item[data-urgency="overdue"] { background: var(--danger-wash); }
 .itemMain { min-width: 0; }
-.name { margin: 0 0 3px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.name { margin: 0 0 4px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; color: var(--ink-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 0.72rem; font-weight: 700; }
 .note { min-width: 0; overflow-wrap: anywhere; }
 .when { display: grid; justify-items: end; gap: 4px; text-align: right; }
-.flag { padding: 2px 8px; border-radius: 999px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.74rem; font-weight: 800; white-space: nowrap; }
+.flag { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.74rem; font-weight: 800; white-space: nowrap; }
 .flag[data-urgency="overdue"] { background: var(--urgency-solid); color: var(--on-accent); }
-.countdown { display: inline-flex; align-items: center; gap: 5px; color: var(--urgency-text); font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.countdown { display: inline-flex; align-items: center; gap: 6px; color: var(--urgency-text); font-size: 0.86rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .latePost { color: var(--ink-soft); font-size: 0.76rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .item[data-urgency="later"] .countdown { color: var(--ink-soft); font-weight: 600; }
 .postedAt { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.keep { display: grid; justify-items: end; gap: 3px; width: min(100%, 210px); }
-.keepTrack { position: relative; display: block; width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: linear-gradient(90deg, transparent calc(33.33% - 1px), var(--surface) calc(33.33% - 1px) 33.33%, transparent 33.33% calc(66.66% - 1px), var(--surface) calc(66.66% - 1px) 66.66%, transparent 66.66%), var(--status-info-bg); }
+.keep { display: grid; justify-items: end; gap: 4px; width: min(100%, 210px); }
+.keepTrack { position: relative; display: block; width: 100%; height: 6px; overflow: hidden; border-radius: var(--radius-pill); background: linear-gradient(90deg, transparent calc(33.33% - 1px), var(--surface) calc(33.33% - 1px) 33.33%, transparent 33.33% calc(66.66% - 1px), var(--surface) calc(66.66% - 1px) 66.66%, transparent 66.66%), var(--status-info-bg); }
 .keepTrack span { position: absolute; inset: 0; background: var(--status-info-border); transform-origin: left; transition: transform var(--motion-slow) var(--ease-standard); }
 .keepText { color: var(--status-info-text); font-size: 0.78rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .videoLink { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: var(--teal); font-size: 0.84rem; font-weight: 700; }
-.likely { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--success-soft); color: var(--success-text); font-size: 0.84rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.likely { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; padding: 6px 6px 6px 10px; border-radius: var(--radius-control); background: var(--success-soft); color: var(--success-text); font-size: 0.84rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .likely > span { flex: 1 1 220px; }
 .earned { color: var(--ink-soft); font-size: 0.82rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .actions { display: flex; align-items: center; gap: 4px; }
@@ -164,16 +164,16 @@
 .extendRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: -4px; }
 .extendRow .subtle { font-size: 0.8rem; }
 .deleteButton { margin-right: auto; }
-.postPreview { display: grid; gap: 2px; padding: 10px 12px; border-left: 4px solid var(--urgency); border-radius: 10px; background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.postPreview { display: grid; gap: 2px; padding: 10px 12px; border-left: 4px solid var(--urgency); border-radius: var(--radius-control); background: var(--urgency-soft); color: var(--urgency-text); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
 .postPreview span { color: var(--ink-soft); }
 
 /* Returning on LIVE */
 .method { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .methodLabel { font-size: 0.86rem; font-weight: 750; }
 .liveMode { justify-self: start; max-width: 100%; }
-.liveRule { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--success-soft); color: var(--success-text); font-size: 0.84rem; line-height: 1.45; }
+.liveRule { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--radius-control); background: var(--success-soft); color: var(--success-text); font-size: 0.84rem; line-height: 1.45; }
 .liveRule svg { flex: none; margin-top: 1px; }
-.pickSamples { min-width: 0; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.pickSamples { min-width: 0; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
 .pickSamples legend { padding: 0 4px; font-size: 0.86rem; font-weight: 750; }
 .pickSamples ul { max-height: min(38svh, 300px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .pickSamples li + li, .pickAll + ul { border-top: 1px solid var(--line); }
@@ -186,14 +186,14 @@
 .endList h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--urgency-text, var(--ink)); font-size: 0.88rem; font-weight: 800; }
 .endList ul { display: grid; gap: 2px; margin: 0; padding: 0; color: var(--ink-soft); list-style: none; overflow-wrap: anywhere; }
 
-.live { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--danger-line); border-radius: 12px; background: var(--surface); }
+.live { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--danger-line); border-radius: var(--radius-control); background: var(--surface); }
 .liveTop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .liveTop h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.02rem; font-weight: 820; }
 .liveTop > button { margin-left: auto; }
 .liveClock { font-variant-numeric: tabular-nums; }
 .liveDot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: live-pulse 1.8s ease-out infinite; }
 .liveList { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+.liveList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto; align-items: center; gap: 6px 16px; padding: 10px 8px; border-bottom: 1px solid var(--line); }
 /* Ten minutes in the bag: the whole row changes, seen from across the desk. Amber until the pin is ticked, then green. */
 .liveList li[data-full] { background: var(--warning-soft); animation: live-full 1.2s var(--ease-standard) 2; }
 .liveList li[data-full] :is(.liveName small, .liveBag) { color: var(--warning-text); }
@@ -202,9 +202,9 @@
 .liveName { display: grid; gap: 1px; min-width: 0; }
 .liveName strong { line-height: 1.35; overflow-wrap: anywhere; }
 .liveName small { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
-.liveBag { display: grid; gap: 5px; color: var(--ink-soft); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.liveMet { display: inline-flex; align-items: center; gap: 5px; color: var(--success-text); animation: live-met var(--motion-slow) var(--ease-standard); }
-.liveTrack { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-soft); }
+.liveBag { display: grid; gap: 6px; color: var(--ink-soft); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.liveMet { display: inline-flex; align-items: center; gap: 6px; color: var(--success-text); animation: live-met var(--motion-slow) var(--ease-standard); }
+.liveTrack { display: block; height: 6px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-soft); }
 .liveTrack > span { display: block; height: 100%; background: var(--status-info-border); transform-origin: left; transition: transform 1s linear; }
 .liveList li[data-met] .liveTrack > span { background: var(--success-line); }
 /* Outlined while it is something to press, a quiet filled state once pinned; the same width for both. */
@@ -216,12 +216,12 @@
 @keyframes live-full { 50% { box-shadow: inset 0 0 0 3px var(--warning-line); } }
 
 /* Date and time picker */
-.picker { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.picker { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-soft); }
 .pickerLegend { padding: 0 4px; color: var(--ink); font-size: 0.86rem; font-weight: 750; }
 .pickerSummary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; margin: 0; color: var(--ink-soft); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .pickerSummary strong { color: var(--ink); font-size: 1.02rem; font-weight: 800; }
 .pickerBody { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 14px; align-items: start; }
-.calendar { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.calendar { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
 .calendarHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .calendarMonth { font-weight: 800; font-variant-numeric: tabular-nums; }
 .calendarNav { display: inline-grid; place-items: center; width: var(--touch-target); height: var(--touch-target); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
@@ -231,7 +231,7 @@
 .calendarGrid th { padding: 4px 0; color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; text-align: center; }
 .calendarGrid td { padding: 0; }
 /* The count sits beside the day, or under it where both do not fit (narrow phone, large text). */
-.calendarGrid button { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 1px 3px; width: 100%; min-height: var(--touch-target); padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color var(--motion-fast) var(--ease-standard); }
+.calendarGrid button { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 1px 4px; width: 100%; min-height: var(--touch-target); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color var(--motion-fast) var(--ease-standard); }
 .calendarGrid button:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarGrid button[data-tint] { background: var(--urgency-soft); color: var(--urgency-text); }
 /* Quieter by weight, not by opacity: a faded day in another month could not be read. */
@@ -239,7 +239,7 @@
 .calendarGrid button[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--ink); }
 .calendarGrid button[aria-pressed="true"] { background: var(--interactive-primary); color: var(--text-on-accent); opacity: 1; }
 .calendarGrid button:disabled { color: var(--ink-soft); opacity: 0.35; cursor: not-allowed; }
-.busy { display: inline-grid; place-items: center; min-width: max(17px, 1.7ch); min-height: 17px; padding: 0 4px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 0.66rem; font-weight: 800; line-height: 1; }
+.busy { display: inline-grid; place-items: center; min-width: max(17px, 1.7ch); min-height: 17px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--ink); color: var(--surface); font-size: 0.66rem; font-weight: 800; line-height: 1; }
 /* One width for every day, so that the whole month puts its counts in the same place. */
 .calendarGrid button > span:first-child { min-width: 2ch; }
 .calendarGrid .busy::before { content: attr(data-count); }
@@ -253,8 +253,8 @@
 .timeSelects > span { font-size: 1.3rem; font-weight: 800; }
 .pickerLegendList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink-soft); font-size: 0.76rem; }
 .pickerLegendList li { display: flex; align-items: center; gap: 6px; }
-.pickerLegendList li[data-tint]::before { content: ""; width: 14px; height: 14px; border-radius: 4px; background: var(--urgency-soft); box-shadow: inset 0 0 0 1px var(--urgency); }
-.todayButton { justify-self: start; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 0.8rem; font-weight: 700; }
+.pickerLegendList li[data-tint]::before { content: ""; width: 14px; height: 14px; border-radius: var(--radius-xs); background: var(--urgency-soft); box-shadow: inset 0 0 0 1px var(--urgency); }
+.todayButton { justify-self: start; min-height: var(--touch-target); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font-size: 0.8rem; font-weight: 700; }
 .todayButton:hover { border-color: var(--line-strong); }
 .fieldError { margin: 0; scroll-margin-block: 8px; color: var(--danger-strong); font-size: 0.82rem; font-weight: 650; }
 
@@ -346,7 +346,7 @@
 
 /* How each pasted product did before. Its own scroll keeps the rest of the dialog near, also above a phone keyboard. */
 .checkedNames { position: relative; }
-.checks { display: grid; max-height: min(32svh, 240px); margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--line); border-radius: 12px; font-size: 0.86rem; line-height: 1.5; }
+.checks { display: grid; max-height: min(32svh, 240px); margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-control); font-size: 0.86rem; line-height: 1.5; }
 .checks li { display: grid; justify-items: start; gap: 4px; padding: 8px 12px; }
 .checks li + li { border-top: 1px solid var(--line); }
 .checks strong { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }

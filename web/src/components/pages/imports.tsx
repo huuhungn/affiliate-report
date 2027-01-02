@@ -522,7 +522,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
               <div className={`${styles.dropzone} dropzone`} data-dragging={dragging || undefined}>
                 <div className={styles.filePicker}>
                   <input ref={fileInputRef} className="sr-only" id="import-files" aria-label="Tệp Excel đã xuất từ TikTok" aria-describedby="import-files-hint" type="file" multiple accept=".xlsx" onChange={(event) => { chooseFiles(event.target.files); event.target.value = ""; }} disabled={busy} />
-                  <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={17} aria-hidden="true" /> {fileQueue.length ? "Chọn tệp khác" : "Chọn tệp Excel"}</label>
+                  <label className={styles.filePickerButton} htmlFor="import-files"><Upload size={16} aria-hidden="true" /> {fileQueue.length ? "Chọn tệp khác" : "Chọn tệp Excel"}</label>
                   <span aria-hidden="true">{dragging ? "Thả tệp để nhập" : "hoặc kéo tệp vào trang này"}</span>
                 </div>
                 <p className={styles.filenameHint} id="import-files-hint">{EXPORT_FILENAME_HINT} Tối đa {integer.format(maxUploadMb)} MB mỗi tệp.</p>
@@ -538,19 +538,19 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                   <div><h3 id="import-review-title">Kiểm tra rồi nhập</h3><p>Các tệp được nhập lần lượt theo danh sách dưới đây.</p></div>
                   <span className={styles.queueCount}>{busy ? `${integer.format(processedFiles)}/${integer.format(fileQueue.length)} đã xử lý` : `${integer.format(fileQueue.length)} tệp`}</span>
                 </div>
-                {invalidFiles ? <p className={styles.queueWarning} role="alert"><ShieldAlert size={17} aria-hidden="true" /> {integer.format(invalidFiles)} tệp không đúng tên export và sẽ được bỏ qua.</p> : null}
+                {invalidFiles ? <p className={styles.queueWarning} role="alert"><ShieldAlert size={16} aria-hidden="true" /> {integer.format(invalidFiles)} tệp không đúng tên export và sẽ được bỏ qua.</p> : null}
                 <div className={`${styles.importQueue} import-queue`} aria-live="polite">
                   <ol>
                     {fileQueue.map((file, index) => (
                       <li key={`${index}-${file.name}`} data-state={index < processedFiles ? "done" : file.name === currentFile ? "active" : "pending"}>
-                        <span className={styles.fileStateIcon}>{index < processedFiles ? <Check size={14} aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />}</span>
+                        <span className={styles.fileStateIcon}>{index < processedFiles ? <Check size={14} aria-hidden="true" /> : <FileCheck2 size={16} aria-hidden="true" />}</span>
                         <span>{file.name}</span>
                         <small>{fileSizeText(file.size)} · {EXPORT_FILENAME_RE.test(file.name) ? "Sẵn sàng" : "Sẽ bỏ qua"}</small>
                       </li>
                     ))}
                   </ol>
                 </div>
-                <p className={styles.safetyNote}><ShieldAlert size={17} aria-hidden="true" /> Sau khi đọc tệp, hệ thống so mã đơn và SKU với các tài khoản khác và cảnh báo nếu trùng bất thường. Tệp vẫn được lưu để không mất dữ liệu.</p>
+                <p className={styles.safetyNote}><ShieldAlert size={16} aria-hidden="true" /> Sau khi đọc tệp, hệ thống so mã đơn và SKU với các tài khoản khác và cảnh báo nếu trùng bất thường. Tệp vẫn được lưu để không mất dữ liệu.</p>
                 <div className={styles.importActionBar} ref={actionBarRef}>
                   <div><strong>{selectedAccount ? <>Nhập vào {directory.label(selectedAccount)}</> : "Chưa chọn tài khoản"}</strong><span>{selectedAccount ? "Kiểm tra lại tài khoản trước khi tiếp tục." : "Chọn tài khoản ở bước 1 để nhập."}</span></div>
                   <button className="primary" type="button" onClick={() => void submit()} disabled={busy}>{busy ? `Đang nhập ${integer.format(processedFiles + 1)}/${integer.format(fileQueue.length)}…` : "Nhập dữ liệu"}</button>
@@ -572,7 +572,7 @@ export function ImportsPage({ user, accounts, directory, maxUploadMb }: { user: 
                 <div role="status">
                   {notice ? (
                     <div className={`${styles.importNotice} import-notice`}>
-                      <CheckCircle2 size={19} aria-hidden="true" />
+                      <CheckCircle2 size={20} aria-hidden="true" />
                       <div className={styles.noticeText}>
                         <strong>{notice.files ? `Đã nhập ${notice.files > 1 ? `${integer.format(notice.files)} tệp, ` : ""}${integer.format(notice.rows)} dòng vào ${directory.label(notice.account)}` : "Tệp đã được nhập trước đó"}</strong>
                         {noticeDetail ? <span>{noticeDetail}</span> : null}
