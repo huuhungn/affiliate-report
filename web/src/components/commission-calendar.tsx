@@ -8,7 +8,7 @@ import { formatCount } from "@/lib/trend";
 import styles from "./commission-calendar.module.css";
 
 const CELL = 14;
-const GAP = 3;
+const GAP = 4; // the column gap in commission-calendar.module.css
 const LABEL = 22;
 const WEEKDAYS = ["T2", "", "T4", "", "T6", "", "CN"];
 

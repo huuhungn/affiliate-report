@@ -600,9 +600,9 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 4px 14px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface);
   font-weight: 600;
   max-width: 100%;
@@ -755,7 +755,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 .dropzone {
   padding: 14px;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface-soft);
 }
 
@@ -941,10 +941,11 @@ td, th {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  padding-right: 6px; /* the controls are centred, so the bar's own 6px at their right looks tight */
 }
 
 .filter-head .filter-toggle { flex: 1 1 260px; width: auto; }
-.filter-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-right: 6px; } /* with the bar's 6px: as far from the edge as from the top */
+.filter-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .filter-head-actions > * { flex: 1 0 auto; }
 .filter-head-actions > .button-link { justify-content: center; margin-top: 0; border: 1px solid var(--line); }
 
@@ -1071,8 +1072,7 @@ td, th {
   .mobile-nav-link strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: center; }
   .mobile-nav-link { position: relative; }
   .mobile-nav-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 10px); display: grid; place-items: center; min-width: 18px; height: auto; min-height: 18px; margin: 0; padding: 0 6px; font-size: 0.66rem; line-height: 1.2; }
-  .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; }
-  .filter-head-actions { padding-right: 0; }
+  .filter-head { display: grid; grid-template-columns: 1fr; gap: 8px; padding-right: 0; }
   /* In large text the edit link goes below the scope, before a date would break inside. */
   .filter-head .filter-toggle { flex-wrap: wrap; width: 100%; }
   .filter-summary { flex: 1 1 11ch; min-width: auto; max-width: calc(100% - 28px); }

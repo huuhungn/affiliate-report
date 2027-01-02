@@ -29,7 +29,7 @@ import styles from "./commerce-intelligence-charts.module.css";
 const tooltipStyle = {
   background: "var(--surface-raised)",
   border: "1px solid var(--border-strong)",
-  borderRadius: 12,
+  borderRadius: "var(--radius-control)",
   color: "var(--text-primary)",
   boxShadow: "var(--shadow-popover)",
 };

@@ -158,7 +158,7 @@
 .sheetGrabber { width: 42px; height: 4px; margin: 0 auto var(--space-3); border-radius: var(--radius-pill); background: var(--border-strong); }
 .tooltip { z-index: var(--z-tooltip); max-width: 280px; overflow-wrap: anywhere; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--text-primary); color: var(--surface-primary); font-size: .76rem; line-height: 1.35; box-shadow: var(--shadow-popover); }
 .tooltipArrow { fill: var(--text-primary); }
-/* A 15 px icon with a full touch target; negative margins keep the label row at its text height. */
+/* A 16 px icon with a full touch target; negative margins keep the label row at its text height. */
 .infoTrigger { display: inline-grid; width: var(--touch-target); min-height: var(--touch-target); margin-block: -12px; margin-inline: -9px -13px; padding: 0; place-items: center; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-muted); vertical-align: middle; touch-action: manipulation; transition: color var(--motion-fast) var(--ease-standard); }
 .infoTrigger:hover, .infoTrigger[data-state="open"] { color: var(--interactive-primary); }
 /* Inside the hit area, so a parent's overflow cannot cut the ring. */

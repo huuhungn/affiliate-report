@@ -10,19 +10,28 @@ test("every corner is a --radius step, a circle, square or inherited", () => {
   const raw = [];
   for (const [name, css] of sheets)
     for (const [, value] of css.matchAll(/border(?:-\w+-\w+)?-radius:\s*([^;}]+)/g))
-      if (value.replace(/calc\(var\(--radius-[\w-]+\) [-+] \dpx\)|var\(--radius-[\w-]+\)/g, "").replace(/\b(?:0|50%|inherit)(?![\w.])/g, "").trim()) raw.push(`${name}: ${value.trim()}`);
+      if (value.replace(/calc\(var\(--radius-(?:xs|sm|control|panel|pill)\) [-+] \dpx\)|var\(--radius-(?:xs|sm|control|panel|pill)\)/g, "").replace(/\b(?:0|50%|inherit)(?![\w.])/g, "").trim()) raw.push(`${name}: ${value.trim()}`);
+  for (const [name, code] of read("**/*.tsx"))
+    for (const [, value] of code.matchAll(/borderRadius:\s*([^,}\n]+)/g)) if (!/^"var\(--radius-(?:xs|sm|control|panel|pill)\)"$/.test(value.trim())) raw.push(`${name}: ${value.trim()}`);
   assert.deepEqual(raw, []);
 });
 
-test("spacing in px sits on the 2 px grid", () => {
+test("spacing in px and rem sits on the 2 px grid", () => {
   const off = [];
   for (const [name, css] of sheets)
     for (const [, prop, value] of css.matchAll(/(?<![\w-])((?:row-|column-)?gap|(?:padding|margin)(?:-\w+)*):\s*([^;}]+)/g))
-      for (const [, n] of value.matchAll(/(?<![\w.-])([\d.]+)px/g)) if (Number(n) % 2 && Number(n) > 1) off.push(`${name}: ${prop}: ${value.trim()}`);
+      for (const [, n, unit] of value.matchAll(/(?<![\w.-])([\d.]+)(px|rem)/g)) if ((Number(n) * (unit === "rem" ? 16 : 1)) % 2 && !(unit === "px" && n === "1")) off.push(`${name}: ${prop}: ${value.trim()}`);
   assert.deepEqual(off, []);
 });
 
 test("icons are drawn at 14, 16, 18, 20, 24 or 28 px", () => {
-  const odd = read("**/*.tsx").flatMap(([name, code]) => [...code.matchAll(/<[A-Z]\w*\b[^>]*?\bsize=\{(\d+)\}/g)].filter(([, n]) => ![14, 16, 18, 20, 24, 28].includes(Number(n))).map(([tag]) => `${name}: ${tag.slice(0, 80)}`));
+  const odd = read("**/*.tsx").flatMap(([name, code]) => [...code.matchAll(/\bsize=\{([^}]*)\}/g)].filter(([, value]) => (value.match(/\d+/g) ?? []).some((n) => ![14, 16, 18, 20, 24, 28].includes(Number(n)))).map(([size]) => `${name}: ${size}`));
   assert.deepEqual(odd, []);
+});
+
+test("the calendar counts its weeks with the gap its styles draw", () => {
+  const [[, code]] = read("components/commission-calendar.tsx"), [[, css]] = read("components/commission-calendar.module.css");
+  const gap = code.match(/const GAP = (\d+);/)[1];
+  assert.equal(css.match(/column-gap: (\d+)px/)[1], gap);
+  assert.equal(css.match(/\.grid \{[^}]*?\bgap: (\d+)px/)[1], gap);
 });

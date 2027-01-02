@@ -107,7 +107,7 @@
   gap: 6px;
   min-width: 0;
   min-height: 110px;
-  padding: 16px 16px;
+  padding: 16px;
 }
 
 .metric + .metric {
@@ -327,7 +327,7 @@
 
 .tableWrap th,
 .tableWrap td {
-  padding: 12px 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--border-subtle);
   text-align: start;
   white-space: nowrap;

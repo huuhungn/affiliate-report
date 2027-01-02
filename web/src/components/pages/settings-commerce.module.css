@@ -40,7 +40,7 @@
 .updateWorkflowHeading h3 { margin-top: 4px; font-size: 1.08rem; }
 .updateWorkflowHeading > strong { color: var(--teal); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .updateStages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; overflow: hidden; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control); list-style: none; }
-.updateStages li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 54px; padding: 10px 10px; background: var(--surface-soft); color: var(--ink-soft); font-size: .8rem; font-weight: 700; }
+.updateStages li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 54px; padding: 10px; background: var(--surface-soft); color: var(--ink-soft); font-size: .8rem; font-weight: 700; }
 .updateStages li + li { border-left: 1px solid var(--line); }
 .updateStageIcon { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-soft); }
 .updateStages li[data-state="active"] { background: var(--teal-soft); color: var(--accent-strong); }
@@ -105,7 +105,7 @@
 .capabilityGateCopy { display: grid; min-width: 0; gap: 10px; }
 .capabilityGateCopy h2, .capabilityGateCopy p { margin: 0; }
 .capabilityFacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 4px 0 0; }
-.capabilityFacts > div { display: grid; gap: 4px; padding: 12px 12px; border-radius: var(--radius-control); background: var(--surface-soft); }
+.capabilityFacts > div { display: grid; gap: 4px; padding: 12px; border-radius: var(--radius-control); background: var(--surface-soft); }
 .capabilityFacts dt { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: .82rem; }
 .capabilityFacts dd { margin: 0; color: var(--ink); font-weight: 700; }
 
@@ -138,7 +138,7 @@
   .themePreferenceGrid { grid-template-columns: 1fr; }
 }
 
-.androidUpdateProgress, .androidUpdateResult, .androidUpdateError { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 12px 12px; border-radius: var(--radius-control); line-height: 1.5; }
+.androidUpdateProgress, .androidUpdateResult, .androidUpdateError { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 12px; border-radius: var(--radius-control); line-height: 1.5; }
 .androidUpdateProgress { border: 1px solid var(--accent-line); background: var(--teal-soft); color: var(--accent-strong); }
 .androidUpdateProgress progress { width: min(180px, 34vw); accent-color: var(--teal); }
 .androidUpdateResult { border: 1px solid var(--success-line); background: var(--success-soft); color: var(--status-success-text); }
@@ -371,7 +371,7 @@
 }
 
 .preference.preferencePanel {
-  padding: clamp(1.1rem, 2vw, 2rem);
+  padding: clamp(1.125rem, 2vw, 2rem);
 }
 
 /* A standing note, not a control: quieter than the text around it. */

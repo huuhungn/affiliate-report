@@ -8,15 +8,15 @@
 .readOnly { padding: 6px 10px; border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--ink-soft); font-size: 0.76rem; font-weight: 800; }
 
 .mobileAccountPicker { display: none; }
-.planner { margin: 14px 18px 18px; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: visible; }
+.planner { margin: 14px 18px 18px; border: 1px solid var(--line); border-radius: var(--radius-control); overflow: visible; }
 .plannerHeader,
 .plannerRow { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(120px, .7fr) minmax(120px, .7fr) minmax(180px, 1.05fr) minmax(260px, 1.35fr); align-items: center; }
-.plannerHeader { min-height: 42px; border-radius: calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px) 0 0; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.7rem; font-weight: 850; text-transform: uppercase; letter-spacing: 0.045em; }
+.plannerHeader { min-height: 42px; border-radius: calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0 0; background: var(--surface-soft); color: var(--ink-soft); font-size: 0.7rem; font-weight: 850; text-transform: uppercase; letter-spacing: 0.045em; }
 .plannerHeader > span { padding: 0 12px; }
 .plannerRow { min-height: 96px; }
 .plannerRow + .plannerRow { border-top: 1px solid var(--line); }
 .plannerRow:hover { background: color-mix(in srgb, var(--teal-soft) 28%, var(--surface)); }
-.plannerRow > div { min-width: 0; padding: 12px 12px; }
+.plannerRow > div { min-width: 0; padding: 12px; }
 
 .accountIdentity { display: flex; align-items: center; gap: 10px; }
 .accountIdentity > div { display: grid; min-width: 0; gap: 4px; }

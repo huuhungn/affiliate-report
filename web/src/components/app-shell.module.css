@@ -43,7 +43,7 @@
 .settingsNav a strong { font-size: .84rem; }
 .settingsSwitcher { display: none; }
 .settingsSheet { display: grid; gap: var(--space-2); }
-.settingsSheet a { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: 10px var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); color: var(--text-primary); text-decoration: none; }
+.settingsSheet a { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: 10px var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); color: var(--text-primary); text-decoration: none; }
 .settingsSheet a[aria-current="page"] { border-color: var(--interactive-primary); background: var(--interactive-primary-soft); color: var(--interactive-primary); }
 .settingsSheet a span { display: grid; gap: 2px; }
 .settingsSheet a small { color: var(--text-secondary); font-size: .78rem; }
