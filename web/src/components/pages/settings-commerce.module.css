@@ -14,7 +14,7 @@
 
 .updateOverview { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
 .updateState { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 14px; min-width: 0; }
-.updateStateIcon { display: grid; width: 48px; height: 48px; place-items: center; border-radius: var(--radius-panel); background: var(--teal-soft); color: var(--teal); }
+.updateStateIcon { display: grid; width: 48px; height: 48px; place-items: center; border-radius: var(--radius-control); background: var(--teal-soft); color: var(--teal); }
 .updateState[data-tone="success"] .updateStateIcon { background: var(--success-soft); color: var(--success); }
 .updateState[data-tone="warning"] .updateStateIcon { background: var(--warning-soft); color: var(--warning); }
 .updateState[data-tone="danger"] .updateStateIcon { background: var(--danger-soft); color: var(--danger); }
@@ -86,9 +86,9 @@
 
 .preferencePanel { max-width: 920px; }
 .themePreferenceGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.themePreferenceCard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 112px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--ink); text-align: left; }
+.themePreferenceCard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 112px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); text-align: left; }
 .themePreferenceCard[data-state="checked"] { border-color: var(--teal); background: var(--teal-soft); }
-.themePreferenceIcon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--radius-panel); background: var(--surface-soft); color: var(--teal); }
+.themePreferenceIcon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--radius-control); background: var(--surface-soft); color: var(--teal); }
 .themePreferenceCard strong, .themePreferenceCard small { display: block; }
 .themePreferenceCard small { margin-top: 4px; color: var(--ink-soft); line-height: 1.4; }
 .themeCheck { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--control-border); border-radius: 50%; color: transparent; }
@@ -215,7 +215,7 @@
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--line);
 }
 
@@ -266,12 +266,6 @@
   background: var(--teal-soft);
 }
 
-.surface .updateSafeguards,
-.surface .updateMessage,
-.surface .updateFeedNote {
-  border-radius: var(--radius-panel);
-}
-
 .surface.updateSettingsPage {
   max-width: 1180px;
   padding: 0;
@@ -312,7 +306,7 @@
   width: 48px;
   height: 48px;
   place-items: center;
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   color: var(--accent-strong);
   background: var(--teal-soft);
 }
@@ -335,7 +329,7 @@
   margin-top: 1.25rem;
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface-soft);
 }
 
@@ -388,7 +382,7 @@
 .preference .themePreferenceCard {
   min-height: 116px;
   padding: 1rem;
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   text-align: start;
 }
 
