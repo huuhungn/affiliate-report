@@ -231,7 +231,7 @@
 .calendarGrid th { padding: 4px 0; color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; text-align: center; }
 .calendarGrid td { padding: 0; }
 /* The count sits beside the day, or under it where both do not fit (narrow phone, large text). */
-.calendarGrid button { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 1px 4px; width: 100%; min-height: var(--touch-target); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color var(--motion-fast) var(--ease-standard); }
+.calendarGrid button { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 1px 2px; width: 100%; min-height: var(--touch-target); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color var(--motion-fast) var(--ease-standard); }
 .calendarGrid button:hover:not(:disabled) { border-color: var(--line-strong); }
 .calendarGrid button[data-tint] { background: var(--urgency-soft); color: var(--urgency-text); }
 /* Quieter by weight, not by opacity: a faded day in another month could not be read. */
